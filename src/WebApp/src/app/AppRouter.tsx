@@ -2,6 +2,7 @@ import { createBrowserRouter, isRouteErrorResponse, Outlet, useNavigation, useRo
 import type { RouteObject } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { PanelState } from '../shared/design-system/patterns/PanelState'
+import { ApplicationShell } from './shell/ApplicationShell'
 
 const routeViewStyle = { padding: 'var(--didrah-space-panel)' }
 
@@ -40,22 +41,14 @@ function RouteLayout() {
   )
 }
 
-function ProductLayout() {
-  return (
-    <main style={routeViewStyle}>
-      <Outlet />
-    </main>
-  )
-}
-
 const productRoute: RouteObject = {
-  Component: ProductLayout,
+  Component: ApplicationShell,
   HydrateFallback: RouteLoading,
   ErrorBoundary: RouteErrorBoundary,
   children: [
     {
       index: true,
-      lazy: { Component: async () => (await import('./pages/RouteStates')).HomePlaceholder },
+      lazy: { Component: async () => (await import('../features/home/HomePage')).HomePage },
     },
     {
       path: 'assistant',

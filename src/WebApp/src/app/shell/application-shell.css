@@ -1,0 +1,68 @@
+.didrah-application-shell {
+  --application-shell-inset: var(--didrah-space-inset);
+  --application-shell-height: calc(100dvh - 2 * var(--application-shell-inset));
+
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  min-block-size: var(--application-shell-height);
+  margin: var(--application-shell-inset);
+  border-radius: var(--didrah-radius-panel);
+  background-color: var(--didrah-color-surface-raised);
+}
+
+[data-theme='light'] .didrah-application-shell {
+  /* The Light Mode raised surface is close to the navigation surface. */
+  background-color: color-mix(in srgb, var(--didrah-color-canvas), var(--didrah-color-border-subtle));
+}
+
+.didrah-application-sidebar {
+  --didrah-primary-nav-height: 100%;
+
+  position: sticky;
+  inset-block-start: var(--application-shell-inset);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  block-size: var(--application-shell-height);
+  padding: var(--didrah-space-gap);
+  overflow-y: auto;
+}
+
+.didrah-application-navigation {
+  flex: 1 0 22rem;
+}
+
+.didrah-application-sidebar-controls {
+  display: flex;
+  justify-content: center;
+  gap: var(--didrah-space-compact);
+  padding-block: var(--didrah-space-compact);
+}
+
+.didrah-application-sidebar-controls button {
+  display: grid;
+  place-items: center;
+  inline-size: var(--didrah-control-height);
+  block-size: var(--didrah-control-height);
+  padding: 0;
+  border: 1px solid var(--didrah-color-border-control);
+  border-radius: var(--didrah-radius-control);
+  background: var(--didrah-color-surface-base);
+  color: var(--didrah-color-text-primary);
+  cursor: pointer;
+}
+
+.didrah-application-sidebar-controls button:hover {
+  background: var(--didrah-color-surface-selected);
+}
+
+.didrah-application-sidebar-controls button:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.didrah-application-content {
+  min-inline-size: 0;
+  padding: var(--didrah-space-panel);
+}

@@ -59,6 +59,16 @@ Start with the sidebar expanded (AS-D03). Show icons with accessible names and t
 
 Place the theme switcher at the bottom of the primary sidebar (AS-D06). Use the existing provider and browser theme preference. Preserve the Design System, Dastkhat, Persian RTL, and both themes. Each feature owns its page header (AS-D07). The Shell has no global application header. Breadcrumbs and Shell use of `WelcomeProfileCard` are outside this stage (AS-D08 for breadcrumbs). [Browser theme preference](#browser-theme-preference) · [Routing and ownership](09-web-application-components.md#approved-application-shell-routing)
 
+#### AS-05 implementation and visual approval
+
+AS-05 is complete. The project lead gave visual approval on 2026-11-28. The Classic Mode Application Shell stays mounted across product routes. It uses the approved Primary Navigation on the right and renders the active page in a React Router `Outlet`. The current URL identifies the selected navigation item. The router loads the Persian Home placeholder at `/` from the independent Home feature. The development-only Design System Lab runs outside the Shell. [Application Shell](../../../src/WebApp/src/app/shell/ApplicationShell.tsx) · [Home feature](../../../src/WebApp/src/features/home/HomePage.tsx)
+
+The Shell owns the sidebar collapse state. The sidebar starts expanded. Its state stays in memory and resets on reload. The theme control at the bottom of the sidebar uses the existing theme provider, which saves the selected theme in `localStorage`. [Theme provider](../../../src/WebApp/src/shared/design-system/theme/DidrahThemeProvider.tsx)
+
+The Shell follows the rounded navigation stage in the Lab. A 16 px outer inset shows the application canvas around the Shell surface. Dark Mode uses the raised surface token. Light Mode uses a flat blend of the canvas and subtle border color tokens for more separation from the menu. The Shell surface shows through the menu's rounded corners and selected-row cutout in both sidebar states. The shared menu retains its approved styling. [Shell stylesheet](../../../src/WebApp/src/app/shell/application-shell.css) · [Lab stage stylesheet](../../../src/WebApp/src/app/design-system-lab/primary-navigation-specimen.css)
+
+Type checking, the production build, and the Git diff whitespace check passed. Focused browser checks confirmed both themes and sidebar states at 1024 × 768 and 1366 × 768. The build reported a warning for the 636 kB main bundle. Review the warning during Final Frontend Validation. [AS-05 approval and validation](../../FRONTEND_DEVELOPMENT_STAGES.md#as-05-approval-and-validation)
+
 ## Information and visualization design
 
 - **Information Visualization.** Use clear visual patterns to show what happened in the authorized data.
