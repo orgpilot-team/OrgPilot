@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using OrgPilot.Acceptance;
 using OrgPilot.BackendApi.Modules.Configuration;
-using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
 using OrgPilot.BackgroundWorker.Persistence;
@@ -22,7 +21,7 @@ if (args is ["--check-kpi-sql"])
 
 if (args is ["--check-performance", var snapshotId])
     return await Stage2PerformanceChecks.RunAsync(Required("DATA_DIR"), Required("Archive__RootPath"),
-        Required("ConnectionStrings__Product"), Required("ConnectionStrings__Configuration"), snapshotId);
+        Required("ConnectionStrings__Product"), snapshotId);
 
 var checkConfiguration = args.LastOrDefault() == "--check-configuration";
 if (checkConfiguration) args = args[..^1];
@@ -44,46 +43,28 @@ var acceptanceConnection = Required("ConnectionStrings__Parity");
 var configurationConnection = Required("ConnectionStrings__Configuration");
 await KpiSqlChecks.RunAsync(workerConnection);
 using var activity = new Activity("stage2.acceptance").Start();
-await using var services = new ServiceCollection().AddStage2Persistence(workerConnection).BuildServiceProvider();
+await using var services = new ServiceCollection().AddStage2Processing(workerConnection)
+    .AddSingleton<IProtectedFileArchive>(archive).BuildServiceProvider();
 await using var scope = services.CreateAsyncScope();
-var db = scope.ServiceProvider.GetRequiredService<Stage2DbContext>();
-var intake = new IngestionCoordinator(archive);
-var batchStore = new IngestionBatchStore(db);
-var snapshotStore = new SnapshotStore(db, batchStore);
-var registry = new KpiRegistry(db);
-var batches = new List<IngestionBatch>();
-for (var day = 0; day < reportDay; day++)
-{
-    var batch = await intake.ReadAsync(dataDirectory, day, cutoff);
-    await batchStore.SaveAsync(batch);
-    batches.Add(batch);
-}
-
-var sources = await SnapshotInputReferences.PinAsync(dataDirectory, archive);
-var definitions = await KpiDefinitionReader.ReadAsync(archive, sources.KpiDictionary);
-foreach (var definition in definitions)
-    await registry.RegisterAsync(definition);
+var processor = scope.ServiceProvider.GetRequiredService<Stage2DayProcessor>();
+var registry = scope.ServiceProvider.GetRequiredService<IKpiRegistry>();
+var candidateQuery = scope.ServiceProvider.GetRequiredService<IKpiReadQuery>();
+var calculator = scope.ServiceProvider.GetRequiredService<KpiCalculator>();
 var configurationOptions = new DbContextOptionsBuilder<ConfigurationDbContext>();
 ConfigurationDbContext.Configure(configurationOptions, configurationConnection);
 await using var configurationDb = new ConfigurationDbContext(configurationOptions.Options);
-var active = await new ConfigurationVersionReader(configurationDb).ResolveAsync(reportDay);
-var pins = SnapshotVersionPinning.Create(reportDay, sources, definitions,
-    ConfigurationVersionReader.References(active));
-var snapshot = SnapshotBuilder.Build(reportDay, cutoff, pins, batches);
-await snapshotStore.SaveAsync(snapshot);
-await batchStore.SaveAsync(batches[0]);
-await snapshotStore.SaveAsync(snapshot);
-var restored = await snapshotStore.ReadAsync(snapshot.Id);
-if (IntakeFingerprint.Of(restored) != IntakeFingerprint.Of(snapshot))
-    throw new InvalidDataException("Persisted snapshot differs from the original.");
-var projection = await ProjectionData.CreateAsync(restored, archive);
-await using var viewStream = await archive.OpenVerifiedAsync(restored.Versions.Sources!.ReferenceViews);
+var active = await scope.ServiceProvider.GetRequiredService<ActiveConfigurationReader>().ReadAsync(reportDay, default);
+var prepared = await processor.PrepareAsync(dataDirectory, reportDay, cutoff, active);
+var projection = prepared.Projection;
+var snapshot = projection.Snapshot;
+var versions = snapshot.Versions.KpiVersions!;
+await using var viewStream = await archive.OpenVerifiedAsync(snapshot.Versions.Sources!.ReferenceViews);
 using var viewReader = new StreamReader(viewStream, new UTF8Encoding(false, true));
 await using var oracle = new SqliteReferenceOracle();
 await oracle.InitializeAsync(projection, await viewReader.ReadToEndAsync());
 // Check every baseline translation, plus any approved replacement pinned for this day.
-var candidates = definitions.ToDictionary(d => d.Id, StringComparer.Ordinal);
-foreach (var version in pins.KpiVersions!)
+var candidates = prepared.Baseline.ToDictionary(d => d.Id, StringComparer.Ordinal);
+foreach (var version in versions)
     if (!candidates.ContainsKey(version.DefinitionId))
         candidates.Add(version.DefinitionId, await registry.ReadAsync(version.DefinitionId));
 var failed = 0;
@@ -94,14 +75,14 @@ foreach (var definition in candidates.Values.OrderBy(d => d.KpiId, StringCompare
     try
     {
         var expected = await oracle.QueryAsync(definition, cutoff);
-        var actual = await KpiQuery.ExecuteCandidateAsync(workerConnection, projection, definition);
+        var actual = await candidateQuery.ExecuteCandidateAsync(projection, definition);
         var receipt = ParityCheck.Compare(projection, definition, expected, actual);
         await ParityCheck.PersistAsync(acceptanceConnection, receipt);
         Console.WriteLine($"{definition.KpiId}: {(receipt.Passed ? "PASS" : "FAIL")} {receipt.Id}");
         if (!receipt.Passed) failed++;
-        else if (pins.KpiVersions.Any(v => v.DefinitionId == definition.Id))
+        else if (versions.Any(v => v.DefinitionId == definition.Id))
         {
-            var run = await registry.CalculateAsync(workerConnection, projection, definition.Id);
+            var run = await calculator.CalculateAsync(projection, definition.Id);
             if (run.ResultHash != KpiQuery.CreateRun(projection, definition, actual).ResultHash)
                 throw new InvalidDataException("Repeated PostgreSQL calculation did not reproduce the result.");
             if (definition.KpiId == "K_ORG_ONTIME")

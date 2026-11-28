@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Text.Json;
 using Npgsql;
 using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
@@ -50,13 +49,25 @@ public static class ParityCheck
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
-            INSERT INTO kpi.parity_receipts ("Id", "DefinitionId", "Payload", "TraceId")
-            VALUES (@id, @definition, CAST(@payload AS jsonb), @trace)
+            INSERT INTO kpi.parity_receipts ("Id", "DefinitionId", "SnapshotId", "ProjectionHash",
+                "ReferenceSqlHash", "PostgreSqlHash", "ReferenceCount", "ProductCount", "Passed", "Differences",
+                "ReferenceResultHash", "ProductResultHash", "TraceId")
+            VALUES (@id, @definition, @snapshot, @projection, @referenceSql, @productSql, @referenceCount,
+                @productCount, @passed, @differences, @referenceResult, @productResult, @trace)
             ON CONFLICT ("Id") DO NOTHING
             """, connection);
         command.Parameters.AddWithValue("id", receipt.Id);
         command.Parameters.AddWithValue("definition", receipt.DefinitionId);
-        command.Parameters.AddWithValue("payload", JsonSerializer.Serialize(receipt));
+        command.Parameters.AddWithValue("snapshot", receipt.SnapshotId);
+        command.Parameters.AddWithValue("projection", receipt.ProjectionHash);
+        command.Parameters.AddWithValue("referenceSql", receipt.ReferenceSqlHash);
+        command.Parameters.AddWithValue("productSql", receipt.PostgreSqlHash);
+        command.Parameters.AddWithValue("referenceCount", receipt.ReferenceCount);
+        command.Parameters.AddWithValue("productCount", receipt.ProductCount);
+        command.Parameters.AddWithValue("passed", receipt.Passed);
+        command.Parameters.AddWithValue("differences", receipt.Differences.ToArray());
+        command.Parameters.AddWithValue("referenceResult", receipt.ReferenceResultHash);
+        command.Parameters.AddWithValue("productResult", receipt.ProductResultHash);
         command.Parameters.AddWithValue("trace", receipt.TraceId);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }

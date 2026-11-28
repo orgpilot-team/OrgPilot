@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
@@ -82,6 +83,65 @@ internal static class KpiSqlChecks
             expected.Any(point => !actual.TryGetValue(point.Key, out var value) || value != point.Value))
             throw new InvalidDataException("Two-hour KPI boundary translation differs from SQLite.");
         Console.WriteLine("PASS KPI two-hour boundaries: 12 PostgreSQL/SQLite cases; null and team filters");
+
+        await CheckAsync(postgres, transaction, "K_WF1_SLA", """
+            CREATE TABLE order_fact(created_at TEXT, paid_at TEXT, picked_at TEXT,
+                handed_over_at TEXT, delivered_at TEXT, promised_by TEXT);
+            INSERT INTO order_fact VALUES
+                ('2026-09-24 17:00:00','2026-09-24 18:00:00','2026-09-24 19:00:00',
+                 '2026-09-24 20:00:00','2026-09-24 20:00:00','2026-09-24 20:00:00'),
+                ('2026-09-25 17:06:00','2026-09-25 18:06:00','2026-09-25 19:06:00',
+                 '2026-09-25 20:06:00','2026-09-25 20:06:00','2026-09-25 20:06:00');
+            """, """
+            WITH order_fact(created_at, paid_at, picked_at, handed_over_at, delivered_at, promised_by) AS (
+                VALUES (timestamp '2026-09-24 17:00:00', timestamp '2026-09-24 18:00:00',
+                    timestamp '2026-09-24 19:00:00', timestamp '2026-09-24 20:00:00',
+                    timestamp '2026-09-24 20:00:00', timestamp '2026-09-24 20:00:00'),
+                    (timestamp '2026-09-25 17:06:00', timestamp '2026-09-25 18:06:00',
+                    timestamp '2026-09-25 19:06:00', timestamp '2026-09-25 20:06:00',
+                    timestamp '2026-09-25 20:06:00', timestamp '2026-09-25 20:06:00')
+            )
+            """, [(new(2026, 9, 24), 100m), (new(2026, 9, 25), 0m)]);
+
+        await CheckAsync(postgres, transaction, "K_SAL_CONV", """
+            CREATE TABLE web_sessions(date TEXT, sessions INTEGER);
+            CREATE TABLE orders(created_at TEXT);
+            INSERT INTO web_sessions VALUES ('2026-09-24',0), ('2026-09-25',2);
+            INSERT INTO orders VALUES ('2026-09-24 17:00:00'), ('2026-09-25 17:00:00');
+            """, """
+            WITH web_sessions(date, sessions) AS (VALUES (date '2026-09-24',0), (date '2026-09-25',2)),
+                orders(created_at) AS (VALUES (timestamp '2026-09-24 17:00:00'), (timestamp '2026-09-25 17:00:00'))
+            """, [(new(2026, 9, 24), null), (new(2026, 9, 25), 50m)]);
+    }
+
+    private static async Task CheckAsync(NpgsqlConnection postgres, NpgsqlTransaction transaction, string kpiId,
+        string sqliteSetup, string postgresSetup, (DateOnly Day, decimal? Value)[] expected)
+    {
+        var translation = BaselineKpiSql.Definitions[kpiId];
+        await using var sqlite = new SqliteConnection("Data Source=:memory:");
+        await sqlite.OpenAsync();
+        await using var oracle = sqlite.CreateCommand();
+        oracle.CommandText = sqliteSetup;
+        await oracle.ExecuteNonQueryAsync();
+        oracle.CommandText = translation.ReferenceSql;
+        await using var product = new NpgsqlCommand(postgresSetup + "\n" + translation.PostgreSql, postgres, transaction);
+        if (!(await ReadAsync(oracle)).SequenceEqual(expected) || !(await ReadAsync(product)).SequenceEqual(expected))
+            throw new InvalidDataException($"{kpiId} boundary fixture differed from its expected outcome.");
+        Console.WriteLine($"PASS {kpiId} PostgreSQL/SQLite boundary cases: {expected.Length}");
+    }
+
+    private static async Task<(DateOnly Day, decimal? Value)[]> ReadAsync(DbCommand command)
+    {
+        await using var reader = await command.ExecuteReaderAsync();
+        var results = new List<(DateOnly Day, decimal? Value)>();
+        while (await reader.ReadAsync())
+        {
+            var date = command is NpgsqlCommand
+                ? reader.GetFieldValue<DateOnly>(0)
+                : DateOnly.ParseExact(reader.GetString(0), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            results.Add((date, reader.IsDBNull(1) ? null : Convert.ToDecimal(reader.GetValue(1), CultureInfo.InvariantCulture)));
+        }
+        return results.OrderBy(row => row.Day).ToArray();
     }
 
     private static string Format(DateTime value) => value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);

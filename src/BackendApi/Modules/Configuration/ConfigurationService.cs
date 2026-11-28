@@ -1,10 +1,17 @@
-using System.Diagnostics;
+using OrgPilot.Foundation.Configuration;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 
 namespace OrgPilot.BackendApi.Modules.Configuration;
 
-public sealed class ConfigurationService(ConfigurationDbContext db, IConfigurationAuthority authority,
+public interface IConfigurationStore
+{
+    Task<string> SaveCandidateAsync(ConfigurationCandidate candidate, CancellationToken cancellationToken);
+    Task<ConfigurationCandidate> ReadCandidateAsync(string id, CancellationToken cancellationToken);
+    Task SaveApprovalAsync(ConfigurationApproval approval, CancellationToken cancellationToken);
+    Task<ActiveConfiguration> ReadActiveAsync(int businessDay, CancellationToken cancellationToken);
+}
+
+public sealed class ConfigurationService(IConfigurationStore store, IConfigurationAuthority authority,
     ConfigurationValidator validator)
 {
     public async Task<ConfigurationCandidate> SubmitAsync<T>(CandidateKind kind, string key, int businessDay,
@@ -16,39 +23,23 @@ public sealed class ConfigurationService(ConfigurationDbContext db, IConfigurati
         var candidate = new ConfigurationCandidate("", kind, key, businessDay, checked(businessDay + 1),
             actorId, commandId, JsonSerializer.Serialize(payload));
         candidate = candidate with { Id = ConfigurationFingerprint.Of(candidate) };
-        var json = JsonSerializer.Serialize(candidate);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO configuration.candidates ("Id", "CommandId", "EffectiveDay", "Payload", "TraceId")
-            VALUES ({candidate.Id}, {commandId}, {candidate.EffectiveDay}, CAST({json} AS jsonb),
-                {Activity.Current?.TraceId.ToString() ?? ""})
-            ON CONFLICT ("CommandId") DO NOTHING
-            """, cancellationToken);
-        var row = await db.Candidates.AsNoTracking().SingleAsync(x => x.CommandId == commandId, cancellationToken);
-        if (row.Id != candidate.Id) throw new InvalidOperationException("Command identity reused with different payload.");
+        var existingId = await store.SaveCandidateAsync(candidate, cancellationToken);
+        if (existingId != candidate.Id) throw new InvalidOperationException("Command identity reused with different payload.");
         return candidate;
     }
 
     public async Task ApproveAsync(string candidateId, string actorId, int businessDay,
         CancellationToken cancellationToken = default)
     {
-        var row = await db.Candidates.AsNoTracking().SingleAsync(x => x.Id == candidateId, cancellationToken);
-        var candidate = Read(row.Payload);
+        var candidate = await store.ReadCandidateAsync(candidateId, cancellationToken);
         await authority.DemandAsync(actorId, candidate.Kind, candidate.Key, cancellationToken);
         if (businessDay != candidate.SubmittedDay)
             throw new InvalidOperationException("Late approval cannot retroactively activate a candidate; submit a new version.");
         var validation = await validator.ValidateAsync(candidate, cancellationToken);
-        var approval = new ConfigurationApproval(candidateId, actorId, businessDay, validation);
-        var json = JsonSerializer.Serialize(approval);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO configuration.approvals ("CandidateId", "ApprovedDay", "Payload", "TraceId")
-            VALUES ({candidateId}, {businessDay}, CAST({json} AS jsonb), {Activity.Current?.TraceId.ToString() ?? ""})
-            ON CONFLICT ("CandidateId") DO NOTHING
-            """, cancellationToken);
+        await store.SaveApprovalAsync(new(candidateId, actorId, businessDay, validation), cancellationToken);
     }
 
     public Task<ActiveConfiguration> ResolveAsync(int businessDay, CancellationToken cancellationToken = default) =>
-        new ConfigurationVersionReader(db).ResolveAsync(businessDay, cancellationToken);
+        store.ReadActiveAsync(businessDay, cancellationToken);
 
-    private static ConfigurationCandidate Read(string payload) =>
-        JsonSerializer.Deserialize<ConfigurationCandidate>(payload) ?? throw new InvalidDataException("Invalid candidate record.");
 }

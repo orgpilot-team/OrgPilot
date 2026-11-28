@@ -63,6 +63,14 @@ public sealed class FileSystemArchive(string rootPath) : IProtectedFileArchive
         }
     }
 
+    public async Task<ArchiveReference> ResolveAsync(string sha256, CancellationToken cancellationToken = default)
+    {
+        var path = PathFor(new ArchiveReference(sha256, 0));
+        var reference = new ArchiveReference(sha256, new FileInfo(path).Length);
+        await using var verified = await OpenVerifiedAsync(reference, cancellationToken);
+        return reference;
+    }
+
     private string PathFor(ArchiveReference reference)
     {
         ArgumentNullException.ThrowIfNull(reference);

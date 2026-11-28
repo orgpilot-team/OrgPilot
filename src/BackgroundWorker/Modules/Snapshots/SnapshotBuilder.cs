@@ -93,9 +93,14 @@ public static class SnapshotBuilder
             // original missing-file count, so complete coverage cannot be inferred.
             var invalidDrops = issues.Where(i => i.Source == issue.Source && i.Type == "invalid")
                 .Select(i => i.DropDay).ToHashSet();
-            var arrival = facts.Where(f => f.Source == issue.Source && f.EffectiveDate == issue.EffectiveDate &&
+            var expected = ordered[issue.DropDay].Drop.Sources
+                .SingleOrDefault(source => source.Source == issue.Source)?.ExpectedRowCount;
+            var arriving = facts.Where(f => f.Source == issue.Source && f.EffectiveDate == issue.EffectiveDate &&
                     f.DropDay > issue.DropDay && !invalidDrops.Contains(f.DropDay))
-                .Select(f => (int?)f.DropDay).Min();
+                .OrderBy(f => f.DropDay).ToArray();
+            var arrival = arriving.Length == 0 || arriving.Length < expected
+                ? (int?)null
+                : arriving[Math.Max(expected.GetValueOrDefault(1), 1) - 1].DropDay;
             if (arrival is null)
                 issues.Add(issue);
             else if (arrival == reportDay - 1)

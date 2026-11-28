@@ -11,21 +11,21 @@ public sealed class ConfigurationVersionReader(ConfigurationDbContext db)
         var rows = await (from c in db.Candidates.AsNoTracking()
                           join a in db.Approvals.AsNoTracking() on c.Id equals a.CandidateId
                           where c.EffectiveDay <= businessDay && a.ApprovedDay < businessDay
-                          select c.Payload).ToListAsync(cancellationToken);
-        return Select(businessDay, rows.Select(json => JsonSerializer.Deserialize<ConfigurationCandidate>(json)
-            ?? throw new InvalidDataException("Invalid candidate record.")));
+                          where !(from newer in db.Candidates
+                                  join approved in db.Approvals on newer.Id equals approved.CandidateId
+                                  where newer.Kind == c.Kind && newer.Key == c.Key &&
+                                      newer.EffectiveDay > c.EffectiveDay && newer.EffectiveDay <= businessDay &&
+                                      approved.ApprovedDay < businessDay
+                                  select newer.Id).Any()
+                          select c).ToListAsync(cancellationToken);
+        return Select(businessDay, rows.Select(row => row.ToCandidate()));
     }
 
     // Only approved candidates enter this selection. Keeping it pure also enables deterministic
     // regression checks without constructing an authorization provider or a product database.
     public static ActiveConfiguration Select(int businessDay, IEnumerable<ConfigurationCandidate> approvedCandidates)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(businessDay, 1);
-        var ordered = approvedCandidates.Where(c => c.EffectiveDay <= businessDay)
-            .GroupBy(c => (c.Kind, c.Key))
-            .Select(g => g.OrderByDescending(c => c.EffectiveDay)
-                .ThenByDescending(c => c.CommandId, StringComparer.Ordinal).First())
-            .OrderBy(c => c.Kind).ThenBy(c => c.Key, StringComparer.Ordinal).ToArray();
+        var ordered = ActiveVersionSelection.Select(businessDay, approvedCandidates);
         return new(ConfigurationFingerprint.Of(ordered.Select(c => c.Id).ToArray()),
             businessDay, Array.AsReadOnly(ordered));
     }

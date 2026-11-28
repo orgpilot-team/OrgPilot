@@ -1,3 +1,4 @@
+using OrgPilot.Foundation.Configuration;
 using Microsoft.EntityFrameworkCore;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
@@ -13,7 +14,8 @@ internal static class ConfigurationChecks
     {
         const string actor = "stage2-acceptance-fixture";
         await using var transaction = await db.Database.BeginTransactionAsync();
-        var service = new ConfigurationService(db, new FixtureAuthority(actor), new ConfigurationValidator(connection));
+        var service = new ConfigurationService(new ConfigurationStore(db), new FixtureAuthority(actor),
+            new ConfigurationValidator(new PostgreSqlKpiCatalog(connection)));
         void Require(bool condition, string name)
         {
             if (!condition) throw new InvalidDataException("Configuration check failed: " + name);
