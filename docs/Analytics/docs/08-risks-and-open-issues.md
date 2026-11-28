@@ -64,6 +64,7 @@ The active risk and decision record is this document together with the ADR Statu
 | Supported desktop viewport matrix | Open. The desktop-only scope is approved. The product-wide viewport matrix remains open. | `07-quality-attributes.md`, `18-ux-and-design-system.md` |
 | Modern renderer, hardware profile, asset format, and activation policy | Deferred until Classic is complete | ADR-0029 |
 | Combined Text and Document Request Orchestration | Open. Joint Frontend and Backend architecture review is required before production integration. | [ISSUE-V3-12](#combined-text-and-document-request-orchestration) |
+| Multi-Manager Concurrency, Job Scheduling & Resource Control | Open | [ISSUE-V3-13](#issue-v3-13) |
 
 ### Combined Text and Document Request Orchestration
 
@@ -83,6 +84,68 @@ The Backend architecture defines separate question-answering and document parsin
 - Supported file formats, maximum attachment count, and size limits.
 
 Production integration of combined requests requires a joint Frontend and Backend architecture review. Frontend mock UX may proceed while the production API contract remains open.
+
+<a id="issue-v3-13"></a>
+
+### Multi-Manager Concurrency, Job Scheduling & Resource Control
+
+ISSUE-V3-13 came from the CA-D05 discussions. The project lead approved one active Assistant submission per manager for the mock Frontend. While a submission is pending, the manager can switch conversations, create conversations, and edit drafts. The Frontend disables further submissions from that manager until the active submission reaches a terminal state.
+
+The Frontend associates execution state with the conversation and job identifiers. The policy allows for future concurrent requests in different conversations. Keep durable Backend jobs independent of navigation away from the Assistant. The production Backend concurrency contract remains open.
+
+In the reference scenario, six managers submit requests at the same time. The group has three Team Supervisors, two Unit Managers, and one Senior Manager. Each manager can submit an analytical question or upload multiple documents.
+
+The existing PostgreSQL job architecture provides durable job storage, claims, leases, and scope isolation. Concurrent execution capacity and resource scheduling remain open. [Agent Job lifecycle](05-runtime-flows.md#agent-job-lifecycle-and-persistence)
+
+#### Request admission and concurrency
+
+- Active submission limits per manager.
+- Concurrency limits per conversation.
+- Global concurrency limits for Agent Runtime.
+- Atomic Backend enforcement of admission limits across browser tabs, devices, and simultaneous requests.
+- Future support for concurrent requests across different conversations.
+
+#### Job scheduling
+
+- Scheduling and queue order.
+- Fair access to execution capacity and prevention of job starvation.
+- Whether to assign priority by manager role.
+- Scheduling interactions between morning brief jobs, interactive questions, document analysis, and revision jobs.
+- Job isolation, lease recovery, and prevention of duplicate execution under concurrent load.
+
+#### Document processing
+
+- Independent concurrency limits for the Document Processing Runner.
+- Workloads from uploads and parsing of multiple files.
+- CPU, memory, storage, and disk I/O constraints.
+- Effect of concurrent uploads and parsing on combined request processing. [ISSUE-V3-12](#combined-text-and-document-request-orchestration)
+
+#### Resource management
+
+- Backpressure and admission control.
+- PostgreSQL connection and query capacity.
+- Agent Runtime execution capacity.
+- LLM API rate limits, token budgets, and cost controls across concurrent jobs.
+- Configuration of concurrency limits based on measured deployment capacity.
+
+Measure deployment capacity before setting numerical concurrency limits.
+
+#### Execution lifecycle
+
+- Recovery and discovery of active jobs after a manager navigates, refreshes the page, or reconnects.
+- Authorized retrieval of job status.
+- Rules for job cancellation.
+- Retry, timeout, and partial failure behavior.
+- Isolation of conversation context and response order.
+
+#### Validation
+
+- Simultaneous analytical questions from all six managers.
+- Simultaneous uploads of multiple documents from all six managers.
+- Mixed workloads with report jobs, interactive questions, and document analysis.
+- Resource saturation and recovery from failures.
+- Scope isolation across managers.
+- Capacity testing in the evaluation environment with 4 CPU cores and 16 GB RAM. [Evaluation environment](15-implementation-contract.md#2-reference-machine-network-and-determinism)
 
 ## Decision rules
 
