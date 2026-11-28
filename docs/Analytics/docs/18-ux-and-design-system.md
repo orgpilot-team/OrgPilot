@@ -2,9 +2,7 @@
 
 ## Scope and authority
 
-The OrgPilot Design System defines the visual language and interaction rules for the DIDRAH Web Application. These rules apply to Classic Mode and future Modern Mode. Use Doc 09 for application and component ownership, Doc 17 for data and chart contracts, and the frontend roadmap for stage status and approval evidence. [Web Application architecture](09-web-application-components.md) · [Chart presentation contract](17-chart-presentation-contract.md) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md)
-
-The user approved the existing Design System foundation and the shared patterns below. The user gave provisional visual approval to the current implementation of phases 2.4 through 2.8. Final Design System validation is pending. [Checkpoint and approval record](../../FRONTEND_DEVELOPMENT_STAGES.md#design-system-checkpoints)
+The OrgPilot Design System defines the visual language and interaction rules for the DIDRAH Web Application. These rules apply to Classic Mode and future Modern Mode. Use Doc 09 for application and component ownership, Doc 17 for data and chart contracts, and the frontend roadmap for stage status and approval evidence. [Web Application architecture](09-web-application-components.md) · [Chart presentation contract](17-chart-presentation-contract.md) · [Design System checkpoints](../../FRONTEND_DEVELOPMENT_STAGES.md#design-system-checkpoints)
 
 ## Visual direction
 
@@ -49,31 +47,13 @@ Render Ant Design overlays under the application providers. Use `App.useApp()` f
 
 ### Approved Application Shell design
 
-Place Primary Navigation on the right. AS-03 adopted the Conversation History-based `PrimaryNavigationMenu` at its permanent paths. Its selected-row cutout faces left. AS-03 replaced the obsolete menu and stylesheet and removed the temporary `PrimaryNavigationMenuV2.tsx` and `primary-navigation-menu-v2.css` files. [Primary Navigation source](../../../src/WebApp/src/shared/design-system/patterns/PrimaryNavigationMenu.tsx)
+Place Primary Navigation on the right with its selected-row cutout facing left. Place Conversation History on the left of the Assistant page with its selected-row cutout facing right. Keep the interactions of the two patterns separate. [Primary Navigation styles](../../../src/WebApp/src/shared/design-system/patterns/primary-navigation-menu.css) · [Conversation History styles](../../../src/WebApp/src/shared/design-system/patterns/navigation-history-sidebar.css)
 
-The Assistant owns Conversation History and places it on the left of the chat page. Its selected-row cutout faces right. Keep Conversation History behavior separate from Primary Navigation. Defer further Conversation History refinements to Assistant development. [Conversation History source](../../../src/WebApp/src/shared/design-system/patterns/NavigationHistorySidebar.tsx)
+Start with the primary sidebar expanded (AS-D03). Keep the expansion state in memory across product navigation and reset it on reload (AS-D05). In the collapsed state, show icons with accessible names. Show tooltips on keyboard focus and pointer hover and let the user dismiss them with Escape (AS-D04). Keep visible focus and the current-route cue in both states. Use short transitions for expansion and collapse and respect reduced motion (AS-D11). [Application Shell](../../../src/WebApp/src/app/shell/ApplicationShell.tsx)
 
-The project lead gave AS-03 provisional visual approval. The typecheck, production build, and Git diff whitespace check passed for the adopted implementation. [AS-03 approval and validation](../../FRONTEND_DEVELOPMENT_STAGES.md#as-03-approval-and-validation)
+Place the theme switcher at the bottom of the primary sidebar (AS-D06). Use the shared theme provider and browser preference policy. The Shell has no global application header. Breadcrumbs and `WelcomeProfileCard` are outside the approved Shell scope (AS-D08 for breadcrumbs). [Browser theme preference](#browser-theme-preference) · [Shell and page header ownership](09-web-application-components.md#application-shell-and-shared-ownership)
 
-Start with the sidebar expanded (AS-D03). Show icons with accessible names and tooltips in the collapsed state (AS-D04). Make tooltips available on keyboard focus and pointer hover. Keep visible focus and the current-route cue in both states. Keep expansion state in memory (AS-D05). Use short CSS transitions for expansion and collapse. Respect reduced-motion preferences (AS-D11).
-
-Place the theme switcher at the bottom of the primary sidebar (AS-D06). Use the existing provider and browser theme preference. Preserve the Design System, Dastkhat, Persian RTL, and both themes. Each feature owns its page header (AS-D07). The Shell has no global application header. Breadcrumbs and Shell use of `WelcomeProfileCard` are outside this stage (AS-D08 for breadcrumbs). [Browser theme preference](#browser-theme-preference) · [Routing and ownership](09-web-application-components.md#approved-application-shell-routing)
-
-#### AS-05 implementation and visual approval
-
-AS-05 is complete. The project lead gave visual approval on 2026-11-28. The Classic Mode Application Shell stays mounted across product routes. It uses the approved Primary Navigation on the right and renders the active page in a React Router `Outlet`. The current URL identifies the selected navigation item. The router loads the Persian Home placeholder at `/` from the independent Home feature. The development-only Design System Lab runs outside the Shell. [Application Shell](../../../src/WebApp/src/app/shell/ApplicationShell.tsx) · [Home feature](../../../src/WebApp/src/features/home/HomePage.tsx)
-
-The Shell owns the sidebar collapse state. The sidebar starts expanded. Its state stays in memory and resets on reload. The theme control at the bottom of the sidebar uses the existing theme provider, which saves the selected theme in `localStorage`. [Theme provider](../../../src/WebApp/src/shared/design-system/theme/DidrahThemeProvider.tsx)
-
-The Shell follows the rounded navigation stage in the Lab. A 16 px outer inset shows the application canvas around the Shell surface. Dark Mode uses the raised surface token. Light Mode uses a flat blend of the canvas and subtle border color tokens for more separation from the menu. The Shell surface shows through the menu's rounded corners and selected-row cutout in both sidebar states. The shared menu retains its approved styling. [Shell stylesheet](../../../src/WebApp/src/app/shell/application-shell.css) · [Lab stage stylesheet](../../../src/WebApp/src/app/design-system-lab/primary-navigation-specimen.css)
-
-Type checking, the production build, and the Git diff whitespace check passed. Focused browser checks confirmed both themes and sidebar states at 1024 × 768 and 1366 × 768. The build reported a warning for the 636 kB main bundle. Review the warning during Final Frontend Validation. [AS-05 approval and validation](../../FRONTEND_DEVELOPMENT_STAGES.md#as-05-approval-and-validation)
-
-#### AS-06 navigation and route states
-
-The project lead completed manual review and approved AS-06 on 2026-11-28. The Shell uses the approved Primary Navigation design. It shows Home, Assistant, and Dashboard for all three mock profiles. It shows Workflow Control only when the presentation context supplies that capability. [Mock presentation context](09-web-application-components.md#mock-presentation-context)
-
-If a known route requires a capability that the context does not supply, the Shell shows the existing Persian Forbidden message. The menu has no selected item for that route. Unknown paths show the Not Found view outside the Shell. Focused browser checks passed for these states, Persian RTL, keyboard operation and visible focus, saved theme, and sidebar collapse. [AS-06 approval and validation](../../FRONTEND_DEVELOPMENT_STAGES.md#as-06-approval-and-validation)
+Use a rounded, inset Shell surface between the application canvas and the navigation surface. Use a raised surface in Dark Mode and a distinct flat surface in Light Mode. The Shell surface must show through the menu corners and selected-row cutout in both sidebar states. Use the source files for exact rendering values. [Shell stylesheet](../../../src/WebApp/src/app/shell/application-shell.css) · [Lab reference](../../../src/WebApp/src/app/design-system-lab/primary-navigation-specimen.css)
 
 ## Information and visualization design
 

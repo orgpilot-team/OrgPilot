@@ -48,7 +48,9 @@ PR #11 delivered the frontend foundation. GitHub records its merge to `main` at 
 
 ### Application Shell and Routing
 
-AS-06 is complete and has project-lead approval. AS-07 has not started. AS-02 records the approved decisions and the implementation plan. Review every subphase and obtain explicit approval before starting the next one. The Shell work ends at AS-08. It includes the Home placeholder and the approved top-level route entries. Assistant, Dashboard, and Workflow Control Room content, feature-specific child routes, and Conversation History redesign belong to later work. [Approved routing](Analytics/docs/09-web-application-components.md#approved-application-shell-routing) · [Approved Shell design](Analytics/docs/18-ux-and-design-system.md#approved-application-shell-design)
+AS-07 identified a route-loading failure. AS-07-R1 corrected it and passed focused technical checks. AS-07 remains open for project-lead visual approval at 1024 × 768 and 1366 × 768. AS-08 awaits that approval. [AS-07 validation](#as-07-integrated-validation) · [AS-07-R1 recovery](#as-07-r1-route-module-failure-recovery)
+
+Review each subphase and get explicit approval before the next one starts. The Shell work ends at AS-08. Its scope includes the Home placeholder and the approved top-level route entries. Feature content and nested routes belong to later work. Conversation History refinements belong to Assistant development. [Approved routing](Analytics/docs/09-web-application-components.md#approved-application-shell-routing) · [Approved Shell design](Analytics/docs/18-ux-and-design-system.md#approved-application-shell-design)
 
 #### File ownership and change plan
 
@@ -59,16 +61,14 @@ Source paths below are relative to `src/WebApp/src/` unless stated otherwise. Ke
 | `shared/design-system/patterns/PrimaryNavigationMenu.tsx`, `shared/design-system/patterns/primary-navigation-menu.css` | Modified in AS-03 | Adopted the menu based on the Conversation History source. Keep the menu's typed inputs, states, and styling in the shared pattern. Keep route and capability decisions in the app. |
 | `shared/design-system/patterns/NavigationHistorySidebar.tsx`, `shared/design-system/patterns/navigation-history-sidebar.css` | Modified in AS-03 | Mirrored the selected-row decoration to the right edge. |
 | `app/design-system-lab/PrimaryNavigationSpecimen.tsx`, `app/design-system-lab/primary-navigation-specimen.css` | Modified in AS-03 | Show the shared menu in expanded and collapsed modes with a shared current item. Keep the Conversation History reference and fixture data in the Lab. |
-| `main.tsx` | Modify | Keep Vite startup and the existing `app/AppProviders.tsx` composition. Replace the product placeholder at the entry with the router. Reuse the existing providers and theme storage. |
-| `src/WebApp/package.json`, `src/WebApp/package-lock.json` (repository-relative) | Modify | Add the approved React Router dependency in AS-04. Record the resolved version in the lockfile. |
-| `app/AppRouter.tsx` | Added in AS-04. Modified in AS-05 and AS-06. | Owns the route tree, route state mapping, and loading and error handling. AS-06 added the presentation provider and the common route capability requirements. |
+| `main.tsx` | Modified in AS-04 | Mounts the router inside the existing `AppProviders`. |
+| `src/WebApp/package.json`, `src/WebApp/package-lock.json` (repository-relative) | Modified in AS-04 | Pin the approved React Router dependency. |
+| `app/AppRouter.tsx` | Added in AS-04. Modified in AS-05, AS-06, and AS-07-R1. | Owns the route tree, capability requirements, and route loading and error handling. |
 | `app/pages/RouteStates.tsx` | Added in AS-04. Modified in AS-05. | Owns the temporary Assistant, Dashboard, and Workflow Control Room views and the Not Found view. AS-05 moved the Home placeholder to its feature. |
 | `app/shell/ApplicationShell.tsx`, `app/shell/application-shell.css` | Added in AS-05. AS-06 modified `ApplicationShell.tsx`. | Own the product layout, `Outlet`, sidebar collapse state, and theme-control placement. The Shell filters the menu by visible route paths. |
 | `features/home/HomePage.tsx` | Added in AS-05. | Owns the independent Persian Home placeholder. |
 | `shared/session/PresentationContext.tsx` | Added in AS-06. | Supplies typed presentation capabilities from the app. |
 | `app/presentation-mocks.ts` | Added in AS-06. | Keeps the three mock profiles and development-only selection in one app module. |
-
-Use the existing deployment configuration for SPA history fallback if the host supports it. If a repository configuration change is necessary, identify the host and explain the required file at AS-04 review. The host setting is pending verification. [Deployment requirement](Analytics/docs/09-web-application-components.md#approved-application-shell-routing)
 
 #### Subphase plan and review gates
 
@@ -77,25 +77,30 @@ Use the existing deployment configuration for SPA history fallback if the host s
 | AS-01 — Architecture & Decision Finalization | Complete. The project lead approved AS-D01 through AS-D14 and the product and UX decisions. AS-02 records them in the owning files. | Approved project scope. | Decisions approved. Proceed to AS-02 after review. |
 | AS-02 — Documentation & Implementation Plan | Update Docs 09 and 18 and this roadmap. No new files. | AS-01 approval and PR #11 merged. | Review the decision record, proposed files, and boundaries. Stop for explicit approval of AS-03. |
 | AS-03 — Primary Navigation Redesign | Adopted the Conversation History-based menu, mirrored the Conversation History selected-row decoration, and updated the Lab specimen. | AS-02 approval. | Provisional visual approval recorded. The Lab review scope includes both themes, the history reference, expanded and collapsed states, accessible tooltips, keyboard focus, and reduced motion. Product composition is AS-05. [Approval and validation](#as-03-approval-and-validation) |
-| AS-04 — Routing Foundation | Change `main.tsx` and the npm manifest and lockfile. Add `AppRouter.tsx` and `RouteStates.tsx`. Set up lazy loading for route entries. Use temporary views until the feature owners supply content. | AS-03 approval. | Verify the four URLs, browser history and deep links, fallback states, and Lab isolation. Check that a temporary route view can load on demand. Validate feature-level loading isolation when the product feature entry points exist. Record the history fallback requirement and host verification status. Stop with routing in place before Shell layout work. |
+| AS-04 — Routing Foundation | Delivered the router, temporary product layout and route views, and on-demand route loading. | AS-03 approval. | Complete. Deployment-host fallback and feature-level loading isolation remain deferred. [Validation and limits](#as-04-validation-and-limits) |
 | AS-05 — Application Shell | Integrated the shared menu and replaced the temporary product layout. Added the Shell, its stylesheet, and the Home feature entry. | AS-04 approval. | Complete. Technical checks passed and the project lead gave visual approval. [Approval and validation](#as-05-approval-and-validation) |
 | AS-06 — Mock Presentation Context | Added the typed context, three isolated mock profiles, capability-based navigation, and route guards. | AS-05 approval. | Complete. Technical checks and project-lead manual review passed. [Approval and validation](#as-06-approval-and-validation) |
-| AS-07 — Validation | Run applicable checks below. No planned new files or source changes. Send findings that require fixes to the owning subphase for review. | AS-06 approval. | Record technical results and obtain project-lead visual approval at both primary viewports. Record outstanding or deferred checks. Stop at the validation gate. |
+| AS-07 — Validation | Reviewed the integrated Shell against AS-D01 through AS-D14. | AS-06 approval. | The original review found a technical blocker. Project-lead visual approval remains pending. [Integrated validation](#as-07-integrated-validation) |
+| AS-07-R1 — Route Module Failure Recovery | Corrected the route-loading failure in `AppRouter.tsx`. | AS-07 technical finding. | Focused technical checks passed. The AS-07 visual review gate still applies. [Recovery validation](#as-07-r1-route-module-failure-recovery) |
 | AS-08 — Documentation & Pull Request | Update the roadmap and relevant owning docs with reviewed evidence and deviations. No planned new files. Prepare the PR for review and open it after authorization. | AS-07 approval. | Record the scope, diff, evidence, and remaining work. Stop at the Shell PR gate. Product-page work needs separate approval. |
 
 #### AS-03 approval and validation
 
 The project lead gave AS-03 provisional visual approval on 2026-11-28. AS-03 adopted the Conversation History-based `PrimaryNavigationMenu` at the permanent paths. It replaced the obsolete implementation and stylesheet and removed the temporary `PrimaryNavigationMenuV2.tsx` and `primary-navigation-menu-v2.css` files.
 
-The Primary Navigation selected-row cutout faces left. The Conversation History selected-row cutout faces right. Further Conversation History refinements belong to Assistant development. [Approved Shell design](Analytics/docs/18-ux-and-design-system.md#approved-application-shell-design)
-
 `npm run typecheck`, `npm run build`, and `git diff --check` passed for the adopted implementation.
+
+#### AS-04 validation and limits
+
+Commit `f011caa4` delivered React Router `7.18.7`, the temporary product layout, and the lazy placeholder views. The placeholders shared one chunk. Validate feature-level loading isolation when the real feature entry points are available.
+
+`npm run typecheck`, `npm run build`, and `git diff --check` passed. Vite reported its chunk-size warning. Focused router checks covered route matching, Back and Forward history events, loading status, and synthetic 403 and 500 responses. The production build excluded the Lab route and assets. Failed lazy module requests received separate browser checks in AS-07. [Integrated validation](#as-07-integrated-validation)
+
+Vite development and production preview returned the SPA entry for direct requests to the client routes and an unknown nested path. The checked-in deployment configuration had no WebApp host. Deployed history fallback remains unverified. Once the host is identified, check whether its existing configuration meets the routing requirement. [Deployment requirement](Analytics/docs/09-web-application-components.md#approved-application-shell-routing)
 
 #### AS-05 approval and validation
 
-The project lead gave AS-05 visual approval on 2026-11-28 after the surface correction. The Classic Mode Shell stays mounted across product routes. It places the approved Primary Navigation on the right and uses a React Router `Outlet` for page content. The URL supplies the active item. Home loads at `/` from the independent Home feature. The other product placeholders and the existing loading and error handling remain in place. The development-only Lab runs outside the Shell. [Approved Shell design](Analytics/docs/18-ux-and-design-system.md#as-05-implementation-and-visual-approval)
-
-The Shell owns the in-memory collapse state. The sidebar starts expanded and resets on reload. The existing theme provider owns the saved theme, and the control at the bottom of the sidebar uses that provider. The surface correction added a rounded, inset Shell surface between the application canvas and the approved menu. Semantic colors give the menu and its selected-row cutout separation in both themes and sidebar states.
+The project lead gave AS-05 visual approval on 2026-11-28 after the surface correction. AS-05 replaced the temporary product layout with the Classic Mode Shell, integrated Primary Navigation, and moved the Home placeholder into its feature. [Approved Shell design](Analytics/docs/18-ux-and-design-system.md#approved-application-shell-design)
 
 `npm run typecheck`, `npm run build`, and `git diff --check` passed. Focused browser checks passed for the four product routes, direct links, Back and Forward, keyboard operation and tooltips, saved theme, collapse reset, Persian RTL, Dastkhat, reduced motion, Not Found, and Lab isolation. Surface checks confirmed separate adjacent colors, the cutout mask, and no overflow in both themes and sidebar states at 1024 × 768 and 1366 × 768.
 
@@ -103,13 +108,27 @@ The production build passed with a Vite warning. The main JavaScript bundle was 
 
 #### AS-06 approval and validation
 
-The project lead completed manual review and approved AS-06 on 2026-11-28. `PresentationContext` supplies capabilities to the app. One route table controls menu visibility and route guards. All three mock profiles can open Home, Assistant, and Dashboard. Only Senior Manager can open Workflow Control. A direct request to a known route with a missing capability shows Forbidden inside the Shell. An unknown URL shows Not Found. [Architecture](Analytics/docs/09-web-application-components.md#mock-presentation-context) · [Shell design](Analytics/docs/18-ux-and-design-system.md#as-06-navigation-and-route-states)
+The project lead completed manual review and approved AS-06 on 2026-11-28. All three mock profiles can open Home, Assistant, and Dashboard. Only Senior Manager can open Workflow Control. The Team Manager mock represents the Team Supervisor scenario. [Capability architecture](Analytics/docs/09-web-application-components.md#capability-based-presentation)
 
 For local review, set `VITE_DIDRAH_MOCK_PROFILE` to `senior-manager`, `unit-manager`, or `team-manager` before running `npm run dev`. Restart Vite after a profile change. Senior Manager is the default. The current production build also uses the Senior Manager mock. The app keeps the mock data in a separate module and stores no profile in the browser. [Mock source](../src/WebApp/src/app/presentation-mocks.ts)
 
 `npm run typecheck`, `npm run build`, and `git diff --check` passed. Focused Chrome checks passed for all three profiles and the production preview. The checks covered menu visibility, active items, direct URLs, reload, Forbidden, Not Found, and Lab isolation. They also confirmed Back and Forward, Persian RTL, keyboard operation, visible focus, saved theme, and sidebar collapse. The main build bundle was 636.83 kB after minification. Vite reported the existing size warning.
 
-Mock capabilities control presentation only. Backend integration must replace them with trusted session capabilities. The Backend API enforces access. The router can load a denied route module before it displays Forbidden. Review of that loading behavior is deferred. [Security and trust](Analytics/docs/04-security-and-trust.md)
+#### AS-07 integrated validation
+
+The read-only review at `01f011d9` compared the branch with `450a70fc` and reviewed all 19 changed files. AS-D01 through AS-D13 passed the decision review. AS-D14 still requires project-lead visual approval. Type checking, the production build, and both working-tree and branch diff whitespace checks passed. The review found no dependency direction violations or obsolete navigation files.
+
+Chromium checks passed at 1024 × 768, 1366 × 768, 1440 × 900, and 1920 × 1080 in both themes and sidebar states. They checked layout overflow, surface separation, the selected-row cutout, Persian RTL, and Dastkhat. Production `/design-system` showed Not Found, and the build contained no Lab chunk. The review reused prior navigation and mock profile evidence. [AS-05 evidence](#as-05-approval-and-validation) · [AS-06 evidence](#as-06-approval-and-validation)
+
+The original AS-07 review recommended against proceeding to AS-08. Failed production module requests left empty Shell content on Home and Assistant, and left a blank page for an unknown URL. The configured error view did not appear. Direct URLs and client-side navigation both reproduced the failure. The review also found that the roadmap still showed AS-04 as planned and omitted its fallback validation limits. [Corrected AS-04 record](#as-04-validation-and-limits)
+
+#### AS-07-R1 route module failure recovery
+
+With React Router `7.18.7`, a rejected `lazy.Component` import did not reach the error boundary for these routes because they had no loader. The boundary on the product layout would also have replaced the Shell if it had received the child error. Commit `9e521f18` changed `AppRouter.tsx` to use route-level `lazy` functions. It made loading and error views available independently of those lazy modules. Product route errors now use the Shell outlet. Failures outside the Shell use the app-level boundary. The Persian error view has a keyboard-operable button that reloads the current URL once per activation. [App router](../src/WebApp/src/app/AppRouter.tsx)
+
+Production checks passed for blocked modules on Home, Assistant, and an unknown path, each by direct URL and client-side navigation. All six cases showed the error view and recovered after a keyboard retry when the asset became available. The Shell and navigation remained available for product failures. A persistent failure returned to the error view and allowed navigation to another product route. Loading, normal routes, all three mock profiles, Forbidden, Not Found, and isolated Lab failure handling also passed. Type checking, the production build, and `git diff --check` passed. The existing chunk-size warning remained.
+
+A manual reload resets sidebar collapse state. The router can still load the module for a denied route before it shows Forbidden. Review of that behavior, deployed SPA history fallback, trusted Backend session integration, and full feature development remain deferred. Stage 4 owns the bundle-size review. Project-lead visual approval remains open under AS-07.
 
 #### Performance and validation
 

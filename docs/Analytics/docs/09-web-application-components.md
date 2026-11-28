@@ -18,17 +18,11 @@ The Web Application is for the development and demonstration profile. The graded
 
 ## Current implementation
 
-| Area | Available now |
-|---|---|
-| Application entry and providers | Vite entry, shared theme and Ant Design providers, and the app router. [Entry point](../../../src/WebApp/src/main.tsx) · [AppProviders](../../../src/WebApp/src/app/AppProviders.tsx) |
-| Design System | Shared tokens, Dark and Light Mode, local Dastkhat typography, Ant Design styles, and reusable UI patterns. [Design policies and source links](18-ux-and-design-system.md) |
-| Visualizations | Two reusable ECharts sales charts with Lab data and a React Flow specimen with a fixed workflow fixture. [Chart sources](../../../src/WebApp/src/shared/visualization/charts/) · [Workflow specimen](../../../src/WebApp/src/app/design-system-lab/WorkflowSpecimen.tsx) |
-| Design System Lab | Development-only route at `/design-system`. It renders reusable components and supplies their specimens, mock data, and review controls. [Lab](../../../src/WebApp/src/app/design-system-lab/DesignSystemLab.tsx) |
-| Product pages and integration | The Application Shell has four placeholder pages and uses mock presentation capabilities for navigation and route visibility. Authenticated Backend integration is pending. [Frontend source](../../../src/WebApp/src/) · [AS-06 approval and validation](../../FRONTEND_DEVELOPMENT_STAGES.md#as-06-approval-and-validation) |
+The Vite entry mounts the router inside the shared application providers. The Classic Mode Shell serves four product placeholders. Home has its own feature entry. The application uses mock presentation capabilities while authenticated Backend integration is pending. [Entry point](../../../src/WebApp/src/main.tsx) · [Application providers](../../../src/WebApp/src/app/AppProviders.tsx) · [Home entry](../../../src/WebApp/src/features/home/HomePage.tsx) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md)
 
 ## Application Shell and shared ownership
 
-The Application Shell owns application composition, provider setup, routing, the shared layout, and primary navigation. It uses a mock presentation context during shell development. After production integration, it will present navigation from trusted Backend-supplied access context. Each feature owns its page header, page content, feature components, view models, and temporary presentation state. The Assistant owns conversation history, draft and attachment data, and the effects of conversation and composer actions. Reusable components receive typed inputs from their callers. The application layer supplies route state and capability decisions to navigation.
+The Application Shell owns application composition, provider setup, routing, the shared layout, and primary navigation. Each feature owns its page header (AS-D07). The Assistant owns conversation history, draft and attachment data, and the effects of conversation and composer actions. Reusable components receive typed inputs from their callers. The application layer supplies route state and capability decisions to navigation. [Application Shell](../../../src/WebApp/src/app/shell/ApplicationShell.tsx) · [Shell design](18-ux-and-design-system.md#approved-application-shell-design)
 
 | Owner | Responsibility |
 |---|---|
@@ -43,28 +37,26 @@ Keep mock data, transport, and feature business logic in their owning modules. S
 
 ### Approved Application Shell routing
 
-Use React Router in Data Mode with `createBrowserRouter` (AS-D01). Place the product routes under a shared nested Application Shell layout with an `Outlet`. Use `/` as the Home index route without a redirect (AS-D02).
+Use React Router in Data Mode with `createBrowserRouter` (AS-D01). Nest the product routes under the shared Application Shell. Keep the Shell mounted across product routes and render the active feature in its `Outlet`. Use `/` as the Home index route without a redirect (AS-D02). [App router](../../../src/WebApp/src/app/AppRouter.tsx)
 
-| Product route | Feature owner | Application Shell stage scope |
-|---|---|---|
-| `/` | Home | Feature-owned placeholder only |
-| `/assistant` | Conversational Assistant | Route entry and temporary application-owned state |
-| `/dashboard` | Role-Based Dashboard | Route entry and temporary application-owned state |
-| `/workflow-control` | Workflow Control Room | Route entry and temporary application-owned state |
+| Product route | Feature owner |
+|---|---|
+| `/` | Home |
+| `/assistant` | Conversational Assistant |
+| `/dashboard` | Role-Based Dashboard |
+| `/workflow-control` | Workflow Control Room |
 
-Derive the active navigation item from the matched route. Preserve browser Back, Forward, Refresh, and direct navigation. Define an explicit Forbidden state for denied access to a known route and an explicit Not Found state for an unknown path (AS-D09). Provide application-level and route-level loading and error handling. Lazy-load feature entries where appropriate so inactive features do not load unnecessarily. Add feature-specific nested routes in their owning stages.
+Derive the active navigation item from the matched route. Support browser Back, Forward, Refresh, and direct navigation. Provide application-level and route-level loading and error handling. Show a loading state during initial route resolution and pending navigation. Keep the Shell and primary navigation available if a product route module fails to load. Use a Persian error view that works when the route module is unavailable. Give the user a keyboard-operable recovery action. Reload only when the user requests it.
 
-Keep the development-only `/design-system` Lab outside the product Shell and its access checks. Compose future Login and the Authentication Guard outside the Shell. Configure the deployment host to serve the SPA entry for browser history requests to client routes, including unknown product paths so the router can show Not Found. Preserve normal handling of asset and API requests.
+Use a Persian Forbidden state inside the Shell for a known route with denied access. Keep the requested URL and show no current menu item. Show Not Found outside the Shell for an unknown path (AS-D09). Load feature entries on demand where appropriate. Each feature owns its nested routes.
 
-### Mock presentation context
+Keep the development-only `/design-system` Lab outside the product Shell and its access checks. Exclude the Lab from production routing and bundles. Compose future Login and the Authentication Guard outside the Shell. Configure the deployment host to serve the SPA entry for browser history requests to client routes, including unknown paths. Preserve normal handling of asset and API requests.
 
-AS-06 implements the mock presentation context (AS-D10). The project lead approved AS-06 after manual review on 2026-11-28. `PresentationContext` supplies a typed, read-only list of capabilities from its caller. The app router uses one route table to filter navigation and guard known product routes. A missing capability hides the menu item. Direct access to that route shows Forbidden in the Shell and keeps the URL. An unknown path shows Not Found. [Context source](../../../src/WebApp/src/shared/session/PresentationContext.tsx) · [AS-06 approval and validation](../../FRONTEND_DEVELOPMENT_STAGES.md#as-06-approval-and-validation)
+### Capability-based presentation
 
-The app mock module defines Senior Manager, Unit Manager, and Team Manager. The Team Manager mock represents the Team Supervisor scenario. All three profiles have Home, Assistant, and Dashboard capabilities. Only Senior Manager has the Workflow Control capability. The Vite development server uses `VITE_DIDRAH_MOCK_PROFILE` to select a profile. The development default and the current production build both use the Senior Manager mock. [Mock source](../../../src/WebApp/src/app/presentation-mocks.ts)
+Use one source of route capability requirements to filter primary navigation and guard known product routes (AS-D10). `PresentationContext` supplies a typed, read-only capability list from its caller. Keep mock profiles in the application layer, separate from shared session infrastructure. The shared context must remain independent of mock fixtures. [Context source](../../../src/WebApp/src/shared/session/PresentationContext.tsx) · [Mock source](../../../src/WebApp/src/app/presentation-mocks.ts)
 
-Mock capabilities control only what the browser displays. The Backend API enforces access on each request. Backend integration must replace the mock capabilities with capabilities from the trusted Backend session. Authentication, credential storage, and the Access Projection Matrix remain deferred. [Security and trust](04-security-and-trust.md) · [Open decisions](08-risks-and-open-issues.md#open-decisions)
-
-The router can load a matched route module before it checks the capability and shows Forbidden. Review of module loading for denied routes is deferred.
+Capabilities control browser presentation. Production integration must supply them from the trusted Backend session. [Backend integration and trust](#backend-integration-and-trust)
 
 ## Component map
 
@@ -74,11 +66,11 @@ The router can load a matched route module before it checks the capability and s
 | `dashboardUi` | `features/dashboard/` | [Role-Based Dashboard UI](#role-based-dashboard-ui) | Senior Manager, Unit Manager, Team Supervisor |
 | `workflowUi` | `features/workflow-control/` | [Workflow Control Room UI](#workflow-control-room-ui) | Senior Manager |
 
-The table lists the existing C4 components. Home is an approved frontend feature. Its separate C4 Level 3 component status remains open until the team defines its detailed responsibilities. The following product pages are planned.
+The table lists the existing C4 components. Home is an approved frontend feature. Its separate C4 Level 3 component status remains open until the team defines its detailed responsibilities.
 
 ### Home
 
-Home will present a manager overview of decisions, actions, priorities, and outcomes. The Application Shell stage adds only its placeholder (AS-D13). Full Home development is separate product-page work after Application Shell completion. Its detailed scope and schedule need later approval. Home must use authorized data when available. It must not calculate authoritative business data or import other features' internal code. The Dashboard remains responsible for business performance, KPIs, trends, and authorized drill-downs.
+Home is an independent feature (AS-D13). It will present a manager overview of decisions, actions, priorities, and outcomes from authorized data. The Dashboard owns business performance, KPIs, trends, and authorized drill-downs. [Feature delivery scope](../../FRONTEND_DEVELOPMENT_STAGES.md#product-breakdown-within-stage-2)
 
 <a id="conversational-assistant-ui"></a>
 
@@ -112,7 +104,7 @@ Optional browser telemetry is redacted. When export is active, it uses OTLP/HTTP
 
 The Backend supplies validated content and authorized, renderer-neutral `ChartSpec` values in the Presentation response. The browser maps supported specifications to ECharts options. Chart capability is required, and individual responses can contain zero charts. Doc 17 governs value preservation, missing values, ordering, units, targets, evidence identity, approved numeric presentation, safe text, and failure isolation. The browser must not compute KPI or chart data, infer business causes, or detect signals. [Chart presentation contract](17-chart-presentation-contract.md)
 
-The reusable sales charts currently take typed component inputs. Production still needs the approved wire contract, generated types, runtime validation, and the authorized `ChartSpec` mapper. The chart host owns initialization, updates, resize, rendering failure isolation, and disposal. [Sales trend chart](../../../src/WebApp/src/shared/visualization/charts/SalesTrendChart.tsx) · [Branch sales chart](../../../src/WebApp/src/shared/visualization/charts/BranchSalesChart.tsx) · [ChartHost](../../../src/WebApp/src/shared/visualization/charts/ChartHost.tsx)
+The reusable sales charts take typed component inputs. The chart host owns initialization, updates, resize, rendering failure isolation, and disposal. [Sales trend chart](../../../src/WebApp/src/shared/visualization/charts/SalesTrendChart.tsx) · [Branch sales chart](../../../src/WebApp/src/shared/visualization/charts/BranchSalesChart.tsx) · [ChartHost](../../../src/WebApp/src/shared/visualization/charts/ChartHost.tsx)
 
 Workflow visuals and custom infographics present authorized facts. Layout and interaction can help the user interpret those facts. The visualization cannot change workflow ownership, escalation, evidence, or SLA meaning. [Visualization design policies](18-ux-and-design-system.md#information-and-visualization-design)
 
@@ -134,7 +126,7 @@ Paths are relative to `src/WebApp`. Add code and subdirectories when their owner
 |---|---|
 | `src/main.tsx`, `src/app/` | Entry point, Application Shell, routes, providers, and configuration |
 | `src/app/design-system-lab/` | Development-only Lab |
-| `src/features/{home,assistant,dashboard,workflow-control}/` | Product feature boundaries. Add Home as a placeholder in the Application Shell stage. |
+| `src/features/{home,assistant,dashboard,workflow-control}/` | Product feature boundaries |
 | `src/shared/design-system/` | Tokens, themes, shared styles, and UI patterns |
 | `src/shared/visualization/{charts,workflow}/` | Chart and workflow presentation |
 | `src/shared/api/` | Generated API client and types, HTTP transport, and response validation |
