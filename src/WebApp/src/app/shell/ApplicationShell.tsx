@@ -44,13 +44,14 @@ function NavigationIcon({ path, filled = false }: { path: string; filled?: boole
   )
 }
 
-export function ApplicationShell() {
+export function ApplicationShell({ visiblePaths }: { visiblePaths: readonly string[] }) {
   const [collapsed, setCollapsed] = useState(false)
   const navigationId = useId()
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { theme, setTheme } = useDidrahTheme()
-  const activeItemId = navigationItems.find(({ id }) => matchPath(id, pathname))?.id ?? null
+  const visibleItems = navigationItems.filter(({ id }) => visiblePaths.includes(id))
+  const activeItemId = visibleItems.find(({ id }) => matchPath(id, pathname))?.id ?? null
   const darkMode = theme === 'dark'
   const collapseLabel = collapsed ? 'باز کردن نوار ناوبری' : 'جمع کردن نوار ناوبری'
   const themeAction = darkMode ? 'تغییر به حالت روشن' : 'تغییر به حالت تاریک'
@@ -60,7 +61,7 @@ export function ApplicationShell() {
       <div className="didrah-application-sidebar">
         <div className="didrah-application-navigation" id={navigationId}>
           <PrimaryNavigationMenu
-            items={navigationItems}
+            items={visibleItems}
             activeItemId={activeItemId}
             onNavigate={(path) => {
               if (path !== activeItemId) void navigate(path)

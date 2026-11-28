@@ -20,11 +20,11 @@ The Web Application is for the development and demonstration profile. The graded
 
 | Area | Available now |
 |---|---|
-| Application entry and providers | Vite entry, shared theme and Ant Design providers, and a placeholder outside the Lab. [Entry point](../../../src/WebApp/src/main.tsx) · [AppProviders](../../../src/WebApp/src/app/AppProviders.tsx) |
+| Application entry and providers | Vite entry, shared theme and Ant Design providers, and the app router. [Entry point](../../../src/WebApp/src/main.tsx) · [AppProviders](../../../src/WebApp/src/app/AppProviders.tsx) |
 | Design System | Shared tokens, Dark and Light Mode, local Dastkhat typography, Ant Design styles, and reusable UI patterns. [Design policies and source links](18-ux-and-design-system.md) |
 | Visualizations | Two reusable ECharts sales charts with Lab data and a React Flow specimen with a fixed workflow fixture. [Chart sources](../../../src/WebApp/src/shared/visualization/charts/) · [Workflow specimen](../../../src/WebApp/src/app/design-system-lab/WorkflowSpecimen.tsx) |
 | Design System Lab | Development-only route at `/design-system`. It renders reusable components and supplies their specimens, mock data, and review controls. [Lab](../../../src/WebApp/src/app/design-system-lab/DesignSystemLab.tsx) |
-| Product pages and integration | The three feature directories and the shared API, session, and observability directories are placeholders. The product Application Shell and authenticated Backend integration are planned. [Frontend source](../../../src/WebApp/src/) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md) |
+| Product pages and integration | The Application Shell has four placeholder pages and uses mock presentation capabilities for navigation and route visibility. Authenticated Backend integration is pending. [Frontend source](../../../src/WebApp/src/) · [AS-06 approval and validation](../../FRONTEND_DEVELOPMENT_STAGES.md#as-06-approval-and-validation) |
 
 ## Application Shell and shared ownership
 
@@ -58,7 +58,13 @@ Keep the development-only `/design-system` Lab outside the product Shell and its
 
 ### Mock presentation context
 
-Use an isolated, replaceable development mock for Senior Manager, Unit Manager, and Team Supervisor scenarios (AS-D10). The presentation context supplies capabilities. Use the same capability requirements to filter navigation and show Forbidden on a known route before rendering its feature content. Keep role-to-capability fixture data out of shared UI, production authentication, and Backend wire contracts. Browser checks control presentation. The Backend API enforces actual access. Real authentication, credential storage, trusted session integration, and the Access Projection Matrix remain deferred for this stage. [Security and trust](04-security-and-trust.md) · [Open decisions](08-risks-and-open-issues.md#open-decisions)
+AS-06 implements the mock presentation context (AS-D10). The project lead approved AS-06 after manual review on 2026-11-28. `PresentationContext` supplies a typed, read-only list of capabilities from its caller. The app router uses one route table to filter navigation and guard known product routes. A missing capability hides the menu item. Direct access to that route shows Forbidden in the Shell and keeps the URL. An unknown path shows Not Found. [Context source](../../../src/WebApp/src/shared/session/PresentationContext.tsx) · [AS-06 approval and validation](../../FRONTEND_DEVELOPMENT_STAGES.md#as-06-approval-and-validation)
+
+The app mock module defines Senior Manager, Unit Manager, and Team Manager. The Team Manager mock represents the Team Supervisor scenario. All three profiles have Home, Assistant, and Dashboard capabilities. Only Senior Manager has the Workflow Control capability. The Vite development server uses `VITE_DIDRAH_MOCK_PROFILE` to select a profile. The development default and the current production build both use the Senior Manager mock. [Mock source](../../../src/WebApp/src/app/presentation-mocks.ts)
+
+Mock capabilities control only what the browser displays. The Backend API enforces access on each request. Backend integration must replace the mock capabilities with capabilities from the trusted Backend session. Authentication, credential storage, and the Access Projection Matrix remain deferred. [Security and trust](04-security-and-trust.md) · [Open decisions](08-risks-and-open-issues.md#open-decisions)
+
+The router can load a matched route module before it checks the capability and shows Forbidden. Review of module loading for denied routes is deferred.
 
 ## Component map
 

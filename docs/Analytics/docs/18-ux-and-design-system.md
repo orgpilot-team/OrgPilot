@@ -69,6 +69,12 @@ The Shell follows the rounded navigation stage in the Lab. A 16 px outer inset s
 
 Type checking, the production build, and the Git diff whitespace check passed. Focused browser checks confirmed both themes and sidebar states at 1024 × 768 and 1366 × 768. The build reported a warning for the 636 kB main bundle. Review the warning during Final Frontend Validation. [AS-05 approval and validation](../../FRONTEND_DEVELOPMENT_STAGES.md#as-05-approval-and-validation)
 
+#### AS-06 navigation and route states
+
+The project lead completed manual review and approved AS-06 on 2026-11-28. The Shell uses the approved Primary Navigation design. It shows Home, Assistant, and Dashboard for all three mock profiles. It shows Workflow Control only when the presentation context supplies that capability. [Mock presentation context](09-web-application-components.md#mock-presentation-context)
+
+If a known route requires a capability that the context does not supply, the Shell shows the existing Persian Forbidden message. The menu has no selected item for that route. Unknown paths show the Not Found view outside the Shell. Focused browser checks passed for these states, Persian RTL, keyboard operation and visible focus, saved theme, and sidebar collapse. [AS-06 approval and validation](../../FRONTEND_DEVELOPMENT_STAGES.md#as-06-approval-and-validation)
+
 ## Information and visualization design
 
 - **Information Visualization.** Use clear visual patterns to show what happened in the authorized data.
