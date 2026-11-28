@@ -55,6 +55,30 @@ Place the theme switcher at the bottom of the primary sidebar (AS-D06). Use the 
 
 Use a rounded, inset Shell surface between the application canvas and the navigation surface. Use a raised surface in Dark Mode and a distinct flat surface in Light Mode. The Shell surface must show through the menu corners and selected-row cutout in both sidebar states. Use the source files for exact rendering values. [Shell stylesheet](../../../src/WebApp/src/app/shell/application-shell.css) · [Lab reference](../../../src/WebApp/src/app/design-system-lab/primary-navigation-specimen.css)
 
+### Conversational Assistant design
+
+#### Entry and history
+
+Show the new conversation entry when the manager opens bare `/assistant`. Give the manager prominent access to the authorized Morning Brief and show suggested questions within the permitted capabilities and scope. Open the selected conversation when the route includes a conversation identifier.
+
+Use `NavigationHistorySidebar` to start and reopen conversations. Group titles by time and support local title search. Provide automatic titles and manual renaming when the production contracts are available. Keep the Settings button for future agent preferences. [Shared history pattern](#approved-shared-ui-patterns) · [Conversation lifecycle](09-web-application-components.md#assistant-conversations)
+
+#### Composer and execution feedback
+
+Use `LuminousChatComposer`. Support multiple attachments, drag and drop, attachment details, and removal before submission. Provide a keyboard-operable way to select files. Preserve the draft and attachments after a recoverable submission failure. Distinguish upload, parsing, validation, and failure where the submission flow reports them. Show progress only when the Backend supports it. [Execution boundary](09-web-application-components.md#assistant-execution)
+
+#### Evidence and decision review
+
+Show validated answer text, relevant summaries, recommendations, tables, and charts when appropriate. Keep material limitations visible. Let the manager expand authorized evidence details. Preserve the link from numerical claims to recorded query references. Show the source, scope, time range, snapshot, and version when supplied. Keep raw SQL, internal prompts, and private model reasoning out of the Assistant UI. Use existing charts for compatible data. A chart failure must leave valid text, tables, and other evidence available. [Visualization architecture](09-web-application-components.md#visualization-architecture)
+
+Show validated Decision Cards in the conversation. Show relevant options, evidence, estimated effects, costs, risks, confidence, owner, deadline, and success criteria when supplied. Provide Confirm, Edit, and Reject. Require final confirmation in a modal dialog that shows the scope and proposed changes. Prevent duplicate confirmation. Send textual edit instructions through the revision flow and require review of the revised card.
+
+Keep historical cards and recorded outcomes visible when authorized and available. Distinguish a proposal, confirmation, organizational execution, and effect evaluation. Show a decision as recorded only after the Backend confirms it. [Decision and Follow-Up](10-backend-api-components.md#decision-and-follow-up) · [Revision flow](05-runtime-flows.md#interactive-question-and-manager-decision-flow)
+
+#### Assistant desktop layout
+
+Keep Primary Navigation on the right and Conversation History on the left. Let each sidebar collapse independently. Keep the composer available at the bottom of the conversation area. Give history and transcript separate scroll areas. Resize charts to the available width, contain horizontal table scrolling within the table region, and adapt Decision Cards to narrower content widths. Keep valid content and keyboard access available throughout the supported desktop range. Use the shared Persian RTL, typography, theme, and reduced-motion rules. [Desktop scope](#accessibility-and-desktop-scope) · [Assistant review sizes](../../FRONTEND_DEVELOPMENT_STAGES.md#ca-d09--responsive-layout)
+
 ## Information and visualization design
 
 - **Information Visualization.** Use clear visual patterns to show what happened in the authorized data.

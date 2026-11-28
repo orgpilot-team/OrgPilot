@@ -152,8 +152,7 @@ Review navigation and route history, Persian RTL, Dastkhat, both themes, saved t
 ### Product breakdown within Stage 2
 
 1. **Application Shell and Routing.** Implementation and validation are complete through AS-07-R2. [Shell status](#application-shell-and-routing)
-2. **Conversational Assistant.** Compose conversation history, brief and answer cards, composer and uploads, job states, and confirmed manager action views. The mock Chat Composer may proceed while the production API contract remains open. Combined requests require joint Frontend and Backend architecture review before production integration. [ISSUE-V3-12](Analytics/docs/08-risks-and-open-issues.md#combined-text-and-document-request-orchestration)
-   CA-D05 mock Frontend development may proceed with one active submission per manager while production concurrency contracts remain open. [ISSUE-V3-13](Analytics/docs/08-risks-and-open-issues.md#issue-v3-13)
+2. **Conversational Assistant.** Compose conversation history, brief and answer cards, composer and uploads, job states, and confirmed manager action views. [CA-01 approval and next stage](#conversational-assistant-ca-01)
 3. **Role-Based Dashboard.** Compose brief, KPI, trend, and authorized drill-down views with the shared panels, charts, tables, and feedback states.
 4. **Workflow Control Room.** Compose the Senior Manager page using mock executive workflow state for WF1–WF3, SLA, bottlenecks, escalations, pending decisions, and authorized drill-downs. Select the renderer and redesign the Workflow experience in Stage 3.
 
@@ -161,13 +160,57 @@ Review navigation and route history, Persian RTL, Dastkhat, both themes, saved t
 
 Extend the approved panels, navigation, form controls, KPI and insight patterns, tables, and feedback only where the product pages need them.
 
+### Conversational Assistant CA-01
+
+**CA-01 — Requirements and UX Decisions is complete.** The project lead approved CA-D01 through CA-D09. The approvals define product behavior and the initial mock scope. The detailed visual design remains open. [Assistant architecture](Analytics/docs/09-web-application-components.md#conversational-assistant-ui) · [Assistant UX](Analytics/docs/18-ux-and-design-system.md#conversational-assistant-design)
+
+#### CA-D01 — Hybrid Entry
+
+Use the approved new conversation entry with Morning Brief access. Review the exact layout and the relationship between the Morning Brief and Home during later design work. [Entry UX](Analytics/docs/18-ux-and-design-system.md#entry-and-history)
+
+#### CA-D02 — Conversation Lifecycle
+
+The approved lifecycle covers selection by query string, conversation creation after acceptance, and independent drafts. [Conversation lifecycle](Analytics/docs/09-web-application-components.md#assistant-conversations)
+
+#### CA-D03 — Conversation History
+
+Use predefined titles and support conversation removal in mock data. Production deletion and retention remain open. Defer Settings content, pinning, and archiving. [Approved history controls](Analytics/docs/18-ux-and-design-system.md#entry-and-history) · [Record protection](Analytics/docs/09-web-application-components.md#assistant-conversations)
+
+#### CA-D04 — Document Upload
+
+Use Markdown and CSV as the initial mock documents in the approved single-composer flow. [Composer UX](Analytics/docs/18-ux-and-design-system.md#composer-and-execution-feedback) · [Approved mock submissions and open production rules in ISSUE-V3-12](Analytics/docs/08-risks-and-open-issues.md#combined-text-and-document-request-orchestration)
+
+#### CA-D05 — Concurrent Requests and Execution States
+
+Apply one active submission per manager in the initial mock feature. [Approved interaction and open production policy in ISSUE-V3-13](Analytics/docs/08-risks-and-open-issues.md#issue-v3-13) · [Execution recovery](Analytics/docs/09-web-application-components.md#assistant-execution)
+
+#### CA-D06 — Evidence Presentation
+
+Use progressive disclosure for authorized evidence. [Evidence UX](Analytics/docs/18-ux-and-design-system.md#evidence-and-decision-review)
+
+#### CA-D07 — Decision Confirmation
+
+Use inline Decision Cards with final confirmation in a modal dialog. [Decision UX](Analytics/docs/18-ux-and-design-system.md#evidence-and-decision-review) · [Decision authority](Analytics/docs/10-backend-api-components.md#decision-and-follow-up)
+
+#### CA-D08 — Role-Based Fixtures
+
+Review the shared Assistant with all three existing Shell mock profiles. [Role-based presentation](Analytics/docs/09-web-application-components.md#assistant-role-based-presentation)
+
+#### CA-D09 — Responsive Layout
+
+Review the adaptive Assistant layout at 1024 × 768, 1366 × 768, 1440 × 900, and 1920 × 1080. Add automatic collapse at a breakpoint only if manual visual review establishes the need. [Assistant desktop layout](Analytics/docs/18-ux-and-design-system.md#assistant-desktop-layout)
+
+#### Next stage — CA-02 Feature Architecture
+
+CA-02 is next and awaits project-lead review. Define feature boundaries, component and state ownership, mock integration boundaries, route integration, execution state, and scope isolation. Use the approved decisions above and the production gates below. Implementation starts in later stages.
+
 ## Backend delivery dependencies
 
 | Frontend capability | Required Backend delivery or decision |
 |---|---|
 | Role-scoped shell and all production pages | Accepted authentication and credential storage approach, trusted session context, and Access Projection Matrix. [Security and trust](Analytics/docs/04-security-and-trust.md) |
 | Dashboard and Workflow | Versioned KPI and snapshot results for the Dashboard. Backend-provided executive workflow state and drill-downs for the Workflow Control Room. Authorized delivery through Report and Dashboard API. The Backend intake and workflow stages supply upstream results. [Backend stages](DEVELOPMENT_STAGES.md) · [Backend API](Analytics/docs/10-backend-api-components.md) |
-| Assistant | Authorized report and question delivery, upload and command handlers, and persisted job and review states. Keep Agent Runtime access behind the Backend API. [Runtime flows](Analytics/docs/05-runtime-flows.md) · [Backend API](Analytics/docs/10-backend-api-components.md) |
+| Assistant | Authorized report, question, and evidence delivery. Backend conversation identifiers and read and title contracts. Versioned upload, command, and decision review contracts. Authorized job status and recovery. Keep Agent Runtime access behind the Backend API. Production combined requests and execution policy depend on the open issues. [Runtime flows](Analytics/docs/05-runtime-flows.md) · [Backend API](Analytics/docs/10-backend-api-components.md) · [ISSUE-V3-12](Analytics/docs/08-risks-and-open-issues.md#combined-text-and-document-request-orchestration) · [ISSUE-V3-13](Analytics/docs/08-risks-and-open-issues.md#issue-v3-13) |
 | Production charts | Approved versioned OpenAPI artifact and compatibility policy, authorized `ChartSpec` delivery, and the allowlist, limits, numeric display, and validation rules in Doc 17. [Presentation contract](Analytics/docs/17-chart-presentation-contract.md) |
 
 Record stage completion with its checkpoint and evidence after its exit gate passes. Keep new decisions in their owning architecture documents and decision register. Documentation changes remain uncommitted until manual user review and approval.

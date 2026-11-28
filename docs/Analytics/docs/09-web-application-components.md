@@ -78,6 +78,20 @@ Home is an independent feature (AS-D13). It will present a manager overview of d
 
 Display briefs, bounded answers, and associated authorized charts. Collect scoped questions and uploads. Submit explicit, confirmed manager actions for `CloseSignal`, `ReferSignal`, `SetManagerPriority`, `ChangeKpiTarget`, and `ChangeKpiThreshold`. Display persisted job and review states or an explicit error. Use server-issued identifiers and idempotency data for repeated commands. The Backend owns evidence access, job execution, validation, and publication. [Runtime flows](05-runtime-flows.md) · [Backend API](10-backend-api-components.md)
 
+#### Assistant conversations
+
+Use an opaque conversation identifier in the `/assistant` query string. Create a conversation after the first submission is accepted. The Backend issues production conversation identifiers and authorizes each conversation read. Support reopening, browser Back and Forward, and refresh recovery when the Backend contract is available.
+
+Keep a separate draft in memory for each conversation and for the new conversation entry. Keep drafts out of `localStorage`. Conversation removal must preserve Decision Records, Evidence, and organizational audit history. [Browser scope rules](04-security-and-trust.md#browser-session-and-scope-isolation)
+
+#### Assistant execution
+
+Recover the authorized active execution state when the manager returns or reconnects, subject to the Backend status contract. Keep Backend jobs independent of navigation, polling, and browser state cleanup. Show cancellation only if an approved Backend contract supports it. [Runtime flows](05-runtime-flows.md) · [Open execution decisions](08-risks-and-open-issues.md#issue-v3-13)
+
+#### Assistant role-based presentation
+
+Use one Assistant feature for all three manager roles. Adapt the content, suggested questions, history, evidence, and actions to the supplied identity, scope, and capabilities. Reuse the Shell mock context for the mock feature. Production authorization uses the trusted session and existing Backend checks. Apply the session invalidation rules to Assistant state and discard responses from the previous identity or scope. [Capability-based presentation](#capability-based-presentation) · [Browser scope rules](04-security-and-trust.md#browser-session-and-scope-isolation)
+
 <a id="role-based-dashboard-ui"></a>
 
 ### Role-Based Dashboard UI
