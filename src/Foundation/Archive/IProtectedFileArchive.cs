@@ -8,4 +8,5 @@ public interface IProtectedFileArchive
 
     // The caller owns the returned stream. The archive verifies its hash before returning it.
     Task<Stream> OpenVerifiedAsync(ArchiveReference reference, CancellationToken cancellationToken = default);
+    Task<ArchiveReference> ResolveAsync(string sha256, CancellationToken cancellationToken = default);
 }

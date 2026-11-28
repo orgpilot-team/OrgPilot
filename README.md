@@ -2,7 +2,7 @@
 
 این مخزن محل طراحی و پیاده‌سازی **OrgPilot**، دستیار ایجنتیک مدیران سازمانی، است. سامانه قرار است داده‌های روزانه سازمان را به گزارش‌های مدیریتی فارسی و قابل‌ردیابی تبدیل کند، پرسش‌های محدود به سطح دسترسی مدیر را پاسخ دهد و تصمیم‌ها و اثر آن‌ها را با کنترل انسانی پیگیری کند.
 
-> Current status: Stage 1 establishes the backend Walking Skeleton. See [Backend development stages](docs/DEVELOPMENT_STAGES.md) for progress and the remaining implementation scope.
+> Backend stages 1 and 2 are recorded in [Backend development stages](docs/DEVELOPMENT_STAGES.md). The [Stage 2 verification report](docs/verification/stage2-refactor-20261127.md) covers the latest intake, snapshot, and KPI implementation.
 
 ## از کجا شروع کنیم؟
 
@@ -79,7 +79,7 @@ This deployment uses one PostgreSQL database (`orgpilot`) and three independentl
 | `foundation.__ConfigurationMigrationsHistory` | `ConfigurationDbContext` | Records migrations for configuration candidates and approvals |
 | `foundation.__Stage2MigrationsHistory` | `Stage2DbContext` | Records migrations for intake, snapshots, and KPI persistence |
 
-These tables prevent each migrator from treating an already applied schema migration as pending. The current history contains one applied migration per context. The Foundation migration is only the Stage 1 schema marker; it creates no business table. Removing any history table while its context and migrations remain would lose that context's applied-migration record, so the next migration run would try to apply its existing migration again. A migration's `.Designer.cs` file supplies metadata and its target model; it is part of that migration, not an additional migration. `ModelSnapshot` describes the latest model for generating the next migration. Changes to KPI SQL produce a new immutable KPI definition and parity receipt in the existing tables and do not require a schema migration.
+These tables prevent each migrator from treating an already applied schema migration as pending. The Foundation migration is the Stage 1 schema marker and creates no business table. The Configuration and Stage 2 chains record their initial schemas and the migrations that moved fixed fields and child records into typed storage. A migration's `.Designer.cs` file supplies metadata and its target model. `ModelSnapshot` describes the model for generating the next migration. Changes to KPI SQL create a new immutable KPI definition and parity receipt through the existing schema.
 
 ## Frontend Development Setup
 

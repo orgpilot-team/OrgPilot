@@ -12,6 +12,12 @@ public sealed record IntakeIssue(string Source, string Type, int DropDay, DateOn
 public sealed record IngestionBatch(string Id, DropRead Drop,
     IReadOnlyList<CanonicalFact> Facts, IReadOnlyList<IntakeIssue> Issues);
 
+public interface IIngestionBatchStore
+{
+    Task SaveAsync(IngestionBatch batch, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<IngestionBatch>> ReadManyAsync(string[] ids, CancellationToken cancellationToken = default);
+}
+
 public static class IntakeFingerprint
 {
     public static string Of<T>(T value) =>

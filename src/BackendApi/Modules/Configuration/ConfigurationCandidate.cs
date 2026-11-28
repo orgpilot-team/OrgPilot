@@ -1,9 +1,8 @@
+using OrgPilot.Foundation.Configuration;
 using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace OrgPilot.BackendApi.Modules.Configuration;
-
-public enum CandidateKind { KpiDefinition, Organization, ManagerPriority }
 
 public sealed record KpiChange(string KpiId, string DefinitionVersion, string ParityReceiptId);
 public sealed record OrganizationUnit(string Id, string? ParentId, string ManagerId);
@@ -16,7 +15,7 @@ public sealed record OrganizationRevision(IReadOnlyList<OrganizationUnit> Units,
 public sealed record ManagerPriority(string ManagerId, IReadOnlyList<string> OrderedKpiIds);
 
 public sealed record ConfigurationCandidate(string Id, CandidateKind Kind, string Key,
-    int SubmittedDay, int EffectiveDay, string ActorId, string CommandId, string PayloadJson);
+    int SubmittedDay, int EffectiveDay, string ActorId, string CommandId, string PayloadJson) : IConfigurationVersionCandidate;
 public sealed record ConfigurationApproval(string CandidateId, string ActorId, int ApprovedDay, string ValidationReference);
 public sealed record ActiveConfiguration(string Version, int BusinessDay,
     IReadOnlyList<ConfigurationCandidate> Candidates);

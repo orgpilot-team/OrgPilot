@@ -74,8 +74,7 @@ public sealed class SqliteReferenceOracle : IAsyncDisposable
     public async Task<IReadOnlyList<KpiPoint>> QueryAsync(KpiDefinition definition, DateOnly cutoff,
         CancellationToken cancellationToken = default)
     {
-        if (!BaselineKpiSql.Definitions.TryGetValue(definition.KpiId, out var known) ||
-            known.ReferenceSql != definition.ReferenceSql)
+        if (!BaselineKpiSql.IsKnown(definition))
             throw new InvalidDataException("Only registered reference SQL is accepted.");
         await using var command = _connection.CreateCommand();
         command.CommandText = definition.ReferenceSql;

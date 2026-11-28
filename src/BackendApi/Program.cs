@@ -1,5 +1,6 @@
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.Foundation.Archive;
+using OrgPilot.Foundation.Configuration;
 using OrgPilot.Foundation.Observability;
 using OrgPilot.Foundation.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -36,7 +37,9 @@ builder.Services.AddFoundationObservability(builder.Logging, builder.Configurati
 builder.Services.AddFoundationPersistence(builder.Configuration);
 var productConnection = builder.Configuration.GetConnectionString("Product")!;
 builder.Services.AddDbContext<ConfigurationDbContext>(options => ConfigurationDbContext.Configure(options, productConnection));
-builder.Services.AddScoped(_ => new ConfigurationValidator(productConnection));
+builder.Services.AddSingleton<IKpiVersionCatalog>(new PostgreSqlKpiCatalog(productConnection));
+builder.Services.AddScoped<ConfigurationValidator>();
+builder.Services.AddScoped<IConfigurationStore, ConfigurationStore>();
 builder.Services.AddScoped<ConfigurationVersionReader>();
 // ConfigurationService is instantiated with a trusted IConfigurationAuthority by the later authorized command path.
 

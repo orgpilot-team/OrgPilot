@@ -82,10 +82,31 @@ services:
       DOTNET_ENVIRONMENT: Development
       ConnectionStrings__Product: "Host=postgresql;Database=orgpilot;Username=orgpilot_worker;Password=${ORGPILOT_WORKER_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
       Archive__RootPath: /archive
+      DATA_DIR: /data
       Observability__ExportEnabled: ${ORGPILOT_OTLP_EXPORT_ENABLED:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${ORGPILOT_OTLP_ENDPOINT:-http://127.0.0.1:4317}
     volumes:
       - protected-archive:/archive
+      - ./docs/arka_dataset:/data:ro
+    depends_on:
+      worker-database-migrate:
+        condition: service_completed_successfully
+
+  stage2-acceptance:
+    profiles: ["acceptance"]
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: acceptance
+    environment:
+      DATA_DIR: /data
+      Archive__RootPath: /archive
+      ConnectionStrings__Product: "Host=postgresql;Database=orgpilot;Username=orgpilot_worker;Password=${ORGPILOT_WORKER_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
+      ConnectionStrings__Configuration: "Host=postgresql;Database=orgpilot;Username=orgpilot_api;Password=${ORGPILOT_API_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
+      ConnectionStrings__Parity: "Host=postgresql;Database=orgpilot;Username=orgpilot_migrator;Password=${ORGPILOT_MIGRATOR_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
+    volumes:
+      - protected-archive:/archive
+      - ./docs/arka_dataset:/data:ro
     depends_on:
       worker-database-migrate:
         condition: service_completed_successfully

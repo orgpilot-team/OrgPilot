@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using Microsoft.VisualBasic.FileIO;
@@ -7,38 +8,43 @@ using OrgPilot.Foundation.Archive;
 
 namespace OrgPilot.BackgroundWorker.Modules.Snapshots;
 
-public sealed record ProjectionColumn(string Name, string PostgreSqlType, string SqliteType);
-public sealed record ProjectionTable(string Name, IReadOnlyList<ProjectionColumn> Columns);
-
 public sealed class ProjectionData
 {
-    public static IReadOnlyList<ProjectionTable> Tables { get; } = Array.AsReadOnly(new[]
-    {
-        Table("orders", "order_id created_at:t channel city category items:n order_value_toman:n customer_id campaign_id promised_by:t"),
-        Table("order_events", "order_id event at:t actor_team amount_toman:n"),
-        Table("web_sessions", "date:d channel sessions:n"),
-        Table("tickets", "ticket_id created_at:t category team_id order_id channel text_fa"),
-        Table("ticket_events", "ticket_id event at:t staff_id"),
-        Table("csat", "ticket_id answered_at:t score:n"),
-        Table("crm_leads", "lead_id source created_at:t"),
-        Table("crm_lead_events", "lead_id event at:t contract_value_toman:n drop_day:n"),
-        Table("mkt_daily", "date:d source spend_toman:n impressions:n clicks:n leads:n"),
-        Table("tasks", "task_id team_id owner_id created_at:t due_date:d title_fa blocker_fa"),
-        Table("task_events", "task_id event at:t"),
-        Table("staff_availability", "date:d staff_id team_id status"),
-        Table("cal", "d:d day_idx:n jdate jmonth day_in_month:n mdays:n iwd:n is_holiday:n"),
-        Table("monthly_targets", "jmonth scope target_million_toman:n")
-    });
+    private readonly IReadOnlyDictionary<string, List<SortedDictionary<string, object?>>> _tables;
+    private readonly ConcurrentDictionary<string, string> _queryInputs = new(StringComparer.Ordinal);
+    public static IReadOnlyList<SourceTable> Tables { get; } = Array.AsReadOnly<SourceTable>(
+    [
+        .. CanonicalTables.Sources.Select(source => source.Name == "crm_lead_events"
+            ? source with { Columns = [.. source.Columns, new("drop_day", "numeric", "NUMERIC")] }
+            : source),
+        CanonicalTables.Table("cal", "d:d day_idx:n jdate jmonth day_in_month:n mdays:n iwd:n is_holiday:n"),
+        CanonicalTables.Table("monthly_targets", "jmonth scope target_million_toman:n")
+    ]);
 
     public DailySnapshot Snapshot { get; }
     public string Json { get; }
     public string Hash { get; }
+    internal IReadOnlyDictionary<DateOnly, int> MonthStarts { get; }
 
-    private ProjectionData(DailySnapshot snapshot, string json)
+    private ProjectionData(DailySnapshot snapshot, IReadOnlyDictionary<string, List<SortedDictionary<string, object?>>> tables)
     {
         Snapshot = snapshot;
-        Json = json;
-        Hash = IntakeFingerprint.Of(json);
+        _tables = tables;
+        Json = JsonSerializer.Serialize(tables);
+        Hash = IntakeFingerprint.Of(Json);
+        MonthStarts = tables["cal"].ToDictionary(
+            row => DateOnly.ParseExact((string)row["d"]!, "yyyy-MM-dd", CultureInfo.InvariantCulture),
+            row => Convert.ToInt32(row["day_in_month"], CultureInfo.InvariantCulture));
+    }
+
+    internal string InputFor(IReadOnlyList<string> sources)
+    {
+        // The registered translations declare their source dependencies.
+        // Calendar and target tables are small and shared across the queries.
+        var names = sources.Concat(new[] { "cal", "monthly_targets" })
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        return _queryInputs.GetOrAdd(string.Join(',', names), _ =>
+            JsonSerializer.Serialize(names.ToDictionary(name => name, name => _tables[name], StringComparer.Ordinal)));
     }
 
     public static Task<ProjectionData> CreateAsync(DailySnapshot snapshot, IProtectedFileArchive archive,
@@ -81,11 +87,11 @@ public sealed class ProjectionData
         rows["monthly_targets"] = rows["monthly_targets"].Where(r => relevantMonths.Contains((string)r["jmonth"]!))
             .OrderBy(r => (string)r["jmonth"]!, StringComparer.Ordinal)
             .ThenBy(r => (string)r["scope"]!, StringComparer.Ordinal).ToList();
-        return new(snapshot, JsonSerializer.Serialize(rows));
+        return new(snapshot, rows);
     }
 
     private static async Task<List<SortedDictionary<string, object?>>> ReadConfigAsync(IProtectedFileArchive archive,
-        ArchiveReference reference, ProjectionTable table, CancellationToken cancellationToken)
+        ArchiveReference reference, SourceTable table, CancellationToken cancellationToken)
     {
         await using var stream = await archive.OpenVerifiedAsync(reference, cancellationToken);
         using var parser = new TextFieldParser(stream, new UTF8Encoding(false, true), false, true);
@@ -118,13 +124,4 @@ public sealed class ProjectionData
         return rows;
     }
 
-    private static ProjectionTable Table(string name, string specification) => new(name,
-        Array.AsReadOnly(specification.Split(' ').Select(s =>
-        {
-            var parts = s.Split(':');
-            return new ProjectionColumn(parts[0], parts.ElementAtOrDefault(1) switch
-            {
-                "n" => "numeric", "d" => "date", "t" => "timestamp without time zone", _ => "text"
-            }, parts.ElementAtOrDefault(1) == "n" ? "NUMERIC" : "TEXT");
-        }).ToArray()));
 }

@@ -9,7 +9,7 @@ The repository [completion criteria](CODING_CONVENTIONS.md#completion-criteria) 
 | No. | Stage | Main implementation scope | Completion evidence | Status |
 |---:|---|---|---|---|
 | 1 | Foundation and persistence (Walking Skeleton) | Minimal runnable .NET processes; module boundaries; PostgreSQL 18; migrations; shared contracts and infrastructure conventions | The foundational services start together, database connectivity and migrations work, and module/process boundaries are visible in code | Historical completion recorded on 2026-11-26 |
-| 2 | Intake, snapshots, and KPIs | Versioned source intake; protected raw archive; canonical facts; data issues; immutable snapshots; KPI definitions, calculations, and SQLite parity | Pinned-day ingestion is repeatable; missing/late/duplicate cases behave correctly; every activated KPI translation has a passing Parity Receipt | Functional acceptance passed. Architecture and skill conformance review pending. |
+| 2 | Intake, snapshots, and KPIs | Versioned source intake; protected raw archive; canonical facts; data issues; immutable snapshots; KPI definitions, calculations, and SQLite parity | Pinned-day ingestion is repeatable; missing/late/duplicate cases behave correctly; every evaluated KPI version has a passing Parity Receipt; architecture and skill conformance reviewed | Completed — 2026-11-27 |
 | 3 | Workflows, signals, and report evidence | WF1–WF3 reconstruction; deterministic signal lifecycle, ownership, escalation, ranking; internal canonical report and evidence packages | Repeated pinned inputs produce the same workflow facts, signals, owners, ranking, numbers, and evidence references | Not started |
 | 4 | Durable execution and replay | PostgreSQL job plans and stage jobs; claim/lease/attempt/terminal state; Backend Run Coordinator; Worker stage runner; ordered replay and recovery | A deterministic replay resumes safely, survives a lost wake-up or interrupted worker, and does not read future data | Not started; job policy decision required |
 
@@ -87,6 +87,15 @@ dotnet run --project src/SchedulerReplay/Acceptance -- --report-day 91 --cutoff 
 
 The persisted acceptance path re-ingests and reloads the immutable snapshot, checks all 55 baseline definitions and any pinned replacements against SQLite, writes receipts, compares repeated PostgreSQL calculation results, and runs a rolled-back D+1 approval/validation fixture. Its fixture authority exists only in the acceptance project, not the product API.
 
+For the development stack, run the acceptance service so the persisted inputs use the same protected archive volume as the Worker:
+
+```powershell
+docker compose up -d --build --wait backend-api background-worker scheduler-replay
+docker compose run --build --rm --no-deps stage2-acceptance --report-day 91 --cutoff 2026-10-20 --check-configuration
+```
+
+The Worker can prepare and calculate a pinned day after its KPI versions have passing receipts. Use `--process-day N --cutoff yyyy-MM-dd` to ingest and pin the supplied data or `--replay-snapshot SNAPSHOT_ID` to reuse stored pins and archive objects. These commands use the same Stage 2 application service as acceptance. Replay and job scheduling remain in Stage 4.
+
 For the focused PostgreSQL/SQLite two-hour boundary regression, set the Worker `ConnectionStrings__Product` and run `dotnet run --project src/SchedulerReplay/Acceptance -- --check-kpi-sql`. This check uses read-only PostgreSQL CTEs and an in-memory SQLite fixture.
 
 The product-day timing check uses [`deploy/compose.stage2-check.yaml`](../deploy/compose.stage2-check.yaml). Both PostgreSQL and the acceptance process share CPUs 0-3, with separate 2 GiB and 12 GiB limits and no additional swap, GPU, or internet access. It clones the development business schemas into a temporary PostgreSQL instance. Given a passing snapshot, `--check-performance SNAPSHOT_ID` ingests the latest drop, reloads historical batches, pins configuration, rebuilds and reloads the snapshot, builds its projection, and calculates every pinned KPI through the receipt-gated product path. It repeats that path twice, requires identical result hashes, and fails if either pass exceeds 300 seconds. Historical ingestion and parity certification are prerequisites rather than daily work; SQLite is excluded from this timing.
@@ -96,9 +105,10 @@ To repeat the isolated timing check from the repository root after persisted acc
 ```powershell
 $env:STAGE2_EVIDENCE_DIR = (New-Item -ItemType Directory -Force test-results/stage2-timing).FullName
 $env:STAGE2_DATA_DIR = (Resolve-Path docs/arka_dataset).Path
-$env:STAGE2_ARCHIVE_DIR = (Resolve-Path test-results/stage2-db-20261127/archive).Path
-$env:STAGE2_SNAPSHOT_ID = '0f338c1976e4f7cfb65eed0668525c1230b5d12f33d162554dca27a70a1e0b6b'
-docker compose exec -T postgresql pg_dump -U orgpilot_admin -d orgpilot --no-owner --no-comments --schema=configuration --schema=intake --schema=snapshots --schema=kpi | Set-Content -Encoding utf8 (Join-Path $env:STAGE2_EVIDENCE_DIR 'database.sql')
+$env:STAGE2_ARCHIVE_DIR = (New-Item -ItemType Directory -Force (Join-Path $env:STAGE2_EVIDENCE_DIR 'archive')).FullName
+$env:STAGE2_SNAPSHOT_ID = $snapshotId # Snapshot ID from the successful acceptance run.
+docker compose cp background-worker:/archive/. $env:STAGE2_ARCHIVE_DIR
+docker compose exec -T postgresql pg_dump -U orgpilot_admin -d orgpilot --no-comments --schema=configuration --schema=intake --schema=snapshots --schema=kpi --exclude-table-data=kpi.query_runs --exclude-table-data=kpi.query_points | Set-Content -Encoding utf8 (Join-Path $env:STAGE2_EVIDENCE_DIR 'database.sql')
 $benchmarkCompose = @('--env-file', '.env', '-p', 'orgpilot-stage2-check', '-f', 'deploy/compose.stage2-check.yaml')
 docker compose @benchmarkCompose config --quiet
 docker compose @benchmarkCompose build acceptance
@@ -124,7 +134,7 @@ The timing database is held in `tmpfs` and discarded when the isolated stack sto
 - The slowest KPI, `K_WH_DAMAGE_BY_CAT_7D`, took 51.27 and 41.97 seconds. The remaining Stage 2 budget on the slower run is about 99 seconds; later stages must re-verify the entire product-day budget, including workflow reconstruction, agent and publication work. Original missing-file row counts are not available in the supplied manifests; a later valid file is arrival evidence, but arbitrary partial late coverage cannot be proven from those manifests alone.
 - The acceptance-only Docker target published successfully after excluding referenced API/Worker `appsettings.json` files from the harness output. API, Worker, and migration images rebuilt successfully; API and Worker were restarted with the corrected code. API readiness is healthy and Worker database/archive startup checks passed. Existing database/archive volumes were preserved; no new schema migration was introduced or needed.
 
-Stage 2 passed its recorded functional, parity, and performance checks for the supplied development dataset. The architecture and skill conformance review is pending.
+**Final Stage 2 verification (2026-11-27).** The refactor addressed the findings in persistence, snapshot replay, KPI parity, and module ownership. Functional checks, architecture review, and skill conformance are recorded in the [Stage 2 verification report](verification/stage2-refactor-20261127.md). Stage 2 is complete for the supplied development dataset.
 
 ## 3. Workflows, signals, and report evidence
 

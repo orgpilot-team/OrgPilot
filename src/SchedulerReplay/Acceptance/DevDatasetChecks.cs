@@ -1,3 +1,4 @@
+using OrgPilot.Foundation.Configuration;
 using System.Text.Json;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackgroundWorker.Modules.Intake;
@@ -68,6 +69,21 @@ internal static class DevDatasetChecks
         Check("Invalid late source does not clear missing evidence", incomplete.ReportIssues.Any(issue =>
             issue.Source == "tickets" && issue.Type == "missing") && !incomplete.ReportIssues.Any(issue =>
             issue.Source == "tickets" && issue.Type == "late_arrival"));
+        var expectedTickets = arrived.Facts.Count(fact =>
+            fact.Source == "tickets" && fact.EffectiveDate == missing.Cutoff && fact.DropDay == 67);
+        var declaredMissing = batches[66] with
+        {
+            Drop = batches[66].Drop with
+            {
+                Sources = batches[66].Drop.Sources.Select(source => source.Source == "tickets"
+                    ? source with { ExpectedRowCount = expectedTickets + 1 } : source).ToArray()
+            }
+        };
+        var insufficient = SnapshotBuilder.Build(68, arrived.Cutoff, Pins(68),
+            batches.Take(66).Append(declaredMissing).Append(batches[67]));
+        Check("Known missing-file count prevents a partial arrival from clearing missing evidence",
+            expectedTickets > 0 && insufficient.ReportIssues.Count(issue => issue.Source == "tickets" && issue.Type == "missing") == 1 &&
+            insufficient.ReportIssues.All(issue => issue.Source != "tickets" || issue.Type != "late_arrival"));
         var duplicate = Snapshot(77);
         Check("Duplicate order notice on morning 77", duplicate.ReportIssues.Count(issue =>
             issue.Source == "orders" && issue.Type == "duplicate") == 1);
