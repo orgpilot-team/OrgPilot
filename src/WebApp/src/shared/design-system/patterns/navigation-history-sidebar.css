@@ -7,7 +7,7 @@
   --history-upper-return: 1.375rem;
   --history-lower-return: 1.5rem;
   /* The raster reference was 2×. This outline uses the 72 × 164 reference coordinates. */
-  --history-cutout: url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 164"%3E%3Cpath d="M0 0C0 25 24 44 36 44H48A24 24 0 0 1 72 68V92A24 24 0 0 1 48 116A48 48 0 0 0 0 164Z"/%3E%3C/svg%3E');
+  --history-cutout: url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 164"%3E%3Cpath transform="translate(72 0) scale(-1 1)" d="M0 0C0 25 24 44 36 44H48A24 24 0 0 1 72 68V92A24 24 0 0 1 48 116A48 48 0 0 0 0 164Z"/%3E%3C/svg%3E');
   --history-surface: var(--didrah-color-surface-base);
   --history-selected: var(--didrah-color-surface-selected);
   --history-delete: color-mix(in srgb, var(--history-selected) 80%, var(--didrah-color-border-control));
@@ -191,7 +191,7 @@
 .didrah-history-frame[data-has-active]::before {
   mask-image: linear-gradient(black, black), var(--history-cutout);
   mask-size: 100% 100%, var(--history-cutout-width) var(--history-cutout-height);
-  mask-position: 0 0, left calc(var(--history-active-y) - var(--history-upper-return));
+  mask-position: 0 0, right calc(var(--history-active-y) - var(--history-upper-return));
   mask-repeat: no-repeat;
   mask-composite: exclude;
 }
@@ -249,15 +249,15 @@
 }
 
 .didrah-history-row:has(.didrah-history-delete) {
-  padding-inline-end: 4.4375rem;
+  padding-inline-start: 4.4375rem;
 }
 
 .didrah-history-row:has(.didrah-history-delete)::before {
   position: absolute;
   inset-block: 0;
-  inset-inline: var(--history-inset) 4.375rem;
-  border-start-start-radius: var(--history-radius);
-  border-end-start-radius: var(--history-radius);
+  inset-inline: 4.375rem var(--history-inset);
+  border-start-end-radius: var(--history-radius);
+  border-end-end-radius: var(--history-radius);
   background: var(--history-selected);
   content: '';
 }
@@ -265,7 +265,7 @@
 .didrah-history-active-detail {
   position: absolute;
   inset-block: 0;
-  inset-inline-end: 0;
+  inset-inline-start: 0;
   inline-size: 4.5rem;
   block-size: 100%;
   pointer-events: none;
@@ -306,7 +306,7 @@
 .didrah-history-sidebar .didrah-history-delete {
   position: absolute;
   inset-block: 0;
-  inset-inline-end: 2.1875rem;
+  inset-inline-start: 2.1875rem;
   display: grid;
   place-items: center;
   inline-size: var(--history-control);

@@ -56,8 +56,9 @@ Source paths below are relative to `src/WebApp/src/` unless stated otherwise. Ke
 
 | Path | Change | Owner and reason |
 |---|---|---|
-| `shared/design-system/patterns/PrimaryNavigationMenu.tsx`, `shared/design-system/patterns/primary-navigation-menu.css` | Modify | Redesign the existing menu in place. Keep its typed inputs, states, and styling in the shared pattern. Keep route and capability decisions in the app. Use `NavigationHistorySidebar.tsx` and its CSS as visual references. |
-| `app/design-system-lab/PrimaryNavigationSpecimen.tsx`, `app/design-system-lab/primary-navigation-specimen.css` | Modify | Exercise the actual menu's expanded, collapsed, and current states. Keep the specimen controls and fixture data in the Lab. |
+| `shared/design-system/patterns/PrimaryNavigationMenu.tsx`, `shared/design-system/patterns/primary-navigation-menu.css` | Modified in AS-03 | Adopted the menu based on the Conversation History source. Keep the menu's typed inputs, states, and styling in the shared pattern. Keep route and capability decisions in the app. |
+| `shared/design-system/patterns/NavigationHistorySidebar.tsx`, `shared/design-system/patterns/navigation-history-sidebar.css` | Modified in AS-03 | Mirrored the selected-row decoration to the right edge. |
+| `app/design-system-lab/PrimaryNavigationSpecimen.tsx`, `app/design-system-lab/primary-navigation-specimen.css` | Modified in AS-03 | Show the shared menu in expanded and collapsed modes with a shared current item. Keep the Conversation History reference and fixture data in the Lab. |
 | `main.tsx` | Modify | Keep Vite startup and the existing `app/AppProviders.tsx` composition. Replace the product placeholder at the entry with the router. Reuse the existing providers and theme storage. |
 | `src/WebApp/package.json`, `src/WebApp/package-lock.json` (repository-relative) | Modify | Add the approved React Router dependency in AS-04. Record the resolved version in the lockfile. |
 | `app/AppRouter.tsx` | Proposed new | Own the route tree, router integration, and route state mapping. The Vite entry owns browser startup. |
@@ -75,12 +76,20 @@ Use the existing deployment configuration for SPA history fallback if the host s
 |---|---|---|---|
 | AS-01 — Architecture & Decision Finalization | Complete. The project lead approved AS-D01 through AS-D14 and the product and UX decisions. AS-02 records them in the owning files. | Approved project scope. | Decisions approved. Proceed to AS-02 after review. |
 | AS-02 — Documentation & Implementation Plan | Update Docs 09 and 18 and this roadmap. No new files. | AS-01 approval and PR #11 merged. | Review the decision record, proposed files, and boundaries. Stop for explicit approval of AS-03. |
-| AS-03 — Primary Navigation Redesign | Change the menu and its CSS and Lab specimen files. No new files. | AS-02 approval. | Review the actual component in the Lab in both themes. Check the history visual reference, expanded and collapsed states, accessible tooltips, keyboard focus, and reduced motion. Stop after the Lab review. Product composition is AS-05. |
+| AS-03 — Primary Navigation Redesign | Adopted the Conversation History-based menu, mirrored the Conversation History selected-row decoration, and updated the Lab specimen. | AS-02 approval. | Provisional visual approval recorded. The Lab review scope includes both themes, the history reference, expanded and collapsed states, accessible tooltips, keyboard focus, and reduced motion. Product composition is AS-05. [Approval and validation](#as-03-approval-and-validation) |
 | AS-04 — Routing Foundation | Change `main.tsx` and the npm manifest and lockfile. Add `AppRouter.tsx` and `RouteStates.tsx`. Set up lazy loading for route entries. Use temporary views until the feature owners supply content. | AS-03 approval. | Verify the four URLs, browser history and deep links, fallback states, and Lab isolation. Check that a temporary route view can load on demand. Validate feature-level loading isolation when the product feature entry points exist. Record the history fallback requirement and host verification status. Stop with routing in place before Shell layout work. |
 | AS-05 — Application Shell | Integrate the shared menu and replace the temporary product layout in `AppRouter.tsx`. Add `ApplicationShell.tsx`, its CSS, and `HomePage.tsx`. | AS-04 approval. | Verify the right sidebar, route-derived active item, nested content, Home at `/`, theme control, collapse behavior, and feature-owned headers. Stop with the Shell and Home placeholder. |
 | AS-06 — Mock Presentation Context | Update `AppRouter.tsx` and `ApplicationShell.tsx`. Add `PresentationContext.tsx` and `presentation-mocks.ts`. | AS-05 approval. | Exercise all three management scenarios. Verify that one set of capability requirements controls navigation visibility and direct-route Forbidden states. Stop with mock presentation checks. Production authentication and access policy remain deferred. |
 | AS-07 — Validation | Run applicable checks below. No planned new files or source changes. Send findings that require fixes to the owning subphase for review. | AS-06 approval. | Record technical results and obtain project-lead visual approval at both primary viewports. Record outstanding or deferred checks. Stop at the validation gate. |
 | AS-08 — Documentation & Pull Request | Update the roadmap and relevant owning docs with reviewed evidence and deviations. No planned new files. Prepare the PR for review and open it after authorization. | AS-07 approval. | Record the scope, diff, evidence, and remaining work. Stop at the Shell PR gate. Product-page work needs separate approval. |
+
+#### AS-03 approval and validation
+
+The project lead gave AS-03 provisional visual approval on 2026-11-28. AS-03 adopted the Conversation History-based `PrimaryNavigationMenu` at the permanent paths. It replaced the obsolete implementation and stylesheet and removed the temporary `PrimaryNavigationMenuV2.tsx` and `primary-navigation-menu-v2.css` files.
+
+The Primary Navigation selected-row cutout faces left. The Conversation History selected-row cutout faces right. Further Conversation History refinements belong to Assistant development. [Approved Shell design](Analytics/docs/18-ux-and-design-system.md#approved-application-shell-design)
+
+`npm run typecheck`, `npm run build`, and `git diff --check` passed for the adopted implementation.
 
 #### Performance and validation
 

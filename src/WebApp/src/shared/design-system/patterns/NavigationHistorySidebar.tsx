@@ -97,12 +97,14 @@ function ActiveHistoryDetail() {
           <feGaussianBlur stdDeviation="1.45" />
         </filter>
       </defs>
-      <path className="didrah-history-selected-fill" d="M48 0A24 24 0 0 1 72 24V48A24 24 0 0 1 48 72H144V0Z" />
-      <path className="didrah-history-delete-fill" d="M48 0A24 24 0 0 1 72 24V48A24 24 0 0 1 48 72H106A36 36 0 0 0 106 0Z" />
-      <use href={`#${curve}`} fill="none" stroke={`url(#${accent})`} strokeWidth="5.5" opacity=".42" filter={`url(#${glow})`} />
-      <use href={`#${curve}`} fill="none" stroke={`url(#${accent})`} strokeWidth="2.7" />
-      <circle cx="36" cy="36" r="8.6" fill="#1c4bea" opacity=".43" filter={`url(#${dotGlow})`} />
-      <circle cx="36" cy="36" r="8" fill={`url(#${dot})`} />
+      <g transform="translate(144 0) scale(-1 1)">
+        <path className="didrah-history-selected-fill" d="M48 0A24 24 0 0 1 72 24V48A24 24 0 0 1 48 72H144V0Z" />
+        <path className="didrah-history-delete-fill" d="M48 0A24 24 0 0 1 72 24V48A24 24 0 0 1 48 72H106A36 36 0 0 0 106 0Z" />
+        <use href={`#${curve}`} fill="none" stroke={`url(#${accent})`} strokeWidth="5.5" opacity=".42" filter={`url(#${glow})`} />
+        <use href={`#${curve}`} fill="none" stroke={`url(#${accent})`} strokeWidth="2.7" />
+        <circle cx="36" cy="36" r="8.6" fill="#1c4bea" opacity=".43" filter={`url(#${dotGlow})`} />
+        <circle cx="36" cy="36" r="8" fill={`url(#${dot})`} />
+      </g>
     </svg>
   )
 }
