@@ -48,9 +48,9 @@ PR #11 delivered the frontend foundation. GitHub records its merge to `main` at 
 
 ### Application Shell and Routing
 
-AS-07 identified a route-loading failure. AS-07-R1 corrected it and passed focused technical checks. AS-07-R2 removed Primary Navigation tooltips and passed technical validation. AS-07 remains open for project-lead visual approval at 1024 × 768 and 1366 × 768. AS-08 awaits that approval. [AS-07 validation](#as-07-integrated-validation) · [AS-07-R1 recovery](#as-07-r1-route-module-failure-recovery) · [AS-07-R2 validation](#as-07-r2-tooltip-removal)
+Application Shell and Routing implementation and validation are complete. The project lead gave final visual approval for AS-07 and AS-07-R2 on 2026-11-29. AS-07-R1 corrected the route-loading failure. AS-07-R2 removed Primary Navigation tooltips. AS-08 pull request creation is deferred until Conversational Assistant development is complete. [AS-07 validation](#as-07-integrated-validation) · [AS-07-R1 recovery](#as-07-r1-route-module-failure-recovery) · [AS-07-R2 validation](#as-07-r2-tooltip-removal)
 
-Review each subphase and get explicit approval before the next one starts. The Shell work ends at AS-08. Its scope includes the Home placeholder and the approved top-level route entries. Feature content and nested routes belong to later work. Conversation History refinements belong to Assistant development. [Approved routing](Analytics/docs/09-web-application-components.md#approved-application-shell-routing) · [Approved Shell design](Analytics/docs/18-ux-and-design-system.md#approved-application-shell-design)
+The completed Shell scope includes the Home placeholder and the approved top-level route entries. Feature content and nested routes belong to later work. Conversation History refinements belong to Assistant development. [Approved routing](Analytics/docs/09-web-application-components.md#approved-application-shell-routing) · [Approved Shell design](Analytics/docs/18-ux-and-design-system.md#approved-application-shell-design)
 
 #### File ownership and change plan
 
@@ -80,10 +80,10 @@ Source paths below are relative to `src/WebApp/src/` unless stated otherwise. Ke
 | AS-04 — Routing Foundation | Delivered the router, temporary product layout and route views, and on-demand route loading. | AS-03 approval. | Complete. Deployment-host fallback and feature-level loading isolation remain deferred. [Validation and limits](#as-04-validation-and-limits) |
 | AS-05 — Application Shell | Integrated the shared menu and replaced the temporary product layout. Added the Shell, its stylesheet, and the Home feature entry. | AS-04 approval. | Complete. Technical checks passed and the project lead gave visual approval. [Approval and validation](#as-05-approval-and-validation) |
 | AS-06 — Mock Presentation Context | Added the typed context, three isolated mock profiles, capability-based navigation, and route guards. | AS-05 approval. | Complete. Technical checks and project-lead manual review passed. [Approval and validation](#as-06-approval-and-validation) |
-| AS-07 — Validation | Reviewed the integrated Shell against AS-D01 through AS-D14. | AS-06 approval. | The original review found a technical blocker. Project-lead visual approval remains pending. [Integrated validation](#as-07-integrated-validation) |
-| AS-07-R1 — Route Module Failure Recovery | Corrected the route-loading failure in `AppRouter.tsx`. | AS-07 technical finding. | Focused technical checks passed. The AS-07 visual review gate still applies. [Recovery validation](#as-07-r1-route-module-failure-recovery) |
-| AS-07-R2 — Primary Navigation Tooltip Removal | Removed Primary Navigation tooltips in expanded and collapsed modes. | Project-lead approval of the revised AS-D04. | Technical validation passed. Project-lead visual approval remains pending under AS-07. [Tooltip removal and validation](#as-07-r2-tooltip-removal) |
-| AS-08 — Documentation & Pull Request | Update the roadmap and relevant owning docs with reviewed evidence and deviations. No planned new files. Prepare the PR for review and open it after authorization. | AS-07 approval. | Record the scope, diff, evidence, and remaining work. Stop at the Shell PR gate. Product-page work needs separate approval. |
+| AS-07 — Validation | Reviewed the integrated Shell against AS-D01 through AS-D14. | AS-06 approval. | Complete. The project lead gave final visual approval. [Integrated validation](#as-07-integrated-validation) |
+| AS-07-R1 — Route Module Failure Recovery | Corrected the route-loading failure in `AppRouter.tsx`. | AS-07 technical finding. | Complete. Focused technical checks passed. [Recovery validation](#as-07-r1-route-module-failure-recovery) |
+| AS-07-R2 — Primary Navigation Tooltip Removal | Removed Primary Navigation tooltips in expanded and collapsed modes. | Project-lead approval of the revised AS-D04. | Complete. Technical validation passed and the project lead gave final visual approval. [Tooltip removal and validation](#as-07-r2-tooltip-removal) |
+| AS-08 — Documentation & Pull Request | Update the roadmap and relevant owning docs with reviewed evidence and deviations. No planned new files. Prepare the pull request for review and open it after authorization. | Final AS-07 approval. | Record the scope, diff, evidence, and remaining work. Pull request creation is deferred until Conversational Assistant development is complete. Product-page work needs separate approval. |
 
 #### AS-03 approval and validation
 
@@ -117,11 +117,13 @@ For local review, set `VITE_DIDRAH_MOCK_PROFILE` to `senior-manager`, `unit-mana
 
 #### AS-07 integrated validation
 
-The read-only review at `01f011d9` compared the branch with `450a70fc` and reviewed all 19 changed files. AS-D01 through AS-D13 passed the decision review. AS-D14 still requires project-lead visual approval. Type checking, the production build, and both working-tree and branch diff whitespace checks passed. The review found no dependency direction violations or obsolete navigation files.
+The read-only review at `01f011d9` compared the branch with `450a70fc` and reviewed all 19 changed files. AS-D01 through AS-D13 passed the decision review. At the time of that review, AS-D14 still required project-lead visual approval. Type checking, the production build, and both working-tree and branch diff whitespace checks passed. The review found no dependency direction violations or obsolete navigation files.
 
 Chromium checks passed at 1024 × 768, 1366 × 768, 1440 × 900, and 1920 × 1080 in both themes and sidebar states. They checked layout overflow, surface separation, the selected-row cutout, Persian RTL, and Dastkhat. Production `/design-system` showed Not Found, and the build contained no Lab chunk. The review reused prior navigation and mock profile evidence. [AS-05 evidence](#as-05-approval-and-validation) · [AS-06 evidence](#as-06-approval-and-validation)
 
 The original AS-07 review recommended against proceeding to AS-08. Failed production module requests left empty Shell content on Home and Assistant, and left a blank page for an unknown URL. The configured error view did not appear. Direct URLs and client-side navigation both reproduced the failure. The review also found that the roadmap still showed AS-04 as planned and omitted its fallback validation limits. [Corrected AS-04 record](#as-04-validation-and-limits)
+
+The project lead gave final visual approval for AS-07 on 2026-11-29. This closed the AS-D14 visual review for the Application Shell.
 
 #### AS-07-R1 route module failure recovery
 
@@ -129,7 +131,7 @@ With React Router `7.18.7`, a rejected `lazy.Component` import did not reach the
 
 Production checks passed for blocked modules on Home, Assistant, and an unknown path, each by direct URL and client-side navigation. All six cases showed the error view and recovered after a keyboard retry when the asset became available. The Shell and navigation remained available for product failures. A persistent failure returned to the error view and allowed navigation to another product route. Loading, normal routes, all three mock profiles, Forbidden, Not Found, and isolated Lab failure handling also passed. Type checking, the production build, and `git diff --check` passed. The existing chunk-size warning remained.
 
-A manual reload resets sidebar collapse state. The router can still load the module for a denied route before it shows Forbidden. Review of that behavior, deployed SPA history fallback, trusted Backend session integration, and full feature development remain deferred. Stage 4 owns the bundle-size review. Project-lead visual approval remains open under AS-07.
+A manual reload resets sidebar collapse state. The router can still load the module for a denied route before it shows Forbidden. Review of that behavior, deployed SPA history fallback, trusted Backend session integration, and full feature development remain deferred. Stage 4 owns the bundle-size review.
 
 #### AS-07-R2 tooltip removal
 
@@ -137,7 +139,7 @@ A manual reload resets sidebar collapse state. The router can still load the mod
 
 AS-07-R2 removed tooltip rendering, state, and event handlers from `PrimaryNavigationMenu.tsx`. The navigation buttons use their text labels for accessible names. The collapsed mode hides those labels visually. [Primary Navigation source](../src/WebApp/src/shared/design-system/patterns/PrimaryNavigationMenu.tsx)
 
-`npm run typecheck`, `npm run build`, and `git diff --check` passed. Chromium checks passed in both sidebar modes at 1024 × 768 in Light Mode and 1366 × 768 in Dark Mode. The checks confirmed the absence of native title attributes and tooltips on hover and focus. The checks also confirmed accessible names, keyboard activation, visible focus, hover styling, and current-item styling. The existing Vite chunk-size warning remains. Project-lead visual approval is pending under AS-07.
+`npm run typecheck`, `npm run build`, and `git diff --check` passed. Chromium checks passed in both sidebar modes at 1024 × 768 in Light Mode and 1366 × 768 in Dark Mode. The checks confirmed the absence of native title attributes and tooltips on hover and focus. The checks also confirmed accessible names, keyboard activation, visible focus, hover styling, and current-item styling. The existing Vite chunk-size warning remains. The project lead gave final visual approval for AS-07-R2 on 2026-11-29.
 
 #### Performance and validation
 
@@ -149,7 +151,7 @@ Review navigation and route history, Persian RTL, Dastkhat, both themes, saved t
 
 ### Product breakdown within Stage 2
 
-1. **Application Shell.** Follow AS-01 through AS-08 above. Build the Home placeholder and connect the approved top-level routes.
+1. **Application Shell and Routing.** Implementation and validation are complete through AS-07-R2. [Shell status](#application-shell-and-routing)
 2. **Conversational Assistant.** Compose conversation history, brief and answer cards, composer and uploads, job states, and confirmed manager action views.
 3. **Role-Based Dashboard.** Compose brief, KPI, trend, and authorized drill-down views with the shared panels, charts, tables, and feedback states.
 4. **Workflow Control Room.** Compose the Senior Manager page using mock executive workflow state for WF1–WF3, SLA, bottlenecks, escalations, pending decisions, and authorized drill-downs. Select the renderer and redesign the Workflow experience in Stage 3.
