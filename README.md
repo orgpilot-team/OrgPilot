@@ -14,7 +14,7 @@
 4. برای شناخت داده‌ها، [راهنمای فارسی دیتاست آرکا](docs/arka_dataset/README_FA.md) و قراردادهای `docs/arka_dataset/output_contract/` را بخوانید.
 5. پیش از تغییر معماری، فرایند اعتبارسنجی در [راهنمای workspace معماری](docs/Analytics/README.md) را اجرا کنید.
 
-برنامهٔ ترتیبی چهار مرحلهٔ نخست پیاده‌سازی بک‌اند در [Backend development stages](docs/DEVELOPMENT_STAGES.md) ثبت شده است. وضعیت و شواهد تکمیل هر مرحله در همان سند به‌روز می‌شود.
+برنامهٔ ترتیبی هشت مرحلهٔ پیاده‌سازی بک‌اند در [Backend development stages](docs/DEVELOPMENT_STAGES.md) ثبت شده است. وضعیت و شواهد تکمیل هر مرحله در همان سند به‌روز می‌شود.
 
 Follow the repository's [Coding conventions](docs/CODING_CONVENTIONS.md) for project structure, naming, and general implementation rules.
 
@@ -191,6 +191,6 @@ PostgreSQL تنها پایگاه‌داده محصول است. SQLite فقط ora
 
 ## گام بعدی توسعه
 
-Follow the ordered [development stages](docs/DEVELOPMENT_STAGES.md). After verifying the Walking Skeleton (Stage 1), implement deterministic data intake, snapshots, and KPI parity (Stage 2). The evaluation entrypoint, Agent Runtime, and product UI integration follow their respective stages.
+Follow the ordered [development stages](docs/DEVELOPMENT_STAGES.md). The evidence for Stages 1 and 2 is recorded there; continue with workflows, signals, and report evidence (Stage 3), then proceed through durable replay, access control, Agent Runtime, backend presentation contracts, and evaluation deployment in order.
 
 هر تغییر معماری باید هم‌زمان در `workspace.dsl`، سند مرتبط و در صورت نیاز ADR ثبت و طبق [راهنمای اعتبارسنجی](docs/Analytics/README.md) بررسی شود. تغییر schema خروجی یا تعریف KPI نیز باید از منبع معتبر خودش شروع شود، نه از کد مصرف‌کننده.
