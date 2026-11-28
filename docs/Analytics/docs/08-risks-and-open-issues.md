@@ -63,6 +63,26 @@ The active risk and decision record is this document together with the ADR Statu
 | Production Workflow Control Room renderer | Open. Evaluate the renderer for Backend-supplied workflow state. The Design System Lab uses React Flow for its current specimen. | `09-web-application-components.md`, ADR-0029 |
 | Supported desktop viewport matrix | Open. The desktop-only scope is approved. The product-wide viewport matrix remains open. | `07-quality-attributes.md`, `18-ux-and-design-system.md` |
 | Modern renderer, hardware profile, asset format, and activation policy | Deferred until Classic is complete | ADR-0029 |
+| Combined Text and Document Request Orchestration | Open. Joint Frontend and Backend architecture review is required before production integration. | [ISSUE-V3-12](#combined-text-and-document-request-orchestration) |
+
+### Combined Text and Document Request Orchestration
+
+ISSUE-V3-12 came from the CA-D04 discussions. The project lead approved a single Chat Composer for text-only, file-only, and combined text and file submissions. The approval includes multiple attachments in the mock UX.
+
+The Backend architecture defines separate question-answering and document parsing and analysis flows. Orchestration for combined requests remains open. [Question flow](05-runtime-flows.md#interactive-question-and-manager-decision-flow) · [Document flow](05-runtime-flows.md#document-decision-flow)
+
+- Choice of a unified submission API contract or separate submission API contracts.
+- Rules to classify and route text-only, file-only, and combined requests.
+- Document validation and parsing prerequisites for combined requests.
+- Dependencies between question-answering and document-analysis jobs.
+- Transfer of validated document content into the Agent Runtime context.
+- Correlation between conversations and jobs.
+- Composition of the combined response.
+- Handling of partial failures and recovery.
+- Authorization, scope isolation, and idempotency for combined requests.
+- Supported file formats, maximum attachment count, and size limits.
+
+Production integration of combined requests requires a joint Frontend and Backend architecture review. Frontend mock UX may proceed while the production API contract remains open.
 
 ## Decision rules
 
