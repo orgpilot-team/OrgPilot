@@ -1,5 +1,4 @@
-import { Tooltip } from 'antd'
-import { useEffect, useId, useState } from 'react'
+import { useId } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import './primary-navigation-menu.css'
 
@@ -65,23 +64,7 @@ function ActiveNavigationDetail() {
 export function PrimaryNavigationMenu({
   items, activeItemId, onNavigate, collapsed = false, ariaLabel = 'ناوبری اصلی',
 }: PrimaryNavigationMenuProps) {
-  const [openTooltipId, setOpenTooltipId] = useState<string | null>(null)
   const activeIndex = items.findIndex((item) => item.id === activeItemId)
-  const tooltipOpen = items.some((item) => item.id === openTooltipId)
-
-  useEffect(() => {
-    if (!tooltipOpen) {
-      setOpenTooltipId(null)
-      return
-    }
-
-    function dismissTooltip(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !event.isComposing) setOpenTooltipId(null)
-    }
-
-    document.addEventListener('keydown', dismissTooltip)
-    return () => document.removeEventListener('keydown', dismissTooltip)
-  }, [tooltipOpen])
 
   return (
     <nav className="didrah-primary-nav-sidebar" data-collapsed={collapsed ? '' : undefined} dir="rtl" lang="fa" aria-label={ariaLabel}>
@@ -102,30 +85,16 @@ export function PrimaryNavigationMenu({
                   return (
                     <li className="didrah-primary-nav-row" key={id}>
                       {active && <ActiveNavigationDetail />}
-                      <Tooltip
-                        title={<bdi>{label}</bdi>}
-                        placement="left"
-                        trigger={['hover', 'focus']}
-                        motion={{ motionName: '' }}
-                        open={id === openTooltipId}
-                        onOpenChange={(open) => {
-                          setOpenTooltipId((current) => {
-                            if (open) return id
-                            return current === id ? null : current
-                          })
-                        }}
+                      <button
+                        className="didrah-primary-nav-select"
+                        type="button"
+                        aria-current={active ? 'page' : undefined}
+                        aria-disabled={disabled || undefined}
+                        onClick={disabled ? undefined : () => onNavigate(id)}
                       >
-                        <button
-                          className="didrah-primary-nav-select"
-                          type="button"
-                          aria-current={active ? 'page' : undefined}
-                          aria-disabled={disabled || undefined}
-                          onClick={disabled ? undefined : () => onNavigate(id)}
-                        >
-                          <span className="didrah-primary-nav-icon" aria-hidden="true">{icon}</span>
-                          <bdi className="didrah-primary-nav-label">{label}</bdi>
-                        </button>
-                      </Tooltip>
+                        <span className="didrah-primary-nav-icon" aria-hidden="true">{icon}</span>
+                        <bdi className="didrah-primary-nav-label">{label}</bdi>
+                      </button>
                     </li>
                   )
                 })}
