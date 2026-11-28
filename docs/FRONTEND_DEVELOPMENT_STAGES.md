@@ -4,7 +4,7 @@ This roadmap records implementation progress, approval, and the next frontend ga
 
 ## Current implementation
 
-The Vite entry, application providers, shared Design System, and reusable visualizations are in place. The development-only Design System Lab at `/design-system` uses mock data. The application shows a placeholder outside the Lab. The product Application Shell, Assistant, Dashboard, Workflow Control Room, and authenticated Backend integration are pending. [Frontend setup](../README.md#frontend-development-setup) · [Implementation status](Analytics/docs/09-web-application-components.md#current-implementation)
+The Vite entry, application providers, shared Design System, and reusable visualizations are in place. The development-only Design System Lab at `/design-system` uses mock data. The application shows a placeholder outside the Lab. The product Application Shell, Home, Assistant, Dashboard, Workflow Control Room, and authenticated Backend integration are pending. [Frontend setup](../README.md#frontend-development-setup) · [Implementation status](Analytics/docs/09-web-application-components.md#current-implementation)
 
 ## Design System checkpoints
 
@@ -35,23 +35,69 @@ The earlier migration record covers both themes, a full Lab review at 1366 × 76
 
 ## Delivery sequence and exit gates
 
-Complete the frontend foundation pull request, then start the Application Shell and product pages. Evaluate and redesign Workflow after frontend feature development. Validate the complete frontend after the Workflow redesign, then proceed with Backend integration and integration testing. The product breakdown under Stage 2 and the detailed scope of later stages are proposed. Start each stage after the applicable approval.
+PR #11 delivered the frontend foundation. GitHub records its merge to `main` at `450a70fcac17ed08cee2326ebb627af48f63faa2`. Stage 2 starts with the Application Shell. The implementation plan below is for review. The later product-page breakdown under Stage 2 and the detailed scope of subsequent stages are proposed. Start each stage after the applicable approval. [Frontend Foundation PR #11](https://github.com/orgpilot-team/OrgPilot/pull/11)
 
 | Stage | Scope | Exit gate |
 |---|---|---|
 | 1. Frontend foundation pull request | Submit the approved Design System foundation and consolidated frontend documentation for review. | Review the diff against current main, record the validation status, and open the pull request. |
-| 2. Application Shell and product pages | Build the Classic Mode shell and compose the three features with isolated mock data where needed. Leave the final Workflow renderer and redesign for Stage 3. | Review navigation, feature ownership, and applicable loading, empty, forbidden, error, and unavailable states. |
+| 2. Application Shell and product pages | Build the Classic Mode Shell and Home placeholder first. Follow the product breakdown below for full Home development and the other product pages. Use isolated mock data where needed. Leave the final Workflow renderer and redesign for Stage 3. | Review navigation, feature ownership, and applicable loading, empty, forbidden, error, and unavailable states. |
 | 3. Workflow technology evaluation and redesign | After frontend feature development, evaluate React Flow and a custom 2D option against the accepted Workflow scope, desktop resize, keyboard access, accessible alternatives, and rendering cost. Use mock data until the Backend contract is available. | The user approves the technology direction before redesign. Review the updated Workflow Control Room and Lab specimen, including the known resize issue. |
 | 4. Final frontend validation | Review the Design System, Application Shell, and product pages, including the redesigned Workflow experience, in both themes. Check Persian RTL, keyboard access, focus, desktop resizing, component states, and applicable renderer behavior. | Record the targeted technical evidence and obtain final user visual approval. [Acceptance checklist](../.agents/skills/didrah-component-workflow/references/component-checklist.md) |
 | 5. Backend integration | Connect the approved session and scoped API paths as Backend capabilities become available. Generate applicable wire types, validate responses, and map authorized charts. | Verify contract compatibility, authorized states and actions, scope invalidation, and safe failure for each integrated path. |
 | 6. Integration testing and optimization | Exercise complete Classic flows with representative data. Check scope transitions, chart failure isolation, keyboard access, desktop resizing, and renderer performance. | Pass the applicable quality gates. Record product-wide measurements against the approved profile and budgets when they are available. [Quality gates](Analytics/docs/07-quality-attributes.md) |
 
-### Proposed product breakdown within Stage 2
+### Application Shell and Routing
 
-1. **Application Shell.** Compose providers, primary navigation, shared layout, routes, and temporary presentation state.
-2. **Role-Based Dashboard.** Compose brief, KPI, trend, and authorized drill-down views with the shared panels, charts, tables, and feedback states.
-3. **Conversational Assistant.** Compose conversation history, brief and answer cards, composer and uploads, job states, and confirmed manager action views.
+AS-01 is complete. AS-02 records the approved decisions and the proposed file and implementation plan. Review every subphase and obtain explicit approval before starting the next one. The Shell work ends at AS-08. It includes the Home placeholder and the approved top-level route entries. Assistant, Dashboard, and Workflow Control Room content, feature-specific child routes, and Conversation History redesign belong to later work. [Approved routing](Analytics/docs/09-web-application-components.md#approved-application-shell-routing) · [Approved Shell design](Analytics/docs/18-ux-and-design-system.md#approved-application-shell-design)
+
+#### File ownership and change plan
+
+Source paths below are relative to `src/WebApp/src/` unless stated otherwise. Keep the feature-based structure and use only the files that the approved work requires (AS-D12). Colocate CSS and component types with their owners. Add no speculative services, factories, repositories, generic utilities, hooks, interfaces, adapters, or state-management layers.
+
+| Path | Change | Owner and reason |
+|---|---|---|
+| `shared/design-system/patterns/PrimaryNavigationMenu.tsx`, `shared/design-system/patterns/primary-navigation-menu.css` | Modify | Redesign the existing menu in place. Keep its typed inputs, states, and styling in the shared pattern. Keep route and capability decisions in the app. Use `NavigationHistorySidebar.tsx` and its CSS as visual references. |
+| `app/design-system-lab/PrimaryNavigationSpecimen.tsx`, `app/design-system-lab/primary-navigation-specimen.css` | Modify | Exercise the actual menu's expanded, collapsed, and current states. Keep the specimen controls and fixture data in the Lab. |
+| `main.tsx` | Modify | Keep Vite startup and the existing `app/AppProviders.tsx` composition. Replace the product placeholder at the entry with the router. Reuse the existing providers and theme storage. |
+| `src/WebApp/package.json`, `src/WebApp/package-lock.json` (repository-relative) | Modify | Add the approved React Router dependency in AS-04. Record the resolved version in the lockfile. |
+| `app/AppRouter.tsx` | Proposed new | Own the route tree, router integration, and route state mapping. The Vite entry owns browser startup. |
+| `app/pages/RouteStates.tsx` | Proposed new | Keep application and route fallback views together, including Forbidden, Not Found, loading, and error. Reuse shared `PanelState` where it fits. Product features and shared UI do not own these route outcomes. |
+| `app/shell/ApplicationShell.tsx`, `app/shell/application-shell.css` | Proposed new | Own the product layout, `Outlet`, sidebar state, and theme-control placement. The router owns matching. The shared menu owns its own appearance. |
+| `features/home/HomePage.tsx` | Proposed new | Own the Home placeholder. A route-state file cannot establish the Home feature boundary. |
+| `shared/session/PresentationContext.tsx` | Proposed new | Supply typed presentation capabilities to the Shell and route views. The session directory has no context implementation. Keep fixture data and Backend wire types outside this module. |
+| `app/presentation-mocks.ts` | Proposed new | Isolate development scenario identities and capability fixtures from the shared context, the Lab, and production contracts. |
+
+Use the existing deployment configuration for SPA history fallback if the host supports it. If a repository configuration change is necessary, identify the host and explain the required file at AS-04 review. The host setting is pending verification. [Deployment requirement](Analytics/docs/09-web-application-components.md#approved-application-shell-routing)
+
+#### Subphase plan and review gates
+
+| Subphase | Scope and file changes | Dependency | Acceptance and stopping point |
+|---|---|---|---|
+| AS-01 — Architecture & Decision Finalization | Complete. The project lead approved AS-D01 through AS-D14 and the product and UX decisions. AS-02 records them in the owning files. | Approved project scope. | Decisions approved. Proceed to AS-02 after review. |
+| AS-02 — Documentation & Implementation Plan | Update Docs 09 and 18 and this roadmap. No new files. | AS-01 approval and PR #11 merged. | Review the decision record, proposed files, and boundaries. Stop for explicit approval of AS-03. |
+| AS-03 — Primary Navigation Redesign | Change the menu and its CSS and Lab specimen files. No new files. | AS-02 approval. | Review the actual component in the Lab in both themes. Check the history visual reference, expanded and collapsed states, accessible tooltips, keyboard focus, and reduced motion. Stop after the Lab review. Product composition is AS-05. |
+| AS-04 — Routing Foundation | Change `main.tsx` and the npm manifest and lockfile. Add `AppRouter.tsx` and `RouteStates.tsx`. Set up lazy loading for route entries. Use temporary views until the feature owners supply content. | AS-03 approval. | Verify the four URLs, browser history and deep links, fallback states, and Lab isolation. Check that a temporary route view can load on demand. Validate feature-level loading isolation when the product feature entry points exist. Record the history fallback requirement and host verification status. Stop with routing in place before Shell layout work. |
+| AS-05 — Application Shell | Integrate the shared menu and replace the temporary product layout in `AppRouter.tsx`. Add `ApplicationShell.tsx`, its CSS, and `HomePage.tsx`. | AS-04 approval. | Verify the right sidebar, route-derived active item, nested content, Home at `/`, theme control, collapse behavior, and feature-owned headers. Stop with the Shell and Home placeholder. |
+| AS-06 — Mock Presentation Context | Update `AppRouter.tsx` and `ApplicationShell.tsx`. Add `PresentationContext.tsx` and `presentation-mocks.ts`. | AS-05 approval. | Exercise all three management scenarios. Verify that one set of capability requirements controls navigation visibility and direct-route Forbidden states. Stop with mock presentation checks. Production authentication and access policy remain deferred. |
+| AS-07 — Validation | Run applicable checks below. No planned new files or source changes. Send findings that require fixes to the owning subphase for review. | AS-06 approval. | Record technical results and obtain project-lead visual approval at both primary viewports. Record outstanding or deferred checks. Stop at the validation gate. |
+| AS-08 — Documentation & Pull Request | Update the roadmap and relevant owning docs with reviewed evidence and deviations. No planned new files. Prepare the PR for review and open it after authorization. | AS-07 approval. | Record the scope, diff, evidence, and remaining work. Stop at the Shell PR gate. Product-page work needs separate approval. |
+
+#### Performance and validation
+
+Use Classic Mode only. Exclude Three.js, 3D dependencies, and continuous decorative animation. Use lightweight CSS and finite transitions. Respect reduced motion. Preserve renderer and event-listener cleanup and the approved luminous chart redraw policy. Avoid unnecessary loading of inactive features. [Rendering and motion](Analytics/docs/18-ux-and-design-system.md#rendering-and-motion) · [Luminous chart motion](Analytics/docs/18-ux-and-design-system.md#luminous-chart-motion)
+
+Codex runs necessary type checking, production builds, Git diff checks, and focused technical checks during implementation (AS-D14). The project lead performs manual visual validation at **1024 × 768** and **1366 × 768**. Additional Shell target viewports are **1440 × 900** and **1920 × 1080**. The product-wide desktop matrix remains open.
+
+Review navigation and route history, Persian RTL, Dastkhat, both themes, saved theme preference, desktop resize, keyboard operation, visible focus, reduced motion, and applicable route states. Use the component checklist for affected shared UI. Automated screenshots, extensive Playwright suites, and CPU, GPU, memory, and rendering benchmarks require an explicit request. Record only completed checks as passed. [Component checklist](../.agents/skills/didrah-component-workflow/references/component-checklist.md)
+
+### Product breakdown within Stage 2
+
+1. **Application Shell.** Follow AS-01 through AS-08 above. Build the Home placeholder and connect the approved top-level routes.
+2. **Conversational Assistant.** Compose conversation history, brief and answer cards, composer and uploads, job states, and confirmed manager action views.
+3. **Role-Based Dashboard.** Compose brief, KPI, trend, and authorized drill-down views with the shared panels, charts, tables, and feedback states.
 4. **Workflow Control Room.** Compose the Senior Manager page using mock executive workflow state for WF1–WF3, SLA, bottlenecks, escalations, pending decisions, and authorized drill-downs. Select the renderer and redesign the Workflow experience in Stage 3.
+
+**Home.** Develop the full Home feature separately after Application Shell completion. Its detailed scope and schedule need later approval. [Home ownership](Analytics/docs/09-web-application-components.md#home)
 
 Extend the approved panels, navigation, form controls, KPI and insight patterns, tables, and feedback only where the product pages need them.
 

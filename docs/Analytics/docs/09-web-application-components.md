@@ -2,7 +2,7 @@
 
 ## Scope and authority
 
-The DIDRAH Web Application is one desktop application with three Persian RTL management interfaces. It presents authorized data and sends manager requests to the Backend API. [Structurizr workspace](../workspace.dsl) · [ADR-0029](../adrs/0029-adopt-feature-based-web-application-and-progressive-presentation.md)
+The DIDRAH Web Application is one Persian RTL desktop application. The current C4 model identifies three management interfaces. The application presents authorized data and sends manager requests to the Backend API. [Structurizr workspace](../workspace.dsl) · [ADR-0029](../adrs/0029-adopt-feature-based-web-application-and-progressive-presentation.md)
 
 This document owns the frontend architecture. Use the owning documents for security, quality gates, chart and wire contracts, design policies, and stage progress. [Doc 04](04-security-and-trust.md) · [Doc 07](07-quality-attributes.md) · [Doc 17](17-chart-presentation-contract.md) · [Doc 18](18-ux-and-design-system.md) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md)
 
@@ -28,7 +28,7 @@ The Web Application is for the development and demonstration profile. The graded
 
 ## Application Shell and shared ownership
 
-The Application Shell owns application composition, routing, primary navigation, and provider setup. It presents navigation based on Backend-supplied access context. The Assistant owns conversation history, the draft and attachment data, and the effects of conversation and composer actions. Reusable navigation and composer components present the state supplied by their callers.
+The Application Shell owns application composition, provider setup, routing, the shared layout, and primary navigation. It uses a mock presentation context during shell development. After production integration, it will present navigation from trusted Backend-supplied access context. Each feature owns its page header, page content, feature components, view models, and temporary presentation state. The Assistant owns conversation history, draft and attachment data, and the effects of conversation and composer actions. Reusable components receive typed inputs from their callers. The application layer supplies route state and capability decisions to navigation.
 
 | Owner | Responsibility |
 |---|---|
@@ -39,7 +39,26 @@ The Application Shell owns application composition, routing, primary navigation,
 
 The Design System must not define business rules, authorization, KPI meaning, workflow ownership, or decision rules.
 
-Reusable components accept typed inputs. Keep mock data, transport, and feature business logic in their owning modules. Shared modules must not import the Lab. The Design System and Lab are internal modules within the same Web Application deployment. The three features below are the C4 components. [Frontend rules](../../../src/WebApp/AGENTS.md)
+Keep mock data, transport, and feature business logic in their owning modules. Shared modules must not import the Lab or contain feature-specific authorization logic. The Design System and Lab are internal modules within the same Web Application deployment. [Frontend rules](../../../src/WebApp/AGENTS.md)
+
+### Approved Application Shell routing
+
+Use React Router in Data Mode with `createBrowserRouter` (AS-D01). Place the product routes under a shared nested Application Shell layout with an `Outlet`. Use `/` as the Home index route without a redirect (AS-D02).
+
+| Product route | Feature owner | Application Shell stage scope |
+|---|---|---|
+| `/` | Home | Feature-owned placeholder only |
+| `/assistant` | Conversational Assistant | Route entry and temporary application-owned state |
+| `/dashboard` | Role-Based Dashboard | Route entry and temporary application-owned state |
+| `/workflow-control` | Workflow Control Room | Route entry and temporary application-owned state |
+
+Derive the active navigation item from the matched route. Preserve browser Back, Forward, Refresh, and direct navigation. Define an explicit Forbidden state for denied access to a known route and an explicit Not Found state for an unknown path (AS-D09). Provide application-level and route-level loading and error handling. Lazy-load feature entries where appropriate so inactive features do not load unnecessarily. Add feature-specific nested routes in their owning stages.
+
+Keep the development-only `/design-system` Lab outside the product Shell and its access checks. Compose future Login and the Authentication Guard outside the Shell. Configure the deployment host to serve the SPA entry for browser history requests to client routes, including unknown product paths so the router can show Not Found. Preserve normal handling of asset and API requests.
+
+### Mock presentation context
+
+Use an isolated, replaceable development mock for Senior Manager, Unit Manager, and Team Supervisor scenarios (AS-D10). The presentation context supplies capabilities. Use the same capability requirements to filter navigation and show Forbidden on a known route before rendering its feature content. Keep role-to-capability fixture data out of shared UI, production authentication, and Backend wire contracts. Browser checks control presentation. The Backend API enforces actual access. Real authentication, credential storage, trusted session integration, and the Access Projection Matrix remain deferred for this stage. [Security and trust](04-security-and-trust.md) · [Open decisions](08-risks-and-open-issues.md#open-decisions)
 
 ## Component map
 
@@ -49,7 +68,11 @@ Reusable components accept typed inputs. Keep mock data, transport, and feature 
 | `dashboardUi` | `features/dashboard/` | [Role-Based Dashboard UI](#role-based-dashboard-ui) | Senior Manager, Unit Manager, Team Supervisor |
 | `workflowUi` | `features/workflow-control/` | [Workflow Control Room UI](#workflow-control-room-ui) | Senior Manager |
 
-The following sections describe product responsibilities. All three product pages are planned.
+The table lists the existing C4 components. Home is an approved frontend feature. Its separate C4 Level 3 component status remains open until the team defines its detailed responsibilities. The following product pages are planned.
+
+### Home
+
+Home will present a manager overview of decisions, actions, priorities, and outcomes. The Application Shell stage adds only its placeholder (AS-D13). Full Home development is separate product-page work after Application Shell completion. Its detailed scope and schedule need later approval. Home must use authorized data when available. It must not calculate authoritative business data or import other features' internal code. The Dashboard remains responsible for business performance, KPIs, trends, and authorized drill-downs.
 
 <a id="conversational-assistant-ui"></a>
 
@@ -105,7 +128,7 @@ Paths are relative to `src/WebApp`. Add code and subdirectories when their owner
 |---|---|
 | `src/main.tsx`, `src/app/` | Entry point, Application Shell, routes, providers, and configuration |
 | `src/app/design-system-lab/` | Development-only Lab |
-| `src/features/{assistant,dashboard,workflow-control}/` | Three feature boundaries |
+| `src/features/{home,assistant,dashboard,workflow-control}/` | Product feature boundaries. Add Home as a placeholder in the Application Shell stage. |
 | `src/shared/design-system/` | Tokens, themes, shared styles, and UI patterns |
 | `src/shared/visualization/{charts,workflow}/` | Chart and workflow presentation |
 | `src/shared/api/` | Generated API client and types, HTTP transport, and response validation |

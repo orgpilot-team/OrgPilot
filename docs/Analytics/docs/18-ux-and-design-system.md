@@ -2,7 +2,7 @@
 
 ## Scope and authority
 
-The OrgPilot Design System defines the visual language and interaction rules for the three DIDRAH management interfaces. These rules apply to Classic Mode and future Modern Mode. Use Doc 09 for application and component ownership, Doc 17 for data and chart contracts, and the frontend roadmap for stage status and approval evidence. [Web Application architecture](09-web-application-components.md) · [Chart presentation contract](17-chart-presentation-contract.md) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md)
+The OrgPilot Design System defines the visual language and interaction rules for the DIDRAH Web Application. These rules apply to Classic Mode and future Modern Mode. Use Doc 09 for application and component ownership, Doc 17 for data and chart contracts, and the frontend roadmap for stage status and approval evidence. [Web Application architecture](09-web-application-components.md) · [Chart presentation contract](17-chart-presentation-contract.md) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md)
 
 The user approved the existing Design System foundation and the shared patterns below. The user gave provisional visual approval to the current implementation of phases 2.4 through 2.8. Final Design System validation is pending. [Checkpoint and approval record](../../FRONTEND_DEVELOPMENT_STAGES.md#design-system-checkpoints)
 
@@ -45,7 +45,15 @@ Render Ant Design overlays under the application providers. Use `App.useApp()` f
 | Welcome profile | Show the manager's name, avatar or fallback, and Persian calendar date in the Tehran time zone. Make both theme controls operable with the keyboard and expose the selected theme. [WelcomeProfileCard](../../../src/WebApp/src/shared/design-system/patterns/WelcomeProfileCard.tsx) |
 | Conversation history | Keep conversation history distinct from primary application navigation. Show labeled groups, local title search, and explicit empty and no-result states. Return focus when search closes. Keep the selected-row detail aligned during scrolling and resize. [NavigationHistorySidebar](../../../src/WebApp/src/shared/design-system/patterns/NavigationHistorySidebar.tsx) |
 | Chat composer | Use an independent Persian RTL form. Support draft editing, attachments, Send, and Stop. Plain Enter sends when allowed, Shift+Enter adds a line break, and input method composition must not send. Announce processing and preserve focus after actions. Use a defined edge and reduced glow in Light Mode. [LuminousChatComposer](../../../src/WebApp/src/shared/design-system/patterns/LuminousChatComposer.tsx) |
-| Primary navigation | Use a named Persian RTL navigation landmark with keyboard-operable actions and a clear current item. Preserve the approved blue-to-violet selected treatment in Dark Mode. Use the semantic selected surface in Light Mode and keep the current state visible in forced colors. [PrimaryNavigationMenu](../../../src/WebApp/src/shared/design-system/patterns/PrimaryNavigationMenu.tsx) |
+| Primary navigation | The foundation menu uses a named Persian RTL navigation landmark with keyboard-operable actions and a clear current item. The approved foundation uses a blue-to-violet selected treatment in Dark Mode and a semantic selected surface in Light Mode. The planned Shell redesign follows the rules below and keeps the current state visible in forced colors. [PrimaryNavigationMenu](../../../src/WebApp/src/shared/design-system/patterns/PrimaryNavigationMenu.tsx) |
+
+### Approved Application Shell design
+
+Place Primary Navigation on the right. Redesign the existing `PrimaryNavigationMenu` in place using the visual language of `NavigationHistorySidebar`. The Assistant owns conversation history and places it on the left of the chat page. Keep conversation-history behavior separate. Defer its redesign to Assistant development. [Conversation history reference](../../../src/WebApp/src/shared/design-system/patterns/NavigationHistorySidebar.tsx)
+
+Start with the sidebar expanded (AS-D03). Show icons with accessible names and tooltips in the collapsed state (AS-D04). Make tooltips available on keyboard focus and pointer hover. Keep visible focus and the current-route cue in both states. Keep expansion state in memory (AS-D05). Use short CSS transitions for expansion and collapse. Respect reduced-motion preferences (AS-D11).
+
+Place the theme switcher at the bottom of the primary sidebar (AS-D06). Use the existing provider and browser theme preference. Preserve the Design System, Dastkhat, Persian RTL, and both themes. Each feature owns its page header (AS-D07). The Shell has no global application header. Breadcrumbs and Shell use of `WelcomeProfileCard` are outside this stage (AS-D08 for breadcrumbs). [Browser theme preference](#browser-theme-preference) · [Routing and ownership](09-web-application-components.md#approved-application-shell-routing)
 
 ## Information and visualization design
 
