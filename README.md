@@ -2,7 +2,7 @@
 
 این مخزن محل طراحی و پیاده‌سازی **OrgPilot**، دستیار ایجنتیک مدیران سازمانی، است. سامانه قرار است داده‌های روزانه سازمان را به گزارش‌های مدیریتی فارسی و قابل‌ردیابی تبدیل کند، پرسش‌های محدود به سطح دسترسی مدیر را پاسخ دهد و تصمیم‌ها و اثر آن‌ها را با کنترل انسانی پیگیری کند.
 
-> Backend development progress is recorded in the [roadmap](docs/DEVELOPMENT_STAGES.md). The verification records cover [intake, snapshots, and KPIs](docs/verification/stage2-refactor-20261127.md) and [daily analytics](docs/verification/stage3-20261128.md).
+> Backend development progress is recorded in the [roadmap](docs/BACKEND_DEVELOPMENT_STAGES.md). The verification records cover [intake, snapshots, and KPIs](docs/verification/stage2-refactor-20261127.md) and [daily analytics](docs/verification/stage3-20261128.md).
 
 ## از کجا شروع کنیم؟
 
@@ -14,7 +14,7 @@
 4. برای شناخت داده‌ها، [راهنمای فارسی دیتاست آرکا](docs/arka_dataset/README_FA.md) و قراردادهای `docs/arka_dataset/output_contract/` را بخوانید.
 5. پیش از تغییر معماری، فرایند اعتبارسنجی در [راهنمای workspace معماری](docs/Analytics/README.md) را اجرا کنید.
 
-برنامهٔ ترتیبی هشت مرحلهٔ پیاده‌سازی بک‌اند در [Backend development stages](docs/DEVELOPMENT_STAGES.md) ثبت شده است. وضعیت و شواهد تکمیل هر مرحله در همان سند به‌روز می‌شود.
+برنامهٔ ترتیبی هشت مرحلهٔ پیاده‌سازی بک‌اند در [Backend development stages](docs/BACKEND_DEVELOPMENT_STAGES.md) ثبت شده است. وضعیت و شواهد تکمیل هر مرحله در همان سند به‌روز می‌شود.
 
 Follow the repository's [Coding conventions](docs/CODING_CONVENTIONS.md) for project structure, naming, and general implementation rules.
 
@@ -196,6 +196,6 @@ PostgreSQL تنها پایگاه‌داده محصول است. SQLite فقط ora
 
 ## گام بعدی توسعه
 
-The [development stages](docs/DEVELOPMENT_STAGES.md) link the verification evidence for Stages 1–3. Stage 4 covers durable execution and replay.
+The [backend development stages](docs/BACKEND_DEVELOPMENT_STAGES.md) link the verification evidence for Stages 1–3. Stage 4 covers durable execution and replay.
 
 هر تغییر معماری باید هم‌زمان در `workspace.dsl`، سند مرتبط و در صورت نیاز ADR ثبت و طبق [راهنمای اعتبارسنجی](docs/Analytics/README.md) بررسی شود. تغییر schema خروجی یا تعریف KPI نیز باید از منبع معتبر خودش شروع شود، نه از کد مصرف‌کننده.
