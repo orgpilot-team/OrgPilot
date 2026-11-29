@@ -86,7 +86,7 @@ function BranchValues({ observations, goal, unit, salesLabel, targetLabel }: {
   targetLabel: string
 }) {
   return (
-    <details className="didrah-sales-chart-table">
+    <details className="didrah-sales-chart-table didrah-scrollbar">
       <summary>مقادیر نمودار فروش شعب</summary>
       <table>
         <caption>فروش خالص و {targetLabel} به {unit}</caption>

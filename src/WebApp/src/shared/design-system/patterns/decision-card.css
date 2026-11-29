@@ -1,0 +1,233 @@
+.didrah-decision-card {
+  --decision-card-padding: var(--didrah-space-panel);
+  --decision-card-gap: var(--didrah-space-inset);
+  --decision-card-edge: 42%;
+  --decision-card-glow: 15%;
+  --decision-card-depth: color-mix(in srgb, var(--didrah-color-canvas) 46%, transparent);
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--decision-card-gap);
+  min-inline-size: 0;
+  padding: var(--decision-card-padding);
+  border: 1px solid transparent;
+  border-radius: var(--didrah-radius-panel);
+  background:
+    linear-gradient(155deg,
+      color-mix(in srgb, var(--didrah-color-surface-overlay) 42%, var(--didrah-color-surface-raised)),
+      var(--didrah-color-surface-raised) 72%) padding-box,
+    linear-gradient(155deg,
+      color-mix(in srgb, var(--didrah-color-brand-primary) var(--decision-card-edge), var(--didrah-color-border-subtle)),
+      var(--didrah-color-border-subtle) 68%) border-box;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--didrah-color-brand-cyan) 9%, transparent),
+    0 5px 14px var(--decision-card-depth),
+    0 0 15px color-mix(in srgb, var(--didrah-color-brand-primary) var(--decision-card-glow), transparent);
+  color: var(--didrah-color-text-primary);
+  font: var(--didrah-type-body);
+  overflow-wrap: anywhere;
+}
+
+[data-theme="light"] .didrah-decision-card {
+  --decision-card-edge: 24%;
+  --decision-card-glow: 7%;
+  --decision-card-depth: color-mix(in srgb, var(--didrah-color-text-primary) 8%, transparent);
+}
+
+.didrah-decision-card[data-density="compact"] {
+  --decision-card-padding: var(--didrah-space-inset);
+  --decision-card-gap: var(--didrah-space-gap);
+}
+
+.didrah-decision-card[data-surface="connected"] {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+
+.didrah-decision-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--didrah-space-compact) var(--didrah-space-inset);
+}
+
+.didrah-decision-header h3 {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  margin: 0;
+  font: var(--didrah-type-heading-3);
+}
+
+.didrah-decision-header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--didrah-space-compact);
+  min-inline-size: 0;
+}
+
+.didrah-decision-status {
+  --decision-status-dot: var(--didrah-color-status-information);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--didrah-space-compact);
+  padding: 0.125rem var(--didrah-space-compact);
+  border: 1px solid var(--didrah-color-border-subtle);
+  border-radius: var(--didrah-radius-control);
+  background: var(--didrah-color-surface-base);
+  color: var(--didrah-color-text-primary);
+  font: var(--didrah-type-label);
+}
+
+.didrah-decision-status:is([data-status="pending"], [data-status="revision-required"]) {
+  --decision-status-dot: var(--didrah-color-status-warning);
+}
+
+.didrah-decision-status[data-status="confirmed"] {
+  --decision-status-dot: var(--didrah-color-status-success);
+}
+
+.didrah-decision-status[data-status="rejected"] {
+  --decision-status-dot: var(--didrah-color-status-critical);
+}
+
+.didrah-decision-status::before {
+  flex: 0 0 0.375rem;
+  block-size: 0.375rem;
+  border-radius: 50%;
+  background: var(--decision-status-dot);
+  content: "";
+}
+
+.didrah-decision-recommendation {
+  display: grid;
+  gap: calc(var(--didrah-space-compact) / 2);
+}
+
+.didrah-decision-card p,
+.didrah-decision-review p {
+  margin: 0;
+}
+
+.didrah-decision-label,
+.didrah-decision-facts dt {
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-label);
+}
+
+.didrah-decision-action-text {
+  font: var(--didrah-type-body-large);
+  font-weight: var(--didrah-weight-semibold);
+}
+
+.didrah-decision-summary,
+.didrah-decision-scope,
+.didrah-decision-review-notice {
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-secondary);
+}
+
+.didrah-decision-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--didrah-space-compact) var(--didrah-space-inset);
+  margin: 0;
+}
+
+.didrah-decision-card > .didrah-decision-facts {
+  padding-block-start: var(--didrah-space-gap);
+  border-block-start: 1px solid var(--didrah-color-border-subtle);
+}
+
+.didrah-decision-facts dd {
+  margin: 0;
+}
+
+.didrah-decision-disclosures {
+  border-block-start: 1px solid var(--didrah-color-border-subtle);
+}
+
+.didrah-decision-details {
+  border-block-end: 1px solid var(--didrah-color-border-subtle);
+}
+
+.didrah-decision-details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--didrah-space-compact);
+  padding: var(--didrah-space-compact);
+  border-radius: var(--didrah-radius-control);
+  font: var(--didrah-type-action);
+  list-style: none;
+  cursor: pointer;
+}
+
+.didrah-decision-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.didrah-decision-details > summary:hover {
+  background: var(--didrah-color-surface-selected);
+}
+
+.didrah-decision-details > summary .anticon {
+  color: var(--didrah-color-text-secondary);
+  font-size: 0.75em;
+}
+
+.didrah-decision-details[open] > summary .anticon {
+  rotate: 180deg;
+}
+
+.didrah-decision-details > summary:focus-visible,
+.didrah-decision-header h3:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.didrah-decision-details-body {
+  display: grid;
+  gap: var(--didrah-space-gap);
+  padding: var(--didrah-space-compact) var(--didrah-space-compact) var(--didrah-space-gap);
+  font: var(--didrah-type-secondary);
+}
+
+.didrah-decision-list {
+  margin: 0;
+  padding-inline-start: var(--didrah-space-panel);
+}
+
+.didrah-decision-list li + li {
+  margin-block-start: calc(var(--didrah-space-compact) / 2);
+}
+
+.didrah-decision-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--didrah-space-compact);
+}
+
+.didrah-decision-review {
+  display: grid;
+  gap: var(--didrah-space-gap);
+  padding-block: var(--didrah-space-compact);
+  font: var(--didrah-type-secondary);
+  overflow-wrap: anywhere;
+}
+
+.didrah-decision-review .didrah-decision-facts {
+  grid-template-columns: 1fr;
+}
+
+.didrah-decision-review-notice {
+  padding-block-start: var(--didrah-space-compact);
+  border-block-start: 1px solid var(--didrah-color-border-subtle);
+}
+
+@media (forced-colors: active) {
+  .didrah-decision-card[data-surface="standalone"] {
+    border-color: CanvasText;
+  }
+}

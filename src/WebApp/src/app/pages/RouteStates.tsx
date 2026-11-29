@@ -10,10 +10,6 @@ function RoutePlaceholder({ title }: { title: string }) {
   )
 }
 
-export function AssistantPlaceholder() {
-  return <RoutePlaceholder title="دستیار هوشمند" />
-}
-
 export function DashboardPlaceholder() {
   return <RoutePlaceholder title="داشبورد مدیریتی" />
 }

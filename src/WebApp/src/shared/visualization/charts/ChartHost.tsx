@@ -2,7 +2,7 @@ import { init } from 'echarts/core'
 import type { EChartsType, SelectChangedEvent } from 'echarts/core'
 import type { LegendComponentOption } from 'echarts/components'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { PanelState } from '../../design-system/patterns/PanelState'
+import { Alert } from '../../design-system/patterns/Alert'
 import { useDidrahTheme } from '../../design-system/theme/DidrahThemeProvider'
 import { chartCanvasFont, chartThemes, chartTooltipFont } from './chart-theme'
 import './echarts-runtime'
@@ -161,7 +161,11 @@ export function ChartHost({ name, option, connect }: ChartHostProps) {
       <div className="didrah-chart-canvas" ref={container} role="img" aria-label={name} aria-hidden={unavailable || undefined} />
       {unavailable && (
         <div className="didrah-chart-error">
-          <PanelState kind="error" title="نمودار در دسترس نیست" description="داده‌های نمودار در جدول همراه دیده می‌شوند." />
+          <Alert
+            type="error"
+            title="نمودار در دسترس نیست"
+            description="داده‌های نمودار در جدول همراه دیده می‌شوند."
+          />
         </div>
       )}
     </div>

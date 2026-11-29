@@ -1,9 +1,8 @@
-import { MenuFoldOutlined, MenuUnfoldOutlined, MoonOutlined, SunOutlined } from '@ant-design/icons'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { matchPath, Outlet, useLocation, useNavigate } from 'react-router'
 import { PrimaryNavigationMenu } from '../../shared/design-system/patterns/PrimaryNavigationMenu'
 import type { PrimaryNavigationItem } from '../../shared/design-system/patterns/PrimaryNavigationMenu'
-import { useDidrahTheme } from '../../shared/design-system/theme/DidrahThemeProvider'
+import { WelcomeProfileCard } from '../../shared/design-system/patterns/WelcomeProfileCard'
 import './application-shell.css'
 
 const navigationItems = [
@@ -45,50 +44,23 @@ function NavigationIcon({ path, filled = false }: { path: string; filled?: boole
 }
 
 export function ApplicationShell({ visiblePaths }: { visiblePaths: readonly string[] }) {
-  const [collapsed, setCollapsed] = useState(false)
-  const navigationId = useId()
+  const [welcomeDate] = useState(() => new Date())
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { theme, setTheme } = useDidrahTheme()
   const visibleItems = navigationItems.filter(({ id }) => visiblePaths.includes(id))
   const activeItemId = visibleItems.find(({ id }) => matchPath(id, pathname))?.id ?? null
-  const darkMode = theme === 'dark'
-  const collapseLabel = collapsed ? 'باز کردن نوار ناوبری' : 'جمع کردن نوار ناوبری'
-  const themeAction = darkMode ? 'تغییر به حالت روشن' : 'تغییر به حالت تاریک'
 
   return (
     <div className="didrah-application-shell">
-      <div className="didrah-application-sidebar">
-        <div className="didrah-application-navigation" id={navigationId}>
-          <PrimaryNavigationMenu
-            items={visibleItems}
-            activeItemId={activeItemId}
-            onNavigate={(path) => {
-              if (path !== activeItemId) void navigate(path)
-            }}
-            collapsed={collapsed}
-          />
-        </div>
-        <div className="didrah-application-sidebar-controls">
-          <button
-            type="button"
-            aria-label={collapseLabel}
-            aria-controls={navigationId}
-            aria-expanded={!collapsed}
-            title={collapseLabel}
-            onClick={() => setCollapsed((current) => !current)}
-          >
-            {collapsed ? <MenuFoldOutlined aria-hidden /> : <MenuUnfoldOutlined aria-hidden />}
-          </button>
-          <button
-            type="button"
-            aria-label={themeAction}
-            title={themeAction}
-            onClick={() => setTheme(darkMode ? 'light' : 'dark')}
-          >
-            {darkMode ? <SunOutlined aria-hidden /> : <MoonOutlined aria-hidden />}
-          </button>
-        </div>
+      <div className="didrah-application-sidebar didrah-scrollbar">
+        <PrimaryNavigationMenu
+          items={visibleItems}
+          activeItemId={activeItemId}
+          onNavigate={(path) => {
+            if (path !== activeItemId) void navigate(path)
+          }}
+          headerContent={<WelcomeProfileCard date={welcomeDate} />}
+        />
       </div>
       <main className="didrah-application-content">
         <Outlet />

@@ -35,7 +35,6 @@ export const antControlConfig = {
   popover: { classNames: { container: 'didrah-ant-popup' } },
   tooltip: { classNames: { container: 'didrah-ant-tooltip' } },
   table: { className: 'didrah-ant-table' },
-  alert: { classNames: { root: 'didrah-ant-alert' } },
   skeleton: { classNames: { root: 'didrah-ant-skeleton' } },
   spin: { classNames: { indicator: 'didrah-ant-spinner' } },
   message: { classNames: { root: 'didrah-ant-notice' } },

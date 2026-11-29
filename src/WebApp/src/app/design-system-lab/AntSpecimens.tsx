@@ -1,12 +1,13 @@
 import { CloseCircleOutlined, ExclamationCircleOutlined } from '@ant-design/icons'
 import {
-  Alert, App, Button, Checkbox, DatePicker, Drawer, Dropdown, Empty, Input,
+  App, Button, Checkbox, DatePicker, Drawer, Dropdown, Empty, Input,
   InputNumber, Modal, Popover, Radio, Segmented, Select, Skeleton, Spin, Switch, Table, Tag, Tooltip,
 } from 'antd'
 import type { TableColumnsType } from 'antd'
 // Ant Design's DatePicker uses the bundled Day.js locale data for calendar labels.
 import 'dayjs/locale/fa'
 import { useEffect, useState } from 'react'
+import { Alert } from '../../shared/design-system/patterns/Alert'
 import './ant-specimens.css'
 
 const branches = [
@@ -281,7 +282,7 @@ export function OverlaySpecimens() {
       </Modal>
       <Drawer title="جزئیات شعبهٔ ونک" open={drawerOpen} onClose={() => setDrawerOpen(false)} size="default">
         <p>فهرست کالاهای شعبه با گزارش <bdi dir="ltr" lang="en">Stock Audit</bdi> مطابقت دارد.</p>
-        <Alert type="success" showIcon title="کنترل موجودی انجام شد." />
+        <Alert type="success" description="کنترل موجودی انجام شد." />
       </Drawer>
     </div>
   )
@@ -292,6 +293,7 @@ export function DataFeedbackSpecimens() {
   const [pending, setPending] = useState(false)
   const [empty, setEmpty] = useState(false)
   const [lowStockOnly, setLowStockOnly] = useState(false)
+  const [reportLoaded, setReportLoaded] = useState(false)
   const rows = empty ? [] : retailRows.filter((item) => !lowStockOnly || item.lowStock)
 
   return (
@@ -318,7 +320,40 @@ export function DataFeedbackSpecimens() {
           <Tag color="error">ناموفق</Tag>
           <Tag color="processing">در حال بررسی</Tag>
         </div>
-        <Alert type="warning" showIcon title="موجودی شعبهٔ صادقیه کمتر از حد سفارش است." />
+      </section>
+      <section className="lab-ant-card" id="alerts" aria-labelledby="alerts-heading">
+        <h3 id="alerts-heading">هشدارها</h3>
+        <Alert type="success" title="کنترل موجودی" description="موجودی شعبهٔ ونک تأیید شد." />
+        <Alert
+          type="warning"
+          title="موجودی کم است"
+          description="موجودی شعبهٔ صادقیه کمتر از حد سفارش است. پیش از ثبت سفارش، تعداد کالاهای قفسه و انبار را با گزارش موجودی تطبیق دهید. کالاهای در راه و کالاهایی را که برای سفارش مشتریان کنار گذاشته شده‌اند بررسی کنید تا مقدار قابل فروش برای شیفت بعد مشخص شود."
+        />
+        <Alert
+          type={reportLoaded ? 'success' : 'error'}
+          title={reportLoaded ? 'گزارش دریافت شد' : 'دریافت گزارش ناموفق بود'}
+          description={reportLoaded ? 'گزارش فروش آمادهٔ بررسی است.' : 'ارتباط با سرویس گزارش‌گیری قطع شد.'}
+          details={<p>این گزارش فروش ثبت‌شده در شیفت صبح را به تفکیک شعبه نشان می‌دهد.</p>}
+          action={
+            <Button type="text" size="small" onClick={() => setReportLoaded((loaded) => !loaded)}>
+              {reportLoaded ? 'بازنشانی نمونه' : 'تلاش دوباره'}
+            </Button>
+          }
+        />
+        <Alert
+          type="info"
+          title="زمان دریافت داده‌ها"
+          description={
+            <>
+              <span>گزارش شیفت صبح شامل تراکنش‌های ثبت‌شده تا ساعت ۱۲ است.</span>
+              <ul>
+                <li>فروش حضوری شعبهٔ ونک در گزارش ثبت شده است.</li>
+                <li>فروش آنلاین شعبهٔ صادقیه پس از دریافت فایل شعبه اضافه می‌شود.</li>
+                <li>تراکنش‌های پس از ساعت ۱۲ در گزارش شیفت بعد دیده می‌شوند.</li>
+              </ul>
+            </>
+          }
+        />
       </section>
       <section className="lab-ant-card">
         <div className="lab-ant-table-header">

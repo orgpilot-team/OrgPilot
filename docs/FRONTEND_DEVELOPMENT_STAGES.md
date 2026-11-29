@@ -4,7 +4,7 @@ This roadmap records implementation progress, approval, and the next frontend ga
 
 ## Current implementation
 
-The Vite entry, application providers, shared Design System, and reusable visualizations are in place. AS-05 delivered the Classic Mode Application Shell and the independent Home placeholder at `/`. Assistant, Dashboard, and Workflow Control Room have temporary route views. AS-06 added capability-based navigation and route visibility for three mock profiles. The development-only Design System Lab at `/design-system` runs outside the Shell and uses mock data. Feature content and authenticated Backend integration are pending. [Frontend setup](../README.md#frontend-development-setup) · [AS-06 approval and validation](#as-06-approval-and-validation)
+The Classic Mode Application Shell and shared Design System are in place. The Conversational Assistant presentation is complete and visually approved through CA-07.2. It uses static fixtures and local interactions. Production Assistant integration remains open. Home, Dashboard, and Workflow Control Room still have placeholder views. Management Dashboard visual development is the next focus. [Assistant status and resume point](#conversational-assistant-delivery-sequence) · [Frontend setup](../README.md#frontend-development-setup)
 
 ## Design System checkpoints
 
@@ -48,9 +48,9 @@ PR #11 delivered the frontend foundation. GitHub records its merge to `main` at 
 
 ### Application Shell and Routing
 
-Application Shell and Routing implementation and validation are complete. The project lead gave final visual approval for AS-07 and AS-07-R2 on 2026-11-29. AS-07-R1 corrected the route-loading failure. AS-07-R2 removed Primary Navigation tooltips. AS-08 pull request creation is deferred until Conversational Assistant development is complete. [AS-07 validation](#as-07-integrated-validation) · [AS-07-R1 recovery](#as-07-r1-route-module-failure-recovery) · [AS-07-R2 validation](#as-07-r2-tooltip-removal)
+Application Shell and Routing implementation and validation are complete. The project lead gave final visual approval for AS-07 and AS-07-R2 on 2026-11-29. AS-07-R1 corrected the route-loading failure. AS-07-R2 removed Primary Navigation tooltips. AS-08 is complete. PR #13 delivered the Application Shell and CA-01 to `main` at `fb49b5e4`. [AS-07 validation](#as-07-integrated-validation) · [AS-07-R1 recovery](#as-07-r1-route-module-failure-recovery) · [AS-07-R2 validation](#as-07-r2-tooltip-removal)
 
-The completed Shell scope includes the Home placeholder and the approved top-level route entries. Feature content and nested routes belong to later work. Conversation History refinements belong to Assistant development. [Approved routing](Analytics/docs/09-web-application-components.md#approved-application-shell-routing) · [Approved Shell design](Analytics/docs/18-ux-and-design-system.md#approved-application-shell-design)
+The Shell owns the Home route entry and the top-level product routes. The Assistant feature owns Conversation History and its other page content. [Approved routing](Analytics/docs/09-web-application-components.md#approved-application-shell-routing) · [Approved Shell design](Analytics/docs/18-ux-and-design-system.md#approved-application-shell-design)
 
 #### File ownership and change plan
 
@@ -64,8 +64,8 @@ Source paths below are relative to `src/WebApp/src/` unless stated otherwise. Ke
 | `main.tsx` | Modified in AS-04 | Mounts the router inside the existing `AppProviders`. |
 | `src/WebApp/package.json`, `src/WebApp/package-lock.json` (repository-relative) | Modified in AS-04 | Pin the approved React Router dependency. |
 | `app/AppRouter.tsx` | Added in AS-04. Modified in AS-05, AS-06, and AS-07-R1. | Owns the route tree, capability requirements, and route loading and error handling. |
-| `app/pages/RouteStates.tsx` | Added in AS-04. Modified in AS-05. | Owns the temporary Assistant, Dashboard, and Workflow Control Room views and the Not Found view. AS-05 moved the Home placeholder to its feature. |
-| `app/shell/ApplicationShell.tsx`, `app/shell/application-shell.css` | Added in AS-05. AS-06 modified `ApplicationShell.tsx`. | Own the product layout, `Outlet`, sidebar collapse state, and theme-control placement. The Shell filters the menu by visible route paths. |
+| `app/pages/RouteStates.tsx` | Added in AS-04. Modified in AS-05. | Originally held the temporary product views. It still owns the Dashboard and Workflow Control Room placeholders and the Not Found view. |
+| `app/shell/ApplicationShell.tsx`, `app/shell/application-shell.css` | Added in AS-05. AS-06 modified `ApplicationShell.tsx`. | Own the product layout, `Outlet`, and Primary Navigation composition. The Shell filters the menu by visible route paths. |
 | `features/home/HomePage.tsx` | Added in AS-05. | Owns the independent Persian Home placeholder. |
 | `shared/session/PresentationContext.tsx` | Added in AS-06. | Supplies typed presentation capabilities from the app. |
 | `app/presentation-mocks.ts` | Added in AS-06. | Keeps the three mock profiles and development-only selection in one app module. |
@@ -83,7 +83,7 @@ Source paths below are relative to `src/WebApp/src/` unless stated otherwise. Ke
 | AS-07 — Validation | Reviewed the integrated Shell against AS-D01 through AS-D14. | AS-06 approval. | Complete. The project lead gave final visual approval. [Integrated validation](#as-07-integrated-validation) |
 | AS-07-R1 — Route Module Failure Recovery | Corrected the route-loading failure in `AppRouter.tsx`. | AS-07 technical finding. | Complete. Focused technical checks passed. [Recovery validation](#as-07-r1-route-module-failure-recovery) |
 | AS-07-R2 — Primary Navigation Tooltip Removal | Removed Primary Navigation tooltips in expanded and collapsed modes. | Project-lead approval of the revised AS-D04. | Complete. Technical validation passed and the project lead gave final visual approval. [Tooltip removal and validation](#as-07-r2-tooltip-removal) |
-| AS-08 — Documentation & Pull Request | Update the roadmap and relevant owning docs with reviewed evidence and deviations. No planned new files. Prepare the pull request for review and open it after authorization. | Final AS-07 approval. | Record the scope, diff, evidence, and remaining work. Pull request creation is deferred until Conversational Assistant development is complete. Product-page work needs separate approval. |
+| AS-08 — Documentation & Pull Request | Consolidated documentation and delivered the Application Shell and CA-01. | Final AS-07 approval. | Complete. PR #13 merged into `main` at `fb49b5e4`. |
 
 #### AS-03 approval and validation
 
@@ -152,8 +152,8 @@ Review navigation and route history, Persian RTL, Dastkhat, both themes, saved t
 ### Product breakdown within Stage 2
 
 1. **Application Shell and Routing.** Implementation and validation are complete through AS-07-R2. [Shell status](#application-shell-and-routing)
-2. **Conversational Assistant.** Compose conversation history, brief and answer cards, composer and uploads, job states, and confirmed manager action views. [CA-01 approval and next stage](#conversational-assistant-ca-01)
-3. **Role-Based Dashboard.** Compose brief, KPI, trend, and authorized drill-down views with the shared panels, charts, tables, and feedback states.
+2. **Conversational Assistant.** Presentation complete and visually approved through CA-07.2. Production integration is deferred. [Assistant delivery sequence](#conversational-assistant-delivery-sequence)
+3. **Role-Based Dashboard (Management Dashboard).** Next visual development focus at `/dashboard`. Review the scope for briefs, KPIs, trends, and authorized drill-downs before implementation. [Dashboard architecture](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui)
 4. **Workflow Control Room.** Compose the Senior Manager page using mock executive workflow state for WF1–WF3, SLA, bottlenecks, escalations, pending decisions, and authorized drill-downs. Select the renderer and redesign the Workflow experience in Stage 3.
 
 **Home.** Develop the full Home feature separately after Application Shell completion. Its detailed scope and schedule need later approval. [Home ownership](Analytics/docs/09-web-application-components.md#home)
@@ -162,11 +162,11 @@ Extend the approved panels, navigation, form controls, KPI and insight patterns,
 
 ### Conversational Assistant CA-01
 
-**CA-01 — Requirements and UX Decisions is complete.** The project lead approved CA-D01 through CA-D09. The approvals define product behavior and the initial mock scope. The detailed visual design remains open. [Assistant architecture](Analytics/docs/09-web-application-components.md#conversational-assistant-ui) · [Assistant UX](Analytics/docs/18-ux-and-design-system.md#conversational-assistant-design)
+**CA-01 — Requirements and UX Decisions is complete.** The project lead approved CA-D01 through CA-D09. The approvals define product behavior and the initial presentation scope. [Assistant architecture](Analytics/docs/09-web-application-components.md#conversational-assistant-ui) · [Assistant UX](Analytics/docs/18-ux-and-design-system.md#conversational-assistant-design)
 
 #### CA-D01 — Hybrid Entry
 
-Use the approved new conversation entry with Morning Brief access. Review the exact layout and the relationship between the Morning Brief and Home during later design work. [Entry UX](Analytics/docs/18-ux-and-design-system.md#entry-and-history)
+Use the approved Hybrid Entry with Morning Brief access. The relationship between the Morning Brief and Home remains open. [Entry UX](Analytics/docs/18-ux-and-design-system.md#entry-and-history)
 
 #### CA-D02 — Conversation Lifecycle
 
@@ -178,11 +178,11 @@ Use predefined titles and support conversation removal in mock data. Production 
 
 #### CA-D04 — Document Upload
 
-Use Markdown and CSV as the initial mock documents in the approved single-composer flow. [Composer UX](Analytics/docs/18-ux-and-design-system.md#composer-and-execution-feedback) · [Approved mock submissions and open production rules in ISSUE-V3-12](Analytics/docs/08-risks-and-open-issues.md#combined-text-and-document-request-orchestration)
+Use Markdown and CSV as initial local attachment examples in the approved single-composer flow. [Composer UX](Analytics/docs/18-ux-and-design-system.md#composer-and-execution-feedback) · [Approved interaction and open production rules in ISSUE-V3-12](Analytics/docs/08-risks-and-open-issues.md#combined-text-and-document-request-orchestration)
 
 #### CA-D05 — Concurrent Requests and Execution States
 
-Apply one active submission per manager in the initial mock feature. [Approved interaction and open production policy in ISSUE-V3-13](Analytics/docs/08-risks-and-open-issues.md#issue-v3-13) · [Execution recovery](Analytics/docs/09-web-application-components.md#assistant-execution)
+The approved interaction allows one active submission per manager. The visual preview leaves submission disabled. Production concurrency and recovery rules remain open. [Approved interaction and open production policy in ISSUE-V3-13](Analytics/docs/08-risks-and-open-issues.md#issue-v3-13) · [Execution recovery](Analytics/docs/09-web-application-components.md#assistant-execution)
 
 #### CA-D06 — Evidence Presentation
 
@@ -190,19 +190,39 @@ Use progressive disclosure for authorized evidence. [Evidence UX](Analytics/docs
 
 #### CA-D07 — Decision Confirmation
 
-Use inline Decision Cards with final confirmation in a modal dialog. [Decision UX](Analytics/docs/18-ux-and-design-system.md#evidence-and-decision-review) · [Decision authority](Analytics/docs/10-backend-api-components.md#decision-and-follow-up)
+Review the active Decision Card in the integrated Composer and require final confirmation in a modal dialog. [Decision UX](Analytics/docs/18-ux-and-design-system.md#evidence-and-decision-review) · [Decision authority](Analytics/docs/10-backend-api-components.md#decision-and-follow-up)
 
 #### CA-D08 — Role-Based Fixtures
 
-Review the shared Assistant with all three existing Shell mock profiles. [Role-based presentation](Analytics/docs/09-web-application-components.md#assistant-role-based-presentation)
+Reuse the three existing Shell mock profiles for Assistant presentation review. [Role-based presentation](Analytics/docs/09-web-application-components.md#assistant-role-based-presentation)
 
 #### CA-D09 — Responsive Layout
 
-Review the adaptive Assistant layout at 1024 × 768, 1366 × 768, 1440 × 900, and 1920 × 1080. Add automatic collapse at a breakpoint only if manual visual review establishes the need. [Assistant desktop layout](Analytics/docs/18-ux-and-design-system.md#assistant-desktop-layout)
+Review the adaptive Assistant layout at 1024 × 768, 1366 × 768, 1440 × 900, and 1920 × 1080. The approved layout keeps both sidebars expanded. [Assistant desktop layout](Analytics/docs/18-ux-and-design-system.md#assistant-desktop-layout)
 
-#### Next stage — CA-02 Feature Architecture
+#### Conversational Assistant delivery sequence
 
-CA-02 is next and awaits project-lead review. Define feature boundaries, component and state ownership, mock integration boundaries, route integration, execution state, and scope isolation. Use the approved decisions above and the production gates below. Implementation starts in later stages.
+CA-01 through CA-07 are complete and visually approved by the project lead within the frontend presentation scope. CA-07 includes the shared component and its Assistant integration. Production readiness requires CA-08 and CA-09. [Assistant architecture](Analytics/docs/09-web-application-components.md#conversational-assistant-ui) · [Assistant design](Analytics/docs/18-ux-and-design-system.md#conversational-assistant-design)
+
+| Stage | Status and delivered scope |
+|---|---|
+| CA-01 — Requirements and UX Decisions | Complete. The project lead approved CA-D01 through CA-D09. |
+| CA-02 — Simplified Feature Architecture | Complete. One lazy-loaded feature, native React state, typed presentation inputs, small static fixtures, and the existing Shell mock profiles. Backend simulation was removed from the plan. |
+| CA-03 — Page Layout and Hybrid Entry | Visually approved. Delivered the three-panel page, suggested questions, and Morning Brief entry. Refinements aligned the panels, placed theme controls in the Welcome Profile Card, and refined surfaces, shadows, and history grouping. |
+| CA-04 — Conversation History and Chat Composer | Visually approved. Delivered URL selection, search, local rename and removal, independent in-memory drafts, and file selection, drop, and removal. Settings is deferred. |
+| CA-05 — Conversation Transcript and Morning Brief | Visually approved. Delivered structured Persian messages, timestamps, response copying, and Morning Brief findings, pending decisions, follow-up items, and limitations. |
+| CA-06 — Rich Responses, Evidence and Charts | Visually approved. Delivered analytical tables, approved charts, and evidence disclosure. Refinements established a persistent header with a tapered neon divider, responsive content widths, shared scrollbars, and a canonical expandable Alert for limitations and other feedback. |
+| CA-07.1 — Shared Decision Card and DecisionComposer | Visually approved in the Design System Lab. Delivered the shared card and connected Composer, including the thin internal neon separator and the decision reference for revision. |
+| CA-07.2 — Assistant Integration | Visually approved. Delivered local proposal review, confirmation, rejection, and revision previews above the Composer. The revision preview preserves the draft and file attachments. |
+| CA-08 — Backend Integration | Open and deferred. Resume incrementally when the applicable Backend and OpenAPI contracts receive joint approval. |
+| CA-09 — Integrated Validation | Open and deferred. Validate authorized reads, submissions, decision outcomes, and recovery with the integrated Backend. |
+| CA-10 — Final Review and Pull Request | Open. Requires the integrated validation results and project-lead authorization. |
+
+**Recorded validation.** Type checking, the production build, and Git diff whitespace checks passed for CA-07.2. Focused browser checks covered both themes, Persian RTL, four Assistant desktop sizes, keyboard review and revision, draft and file retention, independent scrolling, and the approved connected geometry without page overflow. The existing Vite chart asset size warning remains for Stage 4 review. These checks used static presentation data.
+
+**Current limits.** Submission is disabled. History changes, draft attachments, and decision outcomes are local previews. Production sessions, conversation persistence, uploads and parsing, agent execution, and decision recording remain open. Settings, pinning, archiving, and the Morning Brief relationship with Home remain deferred. [Backend dependencies](#backend-delivery-dependencies)
+
+**Next focus and resume point.** Begin Management Dashboard visual design after approval. Resume Assistant work at CA-08 when the relevant contracts are approved.
 
 ## Backend delivery dependencies
 
@@ -210,7 +230,7 @@ CA-02 is next and awaits project-lead review. Define feature boundaries, compone
 |---|---|
 | Role-scoped shell and all production pages | Accepted authentication and credential storage approach, trusted session context, and Access Projection Matrix. [Security and trust](Analytics/docs/04-security-and-trust.md) |
 | Dashboard and Workflow | Versioned KPI and snapshot results for the Dashboard. Backend-provided executive workflow state and drill-downs for the Workflow Control Room. Authorized delivery through Report and Dashboard API. The Backend intake and workflow stages supply upstream results. [Backend stages](BACKEND_DEVELOPMENT_STAGES.md) · [Backend API](Analytics/docs/10-backend-api-components.md) |
-| Assistant | Authorized report, question, and evidence delivery. Backend conversation identifiers and read and title contracts. Versioned upload, command, and decision review contracts. Authorized job status and recovery. Keep Agent Runtime access behind the Backend API. Production combined requests and execution policy depend on the open issues. [Runtime flows](Analytics/docs/05-runtime-flows.md) · [Backend API](Analytics/docs/10-backend-api-components.md) · [ISSUE-V3-12](Analytics/docs/08-risks-and-open-issues.md#combined-text-and-document-request-orchestration) · [ISSUE-V3-13](Analytics/docs/08-risks-and-open-issues.md#issue-v3-13) |
+| Assistant | Approved conversation, message, and title contracts. Authorized Morning Brief, answer, and evidence delivery. Approved upload and parsing contracts, job status, and recovery. Scope-authorized decision proposals, versioned review commands, duplicate command protection, authoritative confirmation and rejection outcomes, and delivery of revised proposals. Keep Agent Runtime access behind the Backend API. [Runtime flows](Analytics/docs/05-runtime-flows.md) · [Backend API](Analytics/docs/10-backend-api-components.md) · [ISSUE-V3-12](Analytics/docs/08-risks-and-open-issues.md#combined-text-and-document-request-orchestration) · [ISSUE-V3-13](Analytics/docs/08-risks-and-open-issues.md#issue-v3-13) |
 | Production charts | Approved versioned OpenAPI artifact and compatibility policy, authorized `ChartSpec` delivery, and the allowlist, limits, numeric display, and validation rules in Doc 17. [Presentation contract](Analytics/docs/17-chart-presentation-contract.md) |
 
 Record stage completion with its checkpoint and evidence after its exit gate passes. Keep new decisions in their owning architecture documents and decision register. Documentation changes remain uncommitted until manual user review and approval.

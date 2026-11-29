@@ -73,7 +73,7 @@ const productPages: readonly ProductPage[] = [
   {
     path: '/assistant',
     capability: 'assistant',
-    load: async () => (await import('./pages/RouteStates')).AssistantPlaceholder,
+    load: async () => (await import('../features/assistant/AssistantPage')).AssistantPage,
   },
   {
     path: '/dashboard',

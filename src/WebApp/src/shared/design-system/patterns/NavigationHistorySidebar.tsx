@@ -1,5 +1,6 @@
+import { Button, ConfigProvider, Input, Modal } from 'antd'
+import type { InputRef } from 'antd'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import type { MouseEvent } from 'react'
 import './navigation-history-sidebar.css'
 
 export type NavigationHistoryItem = Readonly<{ id: string; title: string }>
@@ -13,14 +14,25 @@ export type NavigationHistoryGroup = Readonly<{
 export type NavigationHistorySidebarProps = Readonly<{
   groups: readonly NavigationHistoryGroup[]
   activeItemId: string | null
-  onSelect: (itemId: string) => void
-  onDelete: (itemId: string) => void
+  onSelect?: (itemId: string) => void
+  onRename?: (itemId: string, title: string) => void
+  onDelete?: (itemId: string) => void
   onNewChat: () => void
-  onSettings: () => void
+  onSettings?: () => void
 }>
+
+type HistoryDialog = {
+  kind: 'rename' | 'delete'
+  item: NavigationHistoryItem
+  title: string
+  open: boolean
+}
+
+const historyDialogTheme = { token: { motion: false } }
 
 const iconPaths = {
   chat: 'M5.4 4.2h25.2q1.2 0 1.2 1.2v17.8l-8.9 8.9H5.4q-1.4 0-1.4-1.4V5.6q0-1.4 1.4-1.4ZM22.9 32.1v-8.9h8.9M12 12.5h10M12 17.6h10M12 22.6h5.5',
+  edit: 'M20 30H6v-6L25 5a2 2 0 0 1 3 0l3 3a2 2 0 0 1 0 3L12 30M22 8l6 6',
   delete: 'M4.5 6.5h27M7 6.5v23.8q0 1.6 1.6 1.6h18.8q1.6 0 1.6-1.6V6.5M12 6.5V4a2.6 2.6 0 0 1 2.6-2.6h6.8A2.6 2.6 0 0 1 24 4v2.5M14 13v12M22 13v12',
   plus: 'M18 4v28M4 18h28',
   search: 'M29.2 16.1a13.1 13.1 0 1 1-26.2 0 13.1 13.1 0 0 1 26.2 0Zm-3.7 9.4 8 8',
@@ -63,7 +75,7 @@ function SidebarIcon({ name }: { name: keyof typeof iconPaths }) {
   )
 }
 
-function ActiveHistoryDetail() {
+function ActiveHistoryDetail({ showDelete }: { showDelete: boolean }) {
   const id = useId()
   const accent = `${id}-accent`
   const curve = `${id}-curve`
@@ -99,7 +111,7 @@ function ActiveHistoryDetail() {
       </defs>
       <g transform="translate(144 0) scale(-1 1)">
         <path className="didrah-history-selected-fill" d="M48 0A24 24 0 0 1 72 24V48A24 24 0 0 1 48 72H144V0Z" />
-        <path className="didrah-history-delete-fill" d="M48 0A24 24 0 0 1 72 24V48A24 24 0 0 1 48 72H106A36 36 0 0 0 106 0Z" />
+        {showDelete && <path className="didrah-history-delete-fill" d="M48 0A24 24 0 0 1 72 24V48A24 24 0 0 1 48 72H106A36 36 0 0 0 106 0Z" />}
         <use href={`#${curve}`} fill="none" stroke={`url(#${accent})`} strokeWidth="5.5" opacity=".42" filter={`url(#${glow})`} />
         <use href={`#${curve}`} fill="none" stroke={`url(#${accent})`} strokeWidth="2.7" />
         <circle cx="36" cy="36" r="8.6" fill="#1c4bea" opacity=".43" filter={`url(#${dotGlow})`} />
@@ -116,17 +128,21 @@ function normalizeSearch(text: string) {
 }
 
 export function NavigationHistorySidebar({
-  groups, activeItemId, onSelect, onDelete, onNewChat, onSettings,
+  groups, activeItemId, onSelect, onRename, onDelete, onNewChat, onSettings,
 }: NavigationHistorySidebarProps) {
   const searchId = useId()
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [dialog, setDialog] = useState<HistoryDialog | null>(null)
   const searchButton = useRef<HTMLButtonElement>(null)
   const searchField = useRef<HTMLInputElement>(null)
   const frame = useRef<HTMLElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const activeRow = useRef<HTMLLIElement>(null)
+  const dialogInput = useRef<InputRef>(null)
+  const cancelButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null)
+  const returnFocus = useRef<HTMLButtonElement | null>(null)
 
   const searchText = normalizeSearch(query)
   const visibleGroups = groups.map((group) => ({
@@ -137,6 +153,17 @@ export function NavigationHistorySidebar({
   useLayoutEffect(() => {
     if (searchOpen) searchField.current?.focus()
   }, [searchOpen])
+
+  useLayoutEffect(() => {
+    const viewport = scroll.current
+    const row = activeRow.current
+    if (!viewport || !row) return
+
+    const bounds = viewport.getBoundingClientRect()
+    const rowBounds = row.getBoundingClientRect()
+    if (rowBounds.top < bounds.top) viewport.scrollTop += rowBounds.top - bounds.top
+    else if (rowBounds.bottom > bounds.bottom) viewport.scrollTop += rowBounds.bottom - bounds.bottom
+  }, [activeItemId])
 
   useLayoutEffect(() => {
     const history = frame.current!
@@ -176,14 +203,37 @@ export function NavigationHistorySidebar({
     searchButton.current?.focus()
   }
 
-  function deleteItem(event: MouseEvent<HTMLButtonElement>, itemId: string) {
-    if (event.currentTarget === document.activeElement) {
-      const buttons = Array.from(content.current!.querySelectorAll<HTMLButtonElement>('.didrah-history-select'))
-      const selected = buttons.findIndex((button) => button.getAttribute('aria-current') === 'true')
-      const next = buttons[selected + 1] ?? buttons[selected - 1] ?? searchButton.current
-      next?.focus()
+  function openDialog(kind: HistoryDialog['kind'], item: NavigationHistoryItem, trigger: HTMLButtonElement) {
+    returnFocus.current = trigger
+    setDialog({ kind, item, title: item.title, open: true })
+  }
+
+  function closeDialog() {
+    setDialog((current) => current && { ...current, open: false })
+  }
+
+  function confirmDialog() {
+    if (!dialog?.open) return
+
+    if (dialog.kind === 'rename') {
+      const title = dialog.title.trim()
+      if (!title) return
+      onRename?.(dialog.item.id, title)
+    } else {
+      const buttons = Array.from(content.current!.querySelectorAll<HTMLButtonElement>('.didrah-history-select:not(:disabled)'))
+      const selected = buttons.findIndex((button) => button.closest('li') === returnFocus.current?.closest('li'))
+      returnFocus.current = buttons[selected + 1] ?? buttons[selected - 1] ?? null
+      onDelete?.(dialog.item.id)
     }
-    onDelete(itemId)
+    closeDialog()
+  }
+
+  function restoreFocus() {
+    const target = returnFocus.current
+    if (target?.isConnected) target.focus()
+    else if (searchOpen) searchField.current?.focus()
+    else searchButton.current?.focus()
+    returnFocus.current = null
   }
 
   return (
@@ -191,16 +241,6 @@ export function NavigationHistorySidebar({
       <header className="didrah-history-header">
         <p className="didrah-history-brand">دیدراه <span>هوش مصنوعی</span></p>
         <div className="didrah-history-actions">
-          <button className="didrah-history-action didrah-history-new" type="button" onClick={() => {
-            if (searchOpen) {
-              setQuery('')
-              setSearchOpen(false)
-            }
-            if (scroll.current) scroll.current.scrollTop = 0
-            onNewChat()
-          }}>
-            <SidebarIcon name="plus" /> گفت‌وگوی تازه
-          </button>
           <button
             className="didrah-history-search"
             type="button"
@@ -211,6 +251,16 @@ export function NavigationHistorySidebar({
             onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}
           >
             <SidebarIcon name="search" />
+          </button>
+          <button className="didrah-history-action didrah-history-new" type="button" onClick={() => {
+            if (searchOpen) {
+              setQuery('')
+              setSearchOpen(false)
+            }
+            if (scroll.current) scroll.current.scrollTop = 0
+            onNewChat()
+          }}>
+            <SidebarIcon name="plus" /> گفت‌وگوی تازه
           </button>
         </div>
         <div className="didrah-history-search-form" role="search" id={searchId} hidden={!searchOpen} onKeyDown={(event) => {
@@ -235,7 +285,7 @@ export function NavigationHistorySidebar({
       </header>
 
       <nav className="didrah-history-frame" aria-label="تاریخچهٔ گفت‌وگوها" ref={frame}>
-        <div className="didrah-history-scroll" ref={scroll}>
+        <div className="didrah-history-scroll didrah-scrollbar" ref={scroll}>
           <div className="didrah-history-content" ref={content}>
             {visibleGroups.length === 0 && (
               <p className="didrah-history-empty" role="status">
@@ -251,25 +301,36 @@ export function NavigationHistorySidebar({
 
                     return (
                       <li className="didrah-history-row" key={item.id} ref={active ? activeRow : undefined}>
-                        {active && <ActiveHistoryDetail />}
+                        {active && <ActiveHistoryDetail showDelete={Boolean(onDelete)} />}
                         <button
                           className="didrah-history-select"
                           type="button"
                           aria-current={active ? 'true' : undefined}
                           title={item.title}
-                          onClick={() => onSelect(item.id)}
+                          disabled={!onSelect}
+                          onClick={() => onSelect?.(item.id)}
                         >
                           <SidebarIcon name="chat" />
                           <bdi>{item.title}</bdi>
                         </button>
-                        {active && (
+                        {active && onDelete && (
                           <button
                             className="didrah-history-delete"
                             type="button"
                             aria-label={`حذف گفت‌وگو: ${item.title}`}
-                            onClick={(event) => deleteItem(event, item.id)}
+                            onClick={(event) => openDialog('delete', item, event.currentTarget)}
                           >
                             <SidebarIcon name="delete" />
+                          </button>
+                        )}
+                        {active && onRename && (
+                          <button
+                            className="didrah-history-edit"
+                            type="button"
+                            aria-label={`ویرایش عنوان: ${item.title}`}
+                            onClick={(event) => openDialog('rename', item, event.currentTarget)}
+                          >
+                            <SidebarIcon name="edit" />
                           </button>
                         )}
                       </li>
@@ -284,11 +345,59 @@ export function NavigationHistorySidebar({
 
       <footer className="didrah-history-footer">
         <div>
-          <button className="didrah-history-action didrah-history-settings" type="button" onClick={onSettings}>
+          <button className="didrah-history-action didrah-history-settings" type="button" disabled={!onSettings} onClick={onSettings}>
             <SidebarIcon name="settings" /> تنظیمات
           </button>
         </div>
       </footer>
+      {dialog && (
+        <ConfigProvider theme={historyDialogTheme}>
+          <Modal
+            open={dialog.open}
+            centered
+            closable={false}
+            destroyOnHidden
+            mask={{ closable: false }}
+            title={dialog.kind === 'rename' ? 'ویرایش عنوان گفت‌وگو' : 'حذف گفت‌وگو؟'}
+            focusable={{ focusTriggerAfterClose: false }}
+            onCancel={closeDialog}
+            afterClose={restoreFocus}
+            afterOpenChange={(open) => {
+              if (!open) return
+              if (dialog.kind === 'rename') dialogInput.current?.focus({ cursor: 'all' })
+              else cancelButton.current?.focus()
+            }}
+            footer={[
+              <Button key="cancel" ref={cancelButton} onClick={closeDialog}>انصراف</Button>,
+              <Button
+                key="confirm"
+                type="primary"
+                danger={dialog.kind === 'delete'}
+                disabled={dialog.kind === 'rename' && !dialog.title.trim()}
+                onClick={confirmDialog}
+              >
+                {dialog.kind === 'rename' ? 'ذخیره' : 'حذف'}
+              </Button>,
+            ]}
+          >
+            {dialog.kind === 'rename' ? (
+              <Input
+                ref={dialogInput}
+                aria-label="عنوان جدید گفت‌وگو"
+                dir="auto"
+                value={dialog.title}
+                onChange={(event) => setDialog({ ...dialog, title: event.currentTarget.value })}
+                onPressEnter={(event) => {
+                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+
+                  event.preventDefault()
+                  confirmDialog()
+                }}
+              />
+            ) : <p>گفت‌وگوی «<bdi>{dialog.item.title}</bdi>» از تاریخچه حذف می‌شود.</p>}
+          </Modal>
+        </ConfigProvider>
+      )}
     </aside>
   )
 }

@@ -5,6 +5,7 @@ import type { ColorRole, HexColor, ThemeName } from '../../shared/design-system/
 import { colorVariableName } from '../../shared/design-system/theme/css-variables'
 import { useDidrahTheme } from '../../shared/design-system/theme/DidrahThemeProvider'
 import { ButtonFieldSpecimens, DataFeedbackSpecimens, OverlaySpecimens, SelectionSpecimens } from './AntSpecimens'
+import { DecisionCardSpecimen } from './DecisionCardSpecimen'
 import { LuminousChatComposerSpecimen } from './LuminousChatComposerSpecimen'
 import { NavigationHistorySpecimen } from './NavigationHistorySpecimen'
 import { InsightSpecimen, NavigationPatternSpecimen, ReviewStateSpecimen } from './PatternSpecimens'
@@ -24,6 +25,7 @@ const sections = {
   overlays: 'پنجره‌ها و راهنماها',
   navigation: 'ناوبری و پوسته',
   assistant: 'دستیار هوش مصنوعی',
+  'decision-cards': 'کارت‌های تصمیم',
   'data-feedback': 'داده و بازخورد',
   insights: 'شاخص‌ها و بینش‌ها',
   charts: 'نمودارها',
@@ -137,7 +139,7 @@ function CatalogSidebar() {
           </button>
         ))}
       </div>
-      <nav className="lab-section-index" aria-label="بخش‌های سیستم طراحی">
+      <nav className="lab-section-index didrah-scrollbar" aria-label="بخش‌های سیستم طراحی">
         <ul>
           {Object.entries(sections).map(([id, label]) => (
             <li key={id}>
@@ -238,6 +240,7 @@ export default function DesignSystemLab() {
               <NavigationPatternSpecimen />
             </CatalogSection>
             <CatalogSection id="assistant"><LuminousChatComposerSpecimen /></CatalogSection>
+            <CatalogSection id="decision-cards"><DecisionCardSpecimen /></CatalogSection>
             <CatalogSection id="data-feedback"><DataFeedbackSpecimens /></CatalogSection>
             <CatalogSection id="insights" headingId="lab-pattern-heading"><InsightSpecimen /></CatalogSection>
             <CatalogSection id="charts" headingId="lab-visualization-heading"><ChartCatalogSpecimen /></CatalogSection>

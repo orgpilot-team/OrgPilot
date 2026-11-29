@@ -2,6 +2,7 @@ import { ArrowDownOutlined, FileTextOutlined, HistoryOutlined, InboxOutlined, Sh
 import { Button, Menu, Popover, Radio, Tag } from 'antd'
 import { useRef, useState } from 'react'
 import type { ComponentRef } from 'react'
+import { Alert } from '../../shared/design-system/patterns/Alert'
 import { Panel, SectionHeader } from '../../shared/design-system/patterns/Panel'
 import { PanelState } from '../../shared/design-system/patterns/PanelState'
 import './pattern-specimens.css'
@@ -69,7 +70,7 @@ export function ReviewStateSpecimen() {
             kind="error"
             title="دریافت گزارش ناموفق بود"
             description="ارتباط با سرویس گزارش‌گیری قطع شد."
-            action={<Button size="small" onClick={retry}>تلاش دوباره</Button>}
+            action={<Button type="text" size="small" onClick={retry}>تلاش دوباره</Button>}
           />
         )}
       </div>
@@ -159,9 +160,9 @@ export function InsightSpecimen() {
         </div>
       </Panel>
       {reviewed
-        ? <PanelState kind="success" title="بررسی نمونه ثبت شد." />
-        : <PanelState
-            kind="warning"
+        ? <Alert type="success" description="بررسی نمونه ثبت شد." />
+        : <Alert
+            type="warning"
             title="موجودی ۳ کالا کمتر از حد سفارش است."
             description="موجودی قفسه و انبار این کالاها را پیش از سفارش بعدی تطبیق دهید."
           />}

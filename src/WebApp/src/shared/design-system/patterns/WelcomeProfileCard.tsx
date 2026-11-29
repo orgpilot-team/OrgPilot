@@ -4,7 +4,7 @@ import { Panel } from './Panel'
 import './welcome-profile-card.css'
 
 export type WelcomeProfileCardProps = {
-  managerName: string
+  managerName?: string
   avatarSrc?: string
   /** A valid Date. The card uses the local day in Tehran. */
   date: Date
@@ -38,7 +38,7 @@ function ProfileAvatar({ src, initial }: { src?: string; initial: string }) {
   )
 }
 
-export function WelcomeProfileCard({ managerName, avatarSrc, date }: WelcomeProfileCardProps) {
+export function WelcomeProfileCard({ managerName = '', avatarSrc, date }: WelcomeProfileCardProps) {
   const headingId = useId()
   const { theme, setTheme } = useDidrahTheme()
   const name = managerName.trim() || 'مدیر'
@@ -77,7 +77,7 @@ export function WelcomeProfileCard({ managerName, avatarSrc, date }: WelcomeProf
         <time className="didrah-welcome-date" dateTime={date.toISOString()}>{persianDate.format(date)}</time>
         <h2 className="didrah-welcome-heading" id={headingId}>
           خوش آمدید،
-          <br />
+          <br />{' '}
           <bdi>{name}</bdi>
         </h2>
       </Panel>
