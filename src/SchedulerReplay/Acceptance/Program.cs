@@ -23,6 +23,13 @@ if (args is ["--check-daily-analytics-rules"])
     return DailyAnalyticsRuleChecks.Run();
 }
 
+if (args is ["--check-manager-report-persistence"])
+{
+    await ManagerReportPersistenceChecks.RunAsync(Required("ConnectionStrings__Product"),
+        Required("ConnectionStrings__Parity"));
+    return 0;
+}
+
 if (args is ["--check-kpi-sql"])
 {
     await KpiSqlChecks.RunAsync(Required("ConnectionStrings__Product"));
@@ -45,7 +52,8 @@ if (args is not ["--report-day", var reportDayText, "--cutoff", var cutoffText] 
     !int.TryParse(reportDayText, CultureInfo.InvariantCulture, out var reportDay) || reportDay < 2 ||
     !DateOnly.TryParseExact(cutoffText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var cutoff))
 {
-    Console.Error.WriteLine("Usage: --report-day N --cutoff yyyy-MM-dd [--check-configuration] | --check-dev-dataset | --check-kpi-sql | --check-performance SNAPSHOT_ID");
+    Console.Error.WriteLine("Usage: --report-day N --cutoff yyyy-MM-dd [--check-configuration] | --check-dev-dataset | "
+        + "--check-daily-analytics-rules | --check-manager-report-persistence | --check-kpi-sql | --check-performance SNAPSHOT_ID");
     return 2;
 }
 

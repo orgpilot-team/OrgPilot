@@ -69,6 +69,23 @@ After extracting the replay transaction port, an isolated four-day replay commit
 - `project-setup` guided the module layout follow-up within the existing projects. The Run Coordinator now uses an application port for the transaction that commits its run plan and scripted configuration changes together.
 - Not applicable to this change are `web-api` (controller APIs), `project-setup` (solution scaffolding), `docker-build-strategies` and `docker-project-foundations` (image construction and initial container setup), `test-anti-patterns` (test-suite audit), `didrah-component-workflow`, `vercel-react-best-practices`, and `web-design-guidelines` (frontend), and `langchain-build-agent`, `langfuse`, and `pydantic` (Python and AI runtime). Session skills for external research, account tools, UI and visual assets, document artifacts, and skill management were outside the repository backend scope.
 
+## Independent manager report persistence
+
+The daily analytics stage reuses the pinned KPI results and computes the shared workflow observations and signals once per attempt. The Worker commits that shared result first. Each manager's internal candidate and evidence then commit together in a separate PostgreSQL transaction. A manager write failure leaves earlier commits intact and the Worker attempts the remaining managers unless the job is canceled. A failure in the shared calculation or report assembly still fails the stage. The [independent reports ADR](../Analytics/adrs/0009-publish-manager-reports-independently.md) also governs the downstream publication work in Stage 6.
+
+`ContentHash` still fingerprints the full deterministic result, including all intended reports. It is a content check rather than a coverage count. Existing daily, report, and evidence IDs and stored JSON formats remain compatible. Retry checks the shared hash, inserts any missing manager row, and compares the stored candidate and evidence as JSONB when the manager row already exists. The existing keys serialize competing inserts and prevent duplicates. A content mismatch is reported and the original row is preserved. No migration is needed.
+
+After attempting the managers, the Worker records a failed report-evidence attempt with the failed manager IDs and reasons. Transient write failures are eligible for the existing bounded retry. A permanent failure or exhaustion of the retry policy leaves the replay day `incomplete`. The Scheduler still stops at that day. The direct report-evidence command can rebuild from the same snapshot and predecessor to fill a gap without rewriting committed reports. That command does not change the recorded terminal replay outcome.
+
+### Manager persistence verification on 2026-11-29
+
+| Check | Result |
+|---|---|
+| PostgreSQL regression | The Acceptance Test Harness passed all 10 checks under `--check-manager-report-persistence`. The fixture blocked M02 with the report ID uniqueness constraint and verified that M01 and M03 committed, the shared day remained readable, and concurrent retries added M02 exactly once. It compared the stored candidates and evidence, rejected a mismatched evidence row, and verified that successful PostgreSQL row versions stayed unchanged. |
+| One-day Worker and replay | In the isolated replay database, a temporary constraint rejected M02 only for the fixture Worker. The replay API returned day state `incomplete` with `manager-reports-incomplete:M02=write-failed`. M01 and M03 were still stored. After the constraint was removed, rebuilding evidence from the same snapshot added only M02. |
+| Existing output | Rebuilding a previously completed compact fixture day reproduced the original daily result ID and content hash. All 10 existing report and evidence IDs and PostgreSQL row versions matched before and after. |
+| Build and deterministic rules | The .NET Release solution build passed with zero warnings or errors. All 30 daily analytics rule checks passed. |
+
 ## Open verification
 
-Performance across the full 91-drop range and manager-level failure isolation remain unverified. Report evidence currently runs as a single daily stage. Final scripted command grants remain open even though the provisional profile is implemented and tested.
+Final scripted command grants remain open. Replay runtime measurement, including a heavy-day spot check, is deferred to [Stage 8](../BACKEND_DEVELOPMENT_STAGES.md#8-full-replay-acceptance-and-evaluation-deployment). Stage 8 will measure all 91 drops and verify the 300-second daily limit across the full pipeline. The existing execution deadline remains in force. The historical timing of about 201 seconds covers the Stage 2 path alone.
