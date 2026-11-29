@@ -9,7 +9,7 @@ namespace OrgPilot.BackgroundWorker.Modules.Snapshots;
 public sealed record SnapshotReference(string Id, int ReportDay, DateOnly Cutoff,
     PinnedVersions Versions, IReadOnlyList<string> BatchIds);
 
-public sealed class SnapshotStore(Stage2DbContext db, IIngestionBatchStore batches) : ISnapshotStore
+public sealed class SnapshotStore(SnapshotKpiDbContext db, IIngestionBatchStore batches) : ISnapshotStore
 {
     public async Task SaveAsync(DailySnapshot snapshot, CancellationToken cancellationToken = default)
     {
@@ -47,7 +47,11 @@ public sealed class SnapshotStore(Stage2DbContext db, IIngestionBatchStore batch
         var reference = await ReadReferenceAsync(id, cancellationToken);
         var source = await batches.ReadManyAsync(reference.BatchIds.ToArray(), cancellationToken);
         var result = SnapshotBuilder.Build(reference.ReportDay, reference.Cutoff, reference.Versions, source);
-        if (result.Id != id) throw new InvalidDataException("Snapshot identity mismatch.");
+        if (result.Id != id)
+        {
+            throw new InvalidDataException("Snapshot identity mismatch.");
+        }
+
         return result;
     }
 

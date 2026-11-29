@@ -6,7 +6,7 @@ using OrgPilot.BackgroundWorker.Persistence;
 
 namespace OrgPilot.BackgroundWorker.Modules.Intake;
 
-public sealed class IngestionBatchStore(Stage2DbContext db) : IIngestionBatchStore
+public sealed class IngestionBatchStore(SnapshotKpiDbContext db) : IIngestionBatchStore
 {
     public async Task SaveAsync(IngestionBatch batch, CancellationToken cancellationToken = default)
     {
@@ -43,11 +43,17 @@ public sealed class IngestionBatchStore(Stage2DbContext db) : IIngestionBatchSto
         return ids.Select(id =>
         {
             if (!batches.TryGetValue(id, out var batch))
+            {
                 throw new InvalidDataException("Referenced intake batch is missing.");
+            }
+
             var metadata = JsonSerializer.Deserialize<BatchMetadata>(batch.Payload)
                 ?? throw new InvalidDataException("Invalid persisted intake batch.");
             if (metadata.Drop.DropDay != batch.DropDay)
+            {
                 throw new InvalidDataException("Intake batch day differs from its metadata.");
+            }
+
             var bySource = facts[id].ToLookup(row => row.Source, StringComparer.Ordinal);
             var ordered = metadata.Drop.Sources.SelectMany(source => bySource[source.Source]
                 .OrderBy(row => row.RecordNumber)).Select(row => row.ToFact(batch.DropDay)).ToArray();

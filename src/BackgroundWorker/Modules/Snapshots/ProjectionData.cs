@@ -1,5 +1,5 @@
-using System.Globalization;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.VisualBasic.FileIO;
@@ -12,7 +12,10 @@ public sealed class ProjectionData
 {
     private readonly IReadOnlyDictionary<string, List<SortedDictionary<string, object?>>> _tables;
     private readonly ConcurrentDictionary<string, string> _queryInputs = new(StringComparer.Ordinal);
-    public static IReadOnlyList<SourceTable> Tables { get; } = Array.AsReadOnly<SourceTable>(
+    public static IReadOnlyList<SourceTable> Tables
+    {
+        get;
+    } = Array.AsReadOnly<SourceTable>(
     [
         .. CanonicalTables.Sources.Select(source => source.Name == "crm_lead_events"
             ? source with { Columns = [.. source.Columns, new("drop_day", "numeric", "NUMERIC")] }
@@ -21,10 +24,26 @@ public sealed class ProjectionData
         CanonicalTables.Table("monthly_targets", "jmonth scope target_million_toman:n")
     ]);
 
-    public DailySnapshot Snapshot { get; }
-    public string Json { get; }
-    public string Hash { get; }
-    internal IReadOnlyDictionary<DateOnly, int> MonthStarts { get; }
+    public DailySnapshot Snapshot
+    {
+        get;
+    }
+    public string Json
+    {
+        get;
+    }
+    public string Hash
+    {
+        get;
+    }
+    internal IReadOnlyDictionary<DateOnly, int> MonthStarts
+    {
+        get;
+    }
+    internal IReadOnlySet<DateOnly> OfficialHolidays
+    {
+        get;
+    }
 
     private ProjectionData(DailySnapshot snapshot, IReadOnlyDictionary<string, List<SortedDictionary<string, object?>>> tables)
     {
@@ -35,6 +54,8 @@ public sealed class ProjectionData
         MonthStarts = tables["cal"].ToDictionary(
             row => DateOnly.ParseExact((string)row["d"]!, "yyyy-MM-dd", CultureInfo.InvariantCulture),
             row => Convert.ToInt32(row["day_in_month"], CultureInfo.InvariantCulture));
+        OfficialHolidays = tables["cal"].Where(row => Convert.ToInt32(row["is_holiday"], CultureInfo.InvariantCulture) == 1)
+            .Select(row => DateOnly.ParseExact((string)row["d"]!, "yyyy-MM-dd", CultureInfo.InvariantCulture)).ToHashSet();
     }
 
     internal string InputFor(IReadOnlyList<string> sources)
@@ -62,7 +83,9 @@ public sealed class ProjectionData
             (snapshot.Versions.MonthlyTargets ?? snapshot.Versions.Configuration) != monthlyTargets.Sha256 ||
             (snapshot.Versions.Sources is { } sources &&
              (calendar != sources.Calendar || monthlyTargets != sources.MonthlyTargets)))
+        {
             throw new InvalidDataException("Calendar or baseline target version is not pinned by the snapshot.");
+        }
 
         var rows = Tables.ToDictionary(t => t.Name, _ => new List<SortedDictionary<string, object?>>(), StringComparer.Ordinal);
         foreach (var fact in snapshot.Facts)
@@ -70,7 +93,11 @@ public sealed class ProjectionData
             cancellationToken.ThrowIfCancellationRequested();
             var values = JsonSerializer.Deserialize<SortedDictionary<string, object?>>(fact.ValuesJson)
                 ?? throw new InvalidDataException("Invalid canonical fact.");
-            if (fact.Source == "crm_lead_events") values["drop_day"] = fact.DropDay;
+            if (fact.Source == "crm_lead_events")
+            {
+                values["drop_day"] = fact.DropDay;
+            }
+
             rows[fact.Source].Add(values);
         }
         rows["cal"] = await ReadConfigAsync(archive, calendar, Tables.Single(t => t.Name == "cal"), cancellationToken);
@@ -80,7 +107,10 @@ public sealed class ProjectionData
             !rows["cal"].Select(r => Convert.ToInt32(r["day_idx"], CultureInfo.InvariantCulture))
                 .SequenceEqual(Enumerable.Range(1, snapshot.ReportDay - 1)) ||
             (string)rows["cal"][^1]["d"]! != snapshot.Cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)))
+        {
             throw new InvalidDataException("Calendar and report cutoff disagree.");
+        }
+
         rows["monthly_targets"] = await ReadConfigAsync(archive, monthlyTargets,
             Tables.Single(t => t.Name == "monthly_targets"), cancellationToken);
         var relevantMonths = rows["cal"].Select(r => (string)r["jmonth"]!).ToHashSet(StringComparer.Ordinal);
@@ -101,16 +131,26 @@ public sealed class ProjectionData
         var header = parser.ReadFields() ?? throw new InvalidDataException("Missing configuration header.");
         header[0] = header[0].TrimStart('\uFEFF');
         if (table.Name == "cal")
+        {
             header = header.Select(n => n == "date" ? "d" : n).ToArray();
+        }
+
         var names = table.Columns.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         if (header.Length != names.Count || !names.SetEquals(header))
+        {
             throw new InvalidDataException("Unexpected configuration schema.");
+        }
+
         var rows = new List<SortedDictionary<string, object?>>();
         while (!parser.EndOfData)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var fields = parser.ReadFields() ?? throw new InvalidDataException("Malformed configuration row.");
-            if (fields.Length != header.Length) throw new InvalidDataException("Malformed configuration row.");
+            if (fields.Length != header.Length)
+            {
+                throw new InvalidDataException("Malformed configuration row.");
+            }
+
             var row = new SortedDictionary<string, object?>(StringComparer.Ordinal);
             for (var i = 0; i < header.Length; i++)
             {

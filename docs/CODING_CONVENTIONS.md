@@ -24,6 +24,20 @@ Apply these conventions to new code and use them when refactoring existing code.
 
 Keep project names aligned with their responsibilities: `OrgPilot.BackendApi`, `OrgPilot.BackgroundWorker`, `OrgPilot.SchedulerReplay`, and `OrgPilot.Foundation`.
 
+Name application components, persistence objects, commands, configuration, logs, traces, and errors after the operations or data they represent. Development milestone numbers belong in the roadmap and verification records. A runtime workflow stage, such as an order picking step, can appear in code when it is part of the business model. Keep published migration IDs stable and use a compatibility migration when an existing database identifier must change.
+
+### C# layout and readability
+
+- Use four spaces per indentation level, one level per block, and a single space around binary operators and the lambda arrow. Remove trailing whitespace. Use one blank line between methods and between logical groups of statements. Keep the first and last lines inside a block adjacent to its braces.
+- Put braces on their own lines. Give each `if`, `else`, loop, and other control-flow body braces, including a one-statement body. Start the body on a separate line. Use early exits to keep the normal path readable, and group compound conditions when grouping clarifies their meaning.
+- Aim for lines of 120 characters or fewer. Break multiline conditions at logical operators. Break chains of multiple calls, such as LINQ, onto indented lines. Put the `?` and `:` branches of a long ternary on separate lines. Put each member of a multi-member object initializer on its own line.
+- Keep methods focused and split a long method when its parts have distinct responsibilities that can be named clearly. Give each top-level class its own file. Closely related immutable records can share a file when they describe one contract.
+- Keep `using` directives outside the namespace, alphabetize them with `System` first, and keep them together without blank groups. Remove unused imports. Use C# type keywords, such as `int` and `string`, for declarations and static member calls.
+- Declare access explicitly for types and members where C# allows it, using the narrowest visibility their callers require. Define interfaces in the module that owns the contract. Put shared contracts in a shared project when they cross a process or module boundary.
+- Write exception messages that identify the invalid input, missing dependency, or failed operation. Handle exceptions where the caller can recover or translate the failure. Use XML documentation for public contracts whose preconditions, effects, or failure behavior need explanation.
+
+The repository [EditorConfig](../.editorconfig) supplies formatter settings for C# files. The line-length and readability guidance also applies during review. [Microsoft C# coding conventions](https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/inside-a-program/coding-conventions) and [IDE0011](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/style-rules/ide0011)
+
 ## Python naming
 
 - Use short lowercase package and module names, with underscores where they improve readability, such as `model_gateway` and `job_runner.py`.
@@ -52,4 +66,4 @@ The accepted architecture and applicable installed skills are the basis for desi
 2. **Before and during coding.** Design the change using that context, including the accepted Clean Architecture principles for ownership, separation of responsibilities, and dependency direction. Check the design against the applicable skill requirements before writing code, then follow those requirements throughout implementation. When a new constraint appears, revisit the affected design before proceeding with that part of the code.
 3. **Before completion.** Build the affected components and verify behavior and acceptance criteria. Review the implemented structure against the accepted architecture and verify conformance to each applicable skill against the requirements recorded at the start. Record evidence for all three checks and resolve in-scope findings before closing the work.
 
-**Passing tests alone is insufficient to mark a change, feature, or stage complete.** Keep completion open if behavior, architecture, or skill conformance fails or lacks evidence. Record the results in the change review or pull request and link the evidence from [development stages](DEVELOPMENT_STAGES.md) when closing a stage.
+**Passing tests alone is insufficient to mark a change, feature, or stage complete.** Keep completion open if behavior, architecture, or skill conformance fails or lacks evidence. Record the results in the change review or pull request and link the evidence from [backend development stages](BACKEND_DEVELOPMENT_STAGES.md) when closing a stage.

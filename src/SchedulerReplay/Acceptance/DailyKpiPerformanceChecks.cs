@@ -11,18 +11,20 @@ namespace OrgPilot.Acceptance;
 
 // Run against an isolated copy of an accepted database. Historical intake and
 // definition parity are prerequisites; SQLite is never part of a product day.
-internal static class Stage2PerformanceChecks
+internal static class DailyKpiPerformanceChecks
 {
     public static async Task<int> RunAsync(string dataDirectory, string archiveDirectory,
         string workerConnection, string snapshotId)
     {
         var archive = new FileSystemArchive(archiveDirectory);
-        await using var services = new ServiceCollection().AddStage2Processing(workerConnection)
+        await using var services = new ServiceCollection().AddDailyKpiProcessing(workerConnection)
             .AddSingleton<IProtectedFileArchive>(archive).BuildServiceProvider();
         await using var seedScope = services.CreateAsyncScope();
         var seed = await seedScope.ServiceProvider.GetRequiredService<ISnapshotStore>().ReadReferenceAsync(snapshotId);
         if (seed.Versions.Sources is null || seed.BatchIds.Count != seed.ReportDay)
+        {
             throw new InvalidDataException("Benchmark requires an accepted snapshot with archived inputs and daily intake.");
+        }
 
         string? previousHash = null;
         var failed = 0;
@@ -33,10 +35,13 @@ internal static class Stage2PerformanceChecks
             await using var scope = services.CreateAsyncScope();
             var batches = scope.ServiceProvider.GetRequiredService<IIngestionBatchStore>();
             var calculator = scope.ServiceProvider.GetRequiredService<KpiCalculator>();
-            var processor = scope.ServiceProvider.GetRequiredService<Stage2DayProcessor>();
+            var processor = scope.ServiceProvider.GetRequiredService<DailyKpiProcessor>();
             var latest = await processor.IngestAsync(dataDirectory, seed.ReportDay - 1, seed.Cutoff);
             if (!seed.BatchIds.Contains(latest.Id, StringComparer.Ordinal))
+            {
                 throw new InvalidDataException("Benchmark data differs from the accepted snapshot.");
+            }
+
             var history = await batches.ReadManyAsync(seed.BatchIds.ToArray());
             timings.Add("IntakeAndHistorySeconds", timer.Elapsed.TotalSeconds);
 
@@ -46,7 +51,10 @@ internal static class Stage2PerformanceChecks
             var projection = prepared.Projection;
             var snapshot = projection.Snapshot;
             if (snapshot.Id != snapshotId)
+            {
                 throw new InvalidDataException("Benchmark did not reproduce the accepted snapshot.");
+            }
+
             var versions = snapshot.Versions.KpiVersions
                 ?? throw new InvalidDataException("Benchmark has no pinned KPI definitions.");
             timings.Add("SnapshotAndProjectionSeconds", timer.Elapsed.TotalSeconds - timings.Values.Sum());
@@ -56,7 +64,12 @@ internal static class Stage2PerformanceChecks
             {
                 var queryTimer = Stopwatch.StartNew();
                 var run = await calculator.CalculateAsync(projection, version.DefinitionId);
-                results.Add(new { run.KpiId, run.QueryId, run.ResultHash });
+                results.Add(new
+                {
+                    run.KpiId,
+                    run.QueryId,
+                    run.ResultHash
+                });
                 Console.WriteLine(FormattableString.Invariant(
                     $"TIMING attempt={attempt} {run.KpiId}: {queryTimer.Elapsed.TotalSeconds:F3}s"));
             }
@@ -65,18 +78,30 @@ internal static class Stage2PerformanceChecks
             var resultHash = IntakeFingerprint.Of(results);
             var passed = timer.Elapsed <= TimeSpan.FromMinutes(5) &&
                 (previousHash is null || previousHash == resultHash) && results.Count == versions.Count;
-            if (!passed) failed++;
+            if (!passed)
+            {
+                failed++;
+            }
+
             previousHash = resultHash;
             Console.WriteLine(JsonSerializer.Serialize(new
             {
-                Check = "Stage2ProductDay", Attempt = attempt, Passed = passed,
-                seed.ReportDay, seed.Cutoff, SnapshotId = snapshot.Id,
-                Facts = snapshot.Facts.Count, Definitions = results.Count, ResultHash = resultHash,
-                ElapsedSeconds = timer.Elapsed.TotalSeconds, BudgetSeconds = 300, Timings = timings,
+                Check = "DailyKpiProcessing",
+                Attempt = attempt,
+                Passed = passed,
+                seed.ReportDay,
+                seed.Cutoff,
+                SnapshotId = snapshot.Id,
+                Facts = snapshot.Facts.Count,
+                Definitions = results.Count,
+                ResultHash = resultHash,
+                ElapsedSeconds = timer.Elapsed.TotalSeconds,
+                BudgetSeconds = 300,
+                Timings = timings,
                 Processors = Environment.ProcessorCount
             }));
         }
-        Console.WriteLine($"Stage 2 product-day checks: Passed: {2 - failed}, Failed: {failed}, Skipped: 0");
+        Console.WriteLine($"Daily KPI processing checks: Passed: {2 - failed}, Failed: {failed}, Skipped: 0");
         return failed == 0 ? 0 : 1;
     }
 }

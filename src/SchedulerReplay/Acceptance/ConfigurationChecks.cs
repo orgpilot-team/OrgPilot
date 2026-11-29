@@ -1,7 +1,7 @@
-using OrgPilot.Foundation.Configuration;
 using Microsoft.EntityFrameworkCore;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
+using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.Acceptance;
 
@@ -12,18 +12,22 @@ internal static class ConfigurationChecks
     public static async Task RunAsync(ConfigurationDbContext db, string connection, int day,
         KpiDefinition definition, ParityReceipt receipt)
     {
-        const string actor = "stage2-acceptance-fixture";
+        const string actor = "configuration-acceptance-fixture";
         await using var transaction = await db.Database.BeginTransactionAsync();
         var service = new ConfigurationService(new ConfigurationStore(db), new FixtureAuthority(actor),
             new ConfigurationValidator(new PostgreSqlKpiCatalog(connection)));
         void Require(bool condition, string name)
         {
-            if (!condition) throw new InvalidDataException("Configuration check failed: " + name);
+            if (!condition)
+            {
+                throw new InvalidDataException("Configuration check failed: " + name);
+            }
+
             Console.WriteLine("PASS " + name);
         }
         var initial = await service.ResolveAsync(day);
         var initialTomorrow = await service.ResolveAsync(day + 1);
-        var command = "stage2-acceptance:" + Guid.NewGuid().ToString("N");
+        var command = "configuration-acceptance:" + Guid.NewGuid().ToString("N");
         var kpi = await service.SubmitAsync(CandidateKind.KpiDefinition, definition.KpiId, day, actor,
             command + ":kpi", new KpiChange(definition.KpiId, definition.Id, receipt.Id));
         var same = await service.SubmitAsync(CandidateKind.KpiDefinition, definition.KpiId, day, actor,
@@ -36,7 +40,10 @@ internal static class ConfigurationChecks
         Require((await service.ResolveAsync(day + 1)).Version == initialTomorrow.Version,
             "Unapproved candidates do not activate");
         foreach (var candidate in new[] { kpi, org, priority })
+        {
             await service.ApproveAsync(candidate.Id, actor, day);
+        }
+
         Require((await service.ResolveAsync(day)).Version == initial.Version, "No same-day activation");
         var tomorrow = ConfigurationVersionReader.References(await service.ResolveAsync(day + 1));
         Require(tomorrow.CandidateIds.Contains(kpi.Id) && tomorrow.OrganizationRevisionId == org.Id &&
@@ -45,14 +52,20 @@ internal static class ConfigurationChecks
         var invalid = await service.SubmitAsync(CandidateKind.KpiDefinition, definition.KpiId, day, actor,
             command + ":invalid", new KpiChange(definition.KpiId, definition.Id, new string('0', 64)));
         var rejected = false;
-        try { await service.ApproveAsync(invalid.Id, actor, day); }
+        try
+        {
+            await service.ApproveAsync(invalid.Id, actor, day);
+        }
         catch (InvalidDataException) { rejected = true; }
         Require(rejected && !(await service.ResolveAsync(day + 1)).CandidateIds().Contains(invalid.Id),
             "KPI without a passing receipt remains inactive");
         var malformed = await service.SubmitAsync(CandidateKind.Organization, "ORG", day, actor,
             command + ":invalid-org", new OrganizationRevision([], [], [], []));
         rejected = false;
-        try { await service.ApproveAsync(malformed.Id, actor, day); }
+        try
+        {
+            await service.ApproveAsync(malformed.Id, actor, day);
+        }
         catch (InvalidDataException) { rejected = true; }
         Require(rejected && (await service.ResolveAsync(day + 1)).Version == tomorrow.Version,
             "Invalid organization leaves active configuration unchanged");

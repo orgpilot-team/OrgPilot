@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace OrgPilot.BackgroundWorker.Persistence.Migrations;
 
-public sealed partial class RelationalStage2 : Migration
+public sealed partial class RelationalIntakeAndKpis : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
@@ -162,7 +162,7 @@ public sealed partial class RelationalStage2 : Migration
                    OR (SELECT COALESCE(sum(jsonb_array_length("Payload"->'BatchIds')),0) FROM snapshots.snapshots) <>
                    (SELECT count(*) FROM snapshots.batch_refs)
                 THEN
-                    RAISE EXCEPTION 'Stage 2 migration did not preserve all child rows';
+                    RAISE EXCEPTION 'The migration did not preserve all snapshot batch links or KPI result points';
                 END IF;
             END $migration$;
 

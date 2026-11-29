@@ -92,7 +92,7 @@ services:
       worker-database-migrate:
         condition: service_completed_successfully
 
-  stage2-acceptance:
+  analytics-acceptance:
     profiles: ["acceptance"]
     build:
       context: .

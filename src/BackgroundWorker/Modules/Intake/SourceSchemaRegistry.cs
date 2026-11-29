@@ -45,15 +45,26 @@ public static class SourceSchemaRegistry
     public static SourceSchema? Select(string source, IReadOnlyList<string> header)
     {
         if (!Baseline.TryGetValue(source, out var schema) || header.Count != schema.Columns.Count)
+        {
             return null;
+        }
 
         var actual = header.ToHashSet(StringComparer.Ordinal);
         if (actual.Count != header.Count)
+        {
             return null;
+        }
+
         if (actual.SetEquals(schema.Columns))
+        {
             return schema;
+        }
+
         if (!Alternate.TryGetValue(source, out var alternate))
+        {
             return null;
+        }
+
         var expected = schema.Columns.Except(alternate.Aliases!.Values, StringComparer.Ordinal)
             .Concat(alternate.Aliases.Keys);
         return actual.SetEquals(expected) ? alternate : null;

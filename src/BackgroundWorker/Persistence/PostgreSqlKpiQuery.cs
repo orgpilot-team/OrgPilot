@@ -12,13 +12,18 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
         KpiDefinition definition, CancellationToken cancellationToken = default)
     {
         if (!BaselineKpiSql.IsKnown(definition))
+        {
             throw new InvalidDataException("Only registered baseline SQL may execute.");
+        }
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using (var settings = new NpgsqlCommand("SET TRANSACTION READ ONLY; SET LOCAL TIME ZONE 'Asia/Tehran'; SET LOCAL statement_timeout = '60s'", connection, transaction))
+        {
             await settings.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         await using var command = new NpgsqlCommand(PostgreSqlProjection.Bind(definition.PostgreSql), connection, transaction);
         command.Parameters.AddWithValue("data", data.InputFor(definition.Dependencies));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -29,7 +34,11 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
         while (await reader.ReadAsync(cancellationToken))
         {
             var day = reader.GetFieldValue<DateOnly>(date);
-            if (day > data.Snapshot.Cutoff) continue;
+            if (day > data.Snapshot.Cutoff)
+            {
+                continue;
+            }
+
             rows.Add(new(day, dimension < 0 || reader.IsDBNull(dimension) ? null : reader.GetString(dimension),
                 reader.IsDBNull(value) ? null : Convert.ToDecimal(reader.GetValue(value), CultureInfo.InvariantCulture)));
         }

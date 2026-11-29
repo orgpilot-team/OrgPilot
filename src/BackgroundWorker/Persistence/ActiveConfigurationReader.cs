@@ -24,8 +24,11 @@ public sealed class ActiveConfigurationReader(string connectionString)
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var candidates = new List<VersionRow>();
         while (await reader.ReadAsync(cancellationToken))
+        {
             candidates.Add(new(reader.GetString(0), (CandidateKind)reader.GetInt32(1), reader.GetString(2), reader.GetInt32(3),
                 reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5)));
+        }
+
         var active = ActiveVersionSelection.Select(reportDay, candidates);
         var ids = active.Select(row => row.Id).ToArray();
         return new(reportDay, IntakeFingerprint.Of(ids), active.SingleOrDefault(row => row.Kind == CandidateKind.Organization)?.Id,

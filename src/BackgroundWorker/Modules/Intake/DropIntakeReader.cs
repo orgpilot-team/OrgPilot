@@ -48,7 +48,9 @@ public sealed class DropIntakeReader(IProtectedFileArchive archive)
         ArgumentOutOfRangeException.ThrowIfNegative(dropDay);
         var root = Path.GetFullPath(dataDirectory);
         if (!Directory.Exists(root))
+        {
             throw new DirectoryNotFoundException("The configured input dataset does not exist.");
+        }
 
         var dropDirectory = Path.Combine(root, "drops", $"day_{dropDay.ToString("D3", CultureInfo.InvariantCulture)}");
         var manifestReference = await ArchiveFileAsync(Path.Combine(dropDirectory, "manifest.json"), cancellationToken);
@@ -98,7 +100,9 @@ public sealed class DropIntakeReader(IProtectedFileArchive archive)
 
         // Do not resolve arbitrary paths supplied by an untrusted manifest.
         foreach (var name in counts.Keys.Where(name => !expected.Contains(name)).Order(StringComparer.Ordinal))
+        {
             sources.Add(new(name, counts[name], null, null, SourceReadStatus.Invalid, "unknown_source"));
+        }
 
         return new(dropDay, businessDate, manifestReference, sources.AsReadOnly());
     }
@@ -117,19 +121,26 @@ public sealed class DropIntakeReader(IProtectedFileArchive archive)
             day.ValueKind != JsonValueKind.Number || !day.TryGetInt32(out var actualDay) || actualDay != dropDay ||
             !root.TryGetProperty("date", out var date) || date.ValueKind != JsonValueKind.String ||
             !root.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Object)
+        {
             throw new InvalidDataException("Invalid drop manifest or mismatched drop day.");
+        }
 
         DateOnly? businessDate = null;
         if (dropDay == 0)
         {
             if (date.GetString() != "initial_load")
+            {
                 throw new InvalidDataException("The initial drop must be identified as initial_load.");
+            }
         }
         else
         {
             if (!DateOnly.TryParseExact(date.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out var parsed))
+            {
                 throw new InvalidDataException("Invalid manifest business date.");
+            }
+
             businessDate = parsed;
         }
 
@@ -140,7 +151,9 @@ public sealed class DropIntakeReader(IProtectedFileArchive archive)
         {
             if (file.Value.ValueKind != JsonValueKind.Number || !file.Value.TryGetInt32(out var count) ||
                 count < 0 || !counts.TryAdd(file.Name, count))
+            {
                 throw new InvalidDataException("Invalid or duplicate manifest file entry.");
+            }
         }
         return (businessDate, counts);
     }
@@ -154,7 +167,9 @@ public sealed class DropIntakeReader(IProtectedFileArchive archive)
         parser.TrimWhiteSpace = false;
         var header = parser.ReadFields();
         if (header is null || header.Length == 0)
+        {
             throw new InvalidDataException("CSV header is missing.");
+        }
 
         header[0] = header[0].TrimStart('\uFEFF');
         var schema = SourceSchemaRegistry.Select(source, header);
@@ -164,7 +179,10 @@ public sealed class DropIntakeReader(IProtectedFileArchive archive)
             cancellationToken.ThrowIfCancellationRequested();
             var fields = parser.ReadFields();
             if (fields is null || fields.Length != header.Length)
+            {
                 throw new InvalidDataException("CSV field count does not match its header.");
+            }
+
             count = checked(count + 1);
         }
         return (count, schema);

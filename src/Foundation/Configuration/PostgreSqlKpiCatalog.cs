@@ -35,8 +35,10 @@ public sealed class PostgreSqlKpiCatalog(string connectionString) : IKpiVersionC
         while (await reader.ReadAsync(cancellationToken))
         {
             if (Hash(reader.GetString(6)) == reader.GetString(8) && Hash(reader.GetString(7)) == reader.GetString(9))
+            {
                 return new(reader.GetString(0), reader.GetInt32(1), reader.GetInt32(2),
                     ReadNumber(reader, 3), ReadNumber(reader, 4), ReadNumber(reader, 5));
+            }
         }
         return null;
     }

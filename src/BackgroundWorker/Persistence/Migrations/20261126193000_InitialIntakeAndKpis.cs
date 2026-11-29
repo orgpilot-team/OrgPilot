@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace OrgPilot.BackgroundWorker.Persistence.Migrations;
 
-public sealed partial class Stage2Intake : Migration
+public sealed partial class InitialIntakeAndKpis : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {

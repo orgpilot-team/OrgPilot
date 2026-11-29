@@ -23,8 +23,14 @@ public sealed class ConfigurationStore(ConfigurationDbContext db) : IConfigurati
     {
         var row = await db.Candidates.AsNoTracking().SingleAsync(x => x.Id == id, cancellationToken);
         var candidate = row.ToCandidate();
-        if (ConfigurationFingerprint.Of(candidate with { Id = "" }) != id)
+        if (ConfigurationFingerprint.Of(candidate with
+        {
+            Id = ""
+        }) != id)
+        {
             throw new InvalidDataException("Stored configuration candidate identity mismatch.");
+        }
+
         return candidate;
     }
 
