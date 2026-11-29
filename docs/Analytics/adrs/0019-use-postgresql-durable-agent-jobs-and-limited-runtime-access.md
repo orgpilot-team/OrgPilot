@@ -48,7 +48,16 @@ The Agent Runtime uses a restricted PostgreSQL role. Relation, column, row, purp
 
 ## Operational impact
 
-Operators must monitor job age, lease state, attempt state, terminal failures, and unclaimed committed jobs. Wake-up failure must not stop claim and reconciliation behavior. The reconciliation cadence and dead-letter policy remain open.
+Operators must monitor job age, lease state, attempt state, terminal failures, and unclaimed committed jobs. Wake-up failure must not stop claim and reconciliation behavior.
+
+### Evaluation job lifecycle
+
+- The run gives the complete processing day a 300-second operational deadline. A job inherits the earlier of the day deadline and its operation deadline where applicable. Business time remains pinned to the input calendar.
+- A ready job can be claimed only after its prerequisites succeed. PostgreSQL grants one 30-second lease at a time. The runner renews it every 10 seconds while it owns the attempt. An expired or superseded attempt cannot commit a result.
+- Poll and reconcile every 2 seconds. A transient failure or expired lease can retry once after 2 seconds, within the original deadline. A permanent failure, elapsed deadline, or exhausted attempt budget records an immutable terminal failure and blocks dependent jobs. Independent results are retained. The evaluation profile does not automatically requeue terminal jobs.
+- Use the pinned input version, day, and logical job identity for idempotency. Persist each attempt and the immutable result reference. The separate model-call timeout and retries continue to follow ADR-0022.
+
+This policy applies to the durable Worker runner and defines the shared semantics for the later Agent Job runner. Agent workload deadline allocation and production dead-letter operations remain open.
 
 ## Related requirements
 

@@ -190,7 +190,7 @@ erDiagram
 - The two workflow references in an occurrence are independent composite foreign keys. Each pairs `ResultId` with either `WorkflowObservationId` or `CauseReference`.
 - Recipient status is stored per `(ResultId, EpisodeId, ManagerId)`. Manager and scope identifiers come from pinned organization data. `FollowUpId`, record citations in `SourceReferences`, and document citations in `Candidate` and `Evidence` are application references.
 
-Source migrations [Daily analytics evidence](../src/BackgroundWorker/Persistence/DailyAnalyticsMigrations/20261128150511_DailyAnalyticsEvidence.cs) and [observation dates](../src/BackgroundWorker/Persistence/DailyAnalyticsMigrations/20261128151248_SignalObservationDates.cs).
+Source migrations [Daily analytics evidence](../src/BackgroundWorker/Persistence/DailyAnalytics/Migrations/20261128150511_DailyAnalyticsEvidence.cs) and [observation dates](../src/BackgroundWorker/Persistence/DailyAnalytics/Migrations/20261128151248_SignalObservationDates.cs).
 
 ## Stage 2 — intake batches, snapshots, and KPI results
 
@@ -265,7 +265,7 @@ erDiagram
 - `snapshots.batch_refs` also has a unique index on `(SnapshotId, BatchId)`. `kpi.query_runs` permits at most one row per `(SnapshotId, DefinitionId)`.
 - The batch payload stores drop metadata and issues. The snapshot payload stores the business cutoff and pinned version references. KPI parity receipts and product query runs refer independently to the snapshot and definition.
 
-Source migrations [Intake and KPIs](../src/BackgroundWorker/Persistence/Migrations/20261126193000_InitialIntakeAndKpis.cs) and [relational intake and KPIs](../src/BackgroundWorker/Persistence/Migrations/20261127194938_RelationalIntakeAndKpis.cs).
+Source migrations [Intake and KPIs](../src/BackgroundWorker/Persistence/IntakeSnapshotsKpis/Migrations/20261126193000_InitialIntakeAndKpis.cs) and [relational intake and KPIs](../src/BackgroundWorker/Persistence/IntakeSnapshotsKpis/Migrations/20261127194938_RelationalIntakeAndKpis.cs).
 
 ## Stage 2 — canonical intake records
 
@@ -399,7 +399,7 @@ erDiagram
     BATCH ||--o{ AVAILABILITY : "contains"
 ```
 
-Source migration [Canonical intake tables](../src/BackgroundWorker/Persistence/Migrations/RelationalIntakeAndKpis.CanonicalData.cs).
+Source migration [Canonical intake tables](../src/BackgroundWorker/Persistence/IntakeSnapshotsKpis/Migrations/RelationalIntakeAndKpis.CanonicalData.cs).
 
 ## Configuration and approvals
 
@@ -443,4 +443,4 @@ erDiagram
 
 The `foundation` schema holds the four EF Core migration history tables. Each has `MigrationId` as its primary key and a `ProductVersion` column.
 
-Source migrations [Configuration candidates](../src/BackendApi/Modules/Configuration/Migrations/20261126200000_ConfigurationCandidates.cs), [configuration metadata](../src/BackendApi/Modules/Configuration/Migrations/20261127194941_ConfigurationMetadata.cs), and [approved report inputs](../src/BackendApi/Modules/Configuration/Migrations/20261128150327_ApprovedReportInputs.cs).
+Source migrations [Configuration candidates](../src/BackendApi/Modules/Configuration/Persistence/Migrations/20261126200000_ConfigurationCandidates.cs), [configuration metadata](../src/BackendApi/Modules/Configuration/Persistence/Migrations/20261127194941_ConfigurationMetadata.cs), and [approved report inputs](../src/BackendApi/Modules/Configuration/Persistence/Migrations/20261128150327_ApprovedReportInputs.cs).

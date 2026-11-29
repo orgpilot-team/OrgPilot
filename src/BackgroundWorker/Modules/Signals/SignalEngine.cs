@@ -56,7 +56,17 @@ public static class SignalEngine
         DailySnapshot snapshot, IReadOnlyDictionary<DateOnly, int> monthDays, IReadOnlySet<DateOnly> holidays,
         ReportOrganization organization, IReadOnlyList<WorkflowObservation> workflows)
     {
-        var assessments = ObserveKpi(definition, run, snapshot.Cutoff, monthDays[snapshot.Cutoff], holidays,
+        if (!monthDays.TryGetValue(snapshot.Cutoff, out var monthDayAtCutoff))
+        {
+            if (snapshot.ReportDay == 1 && monthDays.Count == 0)
+            {
+                return [];
+            }
+
+            throw new InvalidDataException("The snapshot cutoff is absent from the pinned calendar.");
+        }
+
+        var assessments = ObserveKpi(definition, run, snapshot.Cutoff, monthDayAtCutoff, holidays,
                 organization, workflows)
             .ToDictionary(assessment => assessment.Key, StringComparer.Ordinal);
         var recoveredDates = snapshot.ReportIssues

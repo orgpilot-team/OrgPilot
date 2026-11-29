@@ -1,11 +1,13 @@
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Localization;
+using Microsoft.EntityFrameworkCore;
+using OpenTelemetry.Trace;
 using OrgPilot.BackendApi.Modules.Configuration;
+using OrgPilot.BackendApi.Modules.RunControl;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;
 using OrgPilot.Foundation.Observability;
 using OrgPilot.Foundation.Persistence;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.EntityFrameworkCore;
-using OpenTelemetry.Trace;
 
 if (args is ["--health-check"])
 {
@@ -41,16 +43,17 @@ builder.Services.AddSingleton<IKpiVersionCatalog>(new PostgreSqlKpiCatalog(produ
 builder.Services.AddScoped<ConfigurationValidator>();
 builder.Services.AddScoped<IConfigurationStore, ConfigurationStore>();
 builder.Services.AddScoped<ConfigurationVersionReader>();
-// ConfigurationService is instantiated with a trusted IConfigurationAuthority by the later authorized command path.
 
 if (migrate)
 {
     // Only the dedicated migration process receives schema-owner credentials.
+    builder.Services.AddDbContext<ReplayDbContext>(options => ReplayDbContext.Configure(options, productConnection));
     await using var migrationApp = builder.Build();
     await using var scope = migrationApp.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<FoundationDbContext>();
     await db.Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>().Database.MigrateAsync();
+    await scope.ServiceProvider.GetRequiredService<ReplayDbContext>().Database.MigrateAsync();
     migrationApp.Logger.LogInformation("Foundation migrations are applied.");
     return 0;
 }
@@ -59,9 +62,25 @@ builder.Services.AddProtectedArchive(builder.Configuration);
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("postgresql", tags: ["ready"]);
+var replayKey = builder.Configuration["Replay:ControlKey"];
+if (!string.IsNullOrWhiteSpace(replayKey))
+{
+    builder.Services.AddLocalization();
+    builder.AddReplayControl(productConnection, replayKey);
+}
 
 var app = builder.Build();
 app.UseExceptionHandler();
+if (!string.IsNullOrWhiteSpace(replayKey))
+{
+    app.UseRequestLocalization(options =>
+    {
+        options.SetDefaultCulture("en").AddSupportedCultures("en").AddSupportedUICultures("en", "fa");
+        options.RequestCultureProviders = [new AcceptLanguageHeaderRequestCultureProvider()];
+        options.ApplyCurrentCultureToResponseHeaders = true;
+    });
+    app.MapReplayControl();
+}
 if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 

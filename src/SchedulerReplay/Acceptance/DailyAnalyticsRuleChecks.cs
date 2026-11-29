@@ -85,6 +85,10 @@ internal static class DailyAnalyticsRuleChecks
                 new HashSet<DateOnly>(), organization, []).Single().Condition is not null);
 
         var pinned = new PinnedVersions("org", "policy", "kpis", "config", "calendar", "priorities");
+        var bootstrap = new DailySnapshot("bootstrap", 1, day, pinned, [], [], []);
+        Check("initial load before the calendar does not generate a KPI signal",
+            SignalEngine.ObserveReportKpi(threshold, RunFor(threshold, day, [new(day, null, 150)]), bootstrap,
+                new Dictionary<DateOnly, int>(), new HashSet<DateOnly>(), organization, []).Count == 0);
         var snapshot = new DailySnapshot("test-snapshot", 67, day, pinned, [], [],
             [new("tickets", "missing", 66, day, "missing_source")]);
         var yesterday = day.AddDays(-1);

@@ -4,6 +4,7 @@ using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
 using OrgPilot.Foundation.Archive;
+using OrgPilot.Foundation.Replay;
 using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.Acceptance;
