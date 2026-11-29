@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using OrgPilot.BackgroundWorker.Modules.Reporting;
+using OrgPilot.BackgroundWorker.Modules.RunOrchestration;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
 using OrgPilot.BackgroundWorker.Persistence;
 using OrgPilot.Foundation.Archive;
@@ -19,6 +21,14 @@ builder.Services.AddFoundationPersistence(builder.Configuration);
 builder.Services.AddProtectedArchive(builder.Configuration);
 builder.Services.AddDailyKpiProcessing(builder.Configuration.GetConnectionString("Product")!);
 builder.Services.AddDailyAnalyticsProcessing(builder.Configuration.GetConnectionString("Product")!);
+if (!smokeOnly && !migrate && !processDay && !replaySnapshot && !report)
+{
+    builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(builder.Configuration.GetConnectionString("Product")!));
+    builder.Services.AddSingleton(TimeProvider.System);
+    builder.Services.AddSingleton<ReplayJobStore>();
+    builder.Services.AddScoped<ReplayStageExecutor>();
+    builder.Services.AddHostedService<ReplayWorker>();
+}
 
 using var host = builder.Build();
 if (migrate)

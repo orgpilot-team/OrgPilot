@@ -1,14 +1,17 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using OrgPilot.Acceptance;
 using OrgPilot.BackendApi.Modules.Configuration;
+using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
 using OrgPilot.BackgroundWorker.Persistence;
 using OrgPilot.Foundation.Archive;
+using OrgPilot.Foundation.Replay;
 
 if (args is ["--check-dev-dataset"])
 {
@@ -77,6 +80,35 @@ await using var oracle = new SqliteReferenceOracle();
 await oracle.InitializeAsync(projection, await viewReader.ReadToEndAsync());
 // Check every baseline translation, plus any approved replacement pinned for this day.
 var candidates = prepared.Baseline.ToDictionary(d => d.Id, StringComparer.Ordinal);
+if (Environment.GetEnvironmentVariable("Replay__CommandProfile") is { Length: > 0 } profilePath)
+{
+    await using var profileStream = File.OpenRead(profilePath);
+    var profile = await ReplayCommandProfile.ReadAsync(profileStream, default);
+    await using var scriptStream = File.OpenRead(Path.Combine(dataDirectory, "manager_inputs", "scripted_inputs.json"));
+    using var script = await JsonDocument.ParseAsync(scriptStream);
+    if (!profile.MatchesScript(script.RootElement))
+    {
+        throw new InvalidDataException("The warning candidates do not match the evaluation script.");
+    }
+
+    foreach (var warning in profile.Grants.Select(grant => grant.Warning).OfType<ReplayWarningChange>())
+    {
+        var baseline = prepared.Baseline.Single(definition => definition.KpiId == warning.KpiId &&
+            definition.EntityId == warning.EntityId && definition.Warn == warning.Previous);
+        var revision = baseline with
+        {
+            Id = "",
+            Warn = warning.Value
+        };
+        revision = revision with
+        {
+            Id = IntakeFingerprint.Of(revision)
+        };
+        await registry.RegisterAsync(revision);
+        candidates.TryAdd(revision.Id, revision);
+    }
+}
+
 foreach (var version in versions)
 {
     if (!candidates.ContainsKey(version.DefinitionId))

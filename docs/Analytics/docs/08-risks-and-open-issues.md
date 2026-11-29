@@ -41,10 +41,10 @@ The active risk and decision record is this document together with the ADR Statu
 | OTLP/gRPC or OTLP/HTTP for backend services | Configuration decision | `06-deployment-and-operations.md` |
 | Model and provider | Selected: `deepseek/deepseek-v4.1-flash-1017` | ADR-0022 |
 | Model call timeout | Accepted: 30-second hard limit | ADR-0022 |
-| Agent Job deadline | Open | This document |
-| Retry count | Accepted: at most 2 retries, bounded backoff | ADR-0022 |
-| Dead-letter policy | Open | This document |
-| Reconciliation cadence | Open | This document |
+| Agent Job deadline allocation by workload | Open. The evaluation job deadline and processing-day cap are defined. | ADR-0019 |
+| Model call retry count | Accepted, at most 2 retries with bounded backoff | ADR-0022 |
+| Production dead-letter operations and reconciliation | Open. Evaluation uses persisted terminal failure and 2-second reconciliation. | ADR-0019 |
+| Evaluation scripted manager command grants | Implemented provisionally for the opted-in development fixture. Final grants remain open. | Internal replay identity in doc 04 |
 | Model-call fallback | Resolved: valid deterministic output with no LLM narrative | ADR-0022 |
 | LangGraph node boundaries | Open | This document |
 | Retention and backup frequency | Open | ADR-0011 |

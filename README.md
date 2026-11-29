@@ -74,16 +74,29 @@ Use `docker compose down` to stop the development stack while preserving its nam
 
 Persistence conventions for later stages: each business module owns its EF Core models and explicit migrations; runtime credentials receive only the necessary permissions. Store source hashes as SHA-256, immutable version references as explicit keys, and idempotency keys with uniqueness constraints in the owning module. Persist receipts as append-only records with `trace_id`; query lineage must preserve query, snapshot and result references. The walking skeleton does not introduce business tables or speculative domain DTOs. The clock contract receives a pinned business date and cutoff from the future replay process.
 
-This deployment uses one PostgreSQL database (`orgpilot`) and four independently migrated EF Core contexts. Each context records the migration IDs from its own chain in a separate table in the migrator-owned `foundation` schema.
+This deployment uses one PostgreSQL database (`orgpilot`) with independently migrated EF Core contexts. Each context records the migration IDs from its own chain in a separate table in the migrator-owned `foundation` schema.
 
 | History table | Context | Purpose |
 |---|---|---|
 | `foundation.__EFMigrationsHistory` | `FoundationDbContext` | Records migrations for the foundation schema |
 | `foundation.__ConfigurationMigrationsHistory` | `ConfigurationDbContext` | Records migrations for configuration candidates and approvals |
+| `foundation.__ReplayMigrationsHistory` | `ReplayDbContext` | Records migrations for run plans, dependencies, and durable job attempts |
 | `foundation.__SnapshotKpiMigrationsHistory` | `SnapshotKpiDbContext` | Records migrations for intake, snapshots, and KPI persistence |
 | `foundation.__DailyAnalyticsMigrationsHistory` | `DailyAnalyticsDbContext` | Records migrations for workflow observations, signal state, and report evidence |
 
 These tables prevent each migrator from treating an already applied schema migration as pending. The initial Foundation migration establishes the schema for the history tables. On existing databases, the Foundation upgrade renames the Worker history tables and carries their recorded IDs forward. Run the API migration job before applying Worker migrations or scripts so EF uses the upgraded history tables. A migration's `.Designer.cs` file supplies metadata and its target model. `ModelSnapshot` describes the model for generating the next migration. Changes to KPI SQL create a new immutable KPI definition and parity receipt through the existing schema.
+
+### Durable replay in development
+
+Set `ORGPILOT_REPLAY_CONTROL_KEY` in your local `.env` to a privately generated base64 key of at least 32 random bytes. To exercise the provisional manager commands on the checked-in dataset, also set `ORGPILOT_REPLAY_COMMAND_PROFILE=/profiles/replay-command-grants.json`. Start the rebuilt development stack and establish passing receipts for the dataset's KPI queries and configured warning revision before running replay.
+
+```bash
+docker compose up -d --build
+docker compose --profile acceptance run --rm --build analytics-acceptance --report-day 91 --cutoff 2026-10-20
+docker compose run --rm scheduler-replay --replay 0 90
+```
+
+The two range arguments are inclusive drop days. A later starting day requires all preceding days in the same replay to have succeeded. Rerun the same command to use committed results and resume at the first unfinished day. A terminal failure stops the command at the affected day and keeps its attempt and stage receipts. See the [provisional grant and verification record](docs/verification/durable-replay-design.md).
 
 ## Frontend Development Setup
 

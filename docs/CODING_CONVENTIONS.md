@@ -26,6 +26,18 @@ Keep project names aligned with their responsibilities: `OrgPilot.BackendApi`, `
 
 Name application components, persistence objects, commands, configuration, logs, traces, and errors after the operations or data they represent. Development milestone numbers belong in the roadmap and verification records. A runtime workflow stage, such as an order picking step, can appear in code when it is part of the business model. Keep published migration IDs stable and use a compatibility migration when an existing database identifier must change.
 
+### Backend module directories
+
+Group backend code by its owning capability under `Modules/<Module>`. Keep small modules flat when the files are easy to find. Add directories when they clarify a responsibility. Common names are `Application` for use cases and their ports, `Domain` for business rules and types, `Endpoints` for HTTP adapters, `Persistence` for database adapters, and `Infrastructure` for other adapters or a small group of related adapters. Existing module namespaces can span these directories. Keep the dependency direction defined in the domain model.
+
+Use domain-driven design to choose module boundaries. Apply tactical DDD where an acceptance-tested business invariant needs atomic enforcement across multiple mutation paths. Use simple domain values and application services for smaller rules. For example, starting a replay keeps idempotent plan creation and its scripted configuration changes within one application transaction boundary. [Domain-model scoping rule](Analytics/docs/16-domain-model.md#0-scoping-rule-read-first)
+
+Put a module-owned EF Core context and its model snapshot and migrations under the module's `Persistence` and `Persistence/Migrations` directories, respectively. Put a context that spans multiple modules under the host's `Persistence/<Context>` with its own `Migrations` directory. Keep small entity mappings in the owning context and extract mapping files alongside it when they make the model easier to read. EF Core migration ownership follows the context and its transaction boundary. One context can own tables in several PostgreSQL schemas. When scaffolding, specify the owning context and its existing migrations output directory. Keep published migration IDs, CLR mappings, and history-table locations stable when moving files. Apply the Foundation and Backend API contexts before the Worker contexts through the existing migration commands. [Development migration setup](../README.md#backend-development-setup)
+
+### Backend localization
+
+Put human-facing text in `Modules/<Module>/Resources` with the owning feature. Keep a neutral `.resx` and companion culture files such as `.fa.resx` together with their resource marker. Use `IStringLocalizer<T>` at the API boundary, and use `Accept-Language` to select the response language. Preserve the feature's neutral fallback and add translations using the same keys. The internal replay API currently falls back to English and supports Persian. Domain rules, stable error codes, query results, and persisted replay state are culture independent. Product report and UI language requirements continue to follow the implementation contract.
+
 ### C# layout and readability
 
 - Use four spaces per indentation level, one level per block, and a single space around binary operators and the lambda arrow. Remove trailing whitespace. Use one blank line between methods and between logical groups of statements. Keep the first and last lines inside a block adjacent to its braces.
