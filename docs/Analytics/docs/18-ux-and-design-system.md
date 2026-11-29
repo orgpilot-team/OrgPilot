@@ -2,9 +2,7 @@
 
 ## Scope and authority
 
-The OrgPilot Design System defines the visual language and interaction rules for the three DIDRAH management interfaces. These rules apply to Classic Mode and future Modern Mode. Use Doc 09 for application and component ownership, Doc 17 for data and chart contracts, and the frontend roadmap for stage status and approval evidence. [Web Application architecture](09-web-application-components.md) · [Chart presentation contract](17-chart-presentation-contract.md) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md)
-
-The user approved the existing Design System foundation and the shared patterns below. The user gave provisional visual approval to the current implementation of phases 2.4 through 2.8. Final Design System validation is pending. [Checkpoint and approval record](../../FRONTEND_DEVELOPMENT_STAGES.md#design-system-checkpoints)
+The OrgPilot Design System defines the visual language and interaction rules for the DIDRAH Web Application. These rules apply to Classic Mode and future Modern Mode. Use Doc 09 for application and component ownership, Doc 17 for data and chart contracts, and the frontend roadmap for stage status and approval evidence. [Web Application architecture](09-web-application-components.md) · [Chart presentation contract](17-chart-presentation-contract.md) · [Design System checkpoints](../../FRONTEND_DEVELOPMENT_STAGES.md#design-system-checkpoints)
 
 ## Visual direction
 
@@ -45,7 +43,41 @@ Render Ant Design overlays under the application providers. Use `App.useApp()` f
 | Welcome profile | Show the manager's name, avatar or fallback, and Persian calendar date in the Tehran time zone. Make both theme controls operable with the keyboard and expose the selected theme. [WelcomeProfileCard](../../../src/WebApp/src/shared/design-system/patterns/WelcomeProfileCard.tsx) |
 | Conversation history | Keep conversation history distinct from primary application navigation. Show labeled groups, local title search, and explicit empty and no-result states. Return focus when search closes. Keep the selected-row detail aligned during scrolling and resize. [NavigationHistorySidebar](../../../src/WebApp/src/shared/design-system/patterns/NavigationHistorySidebar.tsx) |
 | Chat composer | Use an independent Persian RTL form. Support draft editing, attachments, Send, and Stop. Plain Enter sends when allowed, Shift+Enter adds a line break, and input method composition must not send. Announce processing and preserve focus after actions. Use a defined edge and reduced glow in Light Mode. [LuminousChatComposer](../../../src/WebApp/src/shared/design-system/patterns/LuminousChatComposer.tsx) |
-| Primary navigation | Use a named Persian RTL navigation landmark with keyboard-operable actions and a clear current item. Preserve the approved blue-to-violet selected treatment in Dark Mode. Use the semantic selected surface in Light Mode and keep the current state visible in forced colors. [PrimaryNavigationMenu](../../../src/WebApp/src/shared/design-system/patterns/PrimaryNavigationMenu.tsx) |
+| Primary navigation | Use a named Persian RTL navigation landmark with keyboard-operable actions. Show the current item in both themes and in forced colors. Follow the Shell rules below. [PrimaryNavigationMenu](../../../src/WebApp/src/shared/design-system/patterns/PrimaryNavigationMenu.tsx) |
+
+### Approved Application Shell design
+
+Place Primary Navigation on the right with its selected-row cutout facing left. Place Conversation History on the left of the Assistant page with its selected-row cutout facing right. Keep the interactions of the two patterns separate. [Primary Navigation styles](../../../src/WebApp/src/shared/design-system/patterns/primary-navigation-menu.css) · [Conversation History styles](../../../src/WebApp/src/shared/design-system/patterns/navigation-history-sidebar.css)
+
+Start with the primary sidebar expanded (AS-D03). Keep the expansion state in memory across product navigation and reset it on reload (AS-D05). In the collapsed state, show icons with accessible names. Omit custom and native browser tooltips from Primary Navigation items in both modes (AS-D04). Keep keyboard operation, visible focus, and the current-item indicator in both modes. Use short transitions for expansion and collapse and respect reduced motion (AS-D11). [Application Shell](../../../src/WebApp/src/app/shell/ApplicationShell.tsx)
+
+Place the theme switcher at the bottom of the primary sidebar (AS-D06). Use the shared theme provider and browser preference policy. The Shell has no global application header. Breadcrumbs and `WelcomeProfileCard` are outside the approved Shell scope (AS-D08 for breadcrumbs). [Browser theme preference](#browser-theme-preference) · [Shell and page header ownership](09-web-application-components.md#application-shell-and-shared-ownership)
+
+Use a rounded, inset Shell surface between the application canvas and the navigation surface. Use a raised surface in Dark Mode and a distinct flat surface in Light Mode. The Shell surface must show through the menu corners and selected-row cutout in both sidebar states. Use the source files for exact rendering values. [Shell stylesheet](../../../src/WebApp/src/app/shell/application-shell.css) · [Lab reference](../../../src/WebApp/src/app/design-system-lab/primary-navigation-specimen.css)
+
+### Conversational Assistant design
+
+#### Entry and history
+
+Show the new conversation entry when the manager opens bare `/assistant`. Give the manager prominent access to the authorized Morning Brief and show suggested questions within the permitted capabilities and scope. Open the selected conversation when the route includes a conversation identifier.
+
+Use `NavigationHistorySidebar` to start and reopen conversations. Group titles by time and support local title search. Provide automatic titles and manual renaming when the production contracts are available. Keep the Settings button for future agent preferences. [Shared history pattern](#approved-shared-ui-patterns) · [Conversation lifecycle](09-web-application-components.md#assistant-conversations)
+
+#### Composer and execution feedback
+
+Use `LuminousChatComposer`. Support multiple attachments, drag and drop, attachment details, and removal before submission. Provide a keyboard-operable way to select files. Preserve the draft and attachments after a recoverable submission failure. Distinguish upload, parsing, validation, and failure where the submission flow reports them. Show progress only when the Backend supports it. [Execution boundary](09-web-application-components.md#assistant-execution)
+
+#### Evidence and decision review
+
+Show validated answer text, relevant summaries, recommendations, tables, and charts when appropriate. Keep material limitations visible. Let the manager expand authorized evidence details. Preserve the link from numerical claims to recorded query references. Show the source, scope, time range, snapshot, and version when supplied. Keep raw SQL, internal prompts, and private model reasoning out of the Assistant UI. Use existing charts for compatible data. A chart failure must leave valid text, tables, and other evidence available. [Visualization architecture](09-web-application-components.md#visualization-architecture)
+
+Show validated Decision Cards in the conversation. Show relevant options, evidence, estimated effects, costs, risks, confidence, owner, deadline, and success criteria when supplied. Provide Confirm, Edit, and Reject. Require final confirmation in a modal dialog that shows the scope and proposed changes. Prevent duplicate confirmation. Send textual edit instructions through the revision flow and require review of the revised card.
+
+Keep historical cards and recorded outcomes visible when authorized and available. Distinguish a proposal, confirmation, organizational execution, and effect evaluation. Show a decision as recorded only after the Backend confirms it. [Decision and Follow-Up](10-backend-api-components.md#decision-and-follow-up) · [Revision flow](05-runtime-flows.md#interactive-question-and-manager-decision-flow)
+
+#### Assistant desktop layout
+
+Keep Primary Navigation on the right and Conversation History on the left. Let each sidebar collapse independently. Keep the composer available at the bottom of the conversation area. Give history and transcript separate scroll areas. Resize charts to the available width, contain horizontal table scrolling within the table region, and adapt Decision Cards to narrower content widths. Keep valid content and keyboard access available throughout the supported desktop range. Use the shared Persian RTL, typography, theme, and reduced-motion rules. [Desktop scope](#accessibility-and-desktop-scope) · [Assistant review sizes](../../FRONTEND_DEVELOPMENT_STAGES.md#ca-d09--responsive-layout)
 
 ## Information and visualization design
 
