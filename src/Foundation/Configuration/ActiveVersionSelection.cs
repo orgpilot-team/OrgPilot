@@ -1,13 +1,28 @@
 namespace OrgPilot.Foundation.Configuration;
 
-public enum CandidateKind { KpiDefinition, Organization, ManagerPriority }
+public enum CandidateKind
+{
+    KpiDefinition, Organization, ManagerPriority
+}
 
 public interface IConfigurationVersionCandidate
 {
-    CandidateKind Kind { get; }
-    string Key { get; }
-    int EffectiveDay { get; }
-    string CommandId { get; }
+    CandidateKind Kind
+    {
+        get;
+    }
+    string Key
+    {
+        get;
+    }
+    int EffectiveDay
+    {
+        get;
+    }
+    string CommandId
+    {
+        get;
+    }
 }
 
 public static class ActiveVersionSelection

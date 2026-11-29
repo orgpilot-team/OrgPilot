@@ -1,17 +1,27 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using OrgPilot.Acceptance;
 using OrgPilot.BackendApi.Modules.Configuration;
+using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
 using OrgPilot.BackgroundWorker.Persistence;
 using OrgPilot.Foundation.Archive;
+using OrgPilot.Foundation.Replay;
 
 if (args is ["--check-dev-dataset"])
+{
     return await DevDatasetChecks.RunAsync(Required("DATA_DIR"), Required("Archive__RootPath"));
+}
+
+if (args is ["--check-daily-analytics-rules"])
+{
+    return DailyAnalyticsRuleChecks.Run();
+}
 
 if (args is ["--check-kpi-sql"])
 {
@@ -20,11 +30,17 @@ if (args is ["--check-kpi-sql"])
 }
 
 if (args is ["--check-performance", var snapshotId])
-    return await Stage2PerformanceChecks.RunAsync(Required("DATA_DIR"), Required("Archive__RootPath"),
+{
+    return await DailyKpiPerformanceChecks.RunAsync(Required("DATA_DIR"), Required("Archive__RootPath"),
         Required("ConnectionStrings__Product"), snapshotId);
+}
 
 var checkConfiguration = args.LastOrDefault() == "--check-configuration";
-if (checkConfiguration) args = args[..^1];
+if (checkConfiguration)
+{
+    args = args[..^1];
+}
+
 if (args is not ["--report-day", var reportDayText, "--cutoff", var cutoffText] ||
     !int.TryParse(reportDayText, CultureInfo.InvariantCulture, out var reportDay) || reportDay < 2 ||
     !DateOnly.TryParseExact(cutoffText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var cutoff))
@@ -42,11 +58,11 @@ var workerConnection = Required("ConnectionStrings__Product");
 var acceptanceConnection = Required("ConnectionStrings__Parity");
 var configurationConnection = Required("ConnectionStrings__Configuration");
 await KpiSqlChecks.RunAsync(workerConnection);
-using var activity = new Activity("stage2.acceptance").Start();
-await using var services = new ServiceCollection().AddStage2Processing(workerConnection)
+using var activity = new Activity("analytics.kpi-parity").Start();
+await using var services = new ServiceCollection().AddDailyKpiProcessing(workerConnection)
     .AddSingleton<IProtectedFileArchive>(archive).BuildServiceProvider();
 await using var scope = services.CreateAsyncScope();
-var processor = scope.ServiceProvider.GetRequiredService<Stage2DayProcessor>();
+var processor = scope.ServiceProvider.GetRequiredService<DailyKpiProcessor>();
 var registry = scope.ServiceProvider.GetRequiredService<IKpiRegistry>();
 var candidateQuery = scope.ServiceProvider.GetRequiredService<IKpiReadQuery>();
 var calculator = scope.ServiceProvider.GetRequiredService<KpiCalculator>();
@@ -64,9 +80,43 @@ await using var oracle = new SqliteReferenceOracle();
 await oracle.InitializeAsync(projection, await viewReader.ReadToEndAsync());
 // Check every baseline translation, plus any approved replacement pinned for this day.
 var candidates = prepared.Baseline.ToDictionary(d => d.Id, StringComparer.Ordinal);
+if (Environment.GetEnvironmentVariable("Replay__CommandProfile") is { Length: > 0 } profilePath)
+{
+    await using var profileStream = File.OpenRead(profilePath);
+    var profile = await ReplayCommandProfile.ReadAsync(profileStream, default);
+    await using var scriptStream = File.OpenRead(Path.Combine(dataDirectory, "manager_inputs", "scripted_inputs.json"));
+    using var script = await JsonDocument.ParseAsync(scriptStream);
+    if (!profile.MatchesScript(script.RootElement))
+    {
+        throw new InvalidDataException("The warning candidates do not match the evaluation script.");
+    }
+
+    foreach (var warning in profile.Grants.Select(grant => grant.Warning).OfType<ReplayWarningChange>())
+    {
+        var baseline = prepared.Baseline.Single(definition => definition.KpiId == warning.KpiId &&
+            definition.EntityId == warning.EntityId && definition.Warn == warning.Previous);
+        var revision = baseline with
+        {
+            Id = "",
+            Warn = warning.Value
+        };
+        revision = revision with
+        {
+            Id = IntakeFingerprint.Of(revision)
+        };
+        await registry.RegisterAsync(revision);
+        candidates.TryAdd(revision.Id, revision);
+    }
+}
+
 foreach (var version in versions)
+{
     if (!candidates.ContainsKey(version.DefinitionId))
+    {
         candidates.Add(version.DefinitionId, await registry.ReadAsync(version.DefinitionId));
+    }
+}
+
 var failed = 0;
 KpiDefinition? fixtureDefinition = null;
 ParityReceipt? fixtureReceipt = null;
@@ -79,12 +129,18 @@ foreach (var definition in candidates.Values.OrderBy(d => d.KpiId, StringCompare
         var receipt = ParityCheck.Compare(projection, definition, expected, actual);
         await ParityCheck.PersistAsync(acceptanceConnection, receipt);
         Console.WriteLine($"{definition.KpiId}: {(receipt.Passed ? "PASS" : "FAIL")} {receipt.Id}");
-        if (!receipt.Passed) failed++;
+        if (!receipt.Passed)
+        {
+            failed++;
+        }
         else if (versions.Any(v => v.DefinitionId == definition.Id))
         {
             var run = await calculator.CalculateAsync(projection, definition.Id);
             if (run.ResultHash != KpiQuery.CreateRun(projection, definition, actual).ResultHash)
+            {
                 throw new InvalidDataException("Repeated PostgreSQL calculation did not reproduce the result.");
+            }
+
             if (definition.KpiId == "K_ORG_ONTIME")
             {
                 fixtureDefinition = definition;
@@ -99,8 +155,11 @@ foreach (var definition in candidates.Values.OrderBy(d => d.KpiId, StringCompare
     }
 }
 if (checkConfiguration && failed == 0)
+{
     await ConfigurationChecks.RunAsync(configurationDb, configurationConnection, reportDay,
         fixtureDefinition ?? throw new InvalidDataException("Configuration fixture KPI is absent."),
         fixtureReceipt ?? throw new InvalidDataException("Configuration fixture receipt is absent."));
+}
+
 Console.WriteLine($"Snapshot: {snapshot.Id}; definitions: {candidates.Count}; failed: {failed}");
 return failed == 0 ? 0 : 1;

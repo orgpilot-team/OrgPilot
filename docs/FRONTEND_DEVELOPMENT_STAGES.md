@@ -1,6 +1,6 @@
 # Frontend development stages
 
-This roadmap records implementation progress, approval, and the next frontend gates. Use the Web Application architecture, chart contract, Design System policies, and decision register for accepted rules and unresolved decisions. Backend delivery has a separate plan. [Doc 09](Analytics/docs/09-web-application-components.md) · [Doc 17](Analytics/docs/17-chart-presentation-contract.md) · [Doc 18](Analytics/docs/18-ux-and-design-system.md) · [Doc 08](Analytics/docs/08-risks-and-open-issues.md#open-decisions) · [Backend development stages](DEVELOPMENT_STAGES.md)
+This roadmap records implementation progress, approval, and the next frontend gates. Use the Web Application architecture, chart contract, Design System policies, and decision register for accepted rules and unresolved decisions. Backend delivery has a separate plan. [Doc 09](Analytics/docs/09-web-application-components.md) · [Doc 17](Analytics/docs/17-chart-presentation-contract.md) · [Doc 18](Analytics/docs/18-ux-and-design-system.md) · [Doc 08](Analytics/docs/08-risks-and-open-issues.md#open-decisions) · [Backend development stages](BACKEND_DEVELOPMENT_STAGES.md)
 
 ## Current implementation
 
@@ -209,7 +209,7 @@ CA-02 is next and awaits project-lead review. Define feature boundaries, compone
 | Frontend capability | Required Backend delivery or decision |
 |---|---|
 | Role-scoped shell and all production pages | Accepted authentication and credential storage approach, trusted session context, and Access Projection Matrix. [Security and trust](Analytics/docs/04-security-and-trust.md) |
-| Dashboard and Workflow | Versioned KPI and snapshot results for the Dashboard. Backend-provided executive workflow state and drill-downs for the Workflow Control Room. Authorized delivery through Report and Dashboard API. The Backend intake and workflow stages supply upstream results. [Backend stages](DEVELOPMENT_STAGES.md) · [Backend API](Analytics/docs/10-backend-api-components.md) |
+| Dashboard and Workflow | Versioned KPI and snapshot results for the Dashboard. Backend-provided executive workflow state and drill-downs for the Workflow Control Room. Authorized delivery through Report and Dashboard API. The Backend intake and workflow stages supply upstream results. [Backend stages](BACKEND_DEVELOPMENT_STAGES.md) · [Backend API](Analytics/docs/10-backend-api-components.md) |
 | Assistant | Authorized report, question, and evidence delivery. Backend conversation identifiers and read and title contracts. Versioned upload, command, and decision review contracts. Authorized job status and recovery. Keep Agent Runtime access behind the Backend API. Production combined requests and execution policy depend on the open issues. [Runtime flows](Analytics/docs/05-runtime-flows.md) · [Backend API](Analytics/docs/10-backend-api-components.md) · [ISSUE-V3-12](Analytics/docs/08-risks-and-open-issues.md#combined-text-and-document-request-orchestration) · [ISSUE-V3-13](Analytics/docs/08-risks-and-open-issues.md#issue-v3-13) |
 | Production charts | Approved versioned OpenAPI artifact and compatibility policy, authorized `ChartSpec` delivery, and the allowlist, limits, numeric display, and validation rules in Doc 17. [Presentation contract](Analytics/docs/17-chart-presentation-contract.md) |
 

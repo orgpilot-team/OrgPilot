@@ -1,0 +1,210 @@
+using OrgPilot.BackgroundWorker.Modules.Intake;
+using OrgPilot.BackgroundWorker.Modules.Kpi;
+using OrgPilot.BackgroundWorker.Modules.Signals;
+using OrgPilot.BackgroundWorker.Modules.Snapshots;
+using OrgPilot.BackgroundWorker.Modules.Workflows;
+
+namespace OrgPilot.BackgroundWorker.Modules.Reporting;
+
+public sealed record DailyAnalyticsState(string Id, int ReportDay, DateOnly Cutoff, IReadOnlyList<SignalEpisode> Episodes);
+
+public sealed record DailyAnalyticsResult(string Id, string SnapshotId, string? PredecessorId, string PolicyVersion, int ReportDay,
+    DateOnly Cutoff, IReadOnlyList<WorkflowObservation> Workflows, SignalDay Signals, IReadOnlyList<InternalReport> Reports);
+
+/// <summary>Builds and persists workflow observations, signal state, and internal report evidence for a pinned snapshot.</summary>
+public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpiRegistry registry,
+    PinnedWorkflowInputsReader inputReader, IDailyAnalyticsRunStore store)
+{
+    private const string EngineVersion = "workflow-signals-report-evidence-v2";
+
+    /// <summary>Reopens a stored snapshot and calculates its pinned KPIs before building daily analytics.</summary>
+    /// <param name="snapshotId">The stored snapshot to reopen.</param>
+    /// <param name="predecessorId">The prior day's result ID, or <see langword="null"/> to start a chain.</param>
+    /// <param name="cancellationToken">The token that cancels snapshot replay and analytics processing.</param>
+    public async Task<DailyAnalyticsResult> RunAsync(
+        string snapshotId,
+        string? predecessorId,
+        CancellationToken cancellationToken = default)
+    {
+        var projection = await kpiProcessor.ReloadAsync(snapshotId, cancellationToken);
+        var runs = await kpiProcessor.CalculateAsync(projection, cancellationToken);
+
+        return await BuildAsync(projection, runs, predecessorId, [], cancellationToken);
+    }
+
+    /// <summary>Builds daily analytics from KPI results already calculated for the pinned snapshot.</summary>
+    /// <exception cref="InvalidDataException">The KPI inputs or preceding result do not match the snapshot.</exception>
+    public async Task<DailyAnalyticsResult> BuildAsync(
+        ProjectionData projection,
+        IReadOnlyList<KpiRun> runs,
+        string? predecessorId,
+        IReadOnlyList<ApprovedFollowUpFact> followUps,
+        CancellationToken cancellationToken = default)
+    {
+        var snapshot = projection.Snapshot;
+        var byKpi = runs.ToDictionary(run => run.KpiId, StringComparer.Ordinal);
+        var definitions = await ReadPinnedDefinitionsAsync(projection, byKpi, cancellationToken);
+        var predecessor = await ReadPredecessorAsync(snapshot, predecessorId, cancellationToken);
+        var input = await inputReader.ReadAsync(snapshot, definitions, cancellationToken);
+        var workflows = WorkflowReconstruction.Rebuild(snapshot, input.Stages, cancellationToken);
+        var orderedFollowUps = followUps
+            .OrderBy(fact => fact.Id, StringComparer.Ordinal)
+            .ToArray();
+        var signals = EvaluateSignals(projection, byKpi, definitions, workflows, input.Organization,
+            orderedFollowUps, predecessor);
+
+        var policy = IntakeFingerprint.Of(new
+        {
+            EngineVersion,
+            snapshot.Versions.Policy
+        });
+        var id = IntakeFingerprint.Of(new
+        {
+            snapshotId = snapshot.Id,
+            predecessorId,
+            policy,
+            orderedFollowUps
+        });
+        var reports = ReportEvidenceAssembler.Assemble(id, snapshot, input.Organization, input.Priorities,
+            definitions, runs, workflows, signals, orderedFollowUps, predecessor is null);
+        var result = new DailyAnalyticsResult(id, snapshot.Id, predecessorId, policy, snapshot.ReportDay,
+            snapshot.Cutoff, workflows, signals, reports);
+
+        await store.SaveAsync(result, cancellationToken);
+
+        return result;
+    }
+
+    private async Task<IReadOnlyDictionary<string, KpiDefinition>> ReadPinnedDefinitionsAsync(
+        ProjectionData projection,
+        IReadOnlyDictionary<string, KpiRun> byKpi,
+        CancellationToken cancellationToken)
+    {
+        var snapshot = projection.Snapshot;
+        var versions = snapshot.Versions.KpiVersions
+            ?? throw new InvalidDataException("Snapshot has no pinned KPI versions.");
+
+        var invalidInput = byKpi.Count != versions.Count
+            || versions.Any(version =>
+                !byKpi.TryGetValue(version.KpiId, out var run)
+                || run.DefinitionId != version.DefinitionId
+                || run.SnapshotId != snapshot.Id
+                || run.ProjectionHash != projection.Hash
+                || run.ResultHash != IntakeFingerprint.Of(run.Points));
+
+        if (invalidInput)
+        {
+            throw new InvalidDataException("KPI results must be complete and match the pinned snapshot.");
+        }
+
+        var definitionIds = versions
+            .Select(version => version.DefinitionId)
+            .ToArray();
+        var pinnedDefinitions = await registry.ReadManyAsync(definitionIds, cancellationToken);
+        var definitions = pinnedDefinitions.ToDictionary(definition => definition.KpiId, StringComparer.Ordinal);
+
+        if (versions.Any(version =>
+            !definitions.TryGetValue(version.KpiId, out var definition) || definition.Id != version.DefinitionId))
+        {
+            throw new InvalidDataException("KPI identifiers and pinned definitions disagree.");
+        }
+
+        return definitions;
+    }
+
+    private async Task<DailyAnalyticsState?> ReadPredecessorAsync(
+        DailySnapshot snapshot,
+        string? predecessorId,
+        CancellationToken cancellationToken)
+    {
+        if (predecessorId is null)
+        {
+            return null;
+        }
+
+        var predecessor = await store.ReadStateAsync(predecessorId, cancellationToken);
+
+        if (predecessor.ReportDay != snapshot.ReportDay - 1 || predecessor.Cutoff != snapshot.Cutoff.AddDays(-1))
+        {
+            throw new InvalidDataException("The preceding analytics result must belong to the previous business day.");
+        }
+
+        return predecessor;
+    }
+
+    private static SignalDay EvaluateSignals(
+        ProjectionData projection,
+        IReadOnlyDictionary<string, KpiRun> byKpi,
+        IReadOnlyDictionary<string, KpiDefinition> definitions,
+        IReadOnlyList<WorkflowObservation> workflows,
+        ReportOrganization organization,
+        IReadOnlyList<ApprovedFollowUpFact> followUps,
+        DailyAnalyticsState? predecessor)
+    {
+        var snapshot = projection.Snapshot;
+        var kpiSignals = definitions.Values
+            .SelectMany(definition => SignalEngine.ObserveReportKpi(
+                definition,
+                byKpi[definition.KpiId],
+                snapshot,
+                projection.MonthStarts,
+                projection.OfficialHolidays,
+                organization,
+                workflows))
+            .ToArray();
+        var causes = kpiSignals
+            .Where(signal => signal.Condition?.ExecutiveWarning == true)
+            .Select(signal => signal.Condition!.CauseReference)
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        var assessments = kpiSignals
+            .Concat(SignalEngine.ObserveWorkflow(workflows, definitions, causes))
+            .Concat(ObserveGuardrails(followUps, organization, definitions, snapshot.Cutoff));
+
+        return SignalEngine.Advance(snapshot.Id, snapshot.ReportDay, organization, assessments,
+            predecessor?.Episodes ?? []);
+    }
+
+    private static IEnumerable<SignalAssessment> ObserveGuardrails(IReadOnlyList<ApprovedFollowUpFact> followUps,
+        ReportOrganization organization, IReadOnlyDictionary<string, KpiDefinition> definitions, DateOnly cutoff)
+    {
+        foreach (var followUp in followUps)
+        {
+            if (followUp.Guardrail is not { } guardrail)
+            {
+                continue;
+            }
+
+            var owner = organization.Owner(followUp.ScopeId);
+            if (guardrail.ObservedOn > cutoff
+                || owner is null
+                || !definitions.TryGetValue(guardrail.KpiId, out var definition)
+                || !organization.Covers(followUp.ScopeId, definition.EntityId))
+            {
+                throw new InvalidDataException("Guardrail lacks an eligible scope, KPI, or pinned date.");
+            }
+
+            var key = IntakeFingerprint.Of(new
+            {
+                followUp.DecisionId,
+                guardrail.KpiId,
+                kind = "guardrail_breach"
+            });
+            if (!guardrail.Breached)
+            {
+                yield return new(key, null, true);
+                continue;
+            }
+
+            var deviation = guardrail.Limit == 0
+                ? 0
+                : 100 * Math.Abs(guardrail.Value - guardrail.Limit) / Math.Abs(guardrail.Limit);
+            var condition = new SignalCondition(key, guardrail.KpiId, null, "guardrail_breach", followUp.ScopeId,
+                owner, definition.Direction, guardrail.Value, deviation, SignalSeverity.Warning,
+                definition.EscalateAfterDays, false, null, null,
+                new(guardrail.QueryId, null, followUp.Id, guardrail.ObservedOn));
+
+            yield return new(key, condition, true);
+        }
+    }
+}

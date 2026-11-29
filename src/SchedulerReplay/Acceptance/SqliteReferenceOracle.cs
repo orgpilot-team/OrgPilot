@@ -18,13 +18,21 @@ public sealed class SqliteReferenceOracle : IAsyncDisposable
             (values, value) =>
             {
                 // Never mutate the seed shared by groups.
-                if (value is null) return values;
+                if (value is null)
+                {
+                    return values;
+                }
+
                 var result = new List<double>(values) { value.Value };
                 return result;
             },
             values =>
             {
-                if (values.Count == 0) return null;
+                if (values.Count == 0)
+                {
+                    return null;
+                }
+
                 values.Sort();
                 var middle = values.Count / 2;
                 return values.Count % 2 == 0 ? (values[middle - 1] + values[middle]) / 2 : values[middle];
@@ -44,7 +52,10 @@ public sealed class SqliteReferenceOracle : IAsyncDisposable
             insert.Transaction = transaction;
             insert.CommandText = $"INSERT INTO {table.Name} VALUES ({string.Join(", ", table.Columns.Select((_, i) => "$p" + i))})";
             foreach (var column in table.Columns)
+            {
                 insert.Parameters.Add(new SqliteParameter("$p" + insert.Parameters.Count, DBNull.Value));
+            }
+
             foreach (var row in json.RootElement.GetProperty(table.Name).EnumerateArray())
             {
                 for (var i = 0; i < table.Columns.Count; i++)
@@ -75,7 +86,10 @@ public sealed class SqliteReferenceOracle : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         if (!BaselineKpiSql.IsKnown(definition))
+        {
             throw new InvalidDataException("Only registered reference SQL is accepted.");
+        }
+
         await using var command = _connection.CreateCommand();
         command.CommandText = definition.ReferenceSql;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -86,7 +100,11 @@ public sealed class SqliteReferenceOracle : IAsyncDisposable
         while (await reader.ReadAsync(cancellationToken))
         {
             var day = DateOnly.ParseExact(reader.GetString(date), "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            if (day > cutoff) continue;
+            if (day > cutoff)
+            {
+                continue;
+            }
+
             rows.Add(new(day, dim < 0 || reader.IsDBNull(dim) ? null : reader.GetString(dim),
                 reader.IsDBNull(value) ? null : Convert.ToDecimal(reader.GetValue(value), CultureInfo.InvariantCulture)));
         }

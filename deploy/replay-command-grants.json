@@ -1,0 +1,40 @@
+{
+  "version": "development-provisional-v1",
+  "scriptSha256": "980c8613bbd0f5aaf93e115151eb2a95460e8ec54747acccd83c8889a43d9d6b",
+  "grants": [
+    {
+      "inputId": "IN01",
+      "day": 62,
+      "actor": "M01",
+      "scope": "ORG",
+      "kind": "priority",
+      "orderedKpis": ["K_ORG_ONTIME", "K_ORG_CSAT"]
+    },
+    {
+      "inputId": "IN05",
+      "day": 75,
+      "actor": "M01",
+      "scope": "ORG",
+      "kind": "org_change",
+      "organization": {
+        "team": "T_MKT",
+        "unit": "U_SAL",
+        "manager": "M11",
+        "staff": ["E25", "E26"]
+      }
+    },
+    {
+      "inputId": "IN06",
+      "day": 78,
+      "actor": "M04",
+      "scope": "U_SUP",
+      "kind": "threshold_change",
+      "warning": {
+        "kpiId": "K_RSP_FRT_MED",
+        "entityId": "T_RSP",
+        "previous": 3,
+        "value": 4
+      }
+    }
+  ]
+}

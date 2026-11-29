@@ -2,7 +2,7 @@
 
 این مخزن محل طراحی و پیاده‌سازی **OrgPilot**، دستیار ایجنتیک مدیران سازمانی، است. سامانه قرار است داده‌های روزانه سازمان را به گزارش‌های مدیریتی فارسی و قابل‌ردیابی تبدیل کند، پرسش‌های محدود به سطح دسترسی مدیر را پاسخ دهد و تصمیم‌ها و اثر آن‌ها را با کنترل انسانی پیگیری کند.
 
-> Backend stages 1 and 2 are recorded in [Backend development stages](docs/DEVELOPMENT_STAGES.md). The [Stage 2 verification report](docs/verification/stage2-refactor-20261127.md) covers the latest intake, snapshot, and KPI implementation.
+> Backend development progress is recorded in the [roadmap](docs/BACKEND_DEVELOPMENT_STAGES.md). The verification records cover [intake, snapshots, and KPIs](docs/verification/stage2-refactor-20261127.md) and [daily analytics](docs/verification/stage3-20261128.md).
 
 ## از کجا شروع کنیم؟
 
@@ -14,7 +14,7 @@
 4. برای شناخت داده‌ها، [راهنمای فارسی دیتاست آرکا](docs/arka_dataset/README_FA.md) و قراردادهای `docs/arka_dataset/output_contract/` را بخوانید.
 5. پیش از تغییر معماری، فرایند اعتبارسنجی در [راهنمای workspace معماری](docs/Analytics/README.md) را اجرا کنید.
 
-برنامهٔ ترتیبی چهار مرحلهٔ نخست پیاده‌سازی بک‌اند در [Backend development stages](docs/DEVELOPMENT_STAGES.md) ثبت شده است. وضعیت و شواهد تکمیل هر مرحله در همان سند به‌روز می‌شود.
+برنامهٔ ترتیبی هشت مرحلهٔ پیاده‌سازی بک‌اند در [Backend development stages](docs/BACKEND_DEVELOPMENT_STAGES.md) ثبت شده است. وضعیت و شواهد تکمیل هر مرحله در همان سند به‌روز می‌شود.
 
 Follow the repository's [Coding conventions](docs/CODING_CONVENTIONS.md) for project structure, naming, and general implementation rules.
 
@@ -29,7 +29,7 @@ Follow the repository's [Coding conventions](docs/CODING_CONVENTIONS.md) for pro
 | [`.agents/skills/`](.agents/skills/) | دستورها و راهنماهای کمکی برای عامل‌های توسعه؛ بخشی از runtime محصول نیست |
 | [`tmp/`](tmp/) | بریف‌ها، برنامه‌ها، exportها و فایل‌های کاری/تاریخی؛ **منبع معتبر تحلیل، توسعه یا استقرار نیست** |
 
-## Backend Development Setup (Stage 1)
+## Backend Development Setup
 
 The Stage 1 solution is [`OrgPilot.slnx`](OrgPilot.slnx). It requires a .NET 10 SDK (see `global.json`) for host builds and Docker Desktop or an equivalent Docker Engine with Compose for the development stack.
 
@@ -47,6 +47,7 @@ Copy `.env.example` only if you do not already have a `.env`. Its values are loc
 |---|---|
 | `postgresql` | PostgreSQL 18, private network, loopback-only development access, persistent volume |
 | `database-migrate` | One-shot EF Core migration using a dedicated migration role |
+| `worker-database-migrate` | One-shot Worker migrations after the API migrations complete |
 | `backend-api` | ASP.NET Core host, database readiness and development OpenAPI document |
 | `background-worker` | Worker host with database and protected archive startup checks |
 | `scheduler-replay` | Generic Host console shell, checks the Backend API over HTTP |
@@ -63,23 +64,39 @@ docker compose exec -T background-worker dotnet OrgPilot.BackgroundWorker.dll --
 docker compose exec -T scheduler-replay dotnet OrgPilot.SchedulerReplay.dll --check
 ```
 
-Both health endpoints return `Healthy`. The Worker check stores and reads synthetic bytes in an isolated archive directory, confirms repeated storage returns the same reference, and removes the check data. The Scheduler check confirms it can reach the API. `database-migrate` must have exited with code 0 before the runtime services start. The initial migration establishes a version marker only; business tables will be added by their owning modules.
+Both health endpoints return `Healthy`. The Worker check stores and reads synthetic bytes in an isolated archive directory, confirms repeated storage returns the same reference, and removes the check data. The Scheduler check confirms it can reach the API. The API and Worker each wait for their migration job to exit with code 0. The initial Foundation migration establishes a version marker. The owning modules add business tables through their own migration chains.
 
 To inspect the local development database from a terminal, run `docker compose exec postgresql psql -U orgpilot_admin -d orgpilot`, then use `\dt foundation.*` to list the current foundation tables. For a graphical database client, such as the PostgreSQL extension for VS Code, connect to `127.0.0.1` on port `5432` (or `ORGPILOT_POSTGRES_PORT`), database `orgpilot`, username `orgpilot_admin`, and the password in `ORGPILOT_POSTGRES_PASSWORD` in `.env`. This host access is local development only; the database is not published on external interfaces.
+
+After pulling or switching to code with new migrations, rerun `docker compose up -d --build --wait` and check both migration jobs in `docker compose ps -a`. Refresh the schema list in the database client. The [database overview](docs/database-erd.md#full-database-overview) includes the Stage 3 `report_evidence`, `signals`, and `workflow` schemas.
 
 Use `docker compose down` to stop the development stack while preserving its named volumes. OpenTelemetry tracing and structured JSON logging are initialized; external export is disabled by default. To use an optional development collector, configure `ORGPILOT_OTLP_EXPORT_ENABLED=true` and `ORGPILOT_OTLP_ENDPOINT` to a reachable collector endpoint before starting the stack. The collector and Langfuse deployment are not required for Stage 1. The future evaluation image is a separate packaging task under ADR-0021.
 
 Persistence conventions for later stages: each business module owns its EF Core models and explicit migrations; runtime credentials receive only the necessary permissions. Store source hashes as SHA-256, immutable version references as explicit keys, and idempotency keys with uniqueness constraints in the owning module. Persist receipts as append-only records with `trace_id`; query lineage must preserve query, snapshot and result references. The walking skeleton does not introduce business tables or speculative domain DTOs. The clock contract receives a pinned business date and cutoff from the future replay process.
 
-This deployment uses one PostgreSQL database (`orgpilot`) and three independently migrated EF Core contexts. A history table tracks the migration IDs applied from one context's migration chain; it is not a history table per database. Each context explicitly names a different history table so its migrator reads its own chain. All three tables are placed in the migrator-owned `foundation` schema for administration; that schema does not mean the Configuration and Stage 2 tables belong to `FoundationDbContext`:
+This deployment uses one PostgreSQL database (`orgpilot`) with independently migrated EF Core contexts. Each context records the migration IDs from its own chain in a separate table in the migrator-owned `foundation` schema.
 
 | History table | Context | Purpose |
 |---|---|---|
-| `foundation.__EFMigrationsHistory` | `FoundationDbContext` | Records the initial foundation schema marker from Stage 1 |
+| `foundation.__EFMigrationsHistory` | `FoundationDbContext` | Records migrations for the foundation schema |
 | `foundation.__ConfigurationMigrationsHistory` | `ConfigurationDbContext` | Records migrations for configuration candidates and approvals |
-| `foundation.__Stage2MigrationsHistory` | `Stage2DbContext` | Records migrations for intake, snapshots, and KPI persistence |
+| `foundation.__ReplayMigrationsHistory` | `ReplayDbContext` | Records migrations for run plans, dependencies, and durable job attempts |
+| `foundation.__SnapshotKpiMigrationsHistory` | `SnapshotKpiDbContext` | Records migrations for intake, snapshots, and KPI persistence |
+| `foundation.__DailyAnalyticsMigrationsHistory` | `DailyAnalyticsDbContext` | Records migrations for workflow observations, signal state, and report evidence |
 
-These tables prevent each migrator from treating an already applied schema migration as pending. The Foundation migration is the Stage 1 schema marker and creates no business table. The Configuration and Stage 2 chains record their initial schemas and the migrations that moved fixed fields and child records into typed storage. A migration's `.Designer.cs` file supplies metadata and its target model. `ModelSnapshot` describes the model for generating the next migration. Changes to KPI SQL create a new immutable KPI definition and parity receipt through the existing schema.
+These tables prevent each migrator from treating an already applied schema migration as pending. The initial Foundation migration establishes the schema for the history tables. On existing databases, the Foundation upgrade renames the Worker history tables and carries their recorded IDs forward. Run the API migration job before applying Worker migrations or scripts so EF uses the upgraded history tables. A migration's `.Designer.cs` file supplies metadata and its target model. `ModelSnapshot` describes the model for generating the next migration. Changes to KPI SQL create a new immutable KPI definition and parity receipt through the existing schema.
+
+### Durable replay in development
+
+Set `ORGPILOT_REPLAY_CONTROL_KEY` in your local `.env` to a privately generated base64 key of at least 32 random bytes. To exercise the provisional manager commands on the checked-in dataset, also set `ORGPILOT_REPLAY_COMMAND_PROFILE=/profiles/replay-command-grants.json`. Start the rebuilt development stack and establish passing receipts for the dataset's KPI queries and configured warning revision before running replay.
+
+```bash
+docker compose up -d --build
+docker compose --profile acceptance run --rm --build analytics-acceptance --report-day 91 --cutoff 2026-10-20
+docker compose run --rm scheduler-replay --replay 0 90
+```
+
+The two range arguments are inclusive drop days. A later starting day requires all preceding days in the same replay to have succeeded. Rerun the same command to use committed results and resume at the first unfinished day. A terminal failure stops the command at the affected day and keeps its attempt and stage receipts. See the [provisional grant and verification record](docs/verification/durable-replay-design.md).
 
 ## Frontend Development Setup
 
@@ -132,6 +149,7 @@ All frontend dependencies are local to `src/WebApp`. The `node_modules` and `dis
 | Scheduler و Replay | [12 — Scheduler/replay components](docs/Analytics/docs/12-scheduler-replay-components.md) |
 | Agent Runtime | [13 — Agent runtime components](docs/Analytics/docs/13-agent-runtime-components.md) |
 | Storeها و قراردادهای مشترک | [14 — Stores and contracts](docs/Analytics/docs/14-stores-and-contracts.md) |
+| جدول‌ها و رابطه‌های PostgreSQL تا استیج ۳ | [Database ERD](docs/database-erd.md) |
 | الزامات قطعی ارزیابی و ابهام‌های حل‌شده | [15 — Implementation contract](docs/Analytics/docs/15-implementation-contract.md) |
 | مدل دامنه و محدوده استفاده از DDD | [16 — Domain model](docs/Analytics/docs/16-domain-model.md) |
 | قرارداد نمودار میان backend و UI | [17 — Chart presentation contract](docs/Analytics/docs/17-chart-presentation-contract.md) |
@@ -191,6 +209,6 @@ PostgreSQL تنها پایگاه‌داده محصول است. SQLite فقط ora
 
 ## گام بعدی توسعه
 
-Follow the ordered [development stages](docs/DEVELOPMENT_STAGES.md). After verifying the Walking Skeleton (Stage 1), implement deterministic data intake, snapshots, and KPI parity (Stage 2). The evaluation entrypoint, Agent Runtime, and product UI integration follow their respective stages.
+The [backend development stages](docs/BACKEND_DEVELOPMENT_STAGES.md) link the verification evidence for Stages 1–3. Stage 4 covers durable execution and replay.
 
 هر تغییر معماری باید هم‌زمان در `workspace.dsl`، سند مرتبط و در صورت نیاز ADR ثبت و طبق [راهنمای اعتبارسنجی](docs/Analytics/README.md) بررسی شود. تغییر schema خروجی یا تعریف KPI نیز باید از منبع معتبر خودش شروع شود، نه از کد مصرف‌کننده.

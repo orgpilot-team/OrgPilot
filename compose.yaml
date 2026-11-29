@@ -57,10 +57,15 @@ services:
       ASPNETCORE_HTTP_PORTS: 8080
       ConnectionStrings__Product: "Host=postgresql;Database=orgpilot;Username=orgpilot_api;Password=${ORGPILOT_API_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
       Archive__RootPath: /archive
+      DATA_DIR: /data
+      Replay__ControlKey: ${ORGPILOT_REPLAY_CONTROL_KEY:-}
+      Replay__CommandProfile: ${ORGPILOT_REPLAY_COMMAND_PROFILE:-}
       Observability__ExportEnabled: ${ORGPILOT_OTLP_EXPORT_ENABLED:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${ORGPILOT_OTLP_ENDPOINT:-http://127.0.0.1:4317}
     volumes:
       - protected-archive:/archive
+      - ./docs/arka_dataset:/data:ro
+      - ./deploy/replay-command-grants.json:/profiles/replay-command-grants.json:ro
     ports:
       - "127.0.0.1:${ORGPILOT_API_PORT:-5080}:8080"
     depends_on:
@@ -92,7 +97,7 @@ services:
       worker-database-migrate:
         condition: service_completed_successfully
 
-  stage2-acceptance:
+  analytics-acceptance:
     profiles: ["acceptance"]
     build:
       context: .
@@ -101,12 +106,14 @@ services:
     environment:
       DATA_DIR: /data
       Archive__RootPath: /archive
+      Replay__CommandProfile: ${ORGPILOT_REPLAY_COMMAND_PROFILE:-}
       ConnectionStrings__Product: "Host=postgresql;Database=orgpilot;Username=orgpilot_worker;Password=${ORGPILOT_WORKER_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
       ConnectionStrings__Configuration: "Host=postgresql;Database=orgpilot;Username=orgpilot_api;Password=${ORGPILOT_API_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
       ConnectionStrings__Parity: "Host=postgresql;Database=orgpilot;Username=orgpilot_migrator;Password=${ORGPILOT_MIGRATOR_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
     volumes:
       - protected-archive:/archive
       - ./docs/arka_dataset:/data:ro
+      - ./deploy/replay-command-grants.json:/profiles/replay-command-grants.json:ro
     depends_on:
       worker-database-migrate:
         condition: service_completed_successfully
@@ -119,6 +126,7 @@ services:
     environment:
       DOTNET_ENVIRONMENT: Development
       Backend__BaseUrl: http://backend-api:8080
+      Replay__ControlKey: ${ORGPILOT_REPLAY_CONTROL_KEY:-}
       Observability__ExportEnabled: ${ORGPILOT_OTLP_EXPORT_ENABLED:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${ORGPILOT_OTLP_ENDPOINT:-http://127.0.0.1:4317}
     depends_on:

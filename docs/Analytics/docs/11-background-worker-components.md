@@ -66,7 +66,7 @@ The Worker reads the OrgPilot Input Dataset, writes original bytes to the Protec
 - **Idempotency:** Job key and stage receipt make retry safe.
 - **Observability:** Record run, job, lease, attempt, stage, and trace ID.
 - **Related ADRs:** ADR-0011, ADR-0018.
-- **Open issues:** Retry count and dead-letter policy remain open.
+- **Open issues:** Production dead-letter operations remain open. Evaluation retry and recovery follow ADR-0019.
 
 <a id="ingestion-coordinator"></a>
 
@@ -245,5 +245,5 @@ The following former components are intentionally absent from the implementation
 
 ## Container-level Open Issues
 
-- Retry count, dead-letter policy, and reconciliation cadence remain open.
+- Production dead-letter operations and reconciliation policy remain open.
 - Retention, backup frequency, RPO, and RTO remain open.

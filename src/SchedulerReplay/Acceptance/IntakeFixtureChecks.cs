@@ -29,8 +29,10 @@ internal static class IntakeFixtureChecks
             date = "2026-07-23",
             files = new Dictionary<string, int>
             {
-                ["orders.csv"] = 1, ["tickets.csv"] = 1,
-                ["web_sessions.csv"] = 1, ["order_events.csv"] = 1
+                ["orders.csv"] = 1,
+                ["tickets.csv"] = 1,
+                ["web_sessions.csv"] = 1,
+                ["order_events.csv"] = 1
             }
         }));
         var first = await intake.ReadAsync(root, 1, date);

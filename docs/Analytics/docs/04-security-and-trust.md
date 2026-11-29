@@ -12,6 +12,14 @@ Untrusted input cannot change policy, credentials, report destinations, approved
 
 The Backend API creates a trusted identity context. The Authorization Service derives the permitted resource, column, purpose, predicate, and organization scope. Authorization is applied before evidence reaches the language model. Output validation applies the scope again before delivery or publication.
 
+## Evaluation replay identity
+
+The evaluation Scheduler signs its Backend run-control requests with a dedicated key. The authenticated identity is limited to starting and reading status for the configured replay. A signature covers the request method, path, and timestamp. Use HTTPS outside the local development profile.
+
+The Backend loads manager events from the pinned, versioned evaluation dataset. It matches the current event ID, day, kind, and actor to an explicit evaluation grant and resolves that actor against the active organization. The Backend invokes the same Configuration Service authority checks, candidate validation, approval, and D+1 activation for supported scripted changes. Manager IDs supplied by external callers confer no access.
+
+The opted-in development profile contains provisional grants for the checked-in evaluation fixture. Final command grants and the production user identity contract remain open. See the [implementation record](../../verification/durable-replay-design.md#provisional-command-grants).
+
 ## Business-data query path
 
 The Agent Runtime requests business evidence from the Backend API Evidence Service. The Evidence Service sends approved query requests to the Query Gateway. The Query Gateway validates and executes the registered read-only operation. It returns only evidence that is inside the trusted actor, purpose, policy, snapshot, row, and column scope.

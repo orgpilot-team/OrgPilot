@@ -1,10 +1,11 @@
-using OrgPilot.Foundation.Configuration;
 using System.Text.Json;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
 using OrgPilot.Foundation.Archive;
+using OrgPilot.Foundation.Replay;
+using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.Acceptance;
 
@@ -20,7 +21,10 @@ internal static class DevDatasetChecks
         void Check(string name, bool passed)
         {
             Console.WriteLine($"{(passed ? "PASS" : "FAIL")} {name}");
-            if (!passed) failures++;
+            if (!passed)
+            {
+                failures++;
+            }
         }
 
         var archive = new FileSystemArchive(archiveDirectory);
@@ -33,7 +37,9 @@ internal static class DevDatasetChecks
             ConfigurationVersionReader.References(ConfigurationVersionReader.Select(day, [])));
         var batches = new List<IngestionBatch>();
         for (var day = 0; day <= 90; day++)
+        {
             batches.Add(await intake.ReadAsync(dataDirectory, day, cutoff));
+        }
 
         var repeat = await intake.ReadAsync(dataDirectory, 1, new DateOnly(2026, 7, 23));
         Check("Repeated drop with a different admissible cutoff", repeat.Id == batches[1].Id &&
@@ -60,7 +66,11 @@ internal static class DevDatasetChecks
         Check("No repeated late-arrival notice", !later.ReportIssues.Any(issue => issue.Type == "late_arrival"));
         var partialArrival = batches[67] with
         {
-            Id = IntakeFingerprint.Of(new { batches[67].Id, Fixture = "partial-late-arrival" }),
+            Id = IntakeFingerprint.Of(new
+            {
+                batches[67].Id,
+                Fixture = "partial-late-arrival"
+            }),
             Issues = batches[67].Issues.Append(new IntakeIssue("tickets", "invalid", 67,
                 batches[66].Drop.BusinessDate, "invalid_record", 1)).ToArray()
         };
@@ -76,7 +86,10 @@ internal static class DevDatasetChecks
             Drop = batches[66].Drop with
             {
                 Sources = batches[66].Drop.Sources.Select(source => source.Source == "tickets"
-                    ? source with { ExpectedRowCount = expectedTickets + 1 } : source).ToArray()
+                    ? source with
+                    {
+                        ExpectedRowCount = expectedTickets + 1
+                    } : source).ToArray()
             }
         };
         var insufficient = SnapshotBuilder.Build(68, arrived.Cutoff, Pins(68),
@@ -117,11 +130,17 @@ internal static class DevDatasetChecks
         foreach (var reference in archiveReferences)
         {
             await using var archived = await archive.OpenVerifiedAsync(reference);
-            if (archived.Length == reference.Size) reopened++;
+            if (archived.Length == reference.Size)
+            {
+                reopened++;
+            }
         }
         Check("Historical snapshot reopens all eleven inputs from archive", reopened == archiveReferences.Length);
         using var changedPolicy = new MemoryStream("fixture policy revision"u8.ToArray());
-        var revisedSources = sources with { WorkflowDefinitions = await archive.StoreAsync(changedPolicy) };
+        var revisedSources = sources with
+        {
+            WorkflowDefinitions = await archive.StoreAsync(changedPolicy)
+        };
         var revisedPins = SnapshotVersionPinning.Create(91, revisedSources, definitions,
             ConfigurationVersionReader.References(ConfigurationVersionReader.Select(91, [])));
         var revisedSnapshot = SnapshotBuilder.Build(91, cutoff, revisedPins, batches);
@@ -130,7 +149,10 @@ internal static class DevDatasetChecks
         var mismatchRejected = false;
         try
         {
-            SnapshotBuilder.Build(91, cutoff, snapshot.Versions with { Sources = revisedSources }, batches);
+            SnapshotBuilder.Build(91, cutoff, snapshot.Versions with
+            {
+                Sources = revisedSources
+            }, batches);
         }
         catch (InvalidDataException)
         {
@@ -139,13 +161,23 @@ internal static class DevDatasetChecks
         Check("Snapshot rejects archive references inconsistent with pinned versions", mismatchRejected);
         Check("All 55 baseline definitions", definitions.Count == 55);
         var baselineKpi = definitions[0];
-        var revisedKpi = baselineKpi with { Id = "", EscalateAfterDays = baselineKpi.EscalateAfterDays + 1 };
-        revisedKpi = revisedKpi with { Id = IntakeFingerprint.Of(revisedKpi) };
+        var revisedKpi = baselineKpi with
+        {
+            Id = "",
+            EscalateAfterDays = baselineKpi.EscalateAfterDays + 1
+        };
+        revisedKpi = revisedKpi with
+        {
+            Id = IntakeFingerprint.Of(revisedKpi)
+        };
         ConfigurationCandidate Candidate<T>(CandidateKind kind, string key, T payload)
         {
             var candidate = new ConfigurationCandidate("", kind, key, 75, 76, "fixture-actor",
                 "fixture-" + kind, JsonSerializer.Serialize(payload));
-            return candidate with { Id = ConfigurationFingerprint.Of(candidate) };
+            return candidate with
+            {
+                Id = ConfigurationFingerprint.Of(candidate)
+            };
         }
         var changes = new[]
         {

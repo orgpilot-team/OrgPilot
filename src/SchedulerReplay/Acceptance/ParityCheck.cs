@@ -28,18 +28,32 @@ public static class ParityCheck
             var b = right[0].Value;
             if (a is null || b is null)
             {
-                if (a != b) differences.Add(label + ":null");
+                if (a != b)
+                {
+                    differences.Add(label + ":null");
+                }
             }
             else if (Math.Abs(a.Value - b.Value) > Math.Abs(a.Value) * 0.01m)
+            {
                 differences.Add(label + ":tolerance");
+            }
         }
         if (reference.Count == 0 && product.Count == 0)
+        {
             differences.Add("no_population_for_acceptance");
+        }
+
         var receipt = new ParityReceipt("", definition.Id, projection.Snapshot.Id, projection.Hash,
             IntakeFingerprint.Of(definition.ReferenceSql), IntakeFingerprint.Of(definition.PostgreSql),
             reference.Count, product.Count, differences.Count == 0, differences.AsReadOnly(),
             IntakeFingerprint.Of(reference), IntakeFingerprint.Of(product), Activity.Current?.TraceId.ToString() ?? "");
-        return receipt with { Id = IntakeFingerprint.Of(receipt with { TraceId = "" }) };
+        return receipt with
+        {
+            Id = IntakeFingerprint.Of(receipt with
+            {
+                TraceId = ""
+            })
+        };
     }
 
     // Acceptance-only credential: must not be the Worker/API runtime principal.
