@@ -10,9 +10,9 @@ using OrgPilot.BackgroundWorker.Persistence;
 
 namespace OrgPilot.BackgroundWorker.Persistence.Migrations
 {
-    [DbContext(typeof(Stage2DbContext))]
+    [DbContext(typeof(SnapshotKpiDbContext))]
     [Migration("20261126193000_Stage2Intake")]
-    partial class Stage2Intake
+    partial class InitialIntakeAndKpis
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

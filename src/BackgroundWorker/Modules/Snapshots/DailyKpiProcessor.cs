@@ -14,7 +14,8 @@ public interface ISnapshotStore
     Task<SnapshotReference> ReadReferenceAsync(string id, CancellationToken cancellationToken = default);
 }
 
-public sealed class Stage2DayProcessor(IngestionCoordinator intake, IIngestionBatchStore batches,
+/// <summary>Prepares daily snapshots and calculates or replays their pinned KPI definitions.</summary>
+public sealed class DailyKpiProcessor(IngestionCoordinator intake, IIngestionBatchStore batches,
     ISnapshotStore snapshots, IKpiRegistry registry, KpiCalculator calculator, IProtectedFileArchive archive)
 {
     public async Task<PreparedKpiDay> PrepareAsync(string dataDirectory, int reportDay, DateOnly cutoff,
@@ -22,7 +23,10 @@ public sealed class Stage2DayProcessor(IngestionCoordinator intake, IIngestionBa
     {
         var history = new List<IngestionBatch>();
         for (var day = 0; day < reportDay; day++)
+        {
             history.Add(await IngestAsync(dataDirectory, day, cutoff, cancellationToken));
+        }
+
         return await PrepareAsync(dataDirectory, reportDay, cutoff, active, history, cancellationToken);
     }
 
@@ -41,16 +45,23 @@ public sealed class Stage2DayProcessor(IngestionCoordinator intake, IIngestionBa
         var sources = await SnapshotInputReferences.PinAsync(dataDirectory, archive, cancellationToken);
         var definitions = await KpiDefinitionReader.ReadAsync(archive, sources.KpiDictionary, cancellationToken);
         foreach (var definition in definitions)
+        {
             await registry.RegisterAsync(definition, cancellationToken);
+        }
+
         var pins = SnapshotVersionPinning.Create(reportDay, sources, definitions, active);
         var snapshot = SnapshotBuilder.Build(reportDay, cutoff, pins, history);
         await snapshots.SaveAsync(snapshot, cancellationToken);
         var restored = await snapshots.ReadAsync(snapshot.Id, cancellationToken);
         if (IntakeFingerprint.Of(restored) != IntakeFingerprint.Of(snapshot))
+        {
             throw new InvalidDataException("Persisted snapshot differs from its canonical input.");
+        }
+
         return new(await ProjectAsync(restored, cancellationToken), definitions);
     }
 
+    /// <summary>Reopens a stored snapshot and rebuilds its projection from pinned archive inputs.</summary>
     public async Task<ProjectionData> ReloadAsync(string snapshotId, CancellationToken cancellationToken = default) =>
         await ProjectAsync(await snapshots.ReadAsync(snapshotId, cancellationToken), cancellationToken);
 
@@ -61,14 +72,19 @@ public sealed class Stage2DayProcessor(IngestionCoordinator intake, IIngestionBa
             ?? throw new InvalidDataException("Snapshot has no pinned KPI versions.");
         var results = new List<KpiRun>(versions.Count);
         foreach (var version in versions.OrderBy(v => v.KpiId, StringComparer.Ordinal))
+        {
             results.Add(await calculator.CalculateAsync(projection, version.DefinitionId, cancellationToken));
+        }
+
         return results;
     }
 
     private async Task<ProjectionData> ProjectAsync(DailySnapshot snapshot, CancellationToken cancellationToken)
     {
         if (snapshot.Versions.Sources is not null)
+        {
             return await ProjectionData.CreateAsync(snapshot, archive, cancellationToken);
+        }
 
         var calendar = await archive.ResolveAsync(snapshot.Versions.Calendar, cancellationToken);
         var targets = await archive.ResolveAsync(snapshot.Versions.MonthlyTargets ?? snapshot.Versions.Configuration,

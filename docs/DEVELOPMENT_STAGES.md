@@ -6,13 +6,15 @@ Stages 1–4 establish the deterministic core and its replay mechanism. Stages 5
 
 The repository [completion criteria](CODING_CONVENTIONS.md#completion-criteria) govern each stage from design through its exit gate.
 
+The numbers in this roadmap identify development milestones. Application names, runtime behavior, and diagnostics follow the business operation or data contract described in the [coding conventions](CODING_CONVENTIONS.md#net-naming). A workflow stage or a processing step remains a runtime concept when the implementation contract defines it.
+
 As each stage extends the processing path, recheck the affected correctness, security, determinism, and resource budget. Stage 8 consolidates acceptance evidence for the complete pipeline; it is not the first time those constraints are verified.
 
 | No. | Stage | Main implementation scope | Completion evidence | Status |
 |---:|---|---|---|---|
 | 1 | Foundation and persistence (Walking Skeleton) | Minimal runnable .NET processes; module boundaries; PostgreSQL 18; migrations; shared contracts and infrastructure conventions | The foundational services start together, database connectivity and migrations work, and module/process boundaries are visible in code | Historical completion recorded on 2026-11-26 |
 | 2 | Intake, snapshots, and KPIs | Versioned source intake; protected raw archive; canonical facts; data issues; immutable snapshots; KPI definitions, calculations, and SQLite parity | Pinned-day ingestion is repeatable; missing/late/duplicate cases behave correctly; every evaluated KPI version has a passing Parity Receipt; architecture and skill conformance reviewed | Completed — 2026-11-27 |
-| 3 | Workflows, signals, and report evidence | WF1–WF3 reconstruction; deterministic signal lifecycle, ownership, escalation, ranking; internal canonical report and evidence packages | Repeated pinned inputs produce the same workflow facts, signals, owners, ranking, numbers, and evidence references | Not started |
+| 3 | Workflows, signals, and report evidence | WF1–WF3 reconstruction; deterministic signal lifecycle, ownership, escalation, ranking; internal canonical report and evidence packages | Repeated pinned inputs produce the same workflow facts, signals, owners, ranking, numbers, and evidence references | Completed — 2026-11-28 |
 | 4 | Durable execution and replay | PostgreSQL job plans and stage jobs; claim/lease/attempt/terminal state; Backend Run Coordinator; Worker stage runner; ordered replay and recovery | A deterministic replay resumes safely, survives a lost wake-up or interrupted worker, and does not read future data | Not started; job policy decision required |
 | 5 | Identity, authorization, and scoped evidence | Access Projection Matrix; authenticated manager and service context; fixed command authorization; Query Gateway; Evidence Service; restricted database roles; audit | Approved manager scopes and purposes are enforced at the API and database boundaries; scoped query and evidence checks pass, including negative leakage tests | Not started; access and identity decisions required |
 | 6 | Bounded Agent Runtime, decisions, publication, and submission | Durable report, interactive, and document jobs; model gateway and cost control; conversation; decision review and follow-up; deterministic effects; Output Validator, Publisher, Submission Exporter; complete scripted-input replay | Authorized workloads run end to end; only validated content publishes; model failure preserves deterministic reports; decision effects, formal exports, cost and recovery checks pass | Not started; agent and output policy decisions required |
@@ -48,7 +50,7 @@ The objective is a minimal runnable system that verifies the architecture, proce
 | Scheduler-to-Backend HTTP check | Passed; Scheduler reached Backend readiness over the Compose network |
 | Structured logs and trace IDs | Passed; Worker and Scheduler smoke logs included W3C trace and span IDs; optional external export remained disabled |
 
-The repeatable startup and smoke-check procedure is documented in the [Backend Development Setup](../README.md#backend-development-setup-stage-1). The Scheduler uses a Generic Host console shell; its final scheduling policy and process-type decision remain open. The evaluation image and application-level authentication remain outside this completed stage.
+The repeatable startup and smoke-check procedure is documented in the [Backend Development Setup](../README.md#backend-development-setup). The Scheduler uses a Generic Host console shell; its final scheduling policy and process-type decision remain open. The evaluation image and application-level authentication remain outside this completed stage.
 
 The source directory naming refactor under [Coding conventions](CODING_CONVENTIONS.md) was also verified: the .NET solution rebuilt with zero warnings or errors, the React production build passed, and Docker Compose rebuilt and restarted the existing development stack successfully. Database and archive volumes were preserved.
 
@@ -97,25 +99,25 @@ For the development stack, run the acceptance service so the persisted inputs us
 
 ```powershell
 docker compose up -d --build --wait backend-api background-worker scheduler-replay
-docker compose run --build --rm --no-deps stage2-acceptance --report-day 91 --cutoff 2026-10-20 --check-configuration
+docker compose run --build --rm --no-deps analytics-acceptance --report-day 91 --cutoff 2026-10-20 --check-configuration
 ```
 
-The Worker can prepare and calculate a pinned day after its KPI versions have passing receipts. Use `--process-day N --cutoff yyyy-MM-dd` to ingest and pin the supplied data or `--replay-snapshot SNAPSHOT_ID` to reuse stored pins and archive objects. These commands use the same Stage 2 application service as acceptance. Replay and job scheduling remain in Stage 4.
+The Worker can prepare and calculate a pinned day after its KPI versions have passing receipts. Use `--process-day N --cutoff yyyy-MM-dd` to ingest and pin the supplied data or `--replay-snapshot SNAPSHOT_ID` to reuse stored pins and archive objects. The Worker and the acceptance harness use the same daily KPI processor. Replay and job scheduling remain in Stage 4.
 
 For the focused PostgreSQL/SQLite two-hour boundary regression, set the Worker `ConnectionStrings__Product` and run `dotnet run --project src/SchedulerReplay/Acceptance -- --check-kpi-sql`. This check uses read-only PostgreSQL CTEs and an in-memory SQLite fixture.
 
-The product-day timing check uses [`deploy/compose.stage2-check.yaml`](../deploy/compose.stage2-check.yaml). Both PostgreSQL and the acceptance process share CPUs 0-3, with separate 2 GiB and 12 GiB limits and no additional swap, GPU, or internet access. It clones the development business schemas into a temporary PostgreSQL instance. Given a passing snapshot, `--check-performance SNAPSHOT_ID` ingests the latest drop, reloads historical batches, pins configuration, rebuilds and reloads the snapshot, builds its projection, and calculates every pinned KPI through the receipt-gated product path. It repeats that path twice, requires identical result hashes, and fails if either pass exceeds 300 seconds. Historical ingestion and parity certification are prerequisites rather than daily work; SQLite is excluded from this timing.
+The product-day timing check uses [`deploy/compose.analytics-check.yaml`](../deploy/compose.analytics-check.yaml). Both PostgreSQL and the acceptance process share CPUs 0-3, with separate 2 GiB and 12 GiB limits and no additional swap, GPU, or internet access. It clones the development business schemas into a temporary PostgreSQL instance. Given a passing snapshot, `--check-performance SNAPSHOT_ID` ingests the latest drop, reloads historical batches, pins configuration, rebuilds and reloads the snapshot, builds its projection, and calculates every pinned KPI through the receipt-gated product path. It repeats that path twice, requires identical result hashes, and fails if either pass exceeds 300 seconds. Historical ingestion and parity certification are prerequisites rather than daily work; SQLite is excluded from this timing.
 
 To repeat the isolated timing check from the repository root after persisted acceptance succeeds (stop if any Docker command fails):
 
 ```powershell
-$env:STAGE2_EVIDENCE_DIR = (New-Item -ItemType Directory -Force test-results/stage2-timing).FullName
-$env:STAGE2_DATA_DIR = (Resolve-Path docs/arka_dataset).Path
-$env:STAGE2_ARCHIVE_DIR = (New-Item -ItemType Directory -Force (Join-Path $env:STAGE2_EVIDENCE_DIR 'archive')).FullName
-$env:STAGE2_SNAPSHOT_ID = $snapshotId # Snapshot ID from the successful acceptance run.
-docker compose cp background-worker:/archive/. $env:STAGE2_ARCHIVE_DIR
-docker compose exec -T postgresql pg_dump -U orgpilot_admin -d orgpilot --no-comments --schema=configuration --schema=intake --schema=snapshots --schema=kpi --exclude-table-data=kpi.query_runs --exclude-table-data=kpi.query_points | Set-Content -Encoding utf8 (Join-Path $env:STAGE2_EVIDENCE_DIR 'database.sql')
-$benchmarkCompose = @('--env-file', '.env', '-p', 'orgpilot-stage2-check', '-f', 'deploy/compose.stage2-check.yaml')
+$env:ANALYTICS_CHECK_EVIDENCE_DIR = (New-Item -ItemType Directory -Force test-results/stage2-timing).FullName
+$env:ANALYTICS_CHECK_DATA_DIR = (Resolve-Path docs/arka_dataset).Path
+$env:ANALYTICS_CHECK_ARCHIVE_DIR = (New-Item -ItemType Directory -Force (Join-Path $env:ANALYTICS_CHECK_EVIDENCE_DIR 'archive')).FullName
+$env:ANALYTICS_CHECK_SNAPSHOT_ID = $snapshotId # Snapshot ID from the successful acceptance run.
+docker compose cp background-worker:/archive/. $env:ANALYTICS_CHECK_ARCHIVE_DIR
+docker compose exec -T postgresql pg_dump -U orgpilot_admin -d orgpilot --no-comments --schema=configuration --schema=intake --schema=snapshots --schema=kpi --exclude-table-data=kpi.query_runs --exclude-table-data=kpi.query_points | Set-Content -Encoding utf8 (Join-Path $env:ANALYTICS_CHECK_EVIDENCE_DIR 'database.sql')
+$benchmarkCompose = @('--env-file', '.env', '-p', 'orgpilot-analytics-check', '-f', 'deploy/compose.analytics-check.yaml')
 docker compose @benchmarkCompose config --quiet
 docker compose @benchmarkCompose build acceptance
 docker compose @benchmarkCompose up -d --wait postgresql
@@ -155,6 +157,10 @@ The timing database is held in `tmpfs` and discarded when the isolated stack sto
 
 **Exit gate:** On fixed snapshots, WF1–WF3 results and signal IDs, states, owners, ordering, and evidence references are reproducible. Tests cover unfavorable direction, `new`/`ongoing`/`escalated` transitions, late-data recomputation, co-cause grouping, and the five-item limit. The artifacts remain internal and unpublished.
 
+**Verification evidence (2026-11-28).** Stage 3 passed on the supplied dataset. The [Stage 3 verification record](verification/stage3-20261128.md) covers the rule checks, PostgreSQL migrations, reproducible day 67/68 processing, organization and priority revisions, and architecture and skill conformance.
+
+The follow-up review verified semantic naming, C# conventions, migration compatibility, and daily analytics replay. [Naming and C# conventions verification](verification/stage3-20261128.md#naming-and-c-conventions-verification-2026-11-29)
+
 ## 4. Durable execution and replay
 
 **Required decision before implementing the job schema:** Approve one shared lifecycle contract for Worker stage jobs and later Agent Jobs: job deadline, job-level retry/attempt policy, lease duration and expiry recovery, reconciliation cadence, terminal/dead-letter behavior, idempotency and dependency semantics. The accepted 30-second timeout and at most two retries apply to **model calls**, not automatically to a whole job. The policy must fit the five-minute-per-processing-day evaluation limit. Do not record proposed numeric values as accepted until decided.
@@ -180,10 +186,10 @@ Approve the command grants and control identities actually needed by Stage 4 bef
 **Implement**
 
 - Implement the Authorization Service, including identity validation, versioned `AccessPolicy` and grants, trusted actor/purpose/policy/snapshot scope, and deny-by-default behavior. Apply authorization to manager requests and service-to-service operations, including Scheduler control, configuration changes, and scoped job access. Browser-supplied IDs and job IDs cannot establish authority. Enforce the approved session lifecycle without inventing a parallel token or policy authority.
-- Extend the existing Stage 2 Configuration Service and Stage 4 authenticated handlers to the approved command grants. Preserve candidate validation, parity eligibility, approval, D+1 activation, and version pinning. Establish the authorization boundary required for the later decision, signal-disposition, document, and assistant handlers.
+- Extend the existing Configuration Service and Stage 4 authenticated handlers to the approved command grants. Preserve candidate validation, parity eligibility, approval, D+1 activation, and version pinning. Establish the authorization boundary required for the later decision, signal-disposition, document, and assistant handlers.
 - Implement the Query Gateway and approved semantic views for registered KPI reads and the validated ad-hoc query class defined in ADR-0023. Cover the drill dimensions needed by reference manager questions, including the approved monthly-target scope for Q03. Execute read-only operations on the pinned snapshot through the approved relation, column, purpose, SQL validation and bounded-result controls; persist query identity, result hash, scope and lineage. Treat missing data and denied data as distinct conditions, using exact formal QA statuses where applicable.
 - Implement database-enforced row and column isolation and least-privilege runtime principals. Apply the approved PostgreSQL controls to business evidence; the restricted Agent Runtime role may access only authorized job-scoped runtime state and never unrestricted facts, policy, migration metadata, or other managers' records. Establish protected archive access through approved references rather than arbitrary file access.
-- Implement Evidence Service and the scoped internal evidence contract. Gate the Stage 3 report candidates and evidence packages through approved manager scope, purpose and version, before evidence can reach a model or publication. Supply only bounded approved query results and evidence references. Chat, uploaded content, and source text remain untrusted data rather than instructions or independent business evidence.
+- Implement Evidence Service and the scoped internal evidence contract. Gate internal report candidates and evidence packages through approved manager scope, purpose and version, before evidence can reach a model or publication. Supply only bounded approved query results and evidence references. Chat, uploaded content, and source text remain untrusted data rather than instructions or independent business evidence.
 - Establish the Audit Service and required immutable query/access/evidence receipts with `trace_id`, including redaction and scope-aware correlation. Future validation, publication, model and export flows will use this audit boundary rather than introduce a separate authority.
 
 **Exit gate:** The approved access matrix is exercised with positive and negative cases for Senior Manager, Unit Manager and Team Supervisor. Tests prove correct role, row, column, purpose, individual-data and organization-version isolation, missing-policy denial, read-only queries, restricted runtime role permissions, approved evidence lineage, and correct unavailable/refusal behavior. Verify the scoped reference-query coverage and Stage 4 command integration without invoking a model. No production evidence delivery or Agent Runtime integration is declared complete until these checks pass.

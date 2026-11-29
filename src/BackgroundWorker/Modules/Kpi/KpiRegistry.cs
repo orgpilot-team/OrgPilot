@@ -2,9 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using OrgPilot.BackgroundWorker.Modules.Intake;
-using OrgPilot.BackgroundWorker.Modules.Snapshots;
 using OrgPilot.BackgroundWorker.Persistence;
-using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.BackgroundWorker.Modules.Kpi;
 
@@ -14,13 +12,19 @@ public sealed record ParityReceipt(string Id, string DefinitionId, string Snapsh
     string ReferenceResultHash, string ProductResultHash, string TraceId);
 
 // This adapter owns the relational mapping and append-only writes.
-public sealed class KpiRegistry(Stage2DbContext db) : IKpiRegistry
+public sealed class KpiRegistry(SnapshotKpiDbContext db) : IKpiRegistry
 {
     public async Task RegisterAsync(KpiDefinition definition, CancellationToken cancellationToken = default)
     {
-        if (definition.Id != IntakeFingerprint.Of(definition with { Id = "" }) ||
+        if (definition.Id != IntakeFingerprint.Of(definition with
+        {
+            Id = ""
+        }) ||
             !BaselineKpiSql.IsKnown(definition))
+        {
             throw new InvalidDataException("Unregistered or modified definition.");
+        }
+
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO kpi.definitions ("Id", "KpiId", "EntityId", "Name", "Unit", "Direction", "Rule", "Target",
                 "Warn", "Crit", "EscalateAfterDays", "Dimension", "Owner", "Precision", "ReferenceSql",
@@ -37,12 +41,36 @@ public sealed class KpiRegistry(Stage2DbContext db) : IKpiRegistry
     public async Task<KpiDefinition> ReadAsync(string definitionId, CancellationToken cancellationToken = default)
     {
         var row = await db.Definitions.AsNoTracking().SingleAsync(x => x.Id == definitionId, cancellationToken);
+        return Restore(row);
+    }
+
+    public async Task<IReadOnlyList<KpiDefinition>> ReadManyAsync(string[] definitionIds,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = await db.Definitions.AsNoTracking().Where(row => definitionIds.Contains(row.Id))
+            .ToArrayAsync(cancellationToken);
+        if (rows.Length != definitionIds.Length)
+        {
+            throw new InvalidDataException("One or more pinned KPI definitions could not be loaded.");
+        }
+
+        return rows.OrderBy(row => row.KpiId, StringComparer.Ordinal).Select(Restore).ToArray();
+    }
+
+    private static KpiDefinition Restore(StoredDefinition row)
+    {
         var definition = new KpiDefinition(row.Id,
             row.KpiId, row.EntityId, row.Name, row.Unit, row.Direction, row.Rule, row.Target, row.Warn, row.Crit,
             row.EscalateAfterDays, row.Dimension, row.Owner, row.Precision, row.ReferenceSql, row.PostgreSql,
             Array.AsReadOnly(row.Dependencies), row.Window, row.DictionaryHash);
-        if (IntakeFingerprint.Of(definition with { Id = "" }) != definitionId)
+        if (IntakeFingerprint.Of(definition with
+        {
+            Id = ""
+        }) != row.Id)
+        {
             throw new InvalidDataException("Registered KPI identity mismatch.");
+        }
+
         return definition;
     }
 
@@ -71,7 +99,9 @@ public sealed class KpiRegistry(Stage2DbContext db) : IKpiRegistry
             var previous = await db.KpiRuns.AsNoTracking().SingleAsync(x => x.Id == run.QueryId, cancellationToken);
             if (previous.ResultHash != run.ResultHash || previous.SnapshotId != run.SnapshotId ||
                 previous.DefinitionId != run.DefinitionId || previous.ProjectionHash != run.ProjectionHash)
+            {
                 throw new InvalidDataException("Repeated query produced a different immutable result.");
+            }
         }
         await transaction.CommitAsync(cancellationToken);
     }

@@ -1,4 +1,4 @@
-# Isolated Stage 2 timing check. Restore a development database dump into this
+# Isolated daily KPI timing check. Restore a development database dump into this
 # PostgreSQL instance first. Both processes share CPUs 0-3 and at most 14 GiB RAM.
 services:
   postgresql:
@@ -15,7 +15,7 @@ services:
       ORGPILOT_WORKER_PASSWORD: ${ORGPILOT_WORKER_PASSWORD:?Set Worker credentials in .env}
     volumes:
       - ./postgresql/10-roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
-      - ${STAGE2_EVIDENCE_DIR:?Set an evidence directory}/database.sql:/seed/database.sql:ro
+      - ${ANALYTICS_CHECK_EVIDENCE_DIR:?Set an evidence directory}/database.sql:/seed/database.sql:ro
     tmpfs:
       - /var/lib/postgresql:size=1073741824
     healthcheck:
@@ -27,7 +27,7 @@ services:
     restart: "no"
 
   acceptance:
-    image: orgpilot-stage2-acceptance:local
+    image: orgpilot-analytics-acceptance:local
     build:
       context: ..
       dockerfile: deploy/Dockerfile
@@ -41,9 +41,9 @@ services:
       ConnectionStrings__Product: "Host=postgresql;Database=orgpilot;Username=orgpilot_worker;Password=${ORGPILOT_WORKER_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
       ConnectionStrings__Configuration: "Host=postgresql;Database=orgpilot;Username=orgpilot_api;Password=${ORGPILOT_API_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
     volumes:
-      - ${STAGE2_DATA_DIR:?Set the dataset directory}:/data:ro
-      - ${STAGE2_ARCHIVE_DIR:?Set the existing raw archive directory}:/archive
-    command: ["--check-performance", "${STAGE2_SNAPSHOT_ID:?Set a passing snapshot ID}"]
+      - ${ANALYTICS_CHECK_DATA_DIR:?Set the dataset directory}:/data:ro
+      - ${ANALYTICS_CHECK_ARCHIVE_DIR:?Set the existing raw archive directory}:/archive
+    command: ["--check-performance", "${ANALYTICS_CHECK_SNAPSHOT_ID:?Set a passing snapshot ID}"]
     depends_on:
       postgresql:
         condition: service_healthy

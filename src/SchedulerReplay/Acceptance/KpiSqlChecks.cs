@@ -1,5 +1,5 @@
-using System.Globalization;
 using System.Data.Common;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
@@ -56,14 +56,19 @@ internal static class KpiSqlChecks
             command.CommandText = translation.ReferenceSql;
             await using var reader = await command.ExecuteReaderAsync();
             while (await reader.ReadAsync())
+            {
                 expected.Add(DateOnly.ParseExact(reader.GetString(0), "yyyy-MM-dd", CultureInfo.InvariantCulture),
                     Convert.ToDecimal(reader.GetValue(1), CultureInfo.InvariantCulture));
+            }
         }
         await using var postgres = new NpgsqlConnection(connectionString);
         await postgres.OpenAsync();
         await using var transaction = await postgres.BeginTransactionAsync();
         await using (var settings = new NpgsqlCommand("SET TRANSACTION READ ONLY; SET LOCAL TIME ZONE 'Asia/Tehran'", postgres, transaction))
+        {
             await settings.ExecuteNonQueryAsync();
+        }
+
         var actual = new Dictionary<DateOnly, decimal>();
         await using (var command = new NpgsqlCommand("""
             WITH ticket_fact AS (
@@ -76,12 +81,17 @@ internal static class KpiSqlChecks
             command.Parameters.AddWithValue("rows", JsonSerializer.Serialize(rows));
             await using var reader = await command.ExecuteReaderAsync();
             while (await reader.ReadAsync())
+            {
                 actual.Add(reader.GetFieldValue<DateOnly>(0), reader.GetDecimal(1));
+            }
         }
         if (expected.Count != 12 || actual.Count != expected.Count ||
             expected[new DateOnly(2026, 9, 23)] != 0 ||
             expected.Any(point => !actual.TryGetValue(point.Key, out var value) || value != point.Value))
+        {
             throw new InvalidDataException("Two-hour KPI boundary translation differs from SQLite.");
+        }
+
         Console.WriteLine("PASS KPI two-hour boundaries: 12 PostgreSQL/SQLite cases; null and team filters");
 
         await CheckAsync(postgres, transaction, "K_WF1_SLA", """
@@ -126,7 +136,10 @@ internal static class KpiSqlChecks
         oracle.CommandText = translation.ReferenceSql;
         await using var product = new NpgsqlCommand(postgresSetup + "\n" + translation.PostgreSql, postgres, transaction);
         if (!(await ReadAsync(oracle)).SequenceEqual(expected) || !(await ReadAsync(product)).SequenceEqual(expected))
+        {
             throw new InvalidDataException($"{kpiId} boundary fixture differed from its expected outcome.");
+        }
+
         Console.WriteLine($"PASS {kpiId} PostgreSQL/SQLite boundary cases: {expected.Length}");
     }
 

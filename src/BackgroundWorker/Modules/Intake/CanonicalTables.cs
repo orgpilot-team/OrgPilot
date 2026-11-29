@@ -5,7 +5,10 @@ public sealed record SourceTable(string Name, IReadOnlyList<SourceColumn> Column
 
 internal static class CanonicalTables
 {
-    internal static IReadOnlyList<SourceTable> Sources { get; } = Array.AsReadOnly<SourceTable>(
+    internal static IReadOnlyList<SourceTable> Sources
+    {
+        get;
+    } = Array.AsReadOnly<SourceTable>(
     [
         Table("orders", "order_id created_at:t channel city category items:n order_value_toman:n customer_id campaign_id promised_by:t"),
         Table("order_events", "order_id event at:t actor_team amount_toman:n"),
@@ -27,7 +30,10 @@ internal static class CanonicalTables
             var parts = s.Split(':');
             return new SourceColumn(parts[0], parts.ElementAtOrDefault(1) switch
             {
-                "n" => "numeric", "d" => "date", "t" => "timestamp without time zone", _ => "text"
+                "n" => "numeric",
+                "d" => "date",
+                "t" => "timestamp without time zone",
+                _ => "text"
             }, parts.ElementAtOrDefault(1) == "n" ? "NUMERIC" : "TEXT");
         }).ToArray()));
 }

@@ -1,5 +1,5 @@
-using OrgPilot.Foundation.Configuration;
 using System.Text.Json;
+using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.BackendApi.Modules.Configuration;
 
@@ -18,13 +18,23 @@ public sealed class ConfigurationService(IConfigurationStore store, IConfigurati
         string actorId, string commandId, T payload, CancellationToken cancellationToken = default)
     {
         if (businessDay < 1 || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(commandId))
+        {
             throw new ArgumentException("An explicit command identity, key and business day are required.");
+        }
+
         await authority.DemandAsync(actorId, kind, key, cancellationToken);
         var candidate = new ConfigurationCandidate("", kind, key, businessDay, checked(businessDay + 1),
             actorId, commandId, JsonSerializer.Serialize(payload));
-        candidate = candidate with { Id = ConfigurationFingerprint.Of(candidate) };
+        candidate = candidate with
+        {
+            Id = ConfigurationFingerprint.Of(candidate)
+        };
         var existingId = await store.SaveCandidateAsync(candidate, cancellationToken);
-        if (existingId != candidate.Id) throw new InvalidOperationException("Command identity reused with different payload.");
+        if (existingId != candidate.Id)
+        {
+            throw new InvalidOperationException("Command identity reused with different payload.");
+        }
+
         return candidate;
     }
 
@@ -34,7 +44,10 @@ public sealed class ConfigurationService(IConfigurationStore store, IConfigurati
         var candidate = await store.ReadCandidateAsync(candidateId, cancellationToken);
         await authority.DemandAsync(actorId, candidate.Kind, candidate.Key, cancellationToken);
         if (businessDay != candidate.SubmittedDay)
+        {
             throw new InvalidOperationException("Late approval cannot retroactively activate a candidate; submit a new version.");
+        }
+
         var validation = await validator.ValidateAsync(candidate, cancellationToken);
         await store.SaveApprovalAsync(new(candidateId, actorId, businessDay, validation), cancellationToken);
     }

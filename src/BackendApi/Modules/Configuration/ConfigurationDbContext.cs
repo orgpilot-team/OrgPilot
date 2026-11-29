@@ -1,33 +1,6 @@
-using OrgPilot.Foundation.Configuration;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Design;
 
 namespace OrgPilot.BackendApi.Modules.Configuration;
-
-public sealed class ConfigurationRow
-{
-    public string Id { get; init; } = null!;
-    public string CommandId { get; init; } = null!;
-    public int EffectiveDay { get; init; }
-    public CandidateKind Kind { get; init; }
-    public string Key { get; init; } = null!;
-    public int SubmittedDay { get; init; }
-    public string ActorId { get; init; } = null!;
-    public string PayloadJson { get; init; } = null!;
-    public string TraceId { get; init; } = null!;
-
-    public ConfigurationCandidate ToCandidate() =>
-        new(Id, Kind, Key, SubmittedDay, EffectiveDay, ActorId, CommandId, PayloadJson);
-}
-
-public sealed class ApprovalRow
-{
-    public string CandidateId { get; init; } = null!;
-    public int ApprovedDay { get; init; }
-    public string ActorId { get; init; } = null!;
-    public string ValidationReference { get; init; } = null!;
-    public string TraceId { get; init; } = null!;
-}
 
 public sealed class ConfigurationDbContext(DbContextOptions<ConfigurationDbContext> options) : DbContext(options)
 {
@@ -63,16 +36,4 @@ public sealed class ConfigurationDbContext(DbContextOptions<ConfigurationDbConte
 
     public static void Configure(DbContextOptionsBuilder options, string connection) =>
         options.UseNpgsql(connection, postgres => postgres.MigrationsHistoryTable("__ConfigurationMigrationsHistory", "foundation"));
-}
-
-public sealed class ConfigurationDesignTimeFactory : IDesignTimeDbContextFactory<ConfigurationDbContext>
-{
-    public ConfigurationDbContext CreateDbContext(string[] args)
-    {
-        var connection = Environment.GetEnvironmentVariable("ConnectionStrings__Product")
-            ?? throw new InvalidOperationException("Set ConnectionStrings__Product for migration tooling.");
-        var options = new DbContextOptionsBuilder<ConfigurationDbContext>();
-        ConfigurationDbContext.Configure(options, connection);
-        return new(options.Options);
-    }
 }

@@ -14,14 +14,31 @@ public static class KpiQuery
     {
         var monthStarts = data.MonthStarts;
         var points = raw.Select(p => IsIncomplete(data, definition, p.Date, monthStarts)
-            ? p with { Value = null, Status = "data_unavailable" }
-            : p.Value is null ? p with { Status = "no_population" } : p).ToList();
+            ? p with
+            {
+                Value = null,
+                Status = "data_unavailable"
+            }
+            : p.Value is null ? p with
+            {
+                Status = "no_population"
+            } : p).ToList();
         // A missing source must never disappear merely because its SQL produced no row.
         foreach (var day in monthStarts.Keys.Order())
+        {
             if (!points.Any(p => p.Date == day) && IsIncomplete(data, definition, day, monthStarts))
+            {
                 points.Add(new(day, null, null, "data_unavailable"));
+            }
+        }
+
         var sorted = points.OrderBy(p => p.Date).ThenBy(p => p.Dimension, StringComparer.Ordinal).ToArray();
-        return new(IntakeFingerprint.Of(new { data.Snapshot.Id, Definition = definition.Id, data.Hash }),
+        return new(IntakeFingerprint.Of(new
+        {
+            data.Snapshot.Id,
+            Definition = definition.Id,
+            data.Hash
+        }),
             data.Snapshot.Id, definition.Id, definition.KpiId, definition.Unit, definition.Precision,
             data.Hash, definition.PostgreSql, sorted, IntakeFingerprint.Of(sorted));
     }

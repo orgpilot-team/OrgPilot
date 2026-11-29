@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace OrgPilot.BackgroundWorker.Persistence.Migrations;
 
-public sealed partial class RelationalStage2
+public sealed partial class RelationalIntakeAndKpis
 {
     // Keep these shapes fixed so this migration can replay after later source-schema changes.
     private static readonly (string Table, string[] Fields)[] Sources =
@@ -63,7 +63,7 @@ public sealed partial class RelationalStage2
             BEGIN
                 IF (SELECT COALESCE(sum(jsonb_array_length("Payload"->'Facts')), 0) FROM intake.batches) <> {counts}
                 THEN
-                    RAISE EXCEPTION 'Stage 2 migration did not preserve all canonical facts';
+                    RAISE EXCEPTION 'The migration did not preserve all canonical intake records';
                 END IF;
             END $migration$;
 
