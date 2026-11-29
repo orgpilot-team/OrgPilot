@@ -80,7 +80,6 @@
 .lab-section-index {
   overflow: auto;
   padding: 3px;
-  scrollbar-width: thin;
 }
 
 .lab-section-index ul {

@@ -121,7 +121,7 @@ function SalesValues({ observations, currentName, previousName, unit }: {
   unit: string
 }) {
   return (
-    <details className="didrah-sales-chart-table">
+    <details className="didrah-sales-chart-table didrah-scrollbar">
       <summary>مقادیر نمودار روند فروش</summary>
       <table>
         <caption>فروش خالص روزانه به {unit}</caption>

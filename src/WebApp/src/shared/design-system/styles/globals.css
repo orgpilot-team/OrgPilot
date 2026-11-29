@@ -28,3 +28,37 @@ select,
 textarea {
   font: inherit;
 }
+
+@media (forced-colors: none) {
+  .didrah-scrollbar {
+    --didrah-scrollbar-thumb: color-mix(in srgb, var(--didrah-color-text-secondary) 65%, transparent);
+  }
+
+  @supports selector(::-webkit-scrollbar) {
+    .didrah-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    .didrah-scrollbar::-webkit-scrollbar-track,
+    .didrah-scrollbar::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    .didrah-scrollbar::-webkit-scrollbar-thumb {
+      border-radius: 3px;
+      background: var(--didrah-scrollbar-thumb);
+    }
+
+    .didrah-scrollbar::-webkit-scrollbar-button {
+      display: none;
+    }
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    .didrah-scrollbar {
+      scrollbar-width: thin;
+      scrollbar-color: var(--didrah-scrollbar-thumb) transparent;
+    }
+  }
+}

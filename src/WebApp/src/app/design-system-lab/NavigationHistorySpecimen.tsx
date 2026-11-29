@@ -53,6 +53,13 @@ export function NavigationHistorySpecimen() {
     setActiveItemId((current) => current === itemId ? null : current)
   }
 
+  function renameChat(itemId: string, title: string) {
+    setGroups((current) => current.map((group) => ({
+      ...group,
+      items: group.items.map((item) => item.id === itemId ? { ...item, title } : item),
+    })))
+  }
+
   function setHistory(nextGroups: readonly NavigationHistoryGroup[]) {
     setGroups(nextGroups)
     setActiveItemId(nextGroups.length ? 'annual-sales' : null)
@@ -67,6 +74,7 @@ export function NavigationHistorySpecimen() {
             groups={groups}
             activeItemId={activeItemId}
             onSelect={setActiveItemId}
+            onRename={renameChat}
             onDelete={deleteChat}
             onNewChat={newChat}
             onSettings={() => setShowSettings((value) => !value)}

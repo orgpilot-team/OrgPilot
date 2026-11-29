@@ -1,14 +1,25 @@
 .didrah-application-shell {
-  --application-shell-inset: var(--didrah-space-inset);
-  --application-shell-height: calc(100dvh - 2 * var(--application-shell-inset));
+  --application-panel-height: calc(100dvh - 2 * (var(--didrah-space-inset) + var(--didrah-space-gap)));
+  --application-panel-surface: var(--didrah-color-surface-base);
+  --application-panel-shadow: 0 2px 8px color-mix(in srgb, var(--didrah-color-text-primary) 9%, transparent);
+  --didrah-welcome-profile-shadow: 0 1px 4px color-mix(in srgb, var(--didrah-color-text-primary) 8%, transparent);
 
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
-  min-block-size: var(--application-shell-height);
-  margin: var(--application-shell-inset);
+  box-sizing: border-box;
+  gap: var(--didrah-space-gap);
+  min-block-size: calc(100dvh - 2 * var(--didrah-space-inset));
+  margin: var(--didrah-space-inset);
+  padding: var(--didrah-space-gap);
   border-radius: var(--didrah-radius-panel);
   background-color: var(--didrah-color-surface-raised);
+}
+
+[data-theme='dark'] .didrah-application-shell {
+  --application-panel-surface: var(--didrah-color-canvas);
+  --application-panel-shadow: 0 2px 8px color-mix(in srgb, var(--didrah-color-canvas) 24%, transparent);
+  --didrah-welcome-profile-shadow: 0 1px 4px color-mix(in srgb, var(--didrah-color-canvas) 18%, transparent);
 }
 
 [data-theme='light'] .didrah-application-shell {
@@ -18,48 +29,14 @@
 
 .didrah-application-sidebar {
   --didrah-primary-nav-height: 100%;
+  --didrah-primary-nav-panel-surface: var(--application-panel-surface);
 
   position: sticky;
-  inset-block-start: var(--application-shell-inset);
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  block-size: var(--application-shell-height);
-  padding: var(--didrah-space-gap);
-  overflow-y: auto;
-}
-
-.didrah-application-navigation {
-  flex: 1 0 22rem;
-}
-
-.didrah-application-sidebar-controls {
-  display: flex;
-  justify-content: center;
-  gap: var(--didrah-space-compact);
-  padding-block: var(--didrah-space-compact);
-}
-
-.didrah-application-sidebar-controls button {
-  display: grid;
-  place-items: center;
-  inline-size: var(--didrah-control-height);
-  block-size: var(--didrah-control-height);
-  padding: 0;
-  border: 1px solid var(--didrah-color-border-control);
-  border-radius: var(--didrah-radius-control);
-  background: var(--didrah-color-surface-base);
-  color: var(--didrah-color-text-primary);
-  cursor: pointer;
-}
-
-.didrah-application-sidebar-controls button:hover {
-  background: var(--didrah-color-surface-selected);
-}
-
-.didrah-application-sidebar-controls button:focus-visible {
-  outline: 2px solid var(--didrah-color-focus-ring);
-  outline-offset: 2px;
+  inset-block-start: calc(var(--didrah-space-inset) + var(--didrah-space-gap));
+  block-size: var(--application-panel-height);
+  overflow: auto;
+  border-radius: var(--didrah-radius-panel);
+  box-shadow: var(--application-panel-shadow);
 }
 
 .didrah-application-content {

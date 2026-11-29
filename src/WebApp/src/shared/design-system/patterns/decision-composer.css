@@ -1,0 +1,100 @@
+.didrah-decision-composer {
+  --decision-composer-card-width: 95%;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+  border-radius: var(--composer-radius);
+}
+
+.didrah-decision-composer-card {
+  inline-size: var(--decision-composer-card-width);
+  justify-self: center;
+  border-radius: var(--didrah-radius-panel);
+}
+
+.didrah-decision-composer-frame {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 9.5px var(--composer-edge-light));
+}
+
+[data-theme="light"] .didrah-decision-composer-frame {
+  filter: drop-shadow(0 2px 7px color-mix(in srgb, var(--didrah-color-brand-primary) 13%, transparent));
+}
+
+.didrah-decision-composer-defs,
+.didrah-decision-composer-face,
+.didrah-decision-composer-rim,
+.didrah-decision-composer-rim::after {
+  position: absolute;
+  inset: 0;
+}
+
+.didrah-decision-composer-face {
+  --decision-composer-divider-thickness: 1px;
+  --decision-composer-divider-color: color-mix(in srgb, var(--didrah-color-brand-primary) 76%, transparent);
+  --decision-composer-divider-glow: 30%;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--didrah-color-surface-raised) 62%, var(--composer-fill)),
+    var(--composer-fill) var(--decision-composer-join));
+}
+
+[data-theme="light"] .didrah-decision-composer-face {
+  --decision-composer-divider-color: color-mix(in srgb, var(--didrah-color-brand-primary) 64%, transparent);
+  --decision-composer-divider-glow: 14%;
+}
+
+.didrah-decision-composer-face::before,
+.didrah-decision-composer-face::after {
+  position: absolute;
+  inset-block-start: var(--decision-composer-join);
+  inset-inline: 0;
+  margin-inline: auto;
+  transform: translateY(-50%);
+  content: "";
+}
+
+.didrah-decision-composer-face::before {
+  inline-size: calc(var(--decision-composer-card-width) / 2);
+  block-size: 3px;
+  background: radial-gradient(ellipse at center,
+    color-mix(in srgb, var(--didrah-color-brand-primary) var(--decision-composer-divider-glow), transparent),
+    transparent 70%);
+  filter: blur(2px);
+}
+
+.didrah-decision-composer-face::after {
+  --divider-shoulder: color-mix(in srgb, var(--decision-composer-divider-color) 28%, transparent);
+  inline-size: var(--decision-composer-card-width);
+  block-size: var(--decision-composer-divider-thickness);
+  clip-path: ellipse(50% 50%);
+  background: linear-gradient(90deg, transparent, var(--divider-shoulder) 28%,
+    var(--decision-composer-divider-color) 50%, var(--divider-shoulder) 72%, transparent);
+}
+
+.didrah-decision-composer-rim {
+  background: var(--composer-rim-top);
+}
+
+.didrah-decision-composer-rim::after {
+  background: var(--composer-rim-bottom);
+  mask-image: linear-gradient(180deg, transparent var(--decision-composer-join), #000 100%);
+  content: "";
+}
+
+@media (forced-colors: active) {
+  .didrah-decision-composer-frame {
+    forced-color-adjust: none;
+    filter: none;
+  }
+
+  .didrah-decision-composer-face { background: Canvas; }
+  .didrah-decision-composer-rim { background: CanvasText; }
+  .didrah-decision-composer-face::before,
+  .didrah-decision-composer-face::after,
+  .didrah-decision-composer-rim::after { display: none; }
+}

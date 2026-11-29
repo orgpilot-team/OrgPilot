@@ -1,0 +1,49 @@
+.lab-decision-specimen {
+  display: grid;
+  gap: var(--didrah-space-inset);
+}
+
+.lab-decision-note,
+.lab-decision-feedback {
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-secondary);
+}
+
+.lab-decision-note {
+  margin: 0;
+}
+
+.lab-decision-lab-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--didrah-space-compact);
+}
+
+.lab-decision-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--didrah-space-gap);
+}
+
+.lab-decision-controls > div {
+  display: grid;
+  gap: var(--didrah-space-compact);
+  min-inline-size: 0;
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-label);
+}
+
+.lab-decision-preview {
+  display: grid;
+  inline-size: 100%;
+  max-inline-size: 46rem;
+  margin-inline: auto;
+}
+
+.lab-decision-preview[data-width="narrow"] {
+  max-inline-size: 26rem;
+}
+
+.lab-decision-feedback:not(:empty) {
+  margin-block-start: var(--didrah-space-gap);
+}

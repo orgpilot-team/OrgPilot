@@ -26,10 +26,11 @@
   border-radius: var(--welcome-profile-inset);
   background: var(--welcome-profile-surface, var(--didrah-color-surface-base));
   color: var(--welcome-profile-ink, var(--didrah-color-text-primary));
+  box-shadow: var(--didrah-welcome-profile-shadow, none);
 }
 
 [data-theme="light"] .didrah-welcome-profile > .didrah-panel {
-  box-shadow: inset 0 0 0 1px var(--didrah-color-border-subtle);
+  box-shadow: inset 0 0 0 1px var(--didrah-color-border-subtle), var(--didrah-welcome-profile-shadow, 0 0 transparent);
 }
 
 .didrah-welcome-top {
@@ -119,6 +120,33 @@
   margin: var(--didrah-space-compact) 0 0;
   font: var(--didrah-weight-semibold) clamp(1.75rem, 9.18cqi, 2.9375rem)/clamp(2.5rem, 12.5cqi, 4rem) var(--didrah-font-family);
   overflow-wrap: anywhere;
+}
+
+@container (max-width: 14rem) {
+  .didrah-welcome-profile > .didrah-panel {
+    --welcome-profile-inset: var(--didrah-space-gap);
+  }
+
+  .didrah-welcome-avatar {
+    --welcome-avatar-size: var(--didrah-control-height);
+  }
+
+  .didrah-welcome-theme button {
+    --welcome-option-size: var(--didrah-control-height);
+  }
+
+  .didrah-welcome-date {
+    margin-block-start: var(--didrah-space-compact);
+    font: var(--didrah-type-secondary);
+  }
+
+  .didrah-welcome-heading {
+    font: var(--didrah-type-heading-2);
+  }
+
+  .didrah-welcome-heading br {
+    display: none;
+  }
 }
 
 @media (forced-colors: active) {

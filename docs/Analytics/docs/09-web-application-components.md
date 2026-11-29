@@ -18,22 +18,22 @@ The Web Application is for the development and demonstration profile. The graded
 
 ## Current implementation
 
-The Vite entry mounts the router inside the shared application providers. The Classic Mode Shell serves four product placeholders. Home has its own feature entry. The application uses mock presentation capabilities while authenticated Backend integration is pending. [Entry point](../../../src/WebApp/src/main.tsx) · [Application providers](../../../src/WebApp/src/app/AppProviders.tsx) · [Home entry](../../../src/WebApp/src/features/home/HomePage.tsx) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md)
+The Vite entry mounts the router inside the shared application providers. The Classic Mode Shell hosts the Assistant and the Home, Dashboard, and Workflow Control Room placeholders. Home has its own feature entry. The application uses mock presentation capabilities while authenticated Backend integration is pending. [App router](../../../src/WebApp/src/app/AppRouter.tsx) · [Application providers](../../../src/WebApp/src/app/AppProviders.tsx) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md)
 
 ## Application Shell and shared ownership
 
-The Application Shell owns application composition, provider setup, routing, the shared layout, and primary navigation. Each feature owns its page header (AS-D07). The Assistant owns conversation history, draft and attachment data, and the effects of conversation and composer actions. Reusable components receive typed inputs from their callers. The application layer supplies route state and capability decisions to navigation. [Application Shell](../../../src/WebApp/src/app/shell/ApplicationShell.tsx) · [Shell design](18-ux-and-design-system.md#approved-application-shell-design)
+The Application Shell owns application composition, provider setup, routing, the shared layout, and primary navigation. Each feature owns its page header (AS-D07). Features own their presentation state and the effects of user actions. Reusable components receive typed inputs from their callers. The application layer supplies route state and capability decisions to navigation. [Application Shell](../../../src/WebApp/src/app/shell/ApplicationShell.tsx) · [Shell design](18-ux-and-design-system.md#approved-application-shell-design)
 
 | Owner | Responsibility |
 |---|---|
 | Shared Design System | Tokens, theme adapters, generic UI, Ant Design variants, and shared interaction styling. [Shared Design System](../../../src/WebApp/src/shared/design-system/) · [Doc 18](18-ux-and-design-system.md) |
 | Shared visualization | Reusable charts, chart mapping and lifecycle, theme adapters, and reusable workflow presentation primitives. [Shared visualization](../../../src/WebApp/src/shared/visualization/) |
 | Shared integration and utilities | Generated API types, response validation, HTTP transport and request cancellation, session lifecycle, scope-aware cache support, optional redacted telemetry, and focused technical utilities. |
-| Design System Lab | Specimen composition, mock data, reference examples, review scenarios, and development and benchmark controls. [Lab responsibilities](18-ux-and-design-system.md#design-system-lab) |
+| Design System Lab | Specimen composition, mock data, reference examples, review scenarios, and development and benchmark controls. Render the canonical shared components that product features use. [Lab design rules](18-ux-and-design-system.md#design-system-lab) |
 
 The Design System must not define business rules, authorization, KPI meaning, workflow ownership, or decision rules.
 
-Keep mock data, transport, and feature business logic in their owning modules. Shared modules must not import the Lab or contain feature-specific authorization logic. The Design System and Lab are internal modules within the same Web Application deployment. [Frontend rules](../../../src/WebApp/AGENTS.md)
+Keep fixtures, transport, and feature business logic in their owning modules. Keep one canonical implementation for each reusable component. Shared modules must not import the Lab or contain feature-specific authorization logic. The Design System and Lab are internal modules within the same Web Application deployment. [Frontend rules](../../../src/WebApp/AGENTS.md)
 
 ### Approved Application Shell routing
 
@@ -78,9 +78,22 @@ Home is an independent feature (AS-D13). It will present a manager overview of d
 
 Display briefs, bounded answers, and associated authorized charts. Collect scoped questions and uploads. Submit explicit, confirmed manager actions for `CloseSignal`, `ReferSignal`, `SetManagerPriority`, `ChangeKpiTarget`, and `ChangeKpiThreshold`. Display persisted job and review states or an explicit error. Use server-issued identifiers and idempotency data for repeated commands. The Backend owns evidence access, job execution, validation, and publication. [Runtime flows](05-runtime-flows.md) · [Backend API](10-backend-api-components.md)
 
+Load the Assistant as one feature in the existing Shell. The feature owns Hybrid Entry, Morning Brief, the transcript, analytical response composition, and the presentation state for history, drafts, attachments, and decision review. Use native React state and typed presentation models. Keep static fixtures in the feature and separate from renderers. Use them for local previews while approved Backend and OpenAPI contracts are pending. Keep job, API, and session simulations out of the Assistant. [Assistant entry](../../../src/WebApp/src/features/assistant/AssistantPage.tsx) · [Backend integration and trust](#backend-integration-and-trust)
+
+#### Shared presentation components
+
+| Component | Responsibility |
+|---|---|
+| `Alert` | Render semantic feedback and optional expandable details. The caller supplies the message and details. [Alert source](../../../src/WebApp/src/shared/design-system/patterns/Alert.tsx) |
+| `DecisionCard` | Render the supplied proposal, review state, detail disclosure, and review dialogs. Report manager actions through callbacks. [DecisionCard source](../../../src/WebApp/src/shared/design-system/patterns/DecisionCard.tsx) |
+| `DecisionComposer` | Compose the active card with the message editor, manage their visual connection, and focus the editor for revision. The caller owns the active proposal, draft, decision reference, and review outcome. [DecisionComposer source](../../../src/WebApp/src/shared/design-system/patterns/DecisionComposer.tsx) |
+| `LuminousChatComposer` | Render text editing, file and context attachment controls, and submission controls. The caller supplies draft data and controls editing and submission availability independently. [LuminousChatComposer source](../../../src/WebApp/src/shared/design-system/patterns/LuminousChatComposer.tsx) |
+
+Keep the revision reference in the conversation draft as a separate context item, with the decision title and version when supplied. Keep files in the file attachment list. The Backend owns the decision identity and version used for production review, recorded outcomes, and delivery of revised proposals. [Review interaction](18-ux-and-design-system.md#evidence-and-decision-review) · [Decision authority](10-backend-api-components.md#decision-and-follow-up)
+
 #### Assistant conversations
 
-Use an opaque conversation identifier in the `/assistant` query string. Create a conversation after the first submission is accepted. The Backend issues production conversation identifiers and authorizes each conversation read. Support reopening, browser Back and Forward, and refresh recovery when the Backend contract is available.
+Use `/assistant?conversation=<id>` to select a conversation by its opaque identifier. Create a conversation after the first submission is accepted. The Backend issues production conversation identifiers and authorizes each conversation read. Support reopening, browser Back and Forward, and refresh recovery when the Backend contract is available.
 
 Keep a separate draft in memory for each conversation and for the new conversation entry. Keep drafts out of `localStorage`. Conversation removal must preserve Decision Records, Evidence, and organizational audit history. [Browser scope rules](04-security-and-trust.md#browser-session-and-scope-isolation)
 
@@ -90,7 +103,7 @@ Recover the authorized active execution state when the manager returns or reconn
 
 #### Assistant role-based presentation
 
-Use one Assistant feature for all three manager roles. Adapt the content, suggested questions, history, evidence, and actions to the supplied identity, scope, and capabilities. Reuse the Shell mock context for the mock feature. Production authorization uses the trusted session and existing Backend checks. Apply the session invalidation rules to Assistant state and discard responses from the previous identity or scope. [Capability-based presentation](#capability-based-presentation) · [Browser scope rules](04-security-and-trust.md#browser-session-and-scope-isolation)
+Use one Assistant feature for all three manager roles. Adapt the content, suggested questions, history, evidence, and actions to the supplied identity, scope, and capabilities. Reuse the Shell mock context for local presentation. Production authorization uses the trusted session and existing Backend checks. Apply the session invalidation rules to Assistant state and discard responses from the previous identity or scope. [Capability-based presentation](#capability-based-presentation) · [Browser scope rules](04-security-and-trust.md#browser-session-and-scope-isolation)
 
 <a id="role-based-dashboard-ui"></a>
 

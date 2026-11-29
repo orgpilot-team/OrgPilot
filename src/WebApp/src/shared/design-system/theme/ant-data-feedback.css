@@ -3,10 +3,6 @@
   border-radius: var(--didrah-radius-control);
 }
 
-.didrah-ant-alert.ant-alert {
-  border-inline-start-width: 3px;
-}
-
 .didrah-ant-notice:is(.ant-notification-notice, .ant-message-notice) {
   background-image: var(--didrah-control-tint);
   box-shadow: var(--didrah-control-inset), var(--didrah-control-popup-shadow);

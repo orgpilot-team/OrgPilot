@@ -1,8 +1,5 @@
-.didrah-chat-composer {
+.didrah-composer-skin {
   --composer-radius: 1.5rem;
-  --composer-action-size: 2.25rem;
-  --composer-editor-min: 3.25rem;
-  --composer-editor-max: 8.75rem;
   --composer-inline-angle: 90deg;
   --composer-send-angle: 133deg;
   --composer-fill: #0a0a16;
@@ -18,18 +15,24 @@
     #1d2350, transparent 9%, transparent 87%, #27397b),
     linear-gradient(180deg, #1b2853, #1b295f 45%, #283c86 100%);
   --composer-edge-light: rgb(36 89 239 / 37%);
+}
+
+.didrah-chat-composer {
+  --composer-action-size: 2.25rem;
+  --composer-editor-min: 3.25rem;
+  --composer-editor-max: 8.75rem;
   position: relative;
   isolation: isolate;
   min-inline-size: 0;
   border-radius: var(--composer-radius);
 }
 
-.didrah-chat-composer:dir(rtl) {
+.didrah-composer-skin:dir(rtl) {
   --composer-inline-angle: 270deg;
   --composer-send-angle: 227deg;
 }
 
-[data-theme="light"] .didrah-chat-composer {
+[data-theme="light"] .didrah-composer-skin {
   --composer-fill: #fbfcff;
   --composer-ink: var(--didrah-color-text-primary);
   --composer-caret: var(--didrah-color-focus-ring);
@@ -103,6 +106,17 @@
   mask-image: linear-gradient(180deg, transparent 12%, #000 90%);
   pointer-events: none;
   content: "";
+}
+
+.didrah-chat-composer[data-surface="connected"]::before,
+.didrah-chat-composer[data-surface="connected"]::after,
+.didrah-chat-composer[data-surface="connected"] .didrah-composer-form::before {
+  display: none;
+}
+
+.didrah-chat-composer[data-surface="connected"] .didrah-composer-form {
+  border-color: transparent;
+  background: none;
 }
 
 .didrah-composer-editor,
@@ -225,16 +239,25 @@
 
 .didrah-composer-message:focus-visible { outline-offset: 1px; }
 
+.didrah-composer-form[data-file-drag="true"] {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: 2px;
+}
+
 .didrah-composer-attachments {
   display: flex;
   flex-wrap: wrap;
   gap: var(--didrah-space-compact);
   margin: 0 0 0.25rem;
   padding: 0;
+  max-block-size: var(--composer-editor-max);
+  overflow: auto;
+  overscroll-behavior: contain;
   list-style: none;
 }
 
-.didrah-composer-file {
+.didrah-composer-file,
+.didrah-composer-context {
   display: flex;
   align-items: center;
   gap: var(--didrah-space-compact);
@@ -248,6 +271,10 @@
   font: var(--didrah-type-caption);
 }
 
+.didrah-composer-context {
+  border-color: color-mix(in srgb, var(--didrah-color-brand-primary) 35%, var(--didrah-color-border-control));
+}
+
 .didrah-composer-file img {
   flex: none;
   inline-size: 2rem;
@@ -256,15 +283,32 @@
   object-fit: cover;
 }
 
-.didrah-composer-file bdi {
+.didrah-composer-file bdi,
+.didrah-composer-context bdi {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
+.didrah-composer-file-info {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.didrah-composer-file-details {
+  display: flex;
+  gap: 0.25rem;
+  color: var(--didrah-color-text-secondary);
+  white-space: nowrap;
+}
+
 .didrah-composer-remove {
   inline-size: 1.5rem;
   block-size: 1.5rem;
+}
+
+.didrah-composer-form .didrah-composer-remove:focus-visible {
+  outline-offset: -2px;
 }
 
 .didrah-composer-remove svg {
@@ -283,7 +327,7 @@
 }
 
 @media (forced-colors: active) {
-  .didrah-composer-form { border-color: CanvasText; }
+  .didrah-chat-composer[data-surface="standalone"] .didrah-composer-form { border-color: CanvasText; }
   .didrah-composer-form::before { display: none; }
   .didrah-composer-actions .didrah-composer-send { border: 1px solid ButtonText; }
 }

@@ -1,5 +1,6 @@
 .didrah-primary-nav-sidebar {
   --primary-nav-inset: 1.5rem;
+  --primary-nav-panel-radius: var(--didrah-primary-nav-panel-radius, var(--didrah-radius-panel));
   --primary-nav-control: 2.25rem;
   --primary-nav-radius: 0.5rem;
   --primary-nav-row-gap: 0.25rem;
@@ -53,7 +54,7 @@
   --primary-nav-selected: #e5ecfc;
 }
 
-.didrah-primary-nav-sidebar button {
+.didrah-primary-nav-frame button {
   border: 0;
   padding: 0;
   background: transparent;
@@ -62,7 +63,7 @@
   cursor: pointer;
 }
 
-.didrah-primary-nav-sidebar button:focus-visible {
+.didrah-primary-nav-frame button:focus-visible {
   outline: 2px solid var(--didrah-color-focus-ring);
   outline-offset: -2px;
 }
@@ -71,13 +72,13 @@
 .didrah-primary-nav-sidebar::after {
   flex: none;
   padding-inline: var(--primary-nav-inset);
-  background-color: var(--primary-nav-surface);
+  background-color: var(--didrah-primary-nav-panel-surface, var(--primary-nav-surface));
 }
 
 .didrah-primary-nav-header {
   padding-block: 1.375rem 0.375rem;
-  border-start-start-radius: var(--primary-nav-inset);
-  border-start-end-radius: var(--primary-nav-inset);
+  border-start-start-radius: var(--primary-nav-panel-radius);
+  border-start-end-radius: var(--primary-nav-panel-radius);
   overflow: hidden;
 }
 
@@ -95,6 +96,14 @@
 .didrah-primary-nav-brand span {
   color: var(--primary-nav-brand-accent);
   font-weight: var(--didrah-weight-semibold);
+}
+
+.didrah-primary-nav-header:has(> .didrah-primary-nav-header-content) .didrah-primary-nav-brand {
+  margin-block-end: var(--didrah-space-gap);
+}
+
+.didrah-primary-nav-header-content {
+  margin-inline: calc(var(--didrah-space-gap) - var(--primary-nav-inset));
 }
 
 .didrah-primary-nav-sidebar[data-collapsed] .didrah-primary-nav-brand {
@@ -123,7 +132,7 @@
 .didrah-primary-nav-content::before {
   position: absolute;
   inset: 0;
-  background-color: var(--primary-nav-surface);
+  background-color: var(--didrah-primary-nav-panel-surface, var(--primary-nav-surface));
   content: '';
 }
 
@@ -143,7 +152,6 @@
   inset: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 
 .didrah-primary-nav-content {
@@ -252,8 +260,8 @@
 
 .didrah-primary-nav-sidebar::after {
   padding-block: 0.8125rem var(--primary-nav-inset);
-  border-end-start-radius: var(--primary-nav-inset);
-  border-end-end-radius: var(--primary-nav-inset);
+  border-end-start-radius: var(--primary-nav-panel-radius);
+  border-end-end-radius: var(--primary-nav-panel-radius);
   content: '';
 }
 

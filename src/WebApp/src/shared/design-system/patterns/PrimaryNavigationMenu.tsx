@@ -16,6 +16,7 @@ export type PrimaryNavigationMenuProps = Readonly<{
   onNavigate: (itemId: string) => void
   collapsed?: boolean
   ariaLabel?: string
+  headerContent?: ReactNode
 }>
 
 function ActiveNavigationDetail() {
@@ -62,7 +63,7 @@ function ActiveNavigationDetail() {
 }
 
 export function PrimaryNavigationMenu({
-  items, activeItemId, onNavigate, collapsed = false, ariaLabel = 'ناوبری اصلی',
+  items, activeItemId, onNavigate, collapsed = false, ariaLabel = 'ناوبری اصلی', headerContent,
 }: PrimaryNavigationMenuProps) {
   const activeIndex = items.findIndex((item) => item.id === activeItemId)
 
@@ -70,10 +71,11 @@ export function PrimaryNavigationMenu({
     <nav className="didrah-primary-nav-sidebar" data-collapsed={collapsed ? '' : undefined} dir="rtl" lang="fa" aria-label={ariaLabel}>
       <header className="didrah-primary-nav-header">
         <p className="didrah-primary-nav-brand">دیدراه <span>هوش مصنوعی</span></p>
+        {headerContent && !collapsed && <div className="didrah-primary-nav-header-content">{headerContent}</div>}
       </header>
 
       <div className="didrah-primary-nav-frame">
-        <div className="didrah-primary-nav-scroll">
+        <div className="didrah-primary-nav-scroll didrah-scrollbar">
           <div className="didrah-primary-nav-content" style={{ '--primary-nav-active-index': activeIndex } as CSSProperties}>
             {items.length === 0 ? (
               <p className="didrah-primary-nav-empty" role="status">گزینه‌ای برای ناوبری وجود ندارد.</p>

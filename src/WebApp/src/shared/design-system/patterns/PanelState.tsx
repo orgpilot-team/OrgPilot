@@ -1,5 +1,6 @@
-import { Alert, Empty, Skeleton } from 'antd'
+import { Empty, Skeleton } from 'antd'
 import type { ReactNode } from 'react'
+import { Alert } from './Alert'
 import './patterns.css'
 
 type PanelStateProps = {
@@ -42,5 +43,5 @@ export function PanelState(props: PanelStateProps) {
     )
   }
 
-  return <Alert type={kind} showIcon title={title} description={description} action={action} />
+  return <Alert type={kind} title={title} description={description} action={action} />
 }
