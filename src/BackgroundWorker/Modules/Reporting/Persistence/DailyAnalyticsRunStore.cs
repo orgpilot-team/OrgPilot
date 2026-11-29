@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Reporting;
 using OrgPilot.BackgroundWorker.Modules.Signals;
@@ -27,6 +28,38 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db) : IDail
 
     public async Task SaveAsync(DailyAnalyticsResult result, CancellationToken cancellationToken)
     {
+        await SaveSharedResultAsync(result, cancellationToken);
+
+        var failures = new List<ManagerReportFailure>();
+        foreach (var report in result.Reports)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var managerId = report.Candidate.Scope.ManagerId;
+            try
+            {
+                await SaveReportAsync(result.Id, report, cancellationToken);
+            }
+            catch (InvalidDataException)
+            {
+                failures.Add(new(managerId, "content-mismatch", false));
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested
+                && ex is NpgsqlException or TimeoutException)
+            {
+                var canRetry = ex is NpgsqlException { IsTransient: true } or TimeoutException;
+                failures.Add(new(managerId, canRetry ? "transient-error" : "write-failed", canRetry));
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new IncompleteManagerReportsException(result.Id, failures);
+        }
+    }
+
+    private async Task SaveSharedResultAsync(DailyAnalyticsResult result, CancellationToken cancellationToken)
+    {
+        // The fingerprint describes the complete deterministic output, even when some reports are yet to be saved.
         var hash = IntakeFingerprint.Of(result);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -70,9 +103,6 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db) : IDail
             e.ManagerId, e.Reasons)));
         db.AddRange(result.Signals.Suppressions.Select(s => new StoredSignalSuppression(result.Id, s.EpisodeId,
             s.ManagerId, s.Reason)));
-        db.AddRange(result.Reports.Select(r => new StoredReport(result.Id, r.Candidate.Scope.ManagerId,
-            r.Candidate.Scope.EntityId, r.Candidate.Scope.OrganizationVersion, r.Candidate.Id, r.Evidence.Id,
-            JsonSerializer.Serialize(r.Candidate, ReportJson), JsonSerializer.Serialize(r.Evidence, ReportJson))));
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -82,5 +112,39 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db) : IDail
         {
             db.ChangeTracker.Clear();
         }
+    }
+
+    private async Task SaveReportAsync(string resultId, InternalReport report, CancellationToken cancellationToken)
+    {
+        var scope = report.Candidate.Scope;
+        var candidate = JsonSerializer.Serialize(report.Candidate, ReportJson);
+        var evidence = JsonSerializer.Serialize(report.Evidence, ReportJson);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO report_evidence.internal_reports
+                ("ResultId", "ManagerId", "ScopeId", "OrganizationVersion", "ReportId", "EvidenceId", "Candidate", "Evidence")
+            VALUES ({resultId}, {scope.ManagerId}, {scope.EntityId}, {scope.OrganizationVersion},
+                {report.Candidate.Id}, {report.Evidence.Id}, CAST({candidate} AS jsonb), CAST({evidence} AS jsonb))
+            ON CONFLICT ("ResultId", "ManagerId") DO NOTHING
+            """, cancellationToken);
+        if (inserted == 0)
+        {
+            var identical = await db.Database.SqlQuery<bool>($"""
+                SELECT EXISTS (
+                    SELECT 1 FROM report_evidence.internal_reports
+                    WHERE "ResultId" = {resultId} AND "ManagerId" = {scope.ManagerId}
+                        AND "ScopeId" = {scope.EntityId} AND "OrganizationVersion" = {scope.OrganizationVersion}
+                        AND "ReportId" = {report.Candidate.Id} AND "EvidenceId" = {report.Evidence.Id}
+                        AND "Candidate" = CAST({candidate} AS jsonb) AND "Evidence" = CAST({evidence} AS jsonb)
+                ) AS "Value"
+                """).SingleAsync(cancellationToken);
+            if (!identical)
+            {
+                throw new InvalidDataException("Reprocessing produced different content for a stored manager report.");
+            }
+        }
+
+        await transaction.CommitAsync(cancellationToken);
     }
 }

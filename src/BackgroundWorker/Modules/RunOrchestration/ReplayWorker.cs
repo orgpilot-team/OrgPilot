@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Npgsql;
+using OrgPilot.BackgroundWorker.Modules.Reporting;
 using OrgPilot.BackgroundWorker.Persistence;
 using OrgPilot.Foundation.Observability;
 using OrgPilot.Foundation.Replay;
@@ -84,6 +85,13 @@ internal sealed class ReplayWorker(ReplayJobStore store, IServiceScopeFactory sc
         catch (OperationCanceledException) when (execution.IsCancellationRequested)
         {
             // PostgreSQL reconciles an expired lease even if this process shuts down.
+        }
+        catch (IncompleteManagerReportsException ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            var reason = ex.StageFailure;
+            logger.LogWarning("Replay run {RunId} analytics result {ResultId} has incomplete manager reports ({Reason}).",
+                claim.Run.Id, ex.ResultId, reason);
+            await store.FinishAsync(claim, null, reason, ex.CanRetry, stoppingToken);
         }
         catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
         {
