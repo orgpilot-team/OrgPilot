@@ -3,7 +3,7 @@ namespace OrgPilot.BackgroundWorker.Modules.Reporting;
 public sealed record ManagerReportFailure(string ManagerId, string Reason, bool CanRetry);
 
 public sealed class IncompleteManagerReportsException(string resultId, IReadOnlyList<ManagerReportFailure> failures)
-    : Exception($"Daily analytics result {resultId} has incomplete manager reports: {Describe(failures)}.")
+    : Exception($"Daily analytics result {resultId} has {failures.Count} incomplete manager report(s).")
 {
     public string ResultId { get; } = resultId;
     public IReadOnlyList<ManagerReportFailure> Failures { get; } = Array.AsReadOnly(failures.ToArray());

@@ -55,6 +55,9 @@ namespace OrgPilot.BackgroundWorker.Persistence.DailyAnalyticsMigrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("TraceId")
+                        .HasColumnType("text");
+
                     b.HasKey("ResultId", "ManagerId");
 
                     b.HasIndex("EvidenceId")
@@ -63,7 +66,10 @@ namespace OrgPilot.BackgroundWorker.Persistence.DailyAnalyticsMigrations
                     b.HasIndex("ReportId")
                         .IsUnique();
 
-                    b.ToTable("internal_reports", "report_evidence");
+                    b.ToTable("internal_reports", "report_evidence", t =>
+                        {
+                            t.HasCheckConstraint("CK_internal_reports_TraceId", "\"TraceId\" IS NOT NULL AND \"TraceId\" ~ '^[0-9a-f]{32}$' AND \"TraceId\" <> repeat('0', 32)");
+                        });
                 });
 
             modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.StoredSignalEpisode", b =>

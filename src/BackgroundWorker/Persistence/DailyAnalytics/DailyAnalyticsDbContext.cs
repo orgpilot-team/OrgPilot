@@ -20,7 +20,7 @@ internal sealed record StoredSignalRecipient(string ResultId, string EpisodeId, 
 internal sealed record StoredSignalEscalation(string ResultId, string EpisodeId, string ManagerId, EscalationReason Reasons);
 internal sealed record StoredSignalSuppression(string ResultId, string EpisodeId, string ManagerId, string Reason);
 internal sealed record StoredReport(string ResultId, string ManagerId, string ScopeId, string OrganizationVersion,
-    string ReportId, string EvidenceId, string Candidate, string Evidence);
+    string ReportId, string EvidenceId, string Candidate, string Evidence, string? TraceId);
 
 public sealed class DailyAnalyticsDbContext(DbContextOptions<DailyAnalyticsDbContext> options) : DbContext(options)
 {
@@ -82,7 +82,8 @@ public sealed class DailyAnalyticsDbContext(DbContextOptions<DailyAnalyticsDbCon
         });
         model.Entity<StoredReport>(entity =>
         {
-            entity.ToTable("internal_reports");
+            entity.ToTable("internal_reports", table => table.HasCheckConstraint("CK_internal_reports_TraceId",
+                "\"TraceId\" IS NOT NULL AND \"TraceId\" ~ '^[0-9a-f]{32}$' AND \"TraceId\" <> repeat('0', 32)"));
             entity.HasKey(x => new { x.ResultId, x.ManagerId });
             entity.HasIndex(x => x.ReportId).IsUnique();
             entity.HasIndex(x => x.EvidenceId).IsUnique();

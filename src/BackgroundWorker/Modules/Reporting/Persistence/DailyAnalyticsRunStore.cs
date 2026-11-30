@@ -28,6 +28,8 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db) : IDail
 
     public async Task SaveAsync(DailyAnalyticsResult result, CancellationToken cancellationToken)
     {
+        using var activity = new Activity("analytics.persist-report-evidence").SetIdFormat(ActivityIdFormat.W3C).Start();
+        var traceId = activity.TraceId.ToHexString();
         await SaveSharedResultAsync(result, cancellationToken);
 
         var failures = new List<ManagerReportFailure>();
@@ -37,7 +39,7 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db) : IDail
             var managerId = report.Candidate.Scope.ManagerId;
             try
             {
-                await SaveReportAsync(result.Id, report, cancellationToken);
+                await SaveReportAsync(result.Id, report, traceId, cancellationToken);
             }
             catch (InvalidDataException)
             {
@@ -114,7 +116,8 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db) : IDail
         }
     }
 
-    private async Task SaveReportAsync(string resultId, InternalReport report, CancellationToken cancellationToken)
+    private async Task SaveReportAsync(string resultId, InternalReport report, string traceId,
+        CancellationToken cancellationToken)
     {
         var scope = report.Candidate.Scope;
         var candidate = JsonSerializer.Serialize(report.Candidate, ReportJson);
@@ -123,9 +126,10 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db) : IDail
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO report_evidence.internal_reports
-                ("ResultId", "ManagerId", "ScopeId", "OrganizationVersion", "ReportId", "EvidenceId", "Candidate", "Evidence")
+                ("ResultId", "ManagerId", "ScopeId", "OrganizationVersion", "ReportId", "EvidenceId",
+                 "Candidate", "Evidence", "TraceId")
             VALUES ({resultId}, {scope.ManagerId}, {scope.EntityId}, {scope.OrganizationVersion},
-                {report.Candidate.Id}, {report.Evidence.Id}, CAST({candidate} AS jsonb), CAST({evidence} AS jsonb))
+                {report.Candidate.Id}, {report.Evidence.Id}, CAST({candidate} AS jsonb), CAST({evidence} AS jsonb), {traceId})
             ON CONFLICT ("ResultId", "ManagerId") DO NOTHING
             """, cancellationToken);
         if (inserted == 0)
