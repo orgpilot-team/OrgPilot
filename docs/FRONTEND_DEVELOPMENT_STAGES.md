@@ -153,7 +153,7 @@ Review navigation and route history, Persian RTL, Dastkhat, both themes, saved t
 
 1. **Application Shell and Routing.** Implementation and validation are complete through AS-07-R2. [Shell status](#application-shell-and-routing)
 2. **Conversational Assistant.** Presentation complete and visually approved through CA-07.2. Production integration is deferred. [Assistant delivery sequence](#conversational-assistant-delivery-sequence)
-3. **Role-Based Dashboard (Management Dashboard).** Next visual development focus at `/dashboard`. Review the scope for briefs, KPIs, trends, and authorized drill-downs before implementation. [Dashboard architecture](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui)
+3. **Role-Based Dashboard (Management Dashboard).** Next visual development focus at `/dashboard`. MD-D01 is approved. MD-01 discovery remains open. Resume at MD-D02 after project-lead review. [Dashboard architecture](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui) · [Functional specification and decision register](MANAGEMENT_DASHBOARD.md#14-decision-register)
 4. **Workflow Control Room.** Compose the Senior Manager page using mock executive workflow state for WF1–WF3, SLA, bottlenecks, escalations, pending decisions, and authorized drill-downs. Select the renderer and redesign the Workflow experience in Stage 3.
 
 **Home.** Develop the full Home feature separately after Application Shell completion. Its detailed scope and schedule need later approval. [Home ownership](Analytics/docs/09-web-application-components.md#home)

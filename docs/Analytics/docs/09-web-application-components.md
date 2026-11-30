@@ -109,6 +109,8 @@ Use one Assistant feature for all three manager roles. Adapt the content, sugges
 
 ### Role-Based Dashboard UI
 
+**MD-D01 — Approved architectural amendment.** Use one Management Dashboard feature in `src/WebApp/src/features/dashboard/` at `/dashboard`. Use independent Senior Manager, Unit Manager, and Team Supervisor compositions. Each composition owns its layout, information hierarchy, and interactions. Share common components and infrastructure. Use the trusted role to select the composition, the authorized scope to bound its data, and the supplied capabilities to control presentation. Use the same composition for all managers at the same level. Keep organizational data dynamic. Do not add per-manager or per-entity implementations, a generic Dashboard Builder, or server-defined layouts. Use the [Management Dashboard functional specification](../../MANAGEMENT_DASHBOARD.md#3-approved-dashboard-architecture) for feature requirements and decision status.
+
 Request and present authorized KPIs, targets, trends, drill-downs, decisions, and open actions. Show direct workload details only where the Backend permits them. Own temporary filters and view state. Use repeatable reads via Report and Dashboard API. Show explicit unavailable or forbidden states and apply scope invalidation. [Security and trust](04-security-and-trust.md) · [Backend API](10-backend-api-components.md)
 
 <a id="workflow-control-room-ui"></a>

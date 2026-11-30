@@ -8,13 +8,12 @@ Follow the [repository instructions](../../AGENTS.md). Apply these rules to work
 - The Design System Lab in `src/app/design-system-lab` consumes reusable components. It owns demonstration composition, mock fixtures, development controls, reference specimens, validation scenarios, and benchmark controls. Shared modules must never import from the Lab.
 - Give reusable components typed public inputs. Keep presentation independent of mock fixtures, Backend transport, and feature business logic. Reuse existing components, tokens, adapters, and utilities first. Keep each shared visual recipe or behavior in its owning module so all consumers receive the same changes.
 
-## Shared Component Development and Design System Lab
+## Component development and Design System Lab
 
 - Keep one canonical implementation for each reusable visual component in the applicable existing directory under `src/shared/`. This rule applies to shared UI patterns, controls, cards, alerts, and visualizations. Do not copy them into features.
-- Inspect existing shared components before you add one. Extend a suitable component when possible. Avoid abstractions that serve only to meet this rule.
-- Add or update a Lab specimen for each new or visually modified shared component. The Lab and product features must import and render the same shared implementation.
+- Reuse or extend existing components where appropriate. Implement new components in their owning modules. Integrate and validate them in the target product feature. Obtain the applicable product approval.
+- Lab use is optional for routine product work. If a review needs a Lab specimen, render the canonical component and show the applicable variants, states, and interactions in both themes. [Lab design rules](../../docs/Analytics/docs/18-ux-and-design-system.md#design-system-lab)
 - Use approved tokens, typography, themes, and visual conventions. Use `--didrah-radius-panel` for main surfaces with standard panel geometry.
-- Show applicable variants, states, and interactions in Lab specimens in Dark Mode and Light Mode. Review shared component changes visually in the Lab before final approval.
 - Keep feature-specific business logic out of shared visual components. Keep feature pages, orchestration, and business-specific composition in the owning feature.
 
 ## Themes, localization, and accessibility

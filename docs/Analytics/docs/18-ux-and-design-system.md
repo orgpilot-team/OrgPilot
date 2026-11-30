@@ -118,7 +118,11 @@ The Web Application is desktop-only. Layouts must adapt when the user resizes a 
 
 ## Design System Lab
 
-The development-only Lab at `/design-system` shows shared component variants and interaction states in both themes. Follow the component ownership rules in Doc 09. [Lab ownership](09-web-application-components.md#application-shell-and-shared-ownership) Its section index supports review. Chart and Workflow examples load on demand. Keep product data and reusable component behavior in their owning modules. Use the component workflow and its checklist for design and validation. [Lab source](../../../src/WebApp/src/app/design-system-lab/DesignSystemLab.tsx) · [Component workflow](../../../.agents/skills/didrah-component-workflow/SKILL.md) · [Acceptance checklist](../../../.agents/skills/didrah-component-workflow/references/component-checklist.md)
+Validate component visuals and interactions in the product feature. Use the component checklist for applicable themes, states, accessibility, and desktop sizes. [Component workflow](../../../.agents/skills/didrah-component-workflow/SKILL.md) · [Acceptance checklist](../../../.agents/skills/didrah-component-workflow/references/component-checklist.md)
+
+The development-only Lab at `/design-system` is optional for routine product work. It supports Design System exploration, isolated demonstrations, shared visual and interaction review, theme comparison, and targeted renderer investigations. It also supports requested visual experiments, benchmarks, and isolated debugging. Its section index supports review. Chart and Workflow examples load on demand. [Lab source](../../../src/WebApp/src/app/design-system-lab/DesignSystemLab.tsx)
+
+When a Lab specimen is needed, render the canonical component. Keep product data and reusable component behavior in their owning modules. [Lab ownership](09-web-application-components.md#application-shell-and-shared-ownership) · [When to use the Lab](../../../.agents/skills/didrah-component-workflow/SKILL.md#optional-design-system-lab-use)
 
 ## Future design decisions
 

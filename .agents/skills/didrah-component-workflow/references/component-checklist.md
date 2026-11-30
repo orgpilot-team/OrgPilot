@@ -2,14 +2,14 @@
 
 Complete every applicable check and record the evidence. Mark checks that do not apply. Report any blocked check before you claim completion.
 
-## All reusable components
+## All product components
 
-- [ ] The correct shared or feature module owns the component. Its typed public inputs work with callers outside the Lab.
+- [ ] The correct shared or feature module owns the component. Reusable components have typed public inputs that work in the product feature.
 - [ ] Review imports. Shared code has no dependency on Lab code or fixtures. Reusable presentation has no dependency on Backend transport or feature business logic.
-- [ ] The Lab imports and renders the actual reusable component. Fixtures and controls exercise its public interface.
+- [ ] Check the component in the target product feature. Verify its appearance, behavior, accessibility, and integration.
 - [ ] Check visuals against the approved source. Use existing tokens, adapters, and shared recipes. Keep family-specific variants local.
 - [ ] Check Persian RTL, Dastkhat, supported viewport sizes, Dark Mode, and Light Mode.
-- [ ] Check accessible names, meaningful status text, and accessible alternatives where applicable. Exercise loading, empty, error, and disabled states where supported.
+- [ ] Check accessible names, meaningful status text, and accessible alternatives where applicable. Exercise applicable loading, empty, error, unavailable, forbidden, and disabled states.
 - [ ] Record the results of the applicable typecheck and production build checks.
 
 ## Interactive components
@@ -31,6 +31,10 @@ Complete every applicable check and record the evidence. Mark checks that do not
 
 ## Reference work and visual approval
 
-- [ ] If the user supplied a reference, record what you can see and what you infer. Check the representative states in the Lab at relevant desktop sizes.
-- [ ] Give the user the Lab route and the steps for interactive review. Include focused screenshots if requested or if they help explain a specific visual issue.
-- [ ] Record the user's visual approval at the applicable gate. After stage approval and technical validation, make a dedicated Git commit for that stage.
+- [ ] If the user supplied a reference, record what you can see and what you infer. Check representative states in the product feature at applicable desktop sizes.
+- [ ] Give the user the product route and the steps for manual visual review. Include focused screenshots if requested or if they help explain a specific visual issue.
+- [ ] Record the user's product-level visual approval at the applicable gate. After stage approval and technical validation, make a dedicated Git commit for that stage.
+
+## Lab specimens when needed
+
+- [ ] Apply the [Lab use criteria](../SKILL.md#optional-design-system-lab-use). If the review needs a specimen, verify that the Lab renders the canonical component. Check that its fixtures and controls exercise the applicable variants, states, and interactions in both themes through the public interface. Give the user the Lab route and review steps.
