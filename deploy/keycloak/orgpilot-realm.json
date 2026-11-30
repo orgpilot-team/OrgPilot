@@ -1,0 +1,97 @@
+{
+  "realm": "orgpilot",
+  "enabled": true,
+  "displayName": "OrgPilot",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "loginWithEmailAllowed": false,
+  "bruteForceProtected": true,
+  "passwordPolicy": "length(12)",
+  "roles": {
+    "realm": [
+      {
+        "name": "orgpilot-account-admin",
+        "composite": false
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "orgpilot-web",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${ORGPILOT_OIDC_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "${ORGPILOT_OIDC_CALLBACK_URL}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${ORGPILOT_OIDC_LOGOUT_CALLBACK_URL}"
+      },
+      "protocolMappers": [
+        {
+          "name": "OrgPilot account role",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "orgpilot_account_roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "orgpilot-provision",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${ORGPILOT_OIDC_PROVISION_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
+    }
+  ],
+  "users": [
+    {
+      "username": "${ORGPILOT_FIRST_ADMIN_USERNAME}",
+      "enabled": true,
+      "firstName": "OrgPilot",
+      "lastName": "Administrator",
+      "email": "${ORGPILOT_FIRST_ADMIN_EMAIL}",
+      "emailVerified": true,
+      "requiredActions": [
+        "UPDATE_PASSWORD"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ORGPILOT_FIRST_ADMIN_PASSWORD}",
+          "temporary": true
+        }
+      ],
+      "realmRoles": [
+        "orgpilot-account-admin"
+      ]
+    },
+    {
+      "username": "service-account-orgpilot-provision",
+      "enabled": true,
+      "serviceAccountClientId": "orgpilot-provision",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "query-users",
+          "view-users"
+        ]
+      }
+    }
+  ]
+}

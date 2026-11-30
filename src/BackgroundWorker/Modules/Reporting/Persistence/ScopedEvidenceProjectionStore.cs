@@ -1,0 +1,180 @@
+using System.Text.Json;
+using Npgsql;
+using NpgsqlTypes;
+using OrgPilot.BackgroundWorker.Modules.Intake;
+using OrgPilot.BackgroundWorker.Modules.Kpi;
+using OrgPilot.BackgroundWorker.Modules.Reporting;
+using OrgPilot.BackgroundWorker.Modules.Snapshots;
+using OrgPilot.BackgroundWorker.Modules.Workflows;
+using OrgPilot.Foundation.Configuration;
+
+namespace OrgPilot.BackgroundWorker.Persistence;
+
+internal sealed class ScopedEvidenceProjectionStore(string connectionString) : IScopedEvidenceProjectionStore
+{
+    private static readonly string[] WorkloadSources = ["tasks", "task_events"];
+    private static readonly string[] RevenueSources = ["orders", "order_events", "crm_leads", "crm_lead_events"];
+    private static readonly string[] CapacitySources = ["staff_availability"];
+
+    public async Task SaveAsync(ProjectionData projection, IReadOnlyDictionary<string, KpiDefinition> definitions,
+        IReadOnlyList<KpiRun> runs, IReadOnlyList<WorkflowObservation> workflows, OrganizationRevision organization,
+        CancellationToken cancellationToken)
+    {
+        var snapshot = projection.Snapshot;
+        var scopeIds = organization.Units.Select(unit => unit.Id).Concat(organization.Teams.Select(team => team.Id))
+            .ToHashSet(StringComparer.Ordinal);
+        var metrics = runs.OrderBy(run => run.KpiId, StringComparer.Ordinal).SelectMany(run => run.Points
+            .Where(p => p.Date == snapshot.Cutoff && p.Dimension is null && p.Status == "available" && p.Value.HasValue &&
+                scopeIds.Contains(definitions[run.KpiId].EntityId))
+            .Select(p => new
+            {
+                Scope = definitions[run.KpiId].EntityId,
+                Measure = run.KpiId,
+                p.Value,
+                Source = run.QueryId
+            })).ToArray();
+        var stages = workflows.OrderBy(w => w.WorkflowId, StringComparer.Ordinal).ThenBy(w => w.Stage).Select(w => new
+        {
+            w.WorkflowId,
+            w.Stage,
+            w.WithinSla,
+            w.SlaPopulation,
+            w.MedianHours,
+            w.Backlog,
+            Bottleneck = w.Slow || w.HasOverdue
+        }).ToArray();
+        var teams = organization.Teams.OrderBy(t => t.Id, StringComparer.Ordinal).ToArray();
+        var teamIds = teams.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+        var roster = organization.Staff.Where(s => teamIds.Contains(s.TeamId))
+            .OrderBy(s => s.Id, StringComparer.Ordinal).ToArray();
+        if (roster.Select(staff => staff.Id).Distinct(StringComparer.Ordinal).Count() != roster.Length)
+        {
+            throw new InvalidDataException("The pinned organization has conflicting effective staff memberships.");
+        }
+
+        // Manager authorization needs the hierarchy and manager assignments, without the member roster.
+        var hierarchy = organization with { Staff = [] };
+        var hash = IntakeFingerprint.Of(new
+        {
+            EvidenceProjectionVersion.Current,
+            projection.Hash,
+            metrics,
+            stages,
+            hierarchy,
+            roster
+        });
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var manifest = new NpgsqlCommand("""
+            INSERT INTO scoped_evidence.projections
+                (snapshot_id, policy_version, organization_version, cutoff, organization, content_hash)
+            VALUES (@snapshot, @policy, @organization, @cutoff, @hierarchy, @hash) ON CONFLICT DO NOTHING
+            """, connection, transaction);
+        manifest.Parameters.AddWithValue("snapshot", snapshot.Id);
+        manifest.Parameters.AddWithValue("policy", EvidenceProjectionVersion.Current);
+        manifest.Parameters.AddWithValue("organization", snapshot.Versions.Organization);
+        manifest.Parameters.AddWithValue("cutoff", snapshot.Cutoff);
+        AddJson(manifest, "hierarchy", hierarchy);
+        manifest.Parameters.AddWithValue("hash", hash);
+        if (await manifest.ExecuteNonQueryAsync(cancellationToken) == 0)
+        {
+            await using var existing = new NpgsqlCommand("""
+                SELECT content_hash FROM scoped_evidence.projections WHERE snapshot_id = @snapshot
+                """, connection, transaction);
+            existing.Parameters.AddWithValue("snapshot", snapshot.Id);
+            if (await existing.ExecuteScalarAsync(cancellationToken) is not string previous || previous != hash)
+            {
+                throw new InvalidDataException("Rebuilding scoped evidence produced different content for the snapshot.");
+            }
+
+            return;
+        }
+
+        await using (var command = new NpgsqlCommand("""
+            INSERT INTO scoped_evidence.metric_points (snapshot_id, resource, scope_id, period, measure, value, source_query_id)
+            SELECT @snapshot, 'metrics', "Scope", @cutoff, "Measure", "Value", "Source"
+            FROM jsonb_to_recordset(@metrics) AS m("Scope" text, "Measure" text, "Value" numeric, "Source" text);
+            INSERT INTO scoped_evidence.workflow_stages (snapshot_id, scope_id, workflow_id, stage, period, within_sla,
+                sla_population, median_hours, backlog, bottleneck)
+            SELECT @snapshot, 'ORG', "WorkflowId", "Stage", @cutoff, "WithinSla", "SlaPopulation", "MedianHours",
+                "Backlog", "Bottleneck"
+            FROM jsonb_to_recordset(@stages) AS w("WorkflowId" text, "Stage" integer, "WithinSla" integer,
+                "SlaPopulation" integer, "MedianHours" numeric, "Backlog" integer, "Bottleneck" boolean)
+            WHERE "SlaPopulation" IS NOT NULL OR "MedianHours" IS NOT NULL OR "Backlog" IS NOT NULL;
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("snapshot", snapshot.Id);
+            command.Parameters.AddWithValue("cutoff", snapshot.Cutoff);
+            AddJson(command, "metrics", metrics);
+            AddJson(command, "stages", stages);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        var monthKnown = projection.MonthStarts.TryGetValue(snapshot.Cutoff, out var dayInMonth);
+        var monthStart = monthKnown ? snapshot.Cutoff.AddDays(1 - dayInMonth) : snapshot.Cutoff;
+        await using (var command = new NpgsqlCommand(PostgreSqlProjection.Bind(DerivedMeasures), connection, transaction))
+        {
+            command.Parameters.AddWithValue("snapshot", snapshot.Id);
+            command.Parameters.AddWithValue("cutoff", snapshot.Cutoff);
+            command.Parameters.AddWithValue("workload_complete", CompleteSince(snapshot, WorkloadSources, DateOnly.MinValue));
+            command.Parameters.AddWithValue("capacity_complete", CompleteSince(snapshot, CapacitySources, snapshot.Cutoff));
+            command.Parameters.AddWithValue("revenue_complete", monthKnown && CompleteSince(snapshot, RevenueSources, monthStart));
+            command.Parameters.AddWithValue("data", NpgsqlDbType.Jsonb,
+                projection.InputFor([.. WorkloadSources, .. CapacitySources, .. RevenueSources]));
+            AddJson(command, "teams", teams);
+            AddJson(command, "roster", roster);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static bool CompleteSince(DailySnapshot snapshot, string[] sources, DateOnly since) =>
+        !snapshot.Issues.Any(issue => issue.Type is "missing" or "invalid" && sources.Contains(issue.Source) &&
+            (issue.EffectiveDate is null || issue.EffectiveDate >= since));
+
+    private static void AddJson<T>(NpgsqlCommand command, string name, T value) =>
+        command.Parameters.AddWithValue(name, NpgsqlDbType.Jsonb, JsonSerializer.Serialize(value));
+
+    private const string DerivedMeasures = """
+        WITH team_scopes AS (
+            SELECT "Id" team_id, "UnitId" unit_id FROM jsonb_to_recordset(@teams) AS t("Id" text, "UnitId" text)
+        ), current_staff AS (
+            SELECT "Id" member_id, "TeamId" team_id FROM jsonb_to_recordset(@roster) AS s("Id" text, "TeamId" text)
+        ), open_counts AS (
+            SELECT team_id, owner_id, count(*) n FROM task_fact
+            WHERE @workload_complete AND date(created_at) <= @cutoff AND (done_at IS NULL OR date(done_at) > @cutoff)
+            GROUP BY team_id, owner_id
+        ), insert_workload AS (
+            INSERT INTO scoped_evidence.member_workload (snapshot_id, scope_id, member_id, open_tasks)
+            SELECT @snapshot, s.team_id, s.member_id, coalesce(o.n, 0)
+            FROM current_staff s LEFT JOIN open_counts o ON o.team_id = s.team_id AND o.owner_id = s.member_id
+            WHERE @workload_complete
+        ), workload_totals AS (
+            SELECT scope_id, coalesce(sum(o.n), 0) v
+            FROM team_scopes t CROSS JOIN LATERAL (VALUES (t.team_id), (t.unit_id)) AS s(scope_id)
+            LEFT JOIN open_counts o USING (team_id) WHERE @workload_complete GROUP BY scope_id
+        ), capacity AS (
+            SELECT scope_id, round(100.0 * count(*) FILTER (WHERE a.status = 'available') / count(*), 1) v
+            FROM current_staff s JOIN team_scopes t USING (team_id)
+            CROSS JOIN LATERAL (VALUES (t.team_id), (t.unit_id), ('ORG')) AS p(scope_id)
+            LEFT JOIN staff_availability a ON a.team_id = s.team_id AND a.staff_id = s.member_id AND a.date = @cutoff
+            WHERE @capacity_complete GROUP BY scope_id HAVING count(a.status) = count(*)
+        ), sales_month AS (
+            SELECT sum(r.b2c + r.b2b) net, t.target_million_toman * today.day_in_month / today.mdays target
+            FROM cal today JOIN cal days ON days.jmonth = today.jmonth AND days.d <= today.d
+            JOIN revenue_daily r ON r.d = days.d
+            JOIN monthly_targets t ON t.jmonth = today.jmonth AND t.scope = 'U_SAL'
+            WHERE @revenue_complete AND today.d = @cutoff AND t.target_million_toman > 0
+            GROUP BY t.target_million_toman, today.day_in_month, today.mdays
+        )
+        INSERT INTO scoped_evidence.metric_points (snapshot_id, resource, scope_id, period, measure, value)
+        SELECT @snapshot, 'workload-totals', scope_id, @cutoff, 'open_tasks', v FROM workload_totals
+        UNION ALL SELECT @snapshot, 'metrics', scope_id, @cutoff, 'team_capacity_pct', v FROM capacity
+        UNION ALL SELECT @snapshot, 'sales-target', 'U_SAL', @cutoff, 'net_revenue_million_toman', round(net / 1e6, 1)
+            FROM sales_month
+        UNION ALL SELECT @snapshot, 'sales-target', 'U_SAL', @cutoff, 'proportional_target_attainment_pct',
+            round((100.0 * net / 1e6) / nullif(target, 0), 1) FROM sales_month;
+        """;
+}

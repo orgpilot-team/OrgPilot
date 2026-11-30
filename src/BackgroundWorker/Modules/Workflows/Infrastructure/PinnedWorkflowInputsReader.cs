@@ -106,11 +106,16 @@ public sealed class PinnedWorkflowInputsReader(IProtectedFileArchive archive, IA
             "team_id name_fa unit_id supervisor_id effective_from_day effective_from_date", cancellationToken);
         var managers = await ReadCsvAsync(sources.Managers,
             "manager_id role_fa scope_entity name_fa level effective_from_day", cancellationToken);
+        var staff = await ReadCsvAsync(sources.Staff, "staff_id name_fa team_id effective_from_day effective_to_day",
+            cancellationToken);
         return new(units.Select(r => new OrganizationUnit(r[0], r[2] == "" ? null : r[2], r[3])).ToArray(),
             teams.Where(r => int.Parse(r[4], CultureInfo.InvariantCulture) <= day)
                 .Select(r => new OrganizationTeam(r[0], r[2], r[3])).ToArray(),
             managers.Where(r => int.Parse(r[5], CultureInfo.InvariantCulture) <= day)
-                .Select(r => new OrganizationManager(r[0], r[2])).ToArray(), []);
+                .Select(r => new OrganizationManager(r[0], r[2])).ToArray(),
+            staff.Where(r => int.Parse(r[3], CultureInfo.InvariantCulture) <= day &&
+                    (r[4] == "" || day <= int.Parse(r[4], CultureInfo.InvariantCulture)))
+                .Select(r => new OrganizationStaff(r[0], r[2])).ToArray());
     }
 
     private async Task<List<string[]>> ReadCsvAsync(ArchiveReference reference, string schema, CancellationToken cancellationToken)

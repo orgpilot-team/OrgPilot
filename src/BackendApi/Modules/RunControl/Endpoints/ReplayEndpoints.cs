@@ -27,8 +27,6 @@ internal static class ReplayEndpoints
 
     public static void MapReplayControl(this WebApplication app)
     {
-        app.UseAuthentication();
-        app.UseAuthorization();
         var group = app.MapGroup("/internal/replay").RequireAuthorization(policy =>
             policy.AddAuthenticationSchemes(ReplayAuthenticationHandler.SchemeName).RequireAuthenticatedUser());
         group.MapGet("/calendar", async (ReplayDataset dataset, CancellationToken cancellationToken) =>

@@ -13,7 +13,7 @@ public sealed record DailyAnalyticsResult(string Id, string SnapshotId, string? 
 
 /// <summary>Builds and persists workflow observations, signal state, and internal report evidence for a pinned snapshot.</summary>
 public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpiRegistry registry,
-    PinnedWorkflowInputsReader inputReader, IDailyAnalyticsRunStore store)
+    PinnedWorkflowInputsReader inputReader, IDailyAnalyticsRunStore store, IScopedEvidenceProjectionStore evidence)
 {
     private const string EngineVersion = "workflow-signals-report-evidence-v2";
 
@@ -71,6 +71,7 @@ public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpi
             snapshot.Cutoff, workflows, signals, reports);
 
         await store.SaveAsync(result, cancellationToken);
+        await evidence.SaveAsync(projection, definitions, runs, workflows, input.Organization.Revision, cancellationToken);
 
         return result;
     }

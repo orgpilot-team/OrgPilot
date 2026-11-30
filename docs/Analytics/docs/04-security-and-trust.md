@@ -55,7 +55,15 @@ The Web Application receives only the authorized points required for the request
 
 The Web Application can manage session lifecycle and Backend-supplied scope context for presentation. It is not an authentication or authorization authority. The Backend API validates the session and applies role, resource, row, column, purpose, organization, and policy scope on every request.
 
-The frontend must not select an authentication product, protocol, credential-storage method, or token-storage method until the open authentication decision is approved.
+### Prototype account administration
+
+The prototype uses an independent identity provider for sign-in and credentials. At initial deployment, the operator provisions the first account administrator through that provider using deployment secrets. The administrator can then use the Backend account API to create an account and select its manager from the organization. A future administration panel can use the same API. Manager data access requires its own manager binding and the usual access policy.
+
+OrgPilot stores the verified issuer and stable account subject alongside the manager reference in its own database. The identity provider stores credentials. The Backend establishes the OrgPilot session after a verified sign-in and resolves the account binding when authorizing a read. The pinned organization remains the source of the manager's role and scope. Future Google sign-in can supply another verified account subject for the same manager through the identity provider.
+
+The local prototype uses Keycloak, OpenID Connect with PKCE, and a Backend-issued session cookie. Account creation uses a dedicated provisioning client and requires the verified account-admin role and antiforgery validation. Production deployment and rules for granting account-administration rights beyond the first administrator remain open. [Prototype login setup](../../verification/prototype-login.md) · [Stage 5 scope](../../BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence)
+
+The frontend uses the Backend session and same-origin account endpoints. Production session and deployment settings require approval before production integration.
 
 Scope-sensitive browser state follows these rules:
 
@@ -125,6 +133,49 @@ The Agent Runtime does not perform migrations, grant permissions, change policie
 - Submission Exporter excludes `ChartIntent`, `ChartSpec`, Presentation responses, and ECharts options from formal output.
 - OpenTelemetry and Langfuse instrumentation must remove secrets, raw restricted business data, full documents, and unauthorized manager context.
 
-A minimal access projection matrix is required before authorization and scoped-query implementation. It must cover Senior Manager, Unit Manager, and Team Supervisor and specify Resource, Row scope, Allowed columns, Purpose, and individual-data access. This document does not define the matrix entries and does not approve a new database-role name or a wider data projection.
+A minimal access projection matrix is required before authorization and scoped-query implementation. The current read entries have temporary approval for implementation and evaluation. [Access Projection Matrix](#access-projection-matrix)
 
-The authentication product, protocol, credential-storage method, production Content Security Policy, and Access Projection Matrix entries remain open. These decisions block production session integration and security-sensitive frontend features. They do not block mock-based Design System, RTL, layout, accessibility, or UX work.
+The authentication product, protocol, credential-storage method, production Content Security Policy, and final production access policy remain open. These decisions block production session integration and security-sensitive frontend features. They do not block mock-based Design System, RTL, layout, accessibility, or UX work.
+
+<a id="access-projection-matrix-draft"></a>
+
+## Access Projection Matrix
+
+**Temporarily approved for implementation and evaluation on 2026-11-30.** This approval covers the read projections in the table. `ISSUE-V3-01` remains open for review of the evaluation results and the final production policy.
+
+The DIDRAH bootcamp brief establishes the three management levels in section 04 and the access and fairness requirements under “Technical constraints and requirements.” The Senior Manager sees organization aggregates with detail through the unit level and monitors cross-unit workflows. Unit Managers see aggregates for their unit and its teams. Team Supervisors see their own team's aggregates and individual workload for direct reports, only for workload management. Leave appears only as aggregate team capacity. Employee ranking, individual performance assessment, and monitoring individual attendance are outside the brief.
+
+The dataset fixture supplies example entity memberships and identifies each direct-supervisor team for individual access. It also lists team entities for `M01`. The approved evaluation projection follows the brief's unit-level drill limit for the Senior Manager. Broader drill-down requires an explicit decision. [Dataset access fixture](../../arka_dataset/org/access_matrix.csv)
+
+| Manager level | Resource | Row scope | Allowed columns or aggregate output | Purpose | Individual-data access |
+|---|---|---|---|---|---|
+| Senior Manager | KPI and capacity summaries | Organization and its constituent units, with detail through the unit level | Organization or unit reference, reporting period, KPI or capacity measure, aggregate value | Monitor organization and unit performance | Aggregate only |
+| Senior Manager | Cross-unit workflow summaries | Cross-unit workflows and their stages within the organization | Workflow and stage references, reporting period, aggregate SLA attainment, duration, backlog, and bottleneck status | Monitor cross-unit workflows and locate bottlenecks | Aggregate only |
+| Unit Manager | KPI, capacity, and workload summaries | Assigned unit and its subordinate teams | Unit or team reference, reporting period, KPI, capacity or workload measure, aggregate value | Monitor unit and team performance and plan capacity | Aggregate only |
+| Team Supervisor | Team KPI, capacity, and workload summaries | Assigned team | Team reference, reporting period, KPI, capacity or workload measure, aggregate value | Monitor team work and plan capacity | Aggregate only |
+| Team Supervisor | Open workload by member | Direct reports in the assigned team | Member identifier within the authorized team and open-task count | Manage workload within the team | Limited to these two fields |
+
+The authorized row scope uses the organization version pinned to the read. The two workload fields implement the brief's individual workload rule for evaluation. A `query_id` accompanies the result as lineage metadata. The projections exclude unrelated personal data, unnecessary organization-wide identifiers, and free text such as task or ticket bodies. `customer_id` stays internal. Reads use approved semantic views through the Query Gateway. Direct reads of raw business tables remain prohibited. [Scoped query policy](../adrs/0005-enforce-scoped-read-only-queries.md) · [Ad-hoc query contract](../adrs/0023-adhoc-text-to-sql-contract.md)
+
+### PostgreSQL row access mapping for evaluation
+
+The evaluation reader uses a versioned access table derived from `AccessPolicy` and the organization version selected for the request. `AccessPolicy` remains the authority for grants. The Backend binds a grant for one snapshot, principal, resource, purpose, and row scope to its PostgreSQL backend process and transaction. The restricted reader can select approved views. The Query Gateway rolls back the transaction after reading, which removes the grant and resets the local role. [Authorization Service](10-backend-api-components.md#authorization-service) · [AccessPolicy domain model](16-domain-model.md#aggregates-and-value-objects)
+
+The same RLS test applies across managers and teams. It requires an active grant for the transaction, resource, purpose, and row scope. The grant must match the pinned policy and organization versions. A row is unreadable when the context is missing or invalid, or when no active grant matches. For example, the warehouse supervisor maps to Warehouse and the Operations manager maps to Warehouse and Shipping for aggregate reads. These examples show row scope only. The Authorization Service determines permitted columns and individual-data access. The Query Gateway enforces those limits through approved semantic views. [Scoped query policy](../adrs/0005-enforce-scoped-read-only-queries.md#decision)
+
+The internal reader accepts a verified login and snapshot supplied by a trusted boundary. The prototype Backend resolves the verified issuer and subject from the persisted account binding. The standalone evaluation harness uses server-side fixtures. Both paths resolve the role and scope from the pinned organization. The restricted Agent Runtime role requires a separate decision. [Manager identity configuration](../../verification/scoped-evidence-evaluation.md#manager-identity-mapping) · [Prototype login setup](../../verification/prototype-login.md)
+
+### Examples from the scripted questions
+
+| Question | Expected behavior for evaluation |
+|---|---|
+| `Q06` | The Marketplace supervisor asks for company-wide revenue. Return `refused_out_of_scope` because company-wide revenue is outside the assigned team. |
+| `Q10` | The warehouse supervisor asks for open tasks by direct report. For two hypothetical members with 3 and 5 open tasks, the supervisor sees one row with 3 and one with 5, each paired with the corresponding member identifier. |
+| `Q11` | The Operations manager asks for individual warehouse workload. Return `refused_out_of_scope` for the individual breakdown. A separate request for the team total could return 8 in the same example. |
+| `Q13` | The Response team supervisor asks for open cases from the Complaints team. Return `refused_out_of_scope` because the Complaints team is outside the assigned team. |
+
+For `Q03`, the accepted contract already gives the Sales Unit Manager access to the `U_SAL` monthly target. The answer gives net monthly revenue through yesterday and percentage attainment against the proportional target. [Scripted questions](../../arka_dataset/manager_inputs/scripted_inputs.json) · [Q03 implementation contract](15-implementation-contract.md#9-scoped-monthly-target-q03) · [Monthly target fixture](../../arka_dataset/config/monthly_targets.csv)
+
+Use `data_unavailable` when the requested data is absent from the system sources, has yet to be ingested, or has yet to arrive. Use `refused_out_of_scope` when the data exists and the request exceeds authorized scope. For unavailable data, say in Persian that the data is absent from the system sources and omit guessed numbers and external data. [Accepted response rules](15-implementation-contract.md#9-scoped-monthly-target-q03)
+
+Additional resources, drill dimensions, and authority to submit or approve manager and configuration commands remain open. The final grants for the three Stage 4 commands, product authentication and sessions, trusted service identity, and the restricted Agent Runtime database role also remain open. [Stage 5 decisions](../../BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence) · [Restricted runtime role decision](../adrs/0019-use-postgresql-durable-agent-jobs-and-limited-runtime-access.md#open-decisions)

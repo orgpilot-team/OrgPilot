@@ -49,9 +49,9 @@ The active risk and decision record is this document together with the ADR Statu
 | LangGraph node boundaries | Open | This document |
 | Retention and backup frequency | Open | ADR-0011 |
 | RPO and RTO | Open | ADR-0011 |
-| Frontend authentication product and protocol | Open | `04-security-and-trust.md`, `09-web-application-components.md` |
-| Frontend credential and token storage | Open; do not select before authentication decision | `04-security-and-trust.md` |
-| Access Projection Matrix entries | Open; blocks production scoped integration | `04-security-and-trust.md` |
+| Frontend authentication product and protocol | Local prototype uses Keycloak and OpenID Connect. Production provider deployment remains open. | [Prototype login](../../verification/prototype-login.md) |
+| Frontend credential and token storage | The local prototype uses a Backend session cookie. Production deployment and session policy remain open. | `04-security-and-trust.md` |
+| Access Projection Matrix entries | Read projections temporarily approved for implementation and evaluation. Production policy and write grants remain open. | [Access Projection Matrix](04-security-and-trust.md#access-projection-matrix) |
 | Exact OpenAPI Presentation wire schema, artifact path, schema version, and compatibility policy | Open. Approval is required before production Presentation integration. | `17-chart-presentation-contract.md` |
 | Initial chart-type allowlist | Open; arbitrary types forbidden | `17-chart-presentation-contract.md` |
 | Chart series, point, label, and response limits | Open; silent truncation forbidden | `17-chart-presentation-contract.md` |

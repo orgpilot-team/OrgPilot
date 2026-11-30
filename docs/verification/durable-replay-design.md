@@ -26,7 +26,7 @@ The current snapshot builder already rejects a future drop or canonical fact. Th
 
 ## Provisional command grants
 
-The implementation follows the temporary project decision for the checked-in fixture. Final approval of the grants remains open. The profile pins the script hash, preserves event identity and order, and binds each payload to its actor and resource. A profile is enabled only through explicit evaluation configuration.
+The opt-in development and evaluation profile pins the script hash, preserves event identity and order, and binds each payload to its actor and resource. Submission and approval remain separate operations and records. The manager named in each of the three grants may perform both operations within that grant.
 
 | Event | Actor and provisional operation | Typed payload |
 |---|---|---|
@@ -35,6 +35,8 @@ The implementation follows the temporary project decision for the checked-in fix
 | `IN06` | M04 submits and approves the response-team KPI warning revision within `U_SUP`. | Change the warning threshold for `K_RSP_FRT_MED` from 3 to 4 hours. Require an independently verified parity receipt for the revised KPI definition. |
 
 The baseline manager, team, and staff rows put the Marketplace change at day 75. In replay, the morning report uses the previous night's organization cutoff, and `IN05` activates on morning 76 under ADR-0014. The existing direct reporting command still uses its snapshot's original baseline selection unless the snapshot carries the replay cutoff.
+
+**Product follow-up.** The final product grants remain open. Review them after Backend Stage 8 and frontend completion. [Post-delivery frontend follow-up](../FRONTEND_DEVELOPMENT_STAGES.md#post-delivery-frontend-follow-up)
 
 ## Verification on 2026-11-29
 

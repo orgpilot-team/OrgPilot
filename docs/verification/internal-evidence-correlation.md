@@ -25,8 +25,8 @@ The Worker warning and exception message contain the result reference and failur
 
 ## Open decisions
 
-Authorization and scoped-query implementation require an approved Access Projection Matrix. The dataset gives examples of visible entities for the three manager levels and leaves the resource projections and purposes unspecified. [Security contract](../Analytics/docs/04-security-and-trust.md#other-trust-boundaries) · [Dataset access fixture](../arka_dataset/org/access_matrix.csv)
+The read projections have temporary approval for implementation and evaluation as of 2026-11-30. The dataset provides example entity assignments for the three manager levels. [Access Projection Matrix](../Analytics/docs/04-security-and-trust.md#access-projection-matrix) · [Dataset access fixture](../arka_dataset/org/access_matrix.csv)
 
 The fixture supplies positive and negative test inputs, including `Q06` for company scope, `Q10` and `Q11` for individual workload, and `Q13` for a sibling team. The contract already specifies the `U_SAL` target for `Q03`. [Scripted questions](../arka_dataset/manager_inputs/scripted_inputs.json) · [Q03 implementation contract](../Analytics/docs/15-implementation-contract.md#9-scoped-monthly-target-q03)
 
-Product identity, credential and session handling, trusted service identity, and the restricted PostgreSQL role for Agent Runtime remain open. The final grants for the three Stage 4 commands also remain open. Authorization, scoped Query Gateway and Evidence Service reads, and the product Audit Service remain pending.
+Product identity, credential and session handling, trusted service identity, and the restricted PostgreSQL role for Agent Runtime remain open. The final grants for the three Stage 4 commands also remain open. The registered evaluation reads and their receipts are tracked in the [scoped evidence evaluation](scoped-evidence-evaluation.md). Production authorization, evidence delivery, and the product Audit Service remain pending.

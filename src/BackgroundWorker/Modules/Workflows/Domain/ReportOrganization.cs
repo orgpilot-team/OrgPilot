@@ -7,6 +7,7 @@ public sealed record ManagedScope(string Id, string? ParentId, string ManagerId)
 public sealed class ReportOrganization
 {
     private readonly IReadOnlyDictionary<string, ManagedScope> _scopes;
+    internal OrganizationRevision Revision { get; }
     public IReadOnlyList<OrganizationManager> Managers
     {
         get;
@@ -15,6 +16,7 @@ public sealed class ReportOrganization
 
     public ReportOrganization(OrganizationRevision revision)
     {
+        Revision = revision;
         _scopes = revision.Units.Select(unit => new ManagedScope(unit.Id, unit.ParentId, unit.ManagerId))
             .Concat(revision.Teams.Select(team => new ManagedScope(team.Id, team.UnitId, team.ManagerId)))
             .ToDictionary(scope => scope.Id, StringComparer.Ordinal);

@@ -36,6 +36,25 @@ if (args is ["--check-kpi-sql"])
     return 0;
 }
 
+if (args is ["--check-scoped-evidence", var salesSnapshot, var workloadSnapshot, var latestSnapshot])
+{
+    await ScopedEvidenceChecks.RunAsync(Required("ConnectionStrings__Configuration"), Required("ConnectionStrings__Parity"),
+        salesSnapshot, workloadSnapshot, latestSnapshot);
+    return 0;
+}
+
+if (args is ["--check-manager-identity"])
+{
+    await ManagerIdentityChecks.RunAsync();
+    return 0;
+}
+
+if (args is ["--check-account-provisioning"])
+{
+    await AccountProvisioningChecks.RunAsync();
+    return 0;
+}
+
 if (args is ["--check-performance", var snapshotId])
 {
     return await DailyKpiPerformanceChecks.RunAsync(Required("DATA_DIR"), Required("Archive__RootPath"),
@@ -53,7 +72,10 @@ if (args is not ["--report-day", var reportDayText, "--cutoff", var cutoffText] 
     !DateOnly.TryParseExact(cutoffText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var cutoff))
 {
     Console.Error.WriteLine("Usage: --report-day N --cutoff yyyy-MM-dd [--check-configuration] | --check-dev-dataset | "
-        + "--check-daily-analytics-rules | --check-manager-report-persistence | --check-kpi-sql | --check-performance SNAPSHOT_ID");
+        + "--check-daily-analytics-rules | --check-manager-report-persistence | --check-kpi-sql | "
+        + "--check-manager-identity | --check-account-provisioning | "
+        + "--check-scoped-evidence SALES_SNAPSHOT WORKLOAD_SNAPSHOT LATEST_SNAPSHOT | "
+        + "--check-performance SNAPSHOT_ID");
     return 2;
 }
 

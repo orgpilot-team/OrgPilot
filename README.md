@@ -81,10 +81,15 @@ This deployment uses one PostgreSQL database (`orgpilot`) with independently mig
 | `foundation.__EFMigrationsHistory` | `FoundationDbContext` | Records migrations for the foundation schema |
 | `foundation.__ConfigurationMigrationsHistory` | `ConfigurationDbContext` | Records migrations for configuration candidates and approvals |
 | `foundation.__ReplayMigrationsHistory` | `ReplayDbContext` | Records migrations for run plans, dependencies, and durable job attempts |
+| `foundation.__AccessMigrationsHistory` | `AccessDbContext` | Records migrations for scoped evidence projections, request grants, and read receipts |
 | `foundation.__SnapshotKpiMigrationsHistory` | `SnapshotKpiDbContext` | Records migrations for intake, snapshots, and KPI persistence |
 | `foundation.__DailyAnalyticsMigrationsHistory` | `DailyAnalyticsDbContext` | Records migrations for workflow observations, signal state, and report evidence |
 
 These tables prevent each migrator from treating an already applied schema migration as pending. The initial Foundation migration establishes the schema for the history tables. On existing databases, the Foundation upgrade renames the Worker history tables and carries their recorded IDs forward. Run the API migration job before applying Worker migrations or scripts so EF uses the upgraded history tables. A migration's `.Designer.cs` file supplies metadata and its target model. `ModelSnapshot` describes the model for generating the next migration. Changes to KPI SQL create a new immutable KPI definition and parity receipt through the existing schema.
+
+Scoped-evidence evaluation also requires the dedicated reader role. [Provisioning and evaluation workflow](docs/verification/scoped-evidence-evaluation.md#reproduction)
+
+The optional local login stack creates the first account administrator and supplies the Backend login, session, and account administration API. [Prototype login and account administration](docs/verification/prototype-login.md)
 
 ### Durable replay in development
 
