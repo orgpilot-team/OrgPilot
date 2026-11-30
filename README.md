@@ -68,7 +68,7 @@ Both health endpoints return `Healthy`. The Worker check stores and reads synthe
 
 To inspect the local development database from a terminal, run `docker compose exec postgresql psql -U orgpilot_admin -d orgpilot`, then use `\dt foundation.*` to list the current foundation tables. For a graphical database client, such as the PostgreSQL extension for VS Code, connect to `127.0.0.1` on port `5432` (or `ORGPILOT_POSTGRES_PORT`), database `orgpilot`, username `orgpilot_admin`, and the password in `ORGPILOT_POSTGRES_PASSWORD` in `.env`. This host access is local development only; the database is not published on external interfaces.
 
-After pulling or switching to code with new migrations, rerun `docker compose up -d --build --wait` and check both migration jobs in `docker compose ps -a`. Refresh the schema list in the database client. The [database overview](docs/database-erd.md#full-database-overview) includes the Stage 3 `report_evidence`, `signals`, and `workflow` schemas.
+After pulling or switching to code with new migrations, rerun `docker compose up -d --build --wait` and check both migration jobs in `docker compose ps -a`. Refresh the schema list in the database client. Open the [PostgreSQL ERD](docs/Analytics/ERD.pgerd) in the pgAdmin ERD Tool to inspect table relationships.
 
 Use `docker compose down` to stop the development stack while preserving its named volumes. OpenTelemetry tracing and structured JSON logging are initialized; external export is disabled by default. To use an optional development collector, configure `ORGPILOT_OTLP_EXPORT_ENABLED=true` and `ORGPILOT_OTLP_ENDPOINT` to a reachable collector endpoint before starting the stack. The collector and Langfuse deployment are not required for Stage 1. The future evaluation image is a separate packaging task under ADR-0021.
 
@@ -154,7 +154,7 @@ All frontend dependencies are local to `src/WebApp`. The `node_modules` and `dis
 | Scheduler و Replay | [12 — Scheduler/replay components](docs/Analytics/docs/12-scheduler-replay-components.md) |
 | Agent Runtime | [13 — Agent runtime components](docs/Analytics/docs/13-agent-runtime-components.md) |
 | Storeها و قراردادهای مشترک | [14 — Stores and contracts](docs/Analytics/docs/14-stores-and-contracts.md) |
-| جدول‌ها و رابطه‌های PostgreSQL تا استیج ۳ | [Database ERD](docs/database-erd.md) |
+| جدول‌ها و رابطه‌های PostgreSQL | [Database ERD](docs/Analytics/ERD.pgerd) |
 | الزامات قطعی ارزیابی و ابهام‌های حل‌شده | [15 — Implementation contract](docs/Analytics/docs/15-implementation-contract.md) |
 | مدل دامنه و محدوده استفاده از DDD | [16 — Domain model](docs/Analytics/docs/16-domain-model.md) |
 | قرارداد نمودار میان backend و UI | [17 — Chart presentation contract](docs/Analytics/docs/17-chart-presentation-contract.md) |

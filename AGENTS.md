@@ -4,6 +4,7 @@
 - Follow the accepted [implementation contract](docs/Analytics/docs/15-implementation-contract.md), [domain model](docs/Analytics/docs/16-domain-model.md), and applicable ADRs for architecture and behavior.
 - Follow the scope and completion criteria of the current [backend development stage](docs/BACKEND_DEVELOPMENT_STAGES.md). Do not turn an open architecture decision into an accepted one through implementation.
 - Read [documentation governance](docs/AGENTS.md) before you add, change, move, rename, or remove project documentation in any directory.
+- Use the [PostgreSQL ERD](docs/Analytics/ERD.pgerd) for an overview of database tables and relationships. Open it in the pgAdmin ERD Tool. Use the applicable migrations to verify the schema.
 
 ## Frontend work
 
