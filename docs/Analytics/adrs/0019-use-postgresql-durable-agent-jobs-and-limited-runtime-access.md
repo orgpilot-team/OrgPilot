@@ -46,6 +46,8 @@ Committed Agent Jobs survive process and wake-up failures. The Agent Runtime can
 
 The Agent Runtime uses a restricted PostgreSQL role. Relation, column, row, purpose, and job-scope controls apply to its allowed state. Negative tests must prove that the role cannot read business tables or change database policies.
 
+The dedicated privilege role is `orgpilot_agent_runtime`. Database initialization creates it without login or object grants. The Agent Job schema will grant access through job-scoped operations when those operations are available. For an existing installation, the database administrator can apply the [idempotent role script](../../../deploy/postgresql/agent-runtime-role.sql).
+
 ## Operational impact
 
 Operators must monitor job age, lease state, attempt state, terminal failures, and unclaimed committed jobs. Wake-up failure must not stop claim and reconciliation behavior.
@@ -76,7 +78,6 @@ This policy applies to the durable Worker runner and defines the shared semantic
 - Agent Runtime: Bounded Agent Orchestrator
 - PostgreSQL
 
-## Open decisions
+## Legacy role disposition
 
-- The final name of the restricted Agent Runtime database role is open.
-- Migration from the existing `agent_query_reader` role, or continued use of that role, is open.
+The legacy `agent_query_reader` role is retired. The current code and deployment have no dependency on it. It was absent from both checked local PostgreSQL clusters on 2026-11-30, so those installations require no role migration or removal.

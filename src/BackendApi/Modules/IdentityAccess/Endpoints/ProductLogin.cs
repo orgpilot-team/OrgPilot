@@ -111,18 +111,8 @@ internal static class ProductLogin
         var accounts = app.MapGroup(AccountPath);
         accounts.MapGet("/login", () => Results.Challenge(
             new AuthenticationProperties { RedirectUri = SessionPath }, [LoginScheme]));
-        accounts.MapGet("/session", async (HttpContext context, IManagerIdentityResolver identities,
-            IAntiforgery antiforgery, CancellationToken cancellationToken) =>
-        {
-            var login = ReadLogin(context.User);
-            var manager = await identities.ResolveAsync(login, cancellationToken);
-            return Results.Ok(new
-            {
-                managerId = manager?.Id,
-                canManageAccounts = context.User.HasClaim(AdminClaim, "true"),
-                antiforgeryToken = antiforgery.GetAndStoreTokens(context).RequestToken
-            });
-        }).RequireAuthorization(policy => policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
+        accounts.MapGet("/session", ReadSessionAsync).RequireAuthorization(policy =>
+            policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
         accounts.MapPost("/logout", async (HttpContext context, IAntiforgery antiforgery) =>
             await antiforgery.IsRequestValidAsync(context)
                 ? Results.SignOut(new AuthenticationProperties { RedirectUri = SessionPath }, [SessionScheme, LoginScheme])
@@ -140,6 +130,38 @@ internal static class ProductLogin
         accounts.MapPost("/managers", CreateManagerAsync).RequireAuthorization(AccountAdmin);
         accounts.MapGet("/evidence", ReadEvidenceAsync).RequireAuthorization(policy =>
             policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
+    }
+
+    private static async Task<IResult> ReadSessionAsync(HttpContext context, IManagerIdentityResolver identities,
+        PostgreSqlScopedQuery query, AccessPolicy policy, IAntiforgery antiforgery, CancellationToken cancellationToken)
+    {
+        var manager = await identities.ResolveAsync(ReadLogin(context.User), cancellationToken);
+        var projection = manager is null ? null : await query.ReadLatestProjectionAsync(cancellationToken);
+        var dashboard = manager is not null && projection is not null
+            ? policy.DescribeDashboardAccess(manager, projection)
+            : null;
+        return Results.Ok(new
+        {
+            managerId = manager?.Id,
+            canManageAccounts = context.User.HasClaim(AdminClaim, "true"),
+            antiforgeryToken = antiforgery.GetAndStoreTokens(context).RequestToken,
+            dashboard = dashboard is null ? null : new
+            {
+                role = dashboard.Role switch
+                {
+                    ManagementRole.SeniorManager => "seniorManager",
+                    ManagementRole.UnitManager => "unitManager",
+                    ManagementRole.TeamSupervisor => "teamSupervisor",
+                    _ => throw new ArgumentOutOfRangeException(nameof(dashboard.Role))
+                },
+                dashboard.ScopeId,
+                dashboard.Snapshot.OrganizationVersion,
+                dashboard.Snapshot.PolicyVersion,
+                snapshotId = dashboard.Snapshot.Id,
+                dashboard.VisibleScopes,
+                capabilities = new[] { "dashboard" }
+            }
+        });
     }
 
     private static async Task<IResult> CreateManagerAsync(CreateManagerAccount request, HttpContext context,
@@ -179,12 +201,17 @@ internal static class ProductLogin
     }
 
     private static async Task<IResult> ReadEvidenceAsync(EvidenceResource resource, EvidencePurpose purpose, string scopeId,
-        string? measure, HttpContext context, PostgreSqlScopedQuery query, ScopedEvidenceService evidence,
-        CancellationToken cancellationToken)
+        string? measure, string? expectedSnapshotId, HttpContext context, PostgreSqlScopedQuery query,
+        ScopedEvidenceService evidence, CancellationToken cancellationToken)
     {
         context.Response.Headers.CacheControl = "no-store";
         var projection = await query.ReadLatestProjectionAsync(cancellationToken);
-        return projection is null ? Results.Conflict() : Results.Ok(await evidence.ReadAsync(ReadLogin(context.User),
+        if (projection is null || expectedSnapshotId is not null && projection.Snapshot.Id != expectedSnapshotId)
+        {
+            return Results.Conflict();
+        }
+
+        return Results.Ok(await evidence.ReadAsync(ReadLogin(context.User),
             projection.Snapshot, new(resource, purpose, scopeId, measure), cancellationToken));
     }
 

@@ -21,10 +21,13 @@ internal static class ManagerIdentityChecks
             .AddInMemoryCollection(configuration).Build());
         var snapshot = new EvidenceSnapshot("test-snapshot", "test-org", EvidenceProjectionVersion.Current);
         var projection = new EvidenceProjection(snapshot, new OrganizationRevision(
-            [new("ORG", null, "M01"), new("U_OPS", "ORG", "M03")], [new("T_WH", "U_OPS", "M07")],
-            [new("M01", "ORG"), new("M03", "U_OPS"), new("M07", "T_WH")], []));
+            [new("ORG", null, "M01"), new("U_OPS", "ORG", "M03"), new("U_SUP", "ORG", "M04")],
+            [new("T_WH", "U_OPS", "M07"), new("T_CMP", "U_SUP", "M10")],
+            [new("M01", "ORG"), new("M03", "U_OPS"), new("M04", "U_SUP"), new("M07", "T_WH"), new("M10", "T_CMP")],
+            [new("E08", "T_WH")]));
         var query = new QueryProbe(projection);
-        var service = new ScopedEvidenceService(identities, new AccessPolicy(), query);
+        var policy = new AccessPolicy();
+        var service = new ScopedEvidenceService(identities, policy, query);
         var login = new VerifiedLogin(issuer, subject);
         var workload = new EvidenceRequest(EvidenceResource.Workload, EvidencePurpose.ManageWorkload, "T_WH");
         var passes = 0;
@@ -63,6 +66,38 @@ internal static class ManagerIdentityChecks
         }
 
         Check(rejected, "Duplicate issuer and subject configuration is rejected");
+
+        var senior = policy.DescribeDashboardAccess(new("M01"), projection);
+        Check(senior is { Role: ManagementRole.SeniorManager, ScopeId: "ORG" } && senior.Snapshot == snapshot &&
+            senior.VisibleScopes.SequenceEqual([new("ORG", null), new("U_OPS", "ORG"), new("U_SUP", "ORG")]),
+            "Senior dashboard receives the organization and units through the approved read depth");
+        var unit = policy.DescribeDashboardAccess(new("M03"), projection);
+        Check(unit is { Role: ManagementRole.UnitManager, ScopeId: "U_OPS" } &&
+            unit.VisibleScopes.SequenceEqual([new("T_WH", "U_OPS"), new("U_OPS", null)]),
+            "Unit dashboard contains its own unit and team without sibling scopes or organization parent");
+        var team = policy.DescribeDashboardAccess(new("M07"), projection);
+        Check(team is { Role: ManagementRole.TeamSupervisor, ScopeId: "T_WH" } &&
+            team.VisibleScopes.SequenceEqual([new("T_WH", null)]),
+            "Supervisor dashboard contains only their assigned team");
+
+        var moved = projection with
+        {
+            Snapshot = snapshot with { Id = "new-snapshot", OrganizationVersion = "new-organization" },
+            Organization = projection.Organization with
+            {
+                Managers = [new("M07", "T_CMP")],
+                Teams = [new("T_WH", "U_OPS", "M10"), new("T_CMP", "U_SUP", "M07")]
+            }
+        };
+        var reassigned = policy.DescribeDashboardAccess(new("M07"), moved);
+        Check(reassigned is { Role: ManagementRole.TeamSupervisor, ScopeId: "T_CMP" } &&
+            reassigned.Snapshot == moved.Snapshot && reassigned.VisibleScopes.SequenceEqual([new("T_CMP", null)]) &&
+            policy.Authorize(new("M07"), moved, workload) is null,
+            "A changed assignment updates the dashboard context and denies the old team");
+        Check(policy.DescribeDashboardAccess(new("M07"), projection with
+            { Snapshot = snapshot with { PolicyVersion = "unknown" } }) is null &&
+            policy.DescribeDashboardAccess(new("missing-manager"), projection) is null,
+            "An inactive manager or unknown policy produces no dashboard context");
         Console.WriteLine($"Passed: {passes}, Failed: 0, Skipped: 0");
 
         void Check(bool condition, string name)

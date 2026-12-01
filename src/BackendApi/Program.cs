@@ -68,7 +68,11 @@ builder.Services.AddKeyedSingleton("scoped-evidence", (_, _) => NpgsqlDataSource
 builder.Services.AddScoped(services =>
     new PostgreSqlScopedQuery(services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
 builder.Services.AddScoped<IScopedQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<IAdHocEvidenceQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<IReportEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<ScopedEvidenceService>();
+builder.Services.AddScoped<AdHocEvidenceService>();
+builder.Services.AddScoped<ReportEvidenceService>();
 var productLogin = builder.AddProductLogin();
 if (!productLogin)
 {

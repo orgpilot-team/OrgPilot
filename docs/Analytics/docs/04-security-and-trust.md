@@ -99,7 +99,7 @@ It must not include credentials, tokens, user prompts, report text, chart labels
 
 ## Agent Runtime database boundary
 
-ADR-0019 permits a restricted Agent Runtime PostgreSQL role. The final role name is open. Migration from the existing `agent_query_reader` role, or continued use of that role, is also open.
+ADR-0019 defines the dedicated Agent Runtime PostgreSQL role, `orgpilot_agent_runtime`. The Agent Job schema supplies job-scoped grants. [Runtime database role](../adrs/0019-use-postgresql-durable-agent-jobs-and-limited-runtime-access.md#security-impact)
 
 The restricted role can access only job-scoped agent state:
 
@@ -163,7 +163,7 @@ The evaluation reader uses a versioned access table derived from `AccessPolicy` 
 
 The same RLS test applies across managers and teams. It requires an active grant for the transaction, resource, purpose, and row scope. The grant must match the pinned policy and organization versions. A row is unreadable when the context is missing or invalid, or when no active grant matches. For example, the warehouse supervisor maps to Warehouse and the Operations manager maps to Warehouse and Shipping for aggregate reads. These examples show row scope only. The Authorization Service determines permitted columns and individual-data access. The Query Gateway enforces those limits through approved semantic views. [Scoped query policy](../adrs/0005-enforce-scoped-read-only-queries.md#decision)
 
-The internal reader accepts a verified login and snapshot supplied by a trusted boundary. The prototype Backend resolves the verified issuer and subject from the persisted account binding. The standalone evaluation harness uses server-side fixtures. Both paths resolve the role and scope from the pinned organization. The restricted Agent Runtime role requires a separate decision. [Manager identity configuration](../../verification/scoped-evidence-evaluation.md#manager-identity-mapping) · [Prototype login setup](../../verification/prototype-login.md)
+The internal reader accepts a verified login and snapshot supplied by a trusted boundary. The prototype Backend resolves the verified issuer and subject from the persisted account binding. The standalone evaluation harness uses server-side fixtures. Both paths resolve the role and scope from the pinned organization. Agent Runtime business reads pass through the Backend Evidence Service. [Manager identity configuration](../../verification/scoped-evidence-evaluation.md#manager-identity-mapping) · [Prototype login setup](../../verification/prototype-login.md)
 
 ### Examples from the scripted questions
 
@@ -178,4 +178,4 @@ For `Q03`, the accepted contract already gives the Sales Unit Manager access to 
 
 Use `data_unavailable` when the requested data is absent from the system sources, has yet to be ingested, or has yet to arrive. Use `refused_out_of_scope` when the data exists and the request exceeds authorized scope. For unavailable data, say in Persian that the data is absent from the system sources and omit guessed numbers and external data. [Accepted response rules](15-implementation-contract.md#9-scoped-monthly-target-q03)
 
-Additional resources, drill dimensions, and authority to submit or approve manager and configuration commands remain open. The final grants for the three Stage 4 commands, product authentication and sessions, trusted service identity, and the restricted Agent Runtime database role also remain open. [Stage 5 decisions](../../BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence) · [Restricted runtime role decision](../adrs/0019-use-postgresql-durable-agent-jobs-and-limited-runtime-access.md#open-decisions)
+Additional resources, drill dimensions, and authority to submit or approve manager and configuration commands remain open. The final grants for the three Stage 4 commands, product authentication and sessions, and trusted service identity also remain open. [Stage 5 decisions](../../BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence)

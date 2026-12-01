@@ -37,13 +37,19 @@ docker --context desktop-linux compose --env-file .env -f deploy/compose.product
 
 | Request | Result |
 |---|---|
-| `GET /api/account/session` | Returns the current manager binding, account administration capability, and antiforgery token for a signed-in user. |
+| `GET /api/account/session` | Returns the current manager binding, account administration capability, antiforgery token, and the authorized prototype Dashboard context when it is available. |
 | `GET /api/account/managers` | Lists managers for the account administrator. |
 | `POST /api/account/managers` | An account administrator supplies `username`, `temporaryPassword`, and `managerId` as JSON with the `X-OrgPilot-Antiforgery` header. Success returns `204`. The new user must change the temporary password at sign-in. |
-| `GET /api/account/evidence` | Applies the scoped policy to the signed-in manager using `resource`, `purpose`, `scopeId`, and optional `measure`. |
+| `GET /api/account/evidence` | Applies the scoped policy to the signed-in manager using `resource`, `purpose`, `scopeId`, and optional `measure`. With `expectedSnapshotId`, returns `409` if the latest projection does not match the requested view's context. |
 | `POST /api/account/logout` | Requires the antiforgery header, clears the Backend cookie, and redirects to the provider's logout flow. The session endpoint then returns `401`. |
 
 The Backend first creates the identity-provider account disabled, saves its binding in OrgPilot, and then enables the account. A retry with the same linked manager can finish activation. A failure before the binding commits leaves the newly created account disabled. An operator can remove that unfinished account through the identity provider's management tooling and retry creation. The app refuses to attach an existing unlinked account or change an existing binding. [Keycloak Admin REST API](https://www.keycloak.org/docs-api/26.8.0/rest-api/index.html)
+
+## Dashboard session context
+
+For the prototype, the Backend resolves the manager's role in the latest unique projection and applies the temporarily approved KPI read scope to the returned organization hierarchy. The `dashboard` object contains the role, assigned scope, visible scope IDs and their visible parents, the snapshot and organization and policy versions, and the `dashboard` presentation capability. The context is absent for an unbound account, an inactive manager, or an unavailable or unapproved projection. Account administration remains a separate capability. [Dashboard requirements](../MANAGEMENT_DASHBOARD.md#4-frontend-and-backend-responsibility-boundaries) · [Access Projection Matrix](../Analytics/docs/04-security-and-trust.md#access-projection-matrix)
+
+A prototype client can use the returned snapshot ID as `expectedSnapshotId` on a read. A conflict means the client must refresh its session context before using a new projection. The Backend selects the latest projection and checks authorization for every read. The snapshot expectation is a consistency check. The production session contract, historical Dashboard reads, and the versioned Dashboard API remain open. [Browser scope rules](../Analytics/docs/04-security-and-trust.md#browser-session-and-scope-isolation) · [Stage 7 API scope](../BACKEND_DEVELOPMENT_STAGES.md#7-backend-presentation-and-product-api-contracts)
 
 Production HTTPS, data-protection key persistence, account administration beyond the initial role, and integration of the product dashboard with live evidence require their respective deployment or product decisions. The localhost Compose stack is a development configuration. Google federation can be added through the identity provider in a later step.
 
@@ -55,5 +61,10 @@ Production HTTPS, data-protection key persistence, account administration beyond
 - The new manager changed the temporary password and received only their team's evidence. Organization evidence and account administration were denied. Logout cleared both sessions, and the next login required credentials.
 - The regular local development database was also migrated. The account binding table and limited evidence reader role were verified. The local Backend passed its database readiness check on port 5080, redirected to the actual Keycloak login form, and returned 401 for an anonymous session check. The dedicated local identity stack has the enabled bootstrap administrator and its separate provisioning service account.
 - The Worker published one development evidence projection with 11 managers from a stored day-91 snapshot with 55 passing parity receipts. The development binding table was empty after setup. It receives its first row when an administrator creates a manager account through the API.
+
+## Dashboard context verification
+
+- All 12 identity checks passed. They verify the visible hierarchy for each management level and denial for missing assignments and unknown policies.
+- The isolated HTTP run signed in through Keycloak and verified the supervisor context. After a new projection reassigned the supervisor, their existing session reported the new team. The old snapshot expectation returned `409`, the old team was refused, and the new team was readable. The unbound bootstrap administrator received account administration capability without a Dashboard context.
 
 The implementation follows the repository's architecture, ASP.NET Core, EF Core, Microsoft.Extensions, and C# skills. The provider, Backend session, and manager policy have separate responsibilities. The Docker Compose configuration keeps the identity database private. The controller API, test-audit, model runtime, and artifact skills do not apply to this slice.
