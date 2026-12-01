@@ -46,19 +46,35 @@ internal static class ExtendedEvidenceChecks
         Check(AdHocEvidenceQuery.Parse("SELECT value FROM metrics; SELECT value FROM metrics", request.Resource) is null &&
               AdHocEvidenceQuery.Parse("SELECT value FROM metrics WHERE period = '2026-11-30'", request.Resource)?.Filter
                 is DateOnly, "The validator accepts a typed date and rejects multiple statements");
+        var channel = await queries.ReadAsync(senior, snapshot, request, "fixture-channel",
+            "SELECT period, dimension_value, value FROM metric_history WHERE dimension_type = 'channel'", default);
+        Check(channel.Outcome == "available" &&
+            channel.Rows.Select(row => (row.GetProperty("dimension_value").GetString(), row.GetProperty("value").GetDecimal()))
+                .SequenceEqual([("web", 11m)]), "Historical drill retains only the manager's authorized channel results");
 
         var reportId = $"{fixtureId}-report";
         var report = await reports.ReadAsync(senior, snapshot, "ORG", reportId, default);
-        Check(report is { Outcome: "available", Evidence.Numbers.Count: 1 } &&
-              report.Evidence.Numbers[0] is { ScopeId: "ORG", Value: 17m, SourceQueryId: "query-org" },
+        Check(report is { Outcome: "available", Evidence.Numbers.Count: 2 } &&
+              report.Evidence.Numbers[0] is { ScopeId: "ORG", Value: 17m, SourceQueryId: "query-org" } &&
+              report.Evidence.Numbers[1] is { ScopeId: "ORG", Value: 11m, DimensionValue: "web" },
             "Report delivery retains proven in-scope evidence and omits the out-of-scope team result");
         Check((await reports.ReadAsync(team, snapshot, "T1", reportId, default)).Evidence is null,
             "Another manager cannot retrieve the stored report");
         Check((await reports.ReadAsync(senior, snapshot with { OrganizationVersion = "wrong" }, "ORG", reportId, default))
             .Evidence is null, "A report cannot cross organization versions");
+        Check(report.Evidence?.Workflows is [{ ObservationId: "fixture-observation", Result: var workflow }] &&
+              workflow.GetProperty("workflow_id").GetString() == "WF1" &&
+              !workflow.TryGetProperty("owner_id", out _),
+            "Report workflow lineage resolves to the authorized aggregate without exposing staff fields");
         await using var unbound = api.CreateCommand("SELECT count(*) FROM report_evidence.read_scoped_report(@report)");
         unbound.Parameters.AddWithValue("report", reportId);
         Check((long?)await unbound.ExecuteScalarAsync() == 0, "The database report function requires a transaction-bound grant");
+        var projection = await gateway.ReadProjectionAsync(snapshot.Id, default)
+            ?? throw new InvalidOperationException("The fixture projection is missing.");
+        var reportGrant = new AccessPolicy().AuthorizeReport(new("M1"), projection, "ORG")
+            ?? throw new InvalidOperationException("The fixture report grant is missing.");
+        Check((await gateway.ReadWorkflowReferencesAsync(reportGrant, reportId, default)).Count == 0,
+            "The database rejects a report grant when workflow references require a workflow-purpose grant");
 
         await using var audit = fixture.CreateCommand("""
             SELECT count(*) FROM scoped_evidence.read_receipts
@@ -100,7 +116,8 @@ internal static class ExtendedEvidenceChecks
             Numbers = new[]
             {
                 new { KpiId = "KPI", QueryId = "query-org", Value = 17m, Status = "available", Dimension = (string?)null },
-                new { KpiId = "KPI", QueryId = "query-team", Value = 99m, Status = "available", Dimension = (string?)null }
+                new { KpiId = "KPI", QueryId = "query-team", Value = 99m, Status = "available", Dimension = (string?)null },
+                new { KpiId = "KPI", QueryId = "query-channel", Value = 11m, Status = "available", Dimension = (string?)"web" }
             }
         };
         var evidence = new
@@ -109,9 +126,12 @@ internal static class ExtendedEvidenceChecks
             SnapshotId = snapshot.Id,
             Scope = scope,
             Versions = new { Organization = snapshot.OrganizationVersion },
-            QueryIds = new[] { "query-org", "query-team" }
+            QueryIds = new[] { "query-org", "query-team", "query-channel" },
+            WorkflowObservationIds = new[] { "fixture-observation" }
         };
         await using var seed = database.CreateCommand("""
+            INSERT INTO snapshots.snapshots ("Id", "ReportDay", "Payload", "TraceId")
+            VALUES (@snapshot, 1, '{}'::jsonb, repeat('1', 32));
             INSERT INTO scoped_evidence.projections
                 (snapshot_id, policy_version, organization_version, cutoff, organization, content_hash)
             VALUES (@snapshot, @policy, @org, DATE '2026-11-30', @organization, 'fixture');
@@ -119,6 +139,12 @@ internal static class ExtendedEvidenceChecks
                 (snapshot_id, resource, scope_id, period, measure, value, source_query_id)
             VALUES (@snapshot, 'metrics', 'ORG', DATE '2026-11-30', 'KPI', 17, 'query-org'),
                    (@snapshot, 'metrics', 'T1', DATE '2026-11-30', 'KPI', 99, 'query-team');
+            INSERT INTO scoped_evidence.metric_history_manifests (snapshot_id, content_hash)
+            VALUES (@snapshot, 'fixture');
+            INSERT INTO scoped_evidence.metric_history_points
+                (snapshot_id, scope_id, period, measure, dimension_type, dimension_value, value, source_query_id)
+            VALUES (@snapshot, 'ORG', DATE '2026-11-30', 'KPI', 'channel', 'web', 11, 'query-channel'),
+                   (@snapshot, 'T1', DATE '2026-11-30', 'KPI', 'channel', 'team-channel', 33, 'query-team');
             INSERT INTO report_evidence.daily_results
                 ("Id", "SnapshotId", "PolicyVersion", "ReportDay", "Cutoff", "ContentHash", "TraceId")
             VALUES (@snapshot, @snapshot, @policy, 1, DATE '2026-11-30', 'fixture', repeat('1', 32));
@@ -126,6 +152,13 @@ internal static class ExtendedEvidenceChecks
                 ("ResultId", "ManagerId", "ScopeId", "OrganizationVersion", "ReportId", "EvidenceId",
                  "Candidate", "Evidence", "TraceId")
             VALUES (@snapshot, 'M1', 'ORG', @org, @report, @evidence_id, @candidate, @evidence, repeat('1', 32));
+            INSERT INTO workflow.workflow_observations
+                ("ResultId", "ObservationId", "WorkflowId", "Name", "Stage", "Label", "ScopeId", "OwnerId",
+                 "WorkflowOwnerId", "OwnerKpiId", "SlaByPromise", "Slow", "HasOverdue", "SourceReferences")
+            VALUES (@snapshot, 'fixture-observation', 'WF1', 'Fixture', 1, 'Automation', 'T1', 'private',
+                'private', 'KPI', false, false, false, '[]'::jsonb);
+            INSERT INTO scoped_evidence.workflow_stages (snapshot_id, scope_id, workflow_id, stage, period, backlog, bottleneck)
+            VALUES (@snapshot, 'ORG', 'WF1', 1, DATE '2026-11-30', 5, false);
             """);
         seed.Parameters.AddWithValue("snapshot", snapshot.Id);
         seed.Parameters.AddWithValue("policy", snapshot.PolicyVersion);

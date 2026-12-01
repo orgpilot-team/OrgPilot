@@ -44,34 +44,39 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
     }
 
     public Task<IReadOnlyList<JsonElement>> ReadAsync(EvidenceGrant grant, CancellationToken cancellationToken) =>
-        ReadCoreAsync(grant, null, cancellationToken);
+        ReadCoreAsync(grant, null, null, cancellationToken);
 
     public Task<IReadOnlyList<JsonElement>> ReadAdHocAsync(EvidenceGrant grant, AdHocEvidenceQuery statement,
-        CancellationToken cancellationToken) => ReadCoreAsync(grant, statement, cancellationToken);
+        CancellationToken cancellationToken) => ReadCoreAsync(grant, statement, null, cancellationToken);
+
+    public Task<IReadOnlyList<JsonElement>> ReadReportDrillsAsync(EvidenceGrant grant, DateOnly cutoff,
+        CancellationToken cancellationToken) => ReadCoreAsync(grant, null, cutoff, cancellationToken);
 
     private async Task<IReadOnlyList<JsonElement>> ReadCoreAsync(EvidenceGrant grant, AdHocEvidenceQuery? statement,
-        CancellationToken cancellationToken)
+        DateOnly? drillCutoff, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        await using (var bind = new NpgsqlCommand("""
-            INSERT INTO scoped_evidence.request_grants
-                (snapshot_id, policy_version, organization_version, manager_id, resource, purpose, scope_id)
-            VALUES (@snapshot, @policy, @organization, @manager, @resource, @purpose, @scope);
-            SET LOCAL ROLE orgpilot_scoped_evidence_reader;
-            SET LOCAL statement_timeout = '10s';
-            SET LOCAL search_path = pg_catalog;
-            """, connection, transaction))
-        {
-            AddScope(bind, grant.ManagerId, grant.Snapshot, grant.Request);
-            await bind.ExecuteNonQueryAsync(cancellationToken);
-        }
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: true, cancellationToken);
 
         var rows = new List<JsonElement>();
-        var sql = statement is null ? RegisteredSql(grant.Request.Resource) : AdHocSql(statement);
+        var sql = drillCutoff is not null ? """
+            SELECT to_jsonb(m)::text FROM scoped_evidence.metric_history m
+            WHERE m.scope_id = @scope AND m.period = @cutoff AND m.dimension_type IS NOT NULL
+            ORDER BY m.measure, m.dimension_type, m.dimension_value LIMIT @limit
+            """ : statement is null ? RegisteredSql(grant.Request.Resource) : AdHocSql(statement);
         await using (var command = new NpgsqlCommand(sql, connection, transaction))
         {
-            AddReadParameters(command, grant, statement);
+            if (drillCutoff is { } cutoff)
+            {
+                command.Parameters.AddWithValue("cutoff", cutoff);
+                command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+                command.Parameters.AddWithValue("limit", MaximumRows + 1);
+            }
+            else
+            {
+                AddReadParameters(command, grant, statement);
+            }
             if (statement is not null)
             {
                 await using var explain = new NpgsqlCommand("EXPLAIN (FORMAT JSON) " + sql, connection, transaction);
@@ -127,30 +132,25 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        await using (var bind = new NpgsqlCommand("""
-            INSERT INTO scoped_evidence.request_grants
-                (snapshot_id, policy_version, organization_version, manager_id, resource, purpose, scope_id)
-            VALUES (@snapshot, @policy, @organization, @manager, @resource, @purpose, @scope);
-            SET LOCAL statement_timeout = '10s';
-            """, connection, transaction))
-        {
-            AddScope(bind, grant.ManagerId, grant.Snapshot, grant.Request);
-            await bind.ExecuteNonQueryAsync(cancellationToken);
-        }
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
 
         StoredReportEvidence? evidence = null;
         await using (var command = new NpgsqlCommand("""
-            SELECT evidence_id, query_ids::text, numbers::text FROM report_evidence.read_scoped_report(@report)
+            SELECT r.evidence_id, p.cutoff, r.query_ids::text, r.numbers::text
+            FROM report_evidence.read_scoped_report(@report) r
+            JOIN scoped_evidence.projections p ON p.snapshot_id = @snapshot
             """, connection, transaction))
         {
             command.Parameters.AddWithValue("report", reportId);
+            command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             if (await reader.ReadAsync(cancellationToken))
             {
-                var ids = JsonSerializer.Deserialize<string[]>(reader.GetString(1))
+                var ids = JsonSerializer.Deserialize<string[]>(reader.GetString(2))
                     ?? throw new InvalidDataException("The stored report has no declared query lineage.");
-                var numbers = JsonSerializer.Deserialize<JsonElement>(reader.GetString(2));
-                evidence = new(reader.GetString(0), ids.ToHashSet(StringComparer.Ordinal), numbers);
+                var numbers = JsonSerializer.Deserialize<JsonElement>(reader.GetString(3));
+                evidence = new(reader.GetString(0), reader.GetFieldValue<DateOnly>(1),
+                    ids.ToHashSet(StringComparer.Ordinal), numbers);
             }
         }
 
@@ -158,10 +158,58 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return evidence;
     }
 
+    public async Task<IReadOnlyList<ReportWorkflowReference>> ReadWorkflowReferencesAsync(EvidenceGrant grant,
+        string reportId, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+
+        var references = new List<ReportWorkflowReference>();
+        await using (var command = new NpgsqlCommand("""
+            SELECT observation_id, workflow_id, stage
+            FROM report_evidence.read_scoped_workflow_references(@report)
+            ORDER BY workflow_id, stage, observation_id LIMIT @limit
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("report", reportId);
+            command.Parameters.AddWithValue("limit", MaximumRows + 1);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                if (references.Count == MaximumRows)
+                {
+                    throw new InvalidDataException("The report workflow reference limit was exceeded.");
+                }
+
+                references.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
+            }
+        }
+
+        await transaction.RollbackAsync(cancellationToken);
+        return references;
+    }
+
+    private static async Task BindGrantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        EvidenceGrant grant, bool useReaderRole, CancellationToken cancellationToken)
+    {
+        const string bindSql = """
+            INSERT INTO scoped_evidence.request_grants
+                (snapshot_id, policy_version, organization_version, manager_id, resource, purpose, scope_id)
+            VALUES (@snapshot, @policy, @organization, @manager, @resource, @purpose, @scope);
+            SET LOCAL statement_timeout = '10s';
+            SET LOCAL search_path = pg_catalog;
+            """;
+        var sql = useReaderRole ? bindSql + "\nSET LOCAL ROLE orgpilot_scoped_evidence_reader;" : bindSql;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        AddScope(command, grant.ManagerId, grant.Snapshot, grant.Request);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     private static string AdHocSql(AdHocEvidenceQuery statement)
     {
         var columns = string.Join(", ", statement.Columns);
-        var conditions = statement.Relation is "metrics" or "sales_target" or "workload_totals"
+        var conditions = statement.Relation is "metrics" or "metric_history" or "sales_target" or "workload_totals"
             ? "scope_id = @scope"
             : "true";
         if (statement.FilterColumn is not null)
@@ -181,7 +229,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             command.Parameters.AddWithValue("measure", NpgsqlDbType.Text, (object?)grant.Request.Measure ?? DBNull.Value);
         }
 
-        if (statement?.Relation is "metrics" or "sales_target" or "workload_totals")
+        if (statement?.Relation is "metrics" or "metric_history" or "sales_target" or "workload_totals")
         {
             command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
         }

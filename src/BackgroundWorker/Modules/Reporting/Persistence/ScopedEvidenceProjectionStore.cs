@@ -88,6 +88,8 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
                 throw new InvalidDataException("Rebuilding scoped evidence produced different content for the snapshot.");
             }
 
+            await SaveMetricHistoryAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return;
         }
 
@@ -127,7 +129,67 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        await SaveMetricHistoryAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static async Task SaveMetricHistoryAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        ProjectionData projection, IReadOnlyDictionary<string, KpiDefinition> definitions, IReadOnlyList<KpiRun> runs,
+        HashSet<string> scopeIds, CancellationToken cancellationToken)
+    {
+        var snapshot = projection.Snapshot;
+        var points = runs.OrderBy(run => run.KpiId, StringComparer.Ordinal).SelectMany(run =>
+        {
+            var definition = definitions[run.KpiId];
+            return run.Points
+                .Where(point => point.Date <= snapshot.Cutoff && point.Status == "available" && point.Value.HasValue &&
+                    scopeIds.Contains(definition.EntityId) &&
+                    (point.Dimension is null || point.Dimension.Length > 0 &&
+                        definition.Dimension is "channel" or "category" or "city"))
+                .OrderBy(point => point.Date)
+                .ThenBy(point => point.Dimension, StringComparer.Ordinal)
+                .Select(point => new
+                {
+                    Scope = definition.EntityId,
+                    Period = point.Date,
+                    Measure = run.KpiId,
+                    DimensionType = point.Dimension is null ? "" : definition.Dimension,
+                    DimensionValue = point.Dimension ?? "",
+                    point.Value,
+                    Source = run.QueryId
+                });
+        }).ToArray();
+        var hash = IntakeFingerprint.Of(points);
+        await using var manifest = new NpgsqlCommand("""
+            INSERT INTO scoped_evidence.metric_history_manifests (snapshot_id, content_hash)
+            VALUES (@snapshot, @hash) ON CONFLICT DO NOTHING
+            """, connection, transaction);
+        manifest.Parameters.AddWithValue("snapshot", snapshot.Id);
+        manifest.Parameters.AddWithValue("hash", hash);
+        if (await manifest.ExecuteNonQueryAsync(cancellationToken) == 0)
+        {
+            await using var existing = new NpgsqlCommand("""
+                SELECT content_hash FROM scoped_evidence.metric_history_manifests WHERE snapshot_id = @snapshot
+                """, connection, transaction);
+            existing.Parameters.AddWithValue("snapshot", snapshot.Id);
+            if (await existing.ExecuteScalarAsync(cancellationToken) is not string previous || previous != hash)
+            {
+                throw new InvalidDataException("Rebuilding scoped KPI history produced different content for the snapshot.");
+            }
+
+            return;
+        }
+
+        await using var command = new NpgsqlCommand("""
+            INSERT INTO scoped_evidence.metric_history_points
+                (snapshot_id, scope_id, period, measure, dimension_type, dimension_value, value, source_query_id)
+            SELECT @snapshot, "Scope", "Period", "Measure", "DimensionType", "DimensionValue", "Value", "Source"
+            FROM jsonb_to_recordset(@points) AS p("Scope" text, "Period" date, "Measure" text,
+                "DimensionType" text, "DimensionValue" text, "Value" numeric, "Source" text)
+            """, connection, transaction);
+        command.Parameters.AddWithValue("snapshot", snapshot.Id);
+        AddJson(command, "points", points);
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private static bool CompleteSince(DailySnapshot snapshot, string[] sources, DateOnly since) =>

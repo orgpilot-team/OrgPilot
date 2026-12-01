@@ -3,8 +3,21 @@ using System.Text.RegularExpressions;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
-internal sealed partial record AdHocEvidenceQuery(string Relation, string[] Columns, object? Filter, string? FilterColumn)
+internal sealed partial class AdHocEvidenceQuery
 {
+    private AdHocEvidenceQuery(string relation, string[] columns, object? filter, string? filterColumn)
+    {
+        Relation = relation;
+        Columns = Array.AsReadOnly(columns);
+        Filter = filter;
+        FilterColumn = filterColumn;
+    }
+
+    internal string Relation { get; }
+    internal IReadOnlyList<string> Columns { get; }
+    internal object? Filter { get; }
+    internal string? FilterColumn { get; }
+
     internal static AdHocEvidenceQuery? Parse(string sql, EvidenceResource resource)
     {
         if (sql.Length is 0 or > 2048)
@@ -12,8 +25,17 @@ internal sealed partial record AdHocEvidenceQuery(string Relation, string[] Colu
             return null;
         }
 
+        var match = SelectStatement().Match(sql);
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var requestedRelation = match.Groups["relation"].Value.ToLowerInvariant();
         var (relation, allowedColumns) = resource switch
         {
+            EvidenceResource.Metrics when requestedRelation == "metric_history" =>
+                ("metric_history", "scope_id period measure dimension_type dimension_value value source_query_id"),
             EvidenceResource.Metrics => ("metrics", "scope_id period measure value source_query_id"),
             EvidenceResource.SalesTarget => ("sales_target", "scope_id period measure value source_query_id"),
             EvidenceResource.WorkloadTotals => ("workload_totals", "scope_id period measure value"),
@@ -21,8 +43,7 @@ internal sealed partial record AdHocEvidenceQuery(string Relation, string[] Colu
             EvidenceResource.Workload => ("workload", "member_id open_tasks"),
             _ => ("", "")
         };
-        var match = SelectStatement().Match(sql);
-        if (!match.Success || relation.Length == 0 || !match.Groups["relation"].Value.Equals(relation, StringComparison.OrdinalIgnoreCase))
+        if (relation.Length == 0 || requestedRelation != relation)
         {
             return null;
         }
@@ -51,7 +72,8 @@ internal sealed partial record AdHocEvidenceQuery(string Relation, string[] Colu
         {
             "period" when DateOnly.TryParseExact(literal.Trim('\''), "yyyy-MM-dd", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var period) => period,
-            "measure" or "workflow_id" or "source_query_id" when literal.StartsWith('\'') => literal[1..^1],
+            "measure" or "workflow_id" or "source_query_id" or "dimension_type" or "dimension_value"
+                when literal.StartsWith('\'') => literal[1..^1],
             "stage" or "open_tasks" or "within_sla" or "sla_population" or "backlog"
                 when int.TryParse(literal, CultureInfo.InvariantCulture, out var number) => number,
             "value" or "median_hours" when decimal.TryParse(literal, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
@@ -64,7 +86,7 @@ internal sealed partial record AdHocEvidenceQuery(string Relation, string[] Colu
 
     // The grammar accepts a single projection over one approved view. The adapter rebuilds the command from it.
     [GeneratedRegex("""
-        \A\s*select\s+(?<columns>[a-z_]+(?:\s*,\s*[a-z_]+)*)\s+from\s+(?:scoped_evidence\.)?(?<relation>[a-z_]+)(?:\s+where\s+(?<filter>[a-z_]+)\s*=\s*(?<literal>'[a-z0-9_.:-]{1,100}'|-?[0-9]+(?:\.[0-9]+)?|true|false))?\s*;?\s*\z
+        \A\s*select\s+(?<columns>[a-z_]+(?:\s*,\s*[a-z_]+)*)\s+from\s+(?:scoped_evidence\.)?(?<relation>[a-z_]+)(?:\s+where\s+(?<filter>[a-z_]+)\s*=\s*(?<literal>'[\p{L}\p{M}0-9_.: -]{1,100}'|-?[0-9]+(?:\.[0-9]+)?|true|false))?\s*;?\s*\z
         """, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex SelectStatement();
 }
