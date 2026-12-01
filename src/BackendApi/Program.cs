@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using OpenTelemetry.Trace;
 using OrgPilot.BackendApi.Modules.Configuration;
+using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackendApi.Modules.RunControl;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;
@@ -48,17 +50,41 @@ if (migrate)
 {
     // Only the dedicated migration process receives schema-owner credentials.
     builder.Services.AddDbContext<ReplayDbContext>(options => ReplayDbContext.Configure(options, productConnection));
+    builder.Services.AddDbContext<AccessDbContext>(options => AccessDbContext.Configure(options, productConnection));
     await using var migrationApp = builder.Build();
     await using var scope = migrationApp.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<FoundationDbContext>();
     await db.Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<ReplayDbContext>().Database.MigrateAsync();
+    await scope.ServiceProvider.GetRequiredService<AccessDbContext>().Database.MigrateAsync();
     migrationApp.Logger.LogInformation("Foundation migrations are applied.");
     return 0;
 }
 
 builder.Services.AddProtectedArchive(builder.Configuration);
+builder.Services.AddSingleton<AccessPolicy>();
+builder.Services.AddKeyedSingleton("scoped-evidence", (_, _) => NpgsqlDataSource.Create(productConnection));
+builder.Services.AddScoped(services =>
+    new PostgreSqlScopedQuery(services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+builder.Services.AddScoped<IScopedQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<IAdHocEvidenceQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<IReportEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<ICommandReceiptPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<IAuditStore>(services =>
+    new PostgreSqlAuditStore(services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+builder.Services.AddScoped<IPinnedArchivePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<AuditService>();
+builder.Services.AddScoped<CommandAuthorizationService>();
+builder.Services.AddScoped<ArchiveEvidenceService>();
+builder.Services.AddScoped<ScopedEvidenceService>();
+builder.Services.AddScoped<AdHocEvidenceService>();
+builder.Services.AddScoped<ReportEvidenceService>();
+var productLogin = builder.AddProductLogin();
+if (!productLogin)
+{
+    builder.Services.AddSingleton<IManagerIdentityResolver>(ManagerIdentityConfiguration.Bind(builder.Configuration));
+}
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("postgresql", tags: ["ready"]);
@@ -71,6 +97,15 @@ if (!string.IsNullOrWhiteSpace(replayKey))
 
 var app = builder.Build();
 app.UseExceptionHandler();
+if (productLogin || !string.IsNullOrWhiteSpace(replayKey))
+{
+    app.UseAuthentication();
+    app.UseAuthorization();
+}
+if (productLogin)
+{
+    app.MapProductLogin();
+}
 if (!string.IsNullOrWhiteSpace(replayKey))
 {
     app.UseRequestLocalization(options =>

@@ -34,8 +34,6 @@ The active risk and decision record is this document together with the ADR Statu
 | Evaluation packaging: single image vs Compose | Resolved for evaluation: one image, one `docker run` | ADR-0021 |
 | Ad-hoc Text-to-SQL contract | Resolved | ADR-0023 |
 | Scheduler as .NET Console or Worker Service | Open | ADR-0018 |
-| Final restricted Agent Runtime DB role name | Open | ADR-0019 |
-| Migrate from or retain `agent_query_reader` | Open | ADR-0019 |
 | Python PostgreSQL driver | Open | This document |
 | Langfuse managed or self-hosted | Development only; export disabled in Evaluation (closed network) | ADR-0020, ADR-0027 |
 | OTLP/gRPC or OTLP/HTTP for backend services | Configuration decision | `06-deployment-and-operations.md` |
@@ -49,9 +47,9 @@ The active risk and decision record is this document together with the ADR Statu
 | LangGraph node boundaries | Open | This document |
 | Retention and backup frequency | Open | ADR-0011 |
 | RPO and RTO | Open | ADR-0011 |
-| Frontend authentication product and protocol | Open | `04-security-and-trust.md`, `09-web-application-components.md` |
-| Frontend credential and token storage | Open; do not select before authentication decision | `04-security-and-trust.md` |
-| Access Projection Matrix entries | Open; blocks production scoped integration | `04-security-and-trust.md` |
+| Frontend authentication product and protocol | Local prototype uses Keycloak and OpenID Connect. Production provider deployment remains open. | [Prototype login](../../verification/prototype-login.md) |
+| Frontend credential and token storage | The local prototype uses a Backend session cookie. Production deployment and session policy remain open. | `04-security-and-trust.md` |
+| Access Projection Matrix entries | Read projections temporarily approved for implementation and evaluation. Production policy and write grants remain open. | [Access Projection Matrix](04-security-and-trust.md#access-projection-matrix) |
 | Exact OpenAPI Presentation wire schema, artifact path, schema version, and compatibility policy | Open. Approval is required before production Presentation integration. | `17-chart-presentation-contract.md` |
 | Initial chart-type allowlist | Open; arbitrary types forbidden | `17-chart-presentation-contract.md` |
 | Chart series, point, label, and response limits | Open; silent truncation forbidden | `17-chart-presentation-contract.md` |

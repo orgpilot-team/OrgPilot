@@ -39,7 +39,8 @@ features/dashboard/
 | Input | Responsibility |
 |---|---|
 | Identity | Identifies the authenticated manager. |
-| Role | Identifies the management level and helps select the composition. |
+| Management level | Determines which KPI definitions are visible within the manager's authorized scope. |
+| Managed Scope Type | Selects one of the three Dashboard compositions through a configured mapping. |
 | Scope | Defines the authorized organization and data boundaries. |
 | Capabilities | Determine which presentation features and interactions are available. |
 
@@ -79,6 +80,8 @@ Managers can review authorized performance, trends, signals, and supporting deta
 
 Present authorized KPI values, approved targets, trends, and comparisons when supplied. Preserve the supplied meaning, unit, precision, and missing-data state under the owning contracts. The KPI shortlist and placement for each role remain open. [KPI authority](Analytics/docs/15-implementation-contract.md#1-kpi-numbers-and-sql-parity) · [Chart rendering boundary](Analytics/docs/17-chart-presentation-contract.md#6-web-rendering-boundary)
 
+Show newly registered and authorized KPIs in a dedicated section. Offer the visualizations compatible with each authorized result under the shared chart contract. [Management access decision](Analytics/adrs/0030-configure-organization-kpis-and-management-access.md)
+
 ## 7. Time ranges, snapshots, and comparisons
 
 Use Backend-supplied results and version information for historical views and comparisons. Preserve the distinction between an original report and a restatement. MD-D03 leaves the calendar, time controls, defaults, comparison choices, and snapshot and version selection open. [Daily data plane](Analytics/docs/03-data-and-processing.md#daily-data-plane) · [Report and Dashboard API](Analytics/docs/10-backend-api-components.md#report-and-dashboard-api)
@@ -106,7 +109,7 @@ Show Backend-supplied decision, action, and follow-up state when the project app
 | [Stage 2 — Intake, snapshots, and KPIs](BACKEND_DEVELOPMENT_STAGES.md#2-intake-snapshots-and-kpis) | Complete. Provides internal snapshots, KPI results, and parity evidence. |
 | [Stage 3 — Workflows, signals, and report evidence](BACKEND_DEVELOPMENT_STAGES.md#3-workflows-signals-and-report-evidence) | Complete. Provides internal workflow facts, signal states, and canonical report and evidence candidates. The candidates remain unpublished. |
 | [Stage 4 — Durable execution and replay](BACKEND_DEVELOPMENT_STAGES.md#4-durable-execution-and-replay) | In progress. Durable replay and evaluation identity are implemented. Scripted grants are provisional. Production sessions and access projection are Stage 5 dependencies. [Verification record](verification/durable-replay-design.md) |
-| [Stage 5 — Identity, authorization, and scoped evidence](BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence) | Planned. Production integration needs trusted sessions, the approved Access Projection Matrix, authorized queries, and scoped evidence. Authentication, credential storage, and matrix entries remain open. [Architecture decision register](Analytics/docs/08-risks-and-open-issues.md#open-decisions) |
+| [Stage 5 — Identity, authorization, and scoped evidence](BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence) | Evaluation scope verified. Production integration needs trusted sessions, the approved production access matrix, authorized queries, and scoped evidence. [Architecture decision register](Analytics/docs/08-risks-and-open-issues.md#open-decisions) |
 | [Stage 6 — Bounded Agent Runtime, decisions, publication, and submission](BACKEND_DEVELOPMENT_STAGES.md#6-bounded-agent-runtime-decisions-publication-and-submission) | Planned. Validated publication, authorized Assistant results, decision review, and follow-up are dependencies where approved Dashboard functions use them. MD-D06 and MD-D07 determine the Dashboard scope. |
 | [Stage 7 — Backend presentation and product API contracts](BACKEND_DEVELOPMENT_STAGES.md#7-backend-presentation-and-product-api-contracts) | Planned. Production integration needs authorized Dashboard reads, applicable chart delivery, versioned Backend OpenAPI, and the consumer handoff. The accepted chart semantics apply. The exact product wire schema, artifact path, version and compatibility policy, chart allowlist, limits, numeric display, and validation policy remain open. [Report and Dashboard API](Analytics/docs/10-backend-api-components.md#report-and-dashboard-api) · [OpenAPI and chart policy](Analytics/docs/17-chart-presentation-contract.md#11-openapi-wire-contract-and-typescript-generation) |
 

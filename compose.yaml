@@ -11,6 +11,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql
       - ./deploy/postgresql/10-roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
+      - ./deploy/postgresql/agent-runtime-role.sql:/docker-entrypoint-initdb.d/20-agent-runtime-role.sql:ro
     ports:
       - "127.0.0.1:${ORGPILOT_POSTGRES_PORT:-5432}:5432"
     healthcheck:

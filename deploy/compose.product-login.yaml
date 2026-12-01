@@ -1,0 +1,41 @@
+services:
+  identity-database:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: orgpilot_identity
+      POSTGRES_USER: orgpilot_identity
+      POSTGRES_PASSWORD: ${ORGPILOT_IDENTITY_DB_PASSWORD:?Set the password for the identity database}
+    volumes:
+      - identity-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orgpilot_identity -d orgpilot_identity"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  identity-provider:
+    image: quay.io/keycloak/keycloak:26.8.1
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://identity-database/orgpilot_identity
+      KC_DB_USERNAME: orgpilot_identity
+      KC_DB_PASSWORD: ${ORGPILOT_IDENTITY_DB_PASSWORD:?Set the password for the identity database}
+      KC_HOSTNAME: http://localhost:${ORGPILOT_IDENTITY_PORT:-8081}
+      ORGPILOT_OIDC_CALLBACK_URL: ${ORGPILOT_API_ORIGIN:-http://localhost:5080}/signin-oidc
+      ORGPILOT_OIDC_LOGOUT_CALLBACK_URL: ${ORGPILOT_API_ORIGIN:-http://localhost:5080}/signout-callback-oidc
+      ORGPILOT_OIDC_CLIENT_SECRET: ${ORGPILOT_OIDC_CLIENT_SECRET:?Set the confidential web client secret}
+      ORGPILOT_OIDC_PROVISION_SECRET: ${ORGPILOT_OIDC_PROVISION_SECRET:?Set the provisioning client secret}
+      ORGPILOT_FIRST_ADMIN_USERNAME: ${ORGPILOT_FIRST_ADMIN_USERNAME:?Set the first OrgPilot administrator username}
+      ORGPILOT_FIRST_ADMIN_EMAIL: ${ORGPILOT_FIRST_ADMIN_EMAIL:?Set the first OrgPilot administrator email}
+      ORGPILOT_FIRST_ADMIN_PASSWORD: ${ORGPILOT_FIRST_ADMIN_PASSWORD:?Set a temporary initial administrator password}
+    volumes:
+      - ./keycloak/orgpilot-realm.json:/opt/keycloak/data/import/orgpilot-realm.json:ro
+    ports:
+      - "127.0.0.1:${ORGPILOT_IDENTITY_PORT:-8081}:8080"
+    depends_on:
+      identity-database:
+        condition: service_healthy
+
+volumes:
+  identity-data:

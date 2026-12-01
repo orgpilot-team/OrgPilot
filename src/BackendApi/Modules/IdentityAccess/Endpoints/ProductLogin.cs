@@ -1,0 +1,252 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Antiforgery;
+using Npgsql;
+
+namespace OrgPilot.BackendApi.Modules.IdentityAccess;
+
+internal static class ProductLogin
+{
+    private const string SessionScheme = "OrgPilotSession";
+    private const string LoginScheme = "OrgPilotLogin";
+    private const string AccountAdmin = "AccountAdministration";
+    private const string AccountPath = "/api/account";
+    private const string SessionPath = AccountPath + "/session";
+    private const string IssuerClaim = "orgpilot:verified-issuer";
+    private const string AdminClaim = "orgpilot:account-administrator";
+    private const string ProviderRoleClaim = "orgpilot_account_roles";
+
+    internal static bool AddProductLogin(this WebApplicationBuilder builder)
+    {
+        var configuration = builder.Configuration.GetSection("ProductLogin");
+        if (!configuration.GetValue<bool>("Enabled"))
+        {
+            return false;
+        }
+
+        var settings = ProductLoginOptions.Read(configuration, builder.Environment.IsDevelopment());
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+        builder.Services.AddSingleton(settings);
+        builder.Services.AddScoped(services =>
+            new ManagerIdentityStore(services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+        builder.Services.AddScoped<IManagerIdentityResolver>(services => services.GetRequiredService<ManagerIdentityStore>());
+        builder.Services.AddHttpClient<KeycloakAccountProvisioner>(client => client.Timeout = TimeSpan.FromSeconds(10));
+        builder.Services.AddAntiforgery(options =>
+        {
+            options.HeaderName = "X-OrgPilot-Antiforgery";
+            options.Cookie.SecurePolicy = settings.CookieSecurity;
+        });
+        builder.Services.AddAuthentication().AddCookie(SessionScheme, options =>
+        {
+            options.Cookie.Name = "OrgPilot.Session";
+            options.Cookie.HttpOnly = true;
+            options.Cookie.SecurePolicy = settings.CookieSecurity;
+            options.Cookie.SameSite = SameSiteMode.Lax;
+            options.ExpireTimeSpan = TimeSpan.FromHours(2);
+            options.SlidingExpiration = false;
+            options.ForwardChallenge = null;
+            options.Events.OnRedirectToLogin = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return Task.CompletedTask;
+            };
+            options.Events.OnRedirectToAccessDenied = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return Task.CompletedTask;
+            };
+        }).AddOpenIdConnect(LoginScheme, options =>
+        {
+            options.SignInScheme = SessionScheme;
+            options.Authority = settings.Issuer;
+            options.ClientId = settings.ClientId;
+            options.ClientSecret = settings.ClientSecret;
+            options.RequireHttpsMetadata = settings.CookieSecurity == CookieSecurePolicy.Always;
+            options.ResponseType = "code";
+            options.ResponseMode = "query";
+            options.UsePkce = true;
+            options.MapInboundClaims = false;
+            options.SaveTokens = false;
+            options.SignedOutRedirectUri = SessionPath;
+            options.NonceCookie.SecurePolicy = settings.CookieSecurity;
+            options.CorrelationCookie.SecurePolicy = settings.CookieSecurity;
+            options.NonceCookie.SameSite = SameSiteMode.Lax;
+            options.CorrelationCookie.SameSite = SameSiteMode.Lax;
+            options.Events.OnTokenValidated = context =>
+            {
+                var subject = context.Principal?.FindFirst("sub")?.Value;
+                var isAdmin = context.Principal?.HasClaim(ProviderRoleClaim, "orgpilot-account-admin") == true;
+                if (string.IsNullOrWhiteSpace(subject) || subject.Length > 255 || context.SecurityToken.Issuer != settings.Issuer)
+                {
+                    context.Fail("The identity provider did not supply a valid account identity.");
+                    return Task.CompletedTask;
+                }
+
+                var identity = new ClaimsIdentity([
+                    new Claim("sub", subject), new Claim(IssuerClaim, settings.Issuer)
+                ], SessionScheme);
+                if (isAdmin)
+                {
+                    identity.AddClaim(new Claim(AdminClaim, "true"));
+                }
+
+                context.Principal = new ClaimsPrincipal(identity);
+                return Task.CompletedTask;
+            };
+            options.Events.OnRedirectToIdentityProviderForSignOut = context =>
+            {
+                context.ProtocolMessage.ClientId = settings.ClientId;
+                return Task.CompletedTask;
+            };
+        });
+        builder.Services.AddAuthorization(options => options.AddPolicy(AccountAdmin, policy =>
+            policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser().RequireClaim(AdminClaim, "true")));
+        return true;
+    }
+
+    internal static void MapProductLogin(this WebApplication app)
+    {
+        var accounts = app.MapGroup(AccountPath);
+        accounts.MapGet("/login", () => Results.Challenge(
+            new AuthenticationProperties { RedirectUri = SessionPath }, [LoginScheme]));
+        accounts.MapGet("/session", ReadSessionAsync).RequireAuthorization(policy =>
+            policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
+        accounts.MapPost("/logout", async (HttpContext context, IAntiforgery antiforgery) =>
+            await antiforgery.IsRequestValidAsync(context)
+                ? Results.SignOut(new AuthenticationProperties { RedirectUri = SessionPath }, [SessionScheme, LoginScheme])
+                : Results.BadRequest()).RequireAuthorization(policy =>
+            policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
+
+        accounts.MapGet("/managers", async (HttpContext context, PostgreSqlScopedQuery query,
+            CancellationToken cancellationToken) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var projection = await query.ReadLatestProjectionAsync(cancellationToken);
+            return projection is null ? Results.Conflict() : Results.Ok(projection.Organization.Managers);
+        }).RequireAuthorization(AccountAdmin);
+
+        accounts.MapPost("/managers", CreateManagerAsync).RequireAuthorization(AccountAdmin);
+        accounts.MapGet("/evidence", ReadEvidenceAsync).RequireAuthorization(policy =>
+            policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
+        accounts.MapGet("/evidence/source", ReadPinnedSourceAsync).RequireAuthorization(policy =>
+            policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
+    }
+
+    // A manager may open a pinned input of their own snapshot. The reference name is matched against
+    // the snapshot's pinned set, so there is no path, directory or arbitrary object access.
+    private static async Task<IResult> ReadPinnedSourceAsync(string reference, HttpContext context,
+        PostgreSqlScopedQuery query, AccessPolicy policy, IManagerIdentityResolver identities,
+        ArchiveEvidenceService archive, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var login = ReadLogin(context.User);
+        var manager = await identities.ResolveAsync(login, cancellationToken);
+        var projection = manager is null ? null : await query.ReadLatestProjectionAsync(cancellationToken);
+        if (manager is null || projection is null)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (policy.AuthorizeArchive(manager, projection) is not { } grant)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var result = await archive.ReadAsync(grant, reference, cancellationToken);
+        return result.Outcome == "available"
+            ? Results.Ok(new { reference = result.ReferenceName, sha256 = result.ContentHash })
+            : Results.StatusCode(StatusCodes.Status403Forbidden);
+    }
+
+    private static async Task<IResult> ReadSessionAsync(HttpContext context, IManagerIdentityResolver identities,
+        PostgreSqlScopedQuery query, AccessPolicy policy, IAntiforgery antiforgery, CancellationToken cancellationToken)
+    {
+        var manager = await identities.ResolveAsync(ReadLogin(context.User), cancellationToken);
+        var projection = manager is null ? null : await query.ReadLatestProjectionAsync(cancellationToken);
+        var dashboard = manager is not null && projection is not null
+            ? policy.DescribeDashboardAccess(manager, projection)
+            : null;
+        return Results.Ok(new
+        {
+            managerId = manager?.Id,
+            canManageAccounts = context.User.HasClaim(AdminClaim, "true"),
+            antiforgeryToken = antiforgery.GetAndStoreTokens(context).RequestToken,
+            dashboard = dashboard is null ? null : new
+            {
+                role = dashboard.Role switch
+                {
+                    ManagementRole.SeniorManager => "seniorManager",
+                    ManagementRole.UnitManager => "unitManager",
+                    ManagementRole.TeamSupervisor => "teamSupervisor",
+                    _ => throw new ArgumentOutOfRangeException(nameof(dashboard.Role))
+                },
+                dashboard.ScopeId,
+                dashboard.Snapshot.OrganizationVersion,
+                dashboard.Snapshot.PolicyVersion,
+                snapshotId = dashboard.Snapshot.Id,
+                dashboard.VisibleScopes,
+                capabilities = new[] { "dashboard" }
+            }
+        });
+    }
+
+    private static async Task<IResult> CreateManagerAsync(CreateManagerAccount request, HttpContext context,
+        IAntiforgery antiforgery, PostgreSqlScopedQuery query, ManagerIdentityStore identityStore,
+        KeycloakAccountProvisioner provider, CancellationToken cancellationToken)
+    {
+        if (!await antiforgery.IsRequestValidAsync(context) || ReadLogin(context.User) is not { } administrator ||
+            string.IsNullOrWhiteSpace(request.Username) || request.Username.Length > 100 ||
+            request.Username.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-')) ||
+            request.TemporaryPassword is null || request.TemporaryPassword.Length is < 12 or > 128)
+        {
+            return Results.BadRequest();
+        }
+
+        var projection = await query.ReadLatestProjectionAsync(cancellationToken);
+        if (projection is null || !projection.Organization.Managers.Any(manager => manager.Id == request.ManagerId))
+        {
+            return Results.Conflict();
+        }
+
+        var account = await provider.PrepareAsync(request, cancellationToken);
+        if (account is null)
+        {
+            return Results.Conflict();
+        }
+
+        var linked = account.Created
+            ? await identityStore.BindAsync(account.Login, request.ManagerId, administrator.Subject, cancellationToken)
+            : (await identityStore.ResolveAsync(account.Login, cancellationToken))?.Id == request.ManagerId;
+        if (!linked)
+        {
+            return Results.Conflict();
+        }
+
+        await provider.EnableAsync(account.Login.Subject, cancellationToken);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> ReadEvidenceAsync(EvidenceResource resource, EvidencePurpose purpose, string scopeId,
+        string? measure, string? expectedSnapshotId, HttpContext context, PostgreSqlScopedQuery query,
+        ScopedEvidenceService evidence, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var projection = await query.ReadLatestProjectionAsync(cancellationToken);
+        if (projection is null || expectedSnapshotId is not null && projection.Snapshot.Id != expectedSnapshotId)
+        {
+            return Results.Conflict();
+        }
+
+        return Results.Ok(await evidence.ReadAsync(ReadLogin(context.User),
+            projection.Snapshot, new(resource, purpose, scopeId, measure), cancellationToken));
+    }
+
+    private static VerifiedLogin? ReadLogin(ClaimsPrincipal principal) =>
+        principal.FindFirst(IssuerClaim)?.Value is { } issuer && principal.FindFirst("sub")?.Value is { } subject
+            ? new(issuer, subject)
+            : null;
+
+    internal sealed record CreateManagerAccount(string Username, string TemporaryPassword, string ManagerId);
+}

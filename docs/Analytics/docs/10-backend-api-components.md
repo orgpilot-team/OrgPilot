@@ -79,17 +79,17 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `configurationService`;
 - **Display name:** Configuration Service.
 - **Purpose:** Store inactive KPI, organization, and manager-priority configuration candidates and activate only approved valid versions at D+1.
-- **Responsibilities:** Check authority, persist candidates, request deterministic semantic or organization validation, require a passing Parity Receipt for a KPI definition, and control approval, scheduling, and activation state.
+- **Responsibilities:** Apply shared authority, validation, versioning, approval policy, audit, and activation to manual entry, Assistant proposals, and replay commands. An authorized Senior Manager's valid MVP submission satisfies the approval policy in the same operation. Retain the policy outcome and applicable activation date. Require a passing Parity Receipt for evaluation KPI definitions.
 - **Inputs:** Authorized KPI, organization, target, threshold, or manager-priority candidate and version metadata.
 - **Outputs:** Candidate ID, validation job, activation state, and the active-version pointer consumed by Snapshot Service. This component absorbs Organization Configuration Service (`organizationConfigurationService` in the current DSL); org changes are one candidate class, not a separate aggregate (ADR-0014 amended).
 - **Owned state:** Versioned configuration candidates, approval state, activation schedule, manager-priority settings, and active-version pointers in PostgreSQL.
 - **Dependencies:** Authorization Service, Semantic Registry, and PostgreSQL.
-- **Security boundary:** Authorized configuration and organization administrators only.
+- **Security boundary:** The authorized Senior Manager owns product configuration writes in the MVP. Read access is governed by the read policy. The trusted evaluation path uses its approved provisional command grants. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md)
 - **Forbidden responsibilities:** Translate KPI SQL, issue a Parity Receipt, activate invalid candidates, perform same-day org activation, mutate history, or calculate KPIs.
 - **Failure behavior:** Keep the active version and record failed validation.
 - **Idempotency:** Candidate version and key prevent duplicate activation.
 - **Observability:** Record version, job, receipt, status, and trace ID.
-- **Related ADRs:** ADR-0011, ADR-0014, ADR-0018.
+- **Related ADRs:** ADR-0011, ADR-0014, ADR-0018, [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md).
 - **Open issues:** None.
 
 <a id="decision-and-follow-up"></a>

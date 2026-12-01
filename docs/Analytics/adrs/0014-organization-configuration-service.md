@@ -4,6 +4,8 @@ Date: 2026-11-17
 
 ## Status
 
+The Management Center MVP submission policy and shared configuration pipeline are amended by [ADR-0030](0030-configure-organization-kpis-and-management-access.md).
+
 Accepted
 
 ## Context

@@ -1,0 +1,177 @@
+using OrgPilot.Foundation.Configuration;
+
+namespace OrgPilot.BackendApi.Modules.IdentityAccess;
+
+// The identity resolver maps a verified login to this product identity before the policy reads the organization.
+internal sealed record AuthenticatedManager(string Id);
+
+internal sealed record EvidenceSnapshot(string Id, string OrganizationVersion, string PolicyVersion);
+
+internal enum EvidenceResource { Metrics, Workflow, Workload, WorkloadTotals, SalesTarget, ReportPackage, ArchiveReference }
+
+internal enum EvidencePurpose { MonitorPerformance, MonitorWorkflows, ManageWorkload }
+
+internal enum ManagementRole { SeniorManager, UnitManager, TeamSupervisor }
+
+internal sealed record EvidenceRequest(EvidenceResource Resource, EvidencePurpose Purpose, string ScopeId,
+    string? Measure = null);
+
+internal sealed record EvidenceProjection(EvidenceSnapshot Snapshot, OrganizationRevision Organization);
+
+internal sealed record EvidenceGrant(string ManagerId, EvidenceSnapshot Snapshot, EvidenceRequest Request);
+
+internal sealed record DashboardScope(string Id, string? ParentId);
+
+internal sealed record DashboardAccessContext(ManagementRole Role, string ScopeId, EvidenceSnapshot Snapshot,
+    IReadOnlyList<DashboardScope> VisibleScopes);
+
+// A command is an authorized write intent. The actor, purpose and resource scope come from the
+// pinned organization, never from the request body or the route.
+internal enum CommandKind { ManagerPriority, KpiThreshold, OrganizationRevision }
+
+internal enum CommandPurpose { ConfigureManagement }
+
+internal sealed record CommandRequest(CommandKind Kind, CommandPurpose Purpose, string ScopeId, string ResourceId);
+
+internal sealed record CommandGrant(string ManagerId, EvidenceSnapshot Snapshot, CommandRequest Request);
+
+internal sealed class AccessPolicy
+{
+    internal EvidenceGrant? Authorize(AuthenticatedManager actor, EvidenceProjection projection, EvidenceRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.ScopeId) ||
+            request.Measure is not null && (request.Resource != EvidenceResource.Metrics || request.Measure.Length > 100) ||
+            ResolveAssignment(actor, projection) is not { } assignment)
+        {
+            return null;
+        }
+
+        var allows = (request.Resource, request.Purpose) switch
+        {
+            (EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance) =>
+                AllowsMetricScope(assignment, projection.Organization, request.ScopeId),
+            (EvidenceResource.WorkloadTotals, EvidencePurpose.MonitorPerformance) =>
+                assignment.Role != ManagementRole.SeniorManager &&
+                AllowsMetricScope(assignment, projection.Organization, request.ScopeId),
+            (EvidenceResource.Workflow, EvidencePurpose.MonitorWorkflows) =>
+                assignment.Role == ManagementRole.SeniorManager && request.ScopeId == assignment.ScopeId,
+            (EvidenceResource.Workload, EvidencePurpose.ManageWorkload) =>
+                assignment.Role == ManagementRole.TeamSupervisor && request.ScopeId == assignment.ScopeId,
+            (EvidenceResource.SalesTarget, EvidencePurpose.MonitorPerformance) =>
+                assignment is { Role: ManagementRole.UnitManager, ScopeId: "U_SAL" } &&
+                request.ScopeId == assignment.ScopeId,
+            _ => false
+        };
+
+        return allows ? new(actor.Id, projection.Snapshot, request) : null;
+    }
+
+    internal DashboardAccessContext? DescribeDashboardAccess(AuthenticatedManager actor, EvidenceProjection projection)
+    {
+        var assignment = ResolveAssignment(actor, projection);
+        if (assignment is null)
+        {
+            return null;
+        }
+
+        var org = projection.Organization;
+        var visible = org.Units.Select(unit => new DashboardScope(unit.Id, unit.ParentId))
+            .Concat(org.Teams.Select(team => new DashboardScope(team.Id, team.UnitId)))
+            .Where(scope => AllowsMetricScope(assignment, org, scope.Id))
+            .OrderBy(scope => scope.Id, StringComparer.Ordinal)
+            .ToArray();
+        var visibleIds = visible.Select(scope => scope.Id).ToHashSet(StringComparer.Ordinal);
+        var hierarchy = visible.Select(scope =>
+            scope.ParentId is not null && !visibleIds.Contains(scope.ParentId) ? scope with { ParentId = null } : scope)
+            .ToArray();
+        return new(assignment.Role, assignment.ScopeId, projection.Snapshot, hierarchy);
+    }
+
+    internal EvidenceGrant? AuthorizeReport(AuthenticatedManager actor, EvidenceProjection projection, string scopeId)
+    {
+        return ResolveAssignment(actor, projection)?.ScopeId == scopeId
+            ? new(actor.Id, projection.Snapshot, new(EvidenceResource.ReportPackage, EvidencePurpose.MonitorPerformance, scopeId))
+            : null;
+    }
+
+    internal EvidenceGrant? AuthorizeArchive(AuthenticatedManager actor, EvidenceProjection projection)
+    {
+        return ResolveAssignment(actor, projection) is { Role: ManagementRole.SeniorManager } assignment
+            ? new(actor.Id, projection.Snapshot, new(EvidenceResource.ArchiveReference,
+                EvidencePurpose.MonitorPerformance, assignment.ScopeId))
+            : null;
+    }
+
+    internal CommandGrant? AuthorizeCommand(AuthenticatedManager actor, EvidenceProjection projection,
+        CommandRequest request) => AuthorizeCommand(actor, projection, request, evaluationReplay: false);
+
+    internal CommandGrant? AuthorizeEvaluationCommand(AuthenticatedManager actor, EvidenceProjection projection,
+        CommandRequest request) => AuthorizeCommand(actor, projection, request, evaluationReplay: true);
+
+    private static CommandGrant? AuthorizeCommand(AuthenticatedManager actor, EvidenceProjection projection,
+        CommandRequest request, bool evaluationReplay)
+    {
+        if (string.IsNullOrWhiteSpace(request.ScopeId) || string.IsNullOrWhiteSpace(request.ResourceId) ||
+            request.ResourceId.Length > 100 || projection.Snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
+            ResolveAssignment(actor, projection) is not { } assignment ||
+            !evaluationReplay && assignment.Role != ManagementRole.SeniorManager)
+        {
+            return null;
+        }
+
+        var org = projection.Organization;
+        var allows = (request.Kind, request.Purpose) switch
+        {
+            (CommandKind.ManagerPriority, CommandPurpose.ConfigureManagement) =>
+                evaluationReplay
+                    ? request.ScopeId == assignment.ScopeId && request.ResourceId == actor.Id
+                    : org.Managers.Any(manager => manager.Id == request.ResourceId && manager.ScopeId == request.ScopeId),
+            (CommandKind.OrganizationRevision, CommandPurpose.ConfigureManagement) =>
+                assignment.Role == ManagementRole.SeniorManager && request.ScopeId == assignment.ScopeId &&
+                request.ResourceId == assignment.ScopeId,
+            (CommandKind.KpiThreshold, CommandPurpose.ConfigureManagement) =>
+                evaluationReplay
+                    ? assignment.Role is ManagementRole.UnitManager or ManagementRole.SeniorManager &&
+                        AllowsMetricScope(assignment, org, request.ScopeId)
+                    : org.Units.Any(unit => unit.Id == request.ScopeId) || org.Teams.Any(team => team.Id == request.ScopeId),
+            _ => false
+        };
+
+        return allows ? new(actor.Id, projection.Snapshot, request) : null;
+    }
+
+    private static ManagementAssignment? ResolveAssignment(AuthenticatedManager actor, EvidenceProjection projection)
+    {
+        if (string.IsNullOrWhiteSpace(actor.Id) || projection.Snapshot.PolicyVersion != EvidenceProjectionVersion.Current)
+        {
+            return null;
+        }
+
+        var org = projection.Organization;
+        var manager = org.Managers.SingleOrDefault(m => m.Id == actor.Id);
+        if (manager is null || string.IsNullOrWhiteSpace(manager.ScopeId))
+        {
+            return null;
+        }
+
+        var unit = org.Units.SingleOrDefault(u => u.Id == manager.ScopeId && u.ManagerId == actor.Id);
+        var team = org.Teams.SingleOrDefault(t => t.Id == manager.ScopeId && t.ManagerId == actor.Id);
+        return (unit, team) switch
+        {
+            ({ Id: "ORG", ParentId: null }, null) => new(ManagementRole.SeniorManager, manager.ScopeId),
+            ({ Id: not "ORG" }, null) => new(ManagementRole.UnitManager, manager.ScopeId),
+            (null, not null) => new(ManagementRole.TeamSupervisor, manager.ScopeId),
+            _ => null
+        };
+    }
+
+    private static bool AllowsMetricScope(ManagementAssignment assignment, OrganizationRevision org, string scopeId) =>
+        scopeId == assignment.ScopeId || (assignment.Role switch
+        {
+            ManagementRole.SeniorManager => org.Units.Any(unit => unit.Id == scopeId && unit.ParentId == assignment.ScopeId),
+            ManagementRole.UnitManager => org.Teams.Any(team => team.Id == scopeId && team.UnitId == assignment.ScopeId),
+            _ => false
+        });
+
+    private sealed record ManagementAssignment(ManagementRole Role, string ScopeId);
+}

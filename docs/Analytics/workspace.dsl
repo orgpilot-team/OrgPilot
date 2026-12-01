@@ -60,8 +60,11 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                 chatUi = component "Conversational Assistant UI" "Feature UI that shows validated reports and answers with optional authorized charts. Accepts scoped questions, uploads, and manager operations. Owns temporary presentation state only." "React feature UI" "Web" {
                     url "{workspace}/documentation/OrgPilot#conversational-assistant-ui"
                 }
-                dashboardUi = component "Role-Based Dashboard UI" "Feature UI that shows authorized KPIs, targets, trends, drill-downs, decisions, and open actions. Renders returned ChartSpec records and owns temporary presentation state only." "React feature UI" "Web" {
+                dashboardUi = component "Role-Based Dashboard UI" "Selects one of three compositions by managed scope type. Shows authorized KPI results including newly registered indicators and renders compatible ChartSpec records." "React feature UI" "Web" {
                     url "{workspace}/documentation/OrgPilot#role-based-dashboard-ui"
+                }
+                managementCenterUi = component "Management Center UI" "Organization Management and KPI Management for authorized Senior Managers. Submits manual versioned configuration changes and shows their state." "React feature UI" "Web,ExecutiveOnly" {
+                    url "{workspace}/documentation/OrgPilot#management-center-ui"
                 }
                 workflowUi = component "Workflow Control Room UI" "Feature UI that presents Backend-supplied WF1-WF3 state, stage SLA, bottlenecks, escalations, and pending decisions. Can use React Flow or custom 2D presentation. Senior Manager only." "React feature UI" "Web,ExecutiveOnly" {
                     url "{workspace}/documentation/OrgPilot#workflow-control-room-ui"
@@ -83,7 +86,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                 }
 
                 group "02 Request Routing" {
-                    configurationService = component "Configuration Service" "Stores versioned KPI, organization, and manager-priority candidates. It controls approval, D+1 activation state, and active-version pointers after required parity passes. Absorbs the former Organization Configuration Service." "Deterministic configuration control" "Governance" {
+                    configurationService = component "Configuration Service" "Shares authorization, validation, versioning, approval policy, audit, and activation across manual entry, Assistant, and Replay. Valid authorized Senior Manager submissions satisfy the MVP approval policy." "Deterministic configuration control" "Governance" {
                         url "{workspace}/documentation/OrgPilot#configuration-service"
                     }
                     decisionTracker = component "Decision and Follow-Up" "Stores validated decision cards, handles human confirm/edit/reject review, records authorized signal close or referral dispositions, and records decisions and follow-up contracts. Absorbs the former Decision Confirmation Service. It does not execute decisions." "Deterministic decision control" "Decision" {
@@ -150,7 +153,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                 snapshotService = component "Snapshot Service" "Pins committed versions for a run and builds derived projections. Absorbs the former Projection Service; projections are read models, not aggregates." "Deterministic module" "Processing" {
                     url "{workspace}/documentation/OrgPilot#snapshot-service"
                 }
-                semanticRegistry = component "Semantic Registry" "Owns immutable KPI definition versions, SQL translation, semantic validation, and parity eligibility. Configuration Service controls activation state and the active-version pointer. Absorbs KPI Definition Preprocessor and Configuration Validation Runner. Includes corrected config/monthly_targets.csv with scope=U_SAL for Q03." "Deterministic registry" "Analytics" {
+                semanticRegistry = component "Semantic Registry" "Owns immutable KPI definitions and validates product PostgreSQL SQL. Maintains translation and parity eligibility for evaluation definitions. Configuration Service owns activation state and the active-version pointer." "Deterministic registry" "Analytics" {
                     url "{workspace}/documentation/OrgPilot#semantic-registry"
                 }
                 kpiCalculator = component "KPI Calculator" "Executes the 55 approved PostgreSQL KPI queries and records QueryRun and lineage." "PostgreSQL SQL" "Analytics" {
@@ -482,6 +485,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         seniorManager -> chatUi "Reads executive brief and asks aggregate questions" "Human interaction"
         seniorManager -> dashboardUi "Reads organization health" "Human interaction"
         seniorManager -> workflowUi "Reads WF1-WF3 and escalations" "Human interaction"
+        seniorManager -> managementCenterUi "Manages authorized organization and KPI configuration" "Human interaction"
         unitManager -> chatUi "Reads unit brief and records decisions" "Human interaction"
         unitManager -> dashboardUi "Reads unit and team aggregates" "Human interaction"
         teamSupervisor -> chatUi "Reads team brief and asks scoped questions" "Human interaction"
@@ -489,6 +493,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         chatUi -> backendApi "Submits questions and manager operations; retrieves reports and answers" "HTTPS/JSON"
         dashboardUi -> backendApi "Retrieves authorized metrics, trends, and drill-down results" "HTTPS/JSON"
         workflowUi -> backendApi "Retrieves executive workflow, bottleneck, and escalation results" "HTTPS/JSON"
+        managementCenterUi -> backendApi "Submits organization, KPI, and KPI visibility changes" "HTTPS/JSON"
 
         // API component relationships.
         // Request path: Web -> Identity -> Authorization -> Router -> durable Agent Job -> Runtime Runner -> persisted outcome -> validation/status/delivery.
@@ -700,7 +705,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         acceptanceTestHarnessV2 -> postgres "Store acceptance and parity results" "PostgreSQL protocol over TLS"
 
         runCoordinatorV2 -> postgres "Plan and close pinned run" "PostgreSQL protocol over TLS"
-        configurationService -> semanticRegistry "Register and validate KPI candidate for parity eligibility" "In-process function call"
+        configurationService -> semanticRegistry "Validate and register KPI candidates under the product or evaluation profile" "In-process function call"
         runStageCoordinatorV2 -> postgres "Claim and record run-stage jobs" "PostgreSQL protocol over TLS"
         runStageCoordinatorV2 -> ingestionCoordinator "Run pinned intake" "In-process function call"
         runStageCoordinatorV2 -> snapshotService "Create snapshot" "In-process function call"
@@ -779,7 +784,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         // Revised C4 Level 3 views.
         component webApp L3_2_WebApplicationComponents "Web Application view for the Persian management interfaces and their authenticated Backend API and optional telemetry boundaries." {
             title "03.2 - C4 Level 3 - Web Application Components"
-            include seniorManager unitManager teamSupervisor backendApi chatUi dashboardUi workflowUi
+            include seniorManager unitManager teamSupervisor backendApi chatUi dashboardUi workflowUi managementCenterUi
             exclude "seniorManager -> webApp"
             exclude "unitManager -> webApp"
             exclude "teamSupervisor -> webApp"

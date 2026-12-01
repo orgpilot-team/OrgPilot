@@ -1,0 +1,359 @@
+using System.Text.Json;
+using Npgsql;
+using NpgsqlTypes;
+using OrgPilot.Foundation.Archive;
+using OrgPilot.Foundation.Configuration;
+
+namespace OrgPilot.BackendApi.Modules.IdentityAccess;
+
+internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHocEvidenceQueryPort, IReportEvidencePort,
+    ICommandReceiptPort, IPinnedArchivePort
+{
+    private const int MaximumRows = 256;
+    private const decimal MaximumAdHocPlanCost = 10_000;
+
+    internal async Task<EvidenceProjection?> ReadLatestProjectionAsync(CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand("""
+            WITH latest AS (
+                SELECT snapshot_id, cutoff FROM scoped_evidence.projections ORDER BY cutoff DESC LIMIT 2
+            )
+            SELECT snapshot_id FROM latest
+            WHERE cutoff = (SELECT max(cutoff) FROM latest)
+                AND (SELECT count(*) FROM latest WHERE cutoff = (SELECT max(cutoff) FROM latest)) = 1
+            """);
+        return await command.ExecuteScalarAsync(cancellationToken) is string snapshotId
+            ? await ReadProjectionAsync(snapshotId, cancellationToken)
+            : null;
+    }
+
+    public async Task<EvidenceProjection?> ReadProjectionAsync(string snapshotId, CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand("""
+            SELECT organization_version, policy_version, organization::text
+            FROM scoped_evidence.projections WHERE snapshot_id = @snapshot
+            """);
+        command.Parameters.AddWithValue("snapshot", snapshotId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        var organization = JsonSerializer.Deserialize<OrganizationRevision>(reader.GetString(2))
+            ?? throw new InvalidDataException("The scoped projection is missing its pinned organization.");
+        return new(new(snapshotId, reader.GetString(0), reader.GetString(1)), organization);
+    }
+
+    public Task<IReadOnlyList<JsonElement>> ReadAsync(EvidenceGrant grant, CancellationToken cancellationToken) =>
+        ReadCoreAsync(grant, null, null, cancellationToken);
+
+    public Task<IReadOnlyList<JsonElement>> ReadAdHocAsync(EvidenceGrant grant, AdHocEvidenceQuery statement,
+        CancellationToken cancellationToken) => ReadCoreAsync(grant, statement, null, cancellationToken);
+
+    public Task<IReadOnlyList<JsonElement>> ReadReportDrillsAsync(EvidenceGrant grant, DateOnly cutoff,
+        CancellationToken cancellationToken) => ReadCoreAsync(grant, null, cutoff, cancellationToken);
+
+    private async Task<IReadOnlyList<JsonElement>> ReadCoreAsync(EvidenceGrant grant, AdHocEvidenceQuery? statement,
+        DateOnly? drillCutoff, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: true, cancellationToken);
+
+        var rows = new List<JsonElement>();
+        var sql = drillCutoff is not null ? """
+            SELECT to_jsonb(m)::text FROM scoped_evidence.metric_history m
+            WHERE m.scope_id = @scope AND m.period = @cutoff AND m.dimension_type IS NOT NULL
+            ORDER BY m.measure, m.dimension_type, m.dimension_value LIMIT @limit
+            """ : statement is null ? RegisteredSql(grant.Request.Resource) : AdHocSql(statement);
+        await using (var command = new NpgsqlCommand(sql, connection, transaction))
+        {
+            if (drillCutoff is { } cutoff)
+            {
+                command.Parameters.AddWithValue("cutoff", cutoff);
+                command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+                command.Parameters.AddWithValue("limit", MaximumRows + 1);
+            }
+            else
+            {
+                AddReadParameters(command, grant, statement);
+            }
+            if (statement is not null)
+            {
+                await using var explain = new NpgsqlCommand("EXPLAIN (FORMAT JSON) " + sql, connection, transaction);
+                AddReadParameters(explain, grant, statement);
+                var planJson = await explain.ExecuteScalarAsync(cancellationToken) as string
+                    ?? throw new InvalidDataException("PostgreSQL did not return a query plan.");
+                using var plan = JsonDocument.Parse(planJson);
+                if (plan.RootElement[0].GetProperty("Plan").GetProperty("Total Cost").GetDecimal() > MaximumAdHocPlanCost)
+                {
+                    throw new InvalidDataException("The ad-hoc query exceeds its execution cost limit.");
+                }
+            }
+
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                if (rows.Count == MaximumRows)
+                {
+                    throw new InvalidDataException("The scoped read exceeded its registered row limit.");
+                }
+
+                using var row = JsonDocument.Parse(reader.GetString(0));
+                rows.Add(row.RootElement.Clone());
+            }
+        }
+
+        // The request grant and restricted role both expire with this transaction, even on pooled connections.
+        await transaction.RollbackAsync(cancellationToken);
+        return rows;
+    }
+
+    public async Task RecordAsync(EvidenceReadReceipt receipt, CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand("""
+            INSERT INTO scoped_evidence.read_receipts (query_id, manager_id, snapshot_id, organization_version,
+                policy_version, resource, purpose, scope_id, measure, outcome, result_hash, trace_id, question_id, validated_sql)
+            VALUES (@id, @manager, @snapshot, @organization, @policy, @resource, @purpose, @scope, @measure,
+                @outcome, @hash, @trace, @question, @sql)
+            """);
+        AddScope(command, receipt.ManagerId, receipt.Snapshot, receipt.Request);
+        command.Parameters.AddWithValue("id", receipt.QueryId);
+        command.Parameters.AddWithValue("outcome", receipt.Outcome);
+        command.Parameters.AddWithValue("measure", NpgsqlDbType.Text, (object?)receipt.Request.Measure ?? DBNull.Value);
+        command.Parameters.AddWithValue("hash", receipt.ResultHash);
+        command.Parameters.AddWithValue("trace", receipt.TraceId);
+        command.Parameters.AddWithValue("question", NpgsqlDbType.Text, (object?)receipt.QuestionId ?? DBNull.Value);
+        command.Parameters.AddWithValue("sql", NpgsqlDbType.Text, (object?)receipt.ValidatedSql ?? DBNull.Value);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<StoredReportEvidence?> ReadReportAsync(EvidenceGrant grant, string reportId,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+
+        StoredReportEvidence? evidence = null;
+        await using (var command = new NpgsqlCommand("""
+            SELECT r.evidence_id, p.cutoff, r.query_ids::text, r.numbers::text
+            FROM report_evidence.read_scoped_report(@report) r
+            JOIN scoped_evidence.projections p ON p.snapshot_id = @snapshot
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("report", reportId);
+            command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                var ids = JsonSerializer.Deserialize<string[]>(reader.GetString(2))
+                    ?? throw new InvalidDataException("The stored report has no declared query lineage.");
+                var numbers = JsonSerializer.Deserialize<JsonElement>(reader.GetString(3));
+                evidence = new(reader.GetString(0), reader.GetFieldValue<DateOnly>(1),
+                    ids.ToHashSet(StringComparer.Ordinal), numbers);
+            }
+        }
+
+        await transaction.RollbackAsync(cancellationToken);
+        return evidence;
+    }
+
+    public async Task<IReadOnlyList<ReportWorkflowReference>> ReadWorkflowReferencesAsync(EvidenceGrant grant,
+        string reportId, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+
+        var references = new List<ReportWorkflowReference>();
+        await using (var command = new NpgsqlCommand("""
+            SELECT observation_id, workflow_id, stage
+            FROM report_evidence.read_scoped_workflow_references(@report)
+            ORDER BY workflow_id, stage, observation_id LIMIT @limit
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("report", reportId);
+            command.Parameters.AddWithValue("limit", MaximumRows + 1);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                if (references.Count == MaximumRows)
+                {
+                    throw new InvalidDataException("The report workflow reference limit was exceeded.");
+                }
+
+                references.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
+            }
+        }
+
+        await transaction.RollbackAsync(cancellationToken);
+        return references;
+    }
+
+    public async Task RecordCommandAsync(CommandReceipt receipt, CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand("""
+            INSERT INTO scoped_evidence.command_receipts
+                (command_record_id, manager_id, snapshot_id, organization_version, policy_version, command_kind,
+                 purpose, scope_id, resource_id, outcome, command_id, trace_id)
+            VALUES (@record, @manager, @snapshot, @organization, @policy, @kind, @purpose, @scope, @resource,
+                @outcome, @command, @trace)
+            """);
+        command.Parameters.AddWithValue("record", receipt.CommandRecordId);
+        command.Parameters.AddWithValue("manager", receipt.ManagerId);
+        command.Parameters.AddWithValue("snapshot", receipt.Snapshot.Id);
+        command.Parameters.AddWithValue("organization", receipt.Snapshot.OrganizationVersion);
+        command.Parameters.AddWithValue("policy", receipt.Snapshot.PolicyVersion);
+        command.Parameters.AddWithValue("kind", CommandKindName(receipt.Request.Kind));
+        command.Parameters.AddWithValue("purpose", CommandPurposeName(receipt.Request.Purpose));
+        command.Parameters.AddWithValue("scope", receipt.Request.ScopeId);
+        command.Parameters.AddWithValue("resource", receipt.Request.ResourceId);
+        command.Parameters.AddWithValue("outcome", receipt.Outcome);
+        command.Parameters.AddWithValue("command", receipt.CommandId);
+        command.Parameters.AddWithValue("trace", receipt.TraceId);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<ArchiveReference?> ReadPinnedAsync(EvidenceGrant grant, string referenceName,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+        ArchiveReference? reference = null;
+        await using (var command = new NpgsqlCommand("""
+            SELECT sha256, object_size FROM snapshots.read_evidence_reference(@snapshot, @name)
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+            command.Parameters.AddWithValue("name", referenceName);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                reference = new(reader.GetString(0), reader.GetInt64(1));
+            }
+        }
+
+        await transaction.RollbackAsync(cancellationToken);
+        return reference;
+    }
+
+    private static string CommandKindName(CommandKind kind) => kind switch
+    {
+        CommandKind.ManagerPriority => "manager-priority",
+        CommandKind.KpiThreshold => "kpi-threshold",
+        CommandKind.OrganizationRevision => "organization-revision",
+        _ => "unknown"
+    };
+
+    private static string CommandPurposeName(CommandPurpose purpose) => purpose switch
+    {
+        CommandPurpose.ConfigureManagement => "configure-management",
+        _ => "unknown"
+    };
+
+    private static async Task BindGrantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        EvidenceGrant grant, bool useReaderRole, CancellationToken cancellationToken)
+    {        const string bindSql = """
+            INSERT INTO scoped_evidence.request_grants
+                (snapshot_id, policy_version, organization_version, manager_id, resource, purpose, scope_id)
+            VALUES (@snapshot, @policy, @organization, @manager, @resource, @purpose, @scope);
+            SET LOCAL statement_timeout = '10s';
+            SET LOCAL search_path = pg_catalog;
+            """;
+        var sql = useReaderRole ? bindSql + "\nSET LOCAL ROLE orgpilot_scoped_evidence_reader;" : bindSql;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        AddScope(command, grant.ManagerId, grant.Snapshot, grant.Request);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static string AdHocSql(AdHocEvidenceQuery statement)
+    {
+        var columns = string.Join(", ", statement.Columns);
+        var conditions = statement.Relation is "metrics" or "metric_history" or "sales_target" or "workload_totals"
+            ? "scope_id = @scope"
+            : "true";
+        for (var index = 0; index < statement.Filters.Count; index++)
+        {
+            var filter = statement.Filters[index];
+            conditions += $" AND {filter.Column} {filter.Operator} @filter{index}";
+        }
+
+        return $"SELECT to_jsonb(r)::text FROM (SELECT {columns} FROM scoped_evidence.{statement.Relation} " +
+            $"WHERE {conditions} ORDER BY {columns} LIMIT @limit) AS r";
+    }
+
+    private static void AddReadParameters(NpgsqlCommand command, EvidenceGrant grant, AdHocEvidenceQuery? statement)
+    {
+        command.Parameters.AddWithValue("limit", MaximumRows + 1);
+        if (statement is null && grant.Request.Resource == EvidenceResource.Metrics)
+        {
+            command.Parameters.AddWithValue("measure", NpgsqlDbType.Text, (object?)grant.Request.Measure ?? DBNull.Value);
+        }
+
+        if (statement?.Relation is "metrics" or "metric_history" or "sales_target" or "workload_totals")
+        {
+            command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+        }
+
+        if (statement is null)
+        {
+            return;
+        }
+
+        for (var index = 0; index < statement.Filters.Count; index++)
+        {
+            command.Parameters.AddWithValue($"filter{index}", statement.Filters[index].Value);
+        }
+    }
+
+    private static string RegisteredSql(EvidenceResource resource) => resource switch
+    {
+        EvidenceResource.Metrics => """
+            SELECT to_jsonb(m)::text FROM scoped_evidence.metrics m
+            WHERE @measure IS NULL OR m.measure = @measure ORDER BY m.period, m.measure LIMIT @limit
+            """,
+        EvidenceResource.SalesTarget => """
+            SELECT to_jsonb(m)::text FROM scoped_evidence.sales_target m ORDER BY m.period, m.measure LIMIT @limit
+            """,
+        EvidenceResource.Workflow => """
+            SELECT to_jsonb(w)::text FROM scoped_evidence.workflows w ORDER BY w.workflow_id, w.stage LIMIT @limit
+            """,
+        EvidenceResource.WorkloadTotals => """
+            SELECT to_jsonb(m)::text FROM scoped_evidence.workload_totals m ORDER BY m.period LIMIT @limit
+            """,
+        EvidenceResource.Workload => """
+            SELECT to_jsonb(w)::text FROM scoped_evidence.workload w ORDER BY w.member_id LIMIT @limit
+            """,
+        _ => throw new ArgumentOutOfRangeException(nameof(resource))
+    };
+
+    private static void AddScope(NpgsqlCommand command, string manager, EvidenceSnapshot snapshot, EvidenceRequest request)
+    {
+        command.Parameters.AddWithValue("manager", manager);
+        command.Parameters.AddWithValue("snapshot", snapshot.Id);
+        command.Parameters.AddWithValue("organization", snapshot.OrganizationVersion);
+        command.Parameters.AddWithValue("policy", snapshot.PolicyVersion);
+        command.Parameters.AddWithValue("scope", request.ScopeId);
+        command.Parameters.AddWithValue("resource", request.Resource switch
+        {
+            EvidenceResource.Metrics => "metrics",
+            EvidenceResource.Workflow => "workflow",
+            EvidenceResource.Workload => "workload",
+            EvidenceResource.WorkloadTotals => "workload-totals",
+            EvidenceResource.SalesTarget => "sales-target",
+            EvidenceResource.ReportPackage => "report-package",
+            EvidenceResource.ArchiveReference => "archive-reference",
+            _ => "unknown"
+        });
+        command.Parameters.AddWithValue("purpose", request.Purpose switch
+        {
+            EvidencePurpose.MonitorPerformance => "monitor-performance",
+            EvidencePurpose.MonitorWorkflows => "monitor-workflows",
+            EvidencePurpose.ManageWorkload => "manage-workload",
+            _ => "unknown"
+        });
+    }
+}

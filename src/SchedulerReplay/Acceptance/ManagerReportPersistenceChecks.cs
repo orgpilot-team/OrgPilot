@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,6 +24,8 @@ internal static class ManagerReportPersistenceChecks
         var blockerId = result.Id + "-blocker";
         var failedReport = result.Reports[1];
         var failedManager = failedReport.Candidate.Scope.ManagerId;
+        var firstTrace = ActivityTraceId.CreateRandom();
+        var retryTrace = ActivityTraceId.CreateRandom();
         var snapshotPayload = JsonSerializer.Serialize(new
         {
             result.Cutoff,
@@ -39,9 +42,9 @@ internal static class ManagerReportPersistenceChecks
                 VALUES ({blockerId}, {result.SnapshotId}, {result.PolicyVersion}, {result.ReportDay}, {result.Cutoff}, '', '');
                 INSERT INTO report_evidence.internal_reports
                     ("ResultId", "ManagerId", "ScopeId", "OrganizationVersion", "ReportId",
-                     "EvidenceId", "Candidate", "Evidence")
+                     "EvidenceId", "Candidate", "Evidence", "TraceId")
                 VALUES ({blockerId}, {failedManager}, 'fixture', 'fixture', {failedReport.Candidate.Id},
-                    {blockerId}, jsonb_build_object(), jsonb_build_object())
+                    {blockerId}, jsonb_build_object(), jsonb_build_object(), {firstTrace.ToHexString()})
                 """);
             await transaction.CommitAsync();
         }
@@ -49,16 +52,24 @@ internal static class ManagerReportPersistenceChecks
         try
         {
             // A genuine PostgreSQL uniqueness failure on the middle manager must not poison the next transaction.
-            var failure = await RequireIncompleteAsync(services, result);
+            IncompleteManagerReportsException failure;
+            using (StartTrace(firstTrace))
+            {
+                failure = await RequireIncompleteAsync(services, result);
+            }
             Check(failure.ResultId == result.Id &&
                 failure.Failures.SequenceEqual([new(failedManager, "write-failed", false)]) &&
-                failure.StageFailure == $"manager-reports-incomplete:{failedManager}=write-failed" && !failure.CanRetry,
+                failure.StageFailure == $"manager-reports-incomplete:{failedManager}=write-failed" && !failure.CanRetry &&
+                !failure.Message.Contains(failedManager, StringComparison.Ordinal),
                 "Only the failed manager is recorded as incomplete");
 
             var before = await ReadVersionsAsync(fixture, result.Id);
             Check(before.Length == 2 && before[0].StartsWith("M01:", StringComparison.Ordinal) &&
                 before[1].StartsWith("M03:", StringComparison.Ordinal),
                 "Reports before and after the failed manager committed");
+            Check((await ReadTracesAsync(fixture, result.Id)).SequenceEqual(
+                    [$"M01:{firstTrace}", $"M03:{firstTrace}"]),
+                "The first successful report and evidence writes retain their operation trace");
             var fingerprint = await fixture.Database.SqlQuery<string>($"""
                 SELECT "ContentHash" AS "Value" FROM report_evidence.daily_results WHERE "Id" = {result.Id}
                 """).SingleAsync();
@@ -75,11 +86,17 @@ internal static class ManagerReportPersistenceChecks
             await fixture.Database.ExecuteSqlInterpolatedAsync($"""
                 DELETE FROM report_evidence.daily_results WHERE "Id" = {blockerId}
                 """);
-            await Task.WhenAll(SaveAsync(services, result), SaveAsync(services, result));
+            using (StartTrace(retryTrace))
+            {
+                await Task.WhenAll(SaveAsync(services, result), SaveAsync(services, result));
+            }
             var after = await ReadVersionsAsync(fixture, result.Id);
             Check(after.Length == 3 && after[0] == before[0] && after[2] == before[1] &&
                 after[1].StartsWith("M02:", StringComparison.Ordinal),
                 "Concurrent retry fills the gap once and keeps successful rows unchanged");
+            var traces = await ReadTracesAsync(fixture, result.Id);
+            Check(traces.SequenceEqual([$"M01:{firstTrace}", $"M02:{retryTrace}", $"M03:{firstTrace}"]),
+                "Only the recovered manager's evidence is correlated with the successful retry");
 
             foreach (var report in result.Reports)
             {
@@ -97,8 +114,9 @@ internal static class ManagerReportPersistenceChecks
             }
 
             await SaveAsync(services, result);
-            Check((await ReadVersionsAsync(fixture, result.Id)).SequenceEqual(after),
-                "Repeating the completed write leaves all stored versions unchanged");
+            Check((await ReadVersionsAsync(fixture, result.Id)).SequenceEqual(after) &&
+                (await ReadTracesAsync(fixture, result.Id)).SequenceEqual(traces),
+                "Repeating the completed write leaves all stored versions and trace IDs unchanged");
 
             await fixture.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE report_evidence.internal_reports SET "Evidence" = jsonb_build_object('mismatch', true)
@@ -159,6 +177,17 @@ internal static class ManagerReportPersistenceChecks
             FROM report_evidence.internal_reports WHERE "ResultId" = {resultId}
             ORDER BY "ManagerId"
             """).ToArrayAsync();
+
+    private static Task<string[]> ReadTracesAsync(DailyAnalyticsDbContext fixture, string resultId) =>
+        fixture.Database.SqlQuery<string>($"""
+            SELECT "ManagerId" || ':' || "TraceId" AS "Value"
+            FROM report_evidence.internal_reports WHERE "ResultId" = {resultId}
+            ORDER BY "ManagerId"
+            """).ToArrayAsync();
+
+    private static Activity StartTrace(ActivityTraceId traceId) =>
+        new Activity("acceptance.manager-report-persistence").SetIdFormat(ActivityIdFormat.W3C)
+            .SetParentId(traceId, ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded).Start();
 
     private static DailyAnalyticsResult CreateResult()
     {

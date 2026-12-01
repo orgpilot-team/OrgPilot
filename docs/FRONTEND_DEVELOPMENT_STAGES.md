@@ -224,6 +224,12 @@ CA-01 through CA-07 are complete and visually approved by the project lead withi
 
 **Next focus and resume point.** Begin Management Dashboard visual design after approval. Resume Assistant work at CA-08 when the relevant contracts are approved.
 
+## Management Center and Dynamic Dashboard
+
+Add Organization Management and KPI Management behind the authorized Senior Manager capability. Deliver the manual submission flow and show validation and activation states. The MVP has no separate approval step. Defer Assistant proposals and delegation of configuration authority.
+
+Reuse the three Dashboard compositions with selection by Managed Scope Type. Show newly registered, authorized KPIs in a dedicated section. Offer visualizations supported by the shared chart contract. [ADR-0030](Analytics/adrs/0030-configure-organization-kpis-and-management-access.md)
+
 ## Backend delivery dependencies
 
 | Frontend capability | Required Backend delivery or decision |
@@ -232,5 +238,9 @@ CA-01 through CA-07 are complete and visually approved by the project lead withi
 | Dashboard and Workflow | Versioned KPI and snapshot results for the Dashboard. Backend-provided executive workflow state and drill-downs for the Workflow Control Room. Authorized delivery through Report and Dashboard API. The Backend intake and workflow stages supply upstream results. [Backend stages](BACKEND_DEVELOPMENT_STAGES.md) · [Backend API](Analytics/docs/10-backend-api-components.md) |
 | Assistant | Approved conversation, message, and title contracts. Authorized Morning Brief, answer, and evidence delivery. Approved upload and parsing contracts, job status, and recovery. Scope-authorized decision proposals, versioned review commands, duplicate command protection, authoritative confirmation and rejection outcomes, and delivery of revised proposals. Keep Agent Runtime access behind the Backend API. [Runtime flows](Analytics/docs/05-runtime-flows.md) · [Backend API](Analytics/docs/10-backend-api-components.md) · [ISSUE-V3-12](Analytics/docs/08-risks-and-open-issues.md#combined-text-and-document-request-orchestration) · [ISSUE-V3-13](Analytics/docs/08-risks-and-open-issues.md#issue-v3-13) |
 | Production charts | Approved versioned OpenAPI artifact and compatibility policy, authorized `ChartSpec` delivery, and the allowlist, limits, numeric display, and validation rules in Doc 17. [Presentation contract](Analytics/docs/17-chart-presentation-contract.md) |
+
+## Post-delivery frontend follow-up
+
+- [ ] After [Backend Stage 8](BACKEND_DEVELOPMENT_STAGES.md#8-full-replay-acceptance-and-evaluation-deployment) and all frontend stages are complete, review the product request flows for report priorities, organization changes, and KPI warning thresholds. Determine who may submit and who may approve each request, and whether approval must come from another person. Reflect the approved workflow in the Web Application and enforce the final permissions in the Backend API. [Current evaluation grants](verification/durable-replay-design.md#provisional-command-grants)
 
 Record stage completion with its checkpoint and evidence after its exit gate passes. Keep new decisions in their owning architecture documents and decision register. Documentation changes remain uncommitted until manual user review and approval.

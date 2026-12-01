@@ -9,6 +9,7 @@ public static class DailyAnalyticsPersistence
     public static IServiceCollection AddDailyAnalyticsProcessing(this IServiceCollection services, string connection) =>
         services.AddDbContext<DailyAnalyticsDbContext>(options => Configure(options, connection))
             .AddSingleton<IApprovedReportConfigurationReader>(new ApprovedReportConfigurationReader(connection))
+            .AddSingleton<IScopedEvidenceProjectionStore>(new ScopedEvidenceProjectionStore(connection))
             .AddScoped<PinnedWorkflowInputsReader>()
             .AddScoped<IDailyAnalyticsRunStore, DailyAnalyticsRunStore>()
             .AddScoped<DailyAnalyticsProcessor>();
