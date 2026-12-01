@@ -54,9 +54,6 @@ function createChartTheme(name: ThemeName, colors: ThemeColors) {
     anomaly: colors['status-critical'],
     focus: colors['focus-ring'],
     plot: colors['surface-input'],
-    areaStart: `${primary}${dark ? '60' : '29'}`,
-    areaEnd: `${primary}00`,
-    highlightShadow: dark ? `${primary}80` : 'transparent',
   }
 }
 

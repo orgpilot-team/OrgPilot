@@ -47,7 +47,7 @@ export function ChartSpecimens({ data }: { data?: SalesSpecimenData | null } = {
             accessibleName="نمودار آزمایشی مقایسهٔ فروش خالص هفتگی"
             regionLabel="آزمایش بصری روند فروش خالص"
             className="lab-sales-experiment"
-            variant="luminous"
+            compact
             data={observations?.trend ?? null}
             previousLabel={previousLabel}
             unit={unit}

@@ -6,7 +6,7 @@ import type { ChartConnection } from './ChartHost'
 import { canAnimateCharts, chartMotionProgress, defaultChartFrameRate, playChartMotion, useChartClock, useChartMotionPreference } from './chart-motion'
 import type { ChartClock, ChartFrameRate } from './chart-motion'
 import type { ChartOption } from './echarts-runtime'
-import type { TrendFrame, TrendValues } from './luminous-sales-trend'
+import type { TrendFrame, TrendValues } from './line-chart-option'
 import type { SalesChartAnimation, TrendObservation } from './SalesChartPresentation'
 
 const ChartClockContext = createContext<ChartClock | null>(null)
@@ -33,9 +33,9 @@ const barStagger = 90
 const updateDuration = 450
 
 type TrendMotion = {
-  rows: readonly TrendObservation[]
   accepted: TrendValues
   frame: TrendFrame
+  events?: NonNullable<LineSeriesOption['markPoint']>['data']
 }
 
 type ChartMotionRequest = {
@@ -71,51 +71,55 @@ function blend(from: TrendValues, to: TrendValues, progress: number): TrendValue
   return { current: interpolate(from.current, to.current), previous: interpolate(from.previous, to.previous) }
 }
 
-export function trendAnomalyPoints(rows: readonly TrendObservation[], values: (number | null)[], reached = (_index: number) => true) {
+export function trendAnomalyPoints(rows: readonly TrendObservation[], values: (number | null)[]) {
   return rows.flatMap(({ anomaly }, index) => {
     const value = values[index]
-    return anomaly && value !== null && reached(index) ? [{ name: anomaly, coord: [index, value] }] : []
+    return anomaly && value !== null ? [{ name: anomaly, coord: [index, value] }] : []
   })
 }
 
-function trendSeries(trend: TrendMotion) {
+function trendSeries(trend: TrendMotion, lines: LineSeriesOption[]): LineSeriesOption[] {
   const values = trend.frame.values ?? trend.accepted
   const reveal = trend.frame.reveal
-  const last = Math.max(1, trend.rows.length - 1)
-  const reached = (index: number) => (trend.rows.length === 1 ? .5 : index / last) <= reveal
-  const current: LineSeriesOption = {
-    id: 'current',
-    type: 'line',
-    data: values.current,
-    symbolSize: reveal >= 1 ? 8 : (_value, point) => reached(point.dataIndex) ? 8 : 0,
-    markPoint: {
-      data: trendAnomalyPoints(trend.rows, values.current, reached),
-    },
-  }
-  const previous: LineSeriesOption = {
-    id: 'previous',
-    type: 'line',
-    data: values.previous,
-    symbolSize: reveal >= 1 ? 5 : (_value, point) => reached(point.dataIndex) ? 5 : 0,
-  }
-  return [current, previous]
+  const count = values.current.length
+  const reached = (index: number) => (count === 1 ? .5 : index / Math.max(1, count - 1)) <= reveal
+  return lines.map((line) => {
+    const id = line.id === 'current' ? 'current' : 'previous'
+    const size = typeof line.symbolSize === 'number' ? line.symbolSize : 0
+    const patch: LineSeriesOption = {
+      id,
+      type: 'line',
+      data: values[id],
+      symbolSize: reveal >= 1 ? size : (_value, point) => reached(point.dataIndex) ? size : 0,
+    }
+    if (id === 'current' && trend.events?.length && line.markPoint?.data) {
+      patch.markPoint = {
+        ...line.markPoint,
+        data: line.markPoint.data.flatMap((point) => {
+          if (!trend.events?.includes(point)) return [point]
+          const index = point.coord?.[0]
+          if (typeof index !== 'number') return [point]
+          const value = values.current[index]
+          return reached(index) && value !== null ? [{ ...point, coord: [index, value] }] : []
+        }),
+      }
+    }
+    return patch
+  })
 }
 
 function cubicOut(progress: number) {
   return 1 - (1 - progress) ** 3
 }
 
-function applyTrendFrame(option: ChartOption, trend: TrendMotion): ChartOption {
-  const frame = trendSeries(trend)
+function applyTrendFrame(option: ChartOption, frame: LineSeriesOption[]): ChartOption {
   const series = Array.isArray(option.series) ? option.series : [option.series]
   return {
     ...option,
     series: series.flatMap((item) => {
       if (!item) return []
       const patch = item.type === 'line' && frame.find(({ id }) => id === item.id)
-      return patch && item.type === 'line'
-        ? [{ ...item, ...patch, markPoint: item.markPoint && { ...item.markPoint, ...patch.markPoint } }]
-        : [item]
+      return [patch ? { ...item, ...patch } : item]
     }),
   }
 }
@@ -249,9 +253,15 @@ export function useSalesChartMotion(request: ChartMotionRequest) {
 
         trend.frame.values = update ? from : undefined
         trend.frame.reveal = entrance ? 0 : update ? revealFrom : 1
-        chart.setOption(entrance || update ? applyTrendFrame(selected, trend) : selected, { notMerge: replace, silent: true })
-        if (!entrance && !update) return
+        if (!entrance && !update) {
+          chart.setOption(selected, { notMerge: replace, silent: true })
+          return
+        }
 
+        const configuredSeries = Array.isArray(selected.series) ? selected.series : [selected.series]
+        const lines = configuredSeries.filter((item): item is LineSeriesOption => item?.type === 'line'
+          && (item.id === 'current' || item.id === 'previous') && configuredSeries.some(({ id } = {}) => id === `${item.id}-lighting`))
+        chart.setOption(applyTrendFrame(selected, trendSeries(trend, lines)), { notMerge: replace, silent: true })
         const duration = entrance ? trendDuration : updateDuration
         const startReveal = entrance ? 0 : revealFrom
         play(duration, 0, entrance, (elapsed, finished) => {
@@ -259,7 +269,7 @@ export function useSalesChartMotion(request: ChartMotionRequest) {
           const progress = entrance ? t * (2 - t) : cubicOut(t)
           trend.frame.reveal = finished ? 1 : startReveal + (1 - startReveal) * progress
           trend.frame.values = !finished && update && from ? blend(from, trend.accepted, progress) : undefined
-          chart.setOption({ series: trendSeries(trend) }, { silent: true })
+          chart.setOption({ series: trendSeries(trend, lines) }, { silent: true })
         })
       },
       dispose() {

@@ -46,31 +46,6 @@
   --didrah-chart-height: 16rem;
 }
 
-[data-theme="dark"] .didrah-luminous-chart--trend .didrah-chart {
-  isolation: isolate;
-}
-
-[data-theme="dark"] .didrah-luminous-chart--trend .didrah-chart::before {
-  position: absolute;
-  z-index: -1;
-  inset: 14px 40px 64px 25px;
-  background:
-    radial-gradient(ellipse 34% 57% at 32.5% 54%, rgba(5, 74, 255, .35), rgba(3, 47, 172, .23) 50%, transparent),
-    radial-gradient(ellipse 24% 42% at 58% 44%, rgba(5, 74, 255, .21), rgba(3, 47, 172, .138) 50%, transparent),
-    radial-gradient(ellipse 13.5% 44% at 15.5% 71%, rgba(0, 110, 255, .34), rgba(4, 68, 189, .21) 51%, transparent),
-    radial-gradient(ellipse 14.5% 61% at 85% 43%, rgba(0, 226, 235, .39), rgba(0, 188, 212, .22) 43%, transparent),
-    radial-gradient(ellipse 8.6% 32% at 89% 60%, rgba(0, 81, 255, .30), rgba(6, 70, 220, .16) 49%, transparent);
-  filter: blur(10px);
-  pointer-events: none;
-  content: "";
-}
-
-[data-theme="dark"] .didrah-luminous-chart--trend .didrah-chart-canvas {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
 [data-theme="dark"] .didrah-luminous-chart--branch .didrah-chart-canvas {
   border-color: #486eab42;
   border-radius: 12px;

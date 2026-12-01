@@ -4,7 +4,7 @@ This roadmap records implementation progress, approval, and the next frontend ga
 
 ## Current implementation
 
-The Classic Mode Application Shell and shared Design System are in place. The Conversational Assistant presentation is complete and visually approved through CA-07.2. It uses static fixtures and local interactions. Production Assistant integration remains open. Home, Dashboard, and Workflow Control Room still have placeholder views. Management Dashboard visual development is the next focus. [Assistant status and resume point](#conversational-assistant-delivery-sequence) · [Frontend setup](../README.md#frontend-development-setup)
+The Classic Mode Application Shell and shared Design System are in place. The Conversational Assistant presentation is complete and visually approved through CA-07.2. It uses static fixtures and local interactions. Production Assistant integration remains open. The approved Senior Dashboard concept is available at `/dashboard` with Arka reference fixtures. Home, Unit and Team Dashboards, and Workflow Control Room have placeholder views. [Dashboard migration checkpoint](#senior-dashboard-migration-checkpoint) · [Assistant status and resume point](#conversational-assistant-delivery-sequence) · [Frontend setup](../README.md#frontend-development-setup)
 
 ## Design System checkpoints
 
@@ -28,7 +28,12 @@ The earlier migration record covers both themes, a full Lab review at 1366 × 76
 ## Known issues and pending decisions
 
 - **Workflow resizing.** The Lab specimen has a known resize issue. Evaluate it during Workflow technology review. The specimen uses React Flow. Production renderer selection is open.
-- **Chart and dashboard performance.** The historical R5.4 Lab benchmark recorded approximately 500 application callbacks per second during motion and zero at idle. The callback count measures scheduling work separately from chart redraws. The page-wide listener count grew from 1,396 to 4,302 over ten mount and disposal cycles. The benchmark recorded release of all 70 tracked chart and Canvas references. Listener ownership and the cause of variable CPU and GPU readings remain open. Recheck applicable items with the full dashboard and representative data when the measurement profile is approved. The original observations are in Doc 18 in `d417b43d`, lines 283–291.
+- **Chart and dashboard performance. Investigated — No Blocking Leak Detected.**
+  - **Historical R5.4 Lab benchmark.** The page-wide listener count increased from 1,396 to 4,302 over ten mount and disposal cycles. The benchmark recorded the release of all 70 tracked chart and Canvas references. It measured approximately 500 application callbacks per second during motion and zero at idle. The callback count measures scheduling work separately from chart redraws. CPU and GPU readings varied. The original observations are in Doc 18 in `d417b43d`, lines 283–291.
+  - **Investigation on 2026-11-30.** DIDRAH Chart Lifecycle Investigation tested commit `e470773a1b6a28b622c00d323cfae45954b52326` in headless Edge with fixture data. Temporary Ant Design Wave effects account for most of the historical listener increase. The final page-wide count followed a 1.2-second wait. Wave effects can take up to five seconds to clear. The benchmark did not separate these effects from chart-owned resources. The exact ownership of every historical listener remains unverified.
+  - **Lifecycle results.** The 10-cycle and 30-cycle mount and unmount checks passed in Vite development mode and production preview. For the luminous chart pair, the settled browser listener counts returned to 307 in development and 302 in production. Chart-owned listeners and observers cleared. Chart instances were disposed. Animation callbacks stopped after motion ended or the charts unmounted during replay. No unbounded chart-owned resource growth was detected. ZRender 6.1.0 retained one detached display Canvas at baseline and after cycle 30. This bounded retention is accepted for the tested version. No shared chart lifecycle fix is required before Dashboard development.
+  - **Future benchmark procedure.** Use equivalent warmed baselines. Prefer direct fixture-state controls or controls without Wave effects for isolated chart measurements. Wait for temporary UI animations and cleanup to finish. Measure chart-owned resources separately from page-wide browser counters. Report active resources separately from cumulative registrations. Test real-button interactions separately as UI lifecycle checks. Accept documented, stable global resources. Preserve the approved 30 FPS redraw budget per chart during motion for the luminous Sales Trend and Branch Sales variants. [Luminous chart motion](Analytics/docs/18-ux-and-design-system.md#luminous-chart-motion)
+  - **Pending validation.** Repeat representative lifecycle checks after Dashboard implementation. Full Dashboard performance, GPU memory, exceptional disposal failures, and long-running behavior still need validation. The fixture tests did not measure GPU or Canvas backing-store memory. Apply the approved Dashboard behavior. Resume at Management Dashboard — UX-02 / Senior Dashboard Concept Design. [Progressive & Alive Dashboard](#progressive--alive-dashboard)
 - **Production contracts.** Authentication, credential storage, the Access Projection Matrix, the Presentation OpenAPI schema and compatibility policy, validation failure isolation, and the initial chart policy remain open. Production chart mapping and API validation are pending. [Decision register](Analytics/docs/08-risks-and-open-issues.md#open-decisions) · [Chart contract](Analytics/docs/17-chart-presentation-contract.md)
 - **DatePicker calendar contract.** Open. Confirm the product calendar, date input and display rules, and how selected dates map to the applicable Backend contract. The Lab specimen uses Ant Design DatePicker with Persian locale labels. [DatePicker specimen](../src/WebApp/src/app/design-system-lab/AntSpecimens.tsx)
 - **Product design and quality.** Detailed designs for new component families, general motion presets, the desktop viewport matrix, and product-wide performance budgets remain open. Modern Mode and formal WCAG conformance are deferred. The earlier 30 FPS target for active 3D rendering is a proposal. Practical accessibility is required. [Design policies](Analytics/docs/18-ux-and-design-system.md) · [Quality attributes](Analytics/docs/07-quality-attributes.md)
@@ -153,7 +158,7 @@ Review navigation and route history, Persian RTL, Dastkhat, both themes, saved t
 
 1. **Application Shell and Routing.** Implementation and validation are complete through AS-07-R2. [Shell status](#application-shell-and-routing)
 2. **Conversational Assistant.** Presentation complete and visually approved through CA-07.2. Production integration is deferred. [Assistant delivery sequence](#conversational-assistant-delivery-sequence)
-3. **Role-Based Dashboard (Management Dashboard).** Next visual development focus at `/dashboard`. MD-D01 is approved. MD-01 discovery remains open. Resume at MD-D02 after project-lead review. [Dashboard architecture](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui) · [Functional specification and decision register](MANAGEMENT_DASHBOARD.md#14-decision-register)
+3. **Role-Based Dashboard (Management Dashboard).** MD-01 discovery is complete. The Senior Dashboard checkpoint is on `/dashboard`. Final visual approval for the Dashboard compositions remains open. [Dashboard architecture](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui) · [Dashboard decision record](#management-dashboard-md-01) · [Frontend–Backend coordination](MANAGEMENT_DASHBOARD.md)
 4. **Workflow Control Room.** Compose the Senior Manager page using mock executive workflow state for WF1–WF3, SLA, bottlenecks, escalations, pending decisions, and authorized drill-downs. Select the renderer and redesign the Workflow experience in Stage 3.
 
 **Home.** Develop the full Home feature separately after Application Shell completion. Its detailed scope and schedule need later approval. [Home ownership](Analytics/docs/09-web-application-components.md#home)
@@ -222,11 +227,179 @@ CA-01 through CA-07 are complete and visually approved by the project lead withi
 
 **Current limits.** Submission is disabled. History changes, draft attachments, and decision outcomes are local previews. Production sessions, conversation persistence, uploads and parsing, agent execution, and decision recording remain open. Settings, pinning, archiving, and the Morning Brief relationship with Home remain deferred. [Backend dependencies](#backend-delivery-dependencies)
 
-**Next focus and resume point.** Begin Management Dashboard visual design after approval. Resume Assistant work at CA-08 when the relevant contracts are approved.
+**Assistant resume point.** Resume Assistant work at CA-08 when the relevant contracts are approved.
+
+### Management Dashboard MD-01
+
+**MD-D01 is approved.** Use one Dashboard feature at `/dashboard` with independent Senior, Unit, and Team compositions. Select the composition by trusted Managed Scope Type under Doc 09. Use authorized data and the effective hierarchy. The Backend owns authorization. Reuse components and develop new components directly in their owning modules. The Lab is optional. [Dashboard architecture](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui) · [Direct component workflow](../.agents/skills/didrah-component-workflow/SKILL.md#product-component-development)
+
+**MD-01 discovery is complete.** MD-D02 records the information architecture. MD-D03 through MD-D07 record the remaining approved product decisions. The Senior concept and its current Dark Mode appearance have approval. Final Dashboard visual approval, full implementation, and Backend contract approval and integration remain open. [Dashboard migration checkpoint](#senior-dashboard-migration-checkpoint) · [Dashboard coordination](MANAGEMENT_DASHBOARD.md)
+
+| Decision | Status |
+|---|---|
+| MD-D01 — Hybrid Role-Based Dashboard | Approved |
+| MD-D02.1 — KPI Access and Coverage Discovery | Completed |
+| MD-D02.2 — Information Hierarchy | Approved |
+| MD-D02.3-A — Senior Dashboard | Approved |
+| MD-D02.3-B — Unit Dashboard | Approved |
+| MD-D02.3-C — Team Dashboard | Approved |
+| MD-D02.4 — KPI Selection and Organization | Approved |
+| MD-D02.5 — Dashboard Personalization | Approved |
+| Progressive & Alive Dashboard | Approved UX principle |
+| MD-D02 — Information Architecture | Completed |
+| MD-D03 — Time Ranges & Snapshots | Approved |
+| MD-D03.1 — Historical Dashboard Navigation | Approved |
+| MD-D03.2 — Time Range Selection | Approved |
+| MD-D03.3 — Snapshot Versioning | Approved |
+| MD-D03.4 — Period Comparison | Approved |
+| MD-D04 — Drill-down & Evidence | Approved |
+| MD-D05 — Visualization Strategy | Approved |
+| MD-D06 — Assistant Integration | Approved |
+| MD-D07 — Decisions & Actions | Approved |
+
+#### MD-D02.1 — KPI Access and Coverage Discovery
+
+The dataset has 55 unique registered KPI definitions and three organizational units. Before Marketplace activation, the dataset has 10 active managers, six active teams, and 52 applicable definitions. After activation, it has 11 active managers, seven active teams, and 55 applicable definitions. Registered breakdowns give 70 distinct KPI series after activation.
+
+| Manager | Scope | Direct KPIs | Subordinate KPIs | Total |
+|---|---|---:|---:|---:|
+| M01 | Organization | 9 | 46 | 55 |
+| M02 | Sales | 4 | 12 | 16 |
+| M03 | Operations | 2 | 12 | 14 |
+| M04 | Support | 4 | 12 | 16 |
+| M05 | Enterprise Sales | 5 | 0 | 5 |
+| M06 | Digital Marketing | 4 | 0 | 4 |
+| M07 | Warehouse | 7 | 0 | 7 |
+| M08 | Shipping | 5 | 0 | 5 |
+| M09 | Response | 7 | 0 | 7 |
+| M10 | Complaints and Returns | 5 | 0 | 5 |
+| M11 | Marketplace | 3 | 0 | 3 |
+
+The table shows dataset-defined visibility after activation. Use these counts as discovery evidence. Read applicable managers, units, teams, definitions, and breakdowns from authorized data during implementation. Production grants require trusted sessions, the approved Access Projection Matrix, and authorized API delivery. [KPI dictionary](arka_dataset/config/kpi_dictionary.csv) · [Dataset access matrix](arka_dataset/org/access_matrix.csv) · [Managers](arka_dataset/org/managers.csv) · [Units](arka_dataset/org/units.csv) · [Teams](arka_dataset/org/teams.csv) · [Marketplace activation evidence](verification/durable-replay-design.md#provisional-command-grants) · [Production access rules](MANAGEMENT_DASHBOARD.md#1-scope-access-and-retrieval)
+
+#### MD-D02.2 — Information Hierarchy
+
+Use Progressive Disclosure. Give priority to the direct KPIs of the active scope. Follow the effective hierarchy recursively to show authorized subordinate KPIs as the manager opens each layer. Senior and Unit managers can explore authorized subordinate aggregates. Team supervisors stay within their team scope. Opening a layer keeps the session, permissions, and composition. The Backend authorizes each scope and result. Keep the opening view focused on direct performance. A generic Dashboard builder and a dynamic widget engine are outside scope. [Scope and retrieval](MANAGEMENT_DASHBOARD.md#1-scope-access-and-retrieval)
+
+#### MD-D02.3 — Role-Based Dashboard Content
+
+| Product page | Responsibility |
+|---|---|
+| Home | Daily management priorities, signals and alerts, pending actions, operational follow-ups, and decision status summaries. |
+| Management Dashboard | KPI values and targets, historical trends, period comparisons, authorized breakdowns, organizational performance exploration, and contextual KPI status and data quality. |
+| Workflow Control Room | Cross-unit workflows, workflow-level SLA KPIs, stages and dependencies, bottlenecks, and stage ownership. |
+| AI Assistant | Morning briefs, conversational analysis, evidence-based explanations, decision proposals and confirmation, and detailed decision-effect evaluation. |
+
+Link to related information where it helps managers continue their work. Keep complete capabilities in their owning pages. [Decisions and actions placement](#md-d07--decisions--actions) · [Doc 18 visualization rules](Analytics/docs/18-ux-and-design-system.md#information-and-visualization-design)
+
+**MD-D02.3-A — Senior Dashboard.** Use Financial and Commercial Performance, Operations and Customer Experience, KPI Trend Analysis, Additional KPIs when applicable, and Organizational Explorer, in that order. The six direct non-workflow organization KPIs are `K_ORG_NET_REV`, `K_ORG_REV_MTD_ATTAIN`, `K_ORG_ORDERS`, `K_ORG_ONTIME`, `K_ORG_CSAT`, and `K_ORG_FRT_MED`. The workflow KPIs `K_WF1_SLA`, `K_WF2_SLA`, and `K_WF3_SLA_7D` belong in Workflow Control Room and are outside the Dashboard opening view. Render authorized, active, directly applicable additional KPIs in their own section. Hide it when none apply. Additional KPI visuals require separate visual approval. The discovery table shows 46 subordinate definitions after Marketplace activation. The Backend authorizes access to them. Keep incompatible measures distinct. Exclude a combined organizational health score.
+
+**MD-D02.3-B — Unit Dashboard.** Use Unit Performance, Performance Analysis, and Team Explorer. Sales, Operations, and Support use the same composition with their authorized data. See the discovery table for their direct and subordinate KPI coverage. Support the monthly revenue target, month-to-date net revenue, and prorated attainment for Sales under Q03. The Backend must provide this additional measure under an agreed delivery contract. Keep this measure separate from the registered KPI definitions. Unit managers require an approved authorization rule to see individual employee data. [Q03 delivery and data responsibilities](MANAGEMENT_DASHBOARD.md#2-data-and-responsibilities)
+
+**MD-D02.3-C — Team Dashboard.** Use Team Performance and Performance Analysis. Cover all applicable direct team KPIs. Provide trends, comparisons, and registered breakdowns where available. Keep exploration within the team. Standalone task lists, decision-management panels, and workflow controls are outside this composition. Preserve the existing individual workload requirement subject to the approved Backend projection for the direct supervisor. Employee ranking and unrestricted individual data access are outside scope. [Individual workload boundary](MANAGEMENT_DASHBOARD.md#1-scope-access-and-retrieval)
+
+#### MD-D02.4 — KPI Selection and Organization
+
+During UI/UX design, the development team will set KPI prominence by business importance and organizational scope. Managers with the same Managed Scope Type use the same composition. Cover all applicable direct KPIs in the Dashboard structure. The approved specialized visuals can combine related KPIs. Render additional KPIs independently. A standalone card for each KPI is optional. AI prioritization, automatic layouts, and personalized widget ranking are outside scope.
+
+The current catalog has 42 target-based, 10 historical-baseline-based, and three informational definitions. Four definitions support breakdowns by sales channel, product category, city, or ticket category. A breakdown is independent of the KPI evaluation category. Review visualization choices and visual hierarchy in MD-D05 and UI/UX design. [KPI dictionary](arka_dataset/config/kpi_dictionary.csv)
+
+#### MD-D02.5 — Dashboard Personalization
+
+The MVP uses the existing Dark and Light themes, authorized data filters, time-range selection, KPI selection and exploration, and interactive charts and details. MD-D03 determines the time-range rules. The product controls the structure. Drag-and-drop layout changes, adding or removing widgets, resizing or reordering widgets, custom Dashboards, per-manager layout storage, and AI-generated personalization are outside the MVP. [Theme policy](Analytics/docs/18-ux-and-design-system.md#browser-theme-preference)
+
+#### Progressive & Alive Dashboard
+
+- **Data loading.** Load direct KPI data and authorized navigation metadata for the active scope. Load subordinate analytical data when its layer opens. Group requests by scope and keep the initial load within the active scope. [Scope retrieval requirements](MANAGEMENT_DASHBOARD.md#1-scope-access-and-retrieval)
+- **Chart lifecycle.** Show KPI summaries when active-scope data is available. Initialize each chart when its container first enters the viewport. Start its entrance animation at first visibility. Play it once per mount. Keep the chart instance during ordinary scrolling. Dispose of the chart and its resources when its analytical layer unmounts. Stop unnecessary background rendering and correct existing lifecycle and resource cleanup defects when implementing this behavior.
+- **Interaction and motion.** Use finite motion for chart entrance, layer transitions, and meaningful data changes. Keep DIDRAH's visual language, readability, accessibility, and reduced-motion behavior. Use actual, authorized business values in production. Leave charts idle between meaningful changes. [Rendering and motion](Analytics/docs/18-ux-and-design-system.md#rendering-and-motion) · [Accessibility](Analytics/docs/18-ux-and-design-system.md#accessibility-and-desktop-scope)
+- **Implementation planning.** Use existing React, Motion, ECharts, Ant Design, and shared visualization components. Evaluate whether `ChartHost` can support this behavior directly or needs a lightweight wrapper. Exact durations, viewport thresholds, component interfaces, and additional dependencies need later review. Plan these details during UI/UX design and the applicable implementation stages. [Visualization architecture](Analytics/docs/09-web-application-components.md#visualization-architecture)
+
+**Simple Implementation First — Measure — Then Optimize.** Give priority to KPI correctness, authorization and data isolation, data integrity, page responsibilities, UI/UX quality, accessibility, project acceptance requirements, and component and chart resource cleanup. Add caching, virtualization, generic visualization engines, or broader performance infrastructure only when a requirement or measurement justifies the work.
+
+#### MD-D03 — Time Ranges & Snapshots
+
+##### MD-D03.1 — Historical Dashboard Navigation
+
+Open the latest valid and authorized Snapshot by default. Let the manager select one historical reference date for the whole Dashboard. Update KPI summaries, charts, and organizational navigation for that date. Keep the reference date during organizational drill-down.
+
+Use the dates and historical hierarchy supplied by the Backend. Apply current effective access rules to all historical results. Show only entities active on the reference date and authorized under current policy. For example, Marketplace is absent from earlier organization views. Read available historical results without starting an Agent run or a full replay. Use the available dates for the active dataset. Do not use fixed dates from the development dataset. [Historical delivery requirements](MANAGEMENT_DASHBOARD.md#historical-reads-and-comparisons)
+
+##### MD-D03.2 — Time Range Selection
+
+Offer Last 7 days, Last 14 days, Last 30 days, All available history, and Custom date range. Use Last 30 days by default. End each relative range on the selected reference date. Limit custom ranges to available, authorized history up to that date.
+
+Changing the analysis range updates chart history and period analysis. Keep Snapshot KPI values tied to the selected reference date. Keep each KPI's registered calculation window. Show missing or incomplete history. Keep the business reference date, data cutoff, revision date, report publication date, and analysis range distinct.
+
+##### MD-D03.3 — Snapshot Versioning
+
+Show the latest valid authorized data version for the selected reference date. When validated corrections are available, show the restated values. Identify the restatement from Backend metadata. Provide a short description of the correction when available. Keep previously published Morning Brief versions immutable under the existing retention, restatement, and audit rules. The MVP excludes manual revision selection, revision management, and side-by-side revision comparison. [Snapshot and restatement rules](Analytics/docs/03-data-and-processing.md#daily-data-plane)
+
+##### MD-D03.4 — Period Comparison
+
+| Comparison | Approved behavior |
+|---|---|
+| Previous Period | Compare with the immediately preceding period of the same duration. Let the manager enable or disable this comparison. Use it only when data coverage, KPI semantics, organization population, and calculation rules permit a valid comparison. |
+| Target | Use approved targets and thresholds. Apply the KPI's measurement window and favorable direction. |
+| Historical Baseline | Use the registered baseline method. Keep this comparison distinct from the previous-period comparison. |
+
+Use Backend calculations for period results, comparisons, and business status. Preserve each KPI's registered aggregation rules. Show an explicit state when a result is unavailable or cannot be compared. The MVP excludes advanced comparison engines and comparisons across multiple arbitrary periods. [Comparison delivery](MANAGEMENT_DASHBOARD.md#historical-reads-and-comparisons)
+
+#### MD-D04 — Drill-down & Evidence
+
+- **Organizational drill-down.** Use Progressive Disclosure from Organization to Unit to Team. Keep the selected reference date, applicable analysis context, and authenticated role. Apply Backend scope restrictions to subordinate and individual data. [Progressive Disclosure](#md-d022--information-hierarchy)
+- **Analytical drill-down.** Provide KPI details, historical trends, applicable comparisons, and registered breakdowns that the Backend authorizes for the KPI. Use the discovered dimensions and the registered definitions. [KPI selection and organization](#md-d024--kpi-selection-and-organization)
+- **Evidence drill-down.** Show authorized calculation context, supporting counts and aggregates, data sources, evidence references, quality information, and applicable version and lineage details where available. Keep direct-supervisor workload access subject to the approved Backend projection. [Evidence delivery](MANAGEMENT_DASHBOARD.md#evidence-and-assistant-handoff)
+
+Use the Dashboard to show what happened and where. Use the AI Assistant for deeper explanations and analysis of possible actions. Unrestricted raw records, arbitrary dimensions, a generic query builder, a general-purpose OLAP engine, employee ranking, and independent causal inference are outside Dashboard scope.
+
+#### MD-D05 — Visualization Strategy
+
+Apply the DIDRAH principles of Information Visualization, Visual Storytelling, and Actionable Dashboard. Use ECharts as the primary chart engine. Use Motion and ECharts for purposeful transitions. Reuse the existing Design System and visualization components. Use composite or custom visualizations when they make related KPIs easier to understand. One card or chart per KPI is optional. [DIDRAH visualization rules](Analytics/docs/18-ux-and-design-system.md#information-and-visualization-design)
+
+Preserve numerical accuracy, labels, units, scales, comparison semantics, and readability. Provide accessible alternatives. Support Dark and Light themes, Persian RTL, and reduced motion. Follow Progressive & Alive Dashboard for viewport-triggered initialization and entrance, interaction-driven motion, idle behavior, and chart resource disposal. [Progressive & Alive Dashboard](#progressive--alive-dashboard) · [Chart presentation contract](Analytics/docs/17-chart-presentation-contract.md)
+
+Set KPI prominence, chart types, visual combinations, layouts, and detailed interactions during UI/UX design. Use new visualization dependencies only when a demonstrated requirement justifies them. The Dashboard uses Classic Mode. Modern Mode and Three.js are outside this scope. [Classic Mode architecture](Analytics/docs/09-web-application-components.md#classic-mode)
+
+#### MD-D06 — Assistant Integration
+
+Let the manager select a KPI, chart, or analytical detail and choose an action such as **Analyze with AI Assistant**. Open the existing Assistant feature and transfer the relevant context automatically. The Assistant can prepare a suggested question. The manager can edit it and must submit it explicitly.
+
+Include the applicable KPI, scope, historical reference date, analysis range, active filters, selected breakdown, comparison context, and evidence or result references. The Backend must validate the context and reauthorize access before it uses that context. Treat values from the browser as untrusted. The handoff mechanism remains open. Reuse the existing Assistant conversation and Agent Runtime. Keep the Dashboard free of embedded chat, automatic submissions, and independent causal inference. [Assistant architecture](Analytics/docs/09-web-application-components.md#conversational-assistant-ui) · [Handoff requirements](MANAGEMENT_DASHBOARD.md#evidence-and-assistant-handoff)
+
+#### MD-D07 — Decisions & Actions
+
+Home is the primary destination for open decisions, pending and overdue actions, operational follow-ups, and decision status summaries. The Dashboard presents performance, KPIs, trends, comparisons, and supporting information. Standalone decision and action management panels are outside Dashboard scope.
+
+Use the approved Assistant handoff for deeper analysis and decision preparation. The Assistant handles proposals, manager review and confirmation, and decision-effect analysis. Workflow Control Room monitors cross-unit workflow stages, bottlenecks, dependencies, and workflow performance. [MD-D06](#md-d06--assistant-integration) · [Workflow Control Room architecture](Analytics/docs/09-web-application-components.md#workflow-control-room-ui)
+
+The project brief and Doc 09 require the Dashboard to present authorized decisions and open actions. The project lead approved Home as the primary placement. MD-D07 is approved. The formal requirements discrepancy remains open for the document owners. [Project brief](../tmp/Docs/دیدراه-بریف-دستیار-ایجنتیک-مدیران.md) · [Doc 09 Dashboard requirements](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui)
+
+#### UI/UX design planning and visual approval
+
+Review the Dashboard UI/UX design plan with the project lead within the existing Stage 2 product-page work. Design the Senior, Unit, and Team compositions with realistic Arka scenarios and the DIDRAH visual language in a dedicated UI/UX design stage. Obtain visual approval before production Dashboard implementation. The design schedule remains open. Review the role compositions, Persian RTL, both themes, keyboard navigation, visible focus, reduced motion, and accessible chart alternatives. Verify that a new entity that fits the existing composition can appear without a source change. After design approval, isolated fixtures can support visual development while Backend contracts are pending. [Frontend instructions](../src/WebApp/AGENTS.md) · [Dashboard coordination](MANAGEMENT_DASHBOARD.md#4-open-joint-decisions)
+
+#### Senior Dashboard migration checkpoint
+
+On 2026-12-01, the approved Senior concept and its current Dark Mode appearance moved to `/dashboard`. The existing Shell, navigation, theme, and mock presentation context serve the route. The mock manager role selects the Senior view or the Unit or Team placeholder. Production access requires Backend authorization. The temporary prototype was removed after validation. [Dashboard feature](../src/WebApp/src/features/dashboard/) · [Mock profiles](../src/WebApp/src/app/presentation-mocks.ts)
+
+- The Senior view keeps its approved panels, KPI typography, attainment ring, delivery target marker, analytical controls, and Organizational Explorer. In Dark Mode, the canvas token gives the main surface `#050414`. The Dashboard revenue chart keeps its `#4169FF` stroke at `0.9px`, its `#7A7BFF` halo at `8px` source width, `9.5px` blur, and `0.2` opacity, and its approved gloss and area fill. The `0.75px` grid uses opacities `0.25` horizontal, `0.15` top, `0.22` vertical, and `0.22` right edge. [Dashboard chart](../src/WebApp/src/features/dashboard/senior/KpiTrend.tsx) · [Shared renderer](../src/WebApp/src/shared/visualization/charts/LineChart.tsx) · [Shared chart options](../src/WebApp/src/shared/visualization/charts/line-chart-option.ts)
+- The fixture contains 90 days of organization aggregates through `2026-10-20`. The extraction script regenerates it from the read-only Arka dataset. The view offers the 7-, 14-, and 30-day ranges and all fixture history. It shows missing values and omits comparisons when coverage differs or history is insufficient. [Runtime fixture](../src/WebApp/src/features/dashboard/fixtures/reference-data.json) · [Extraction script](../src/WebApp/scripts/extract-dashboard-reference.py)
+- Chromium confirmed visual parity in both themes at 1024 × 768, 1366 × 768, 1440 × 900, and 1920 × 1080. Checks covered the six KPIs, Jalali labels and tooltips, range and comparison controls, evidence, keyboard and reduced motion, and chart disposal. Assistant and Lab chart output matched the baseline. Frontend typecheck, production build, and Git diff checks passed.
+- Final visual approval remains open. Unified Dashboard chart styling, Light Mode refinement, historical date selection and custom ranges, full drill-down, Assistant handoff, further chart lifecycle work, Unit and Team designs, and Backend integration are deferred.
+
+#### Project Lead-confirmed evaluation contract
+
+Carry the data semantics into later decisions. [Dashboard delivery requirements](MANAGEMENT_DASHBOARD.md#2-data-and-responsibilities)
+
+- The Project Lead confirmed the existing dataset structure and input and output interface. Day 000 loads initial CRM data. The first 60 days establish history and baselines. The next 30 days are the noninteractive evaluation period. Official morning reports cover days 62–91. Morning report `R` uses data through `day_(R-1)`. Organization changes arrive through manager inputs. Reference KPI definitions and SQL use the existing dataset files. In the development fixture, M11 activates on day 75 and receives the first official report on morning 76. [Dataset chronology](arka_dataset/README_FA.md) · [Doc 15 §4](Analytics/docs/15-implementation-contract.md#4-docker-entrypoint-and-paths) · [ADR-0021](Analytics/adrs/0021-single-image-evaluation-entrypoint.md)
+- The Project Lead confirmed a budget of USD 5 per evaluation day. The current Doc 15, cost ADRs, and Backend roadmap specify USD 5 for the full run. Reconcile those sources during Architecture Amendments. [Doc 15 §3](Analytics/docs/15-implementation-contract.md#3-llm-provider-cost-and-secrets) · [ADR-0025](Analytics/adrs/0025-implementation-contract-authority.md) · [ADR-0022](Analytics/adrs/0022-llm-provider-and-configuration.md) · [Backend cost requirement](BACKEND_DEVELOPMENT_STAGES.md#6-bounded-agent-runtime-decisions-publication-and-submission)
+
+**Resume Point: Dashboard Line Chart Style Unification**
 
 ## Management Center and Dynamic Dashboard
 
-Add Organization Management and KPI Management behind the authorized Senior Manager capability. Deliver the manual submission flow and show validation and activation states. The MVP has no separate approval step. Defer Assistant proposals and delegation of configuration authority.
+Add Organization Management and KPI Management behind the authorized Senior Manager capability. Deliver structured manual requests first. Show validation, explicit confirmation by the same manager, and activation state. Preserve mandatory scoped Assistant commands for targets, warning thresholds, and each manager's own report priorities. Review advanced Agentic Configuration in the final development stages. Its MVP delivery scope remains open. Delegation is post-MVP. The owning architecture and delivery contracts require reconciliation in Phase 2.
 
 Reuse the three Dashboard compositions with selection by Managed Scope Type. Show newly registered, authorized KPIs in a dedicated section. Offer visualizations supported by the shared chart contract. [ADR-0030](Analytics/adrs/0030-configure-organization-kpis-and-management-access.md)
 
@@ -235,12 +408,13 @@ Reuse the three Dashboard compositions with selection by Managed Scope Type. Sho
 | Frontend capability | Required Backend delivery or decision |
 |---|---|
 | Role-scoped shell and all production pages | Accepted authentication and credential storage approach, trusted session context, and Access Projection Matrix. [Security and trust](Analytics/docs/04-security-and-trust.md) |
-| Dashboard and Workflow | Versioned KPI and snapshot results for the Dashboard. Backend-provided executive workflow state and drill-downs for the Workflow Control Room. Authorized delivery through Report and Dashboard API. The Backend intake and workflow stages supply upstream results. [Backend stages](BACKEND_DEVELOPMENT_STAGES.md) · [Backend API](Analytics/docs/10-backend-api-components.md) |
+| Management Dashboard | [Dashboard coordination and Backend dependencies](MANAGEMENT_DASHBOARD.md#3-backend-readiness-and-dependencies) |
+| Workflow Control Room | Backend-provided executive workflow state and drill-downs. Authorized delivery through Report and Dashboard API. [Backend stages](BACKEND_DEVELOPMENT_STAGES.md) · [Backend API](Analytics/docs/10-backend-api-components.md#report-and-dashboard-api) |
 | Assistant | Approved conversation, message, and title contracts. Authorized Morning Brief, answer, and evidence delivery. Approved upload and parsing contracts, job status, and recovery. Scope-authorized decision proposals, versioned review commands, duplicate command protection, authoritative confirmation and rejection outcomes, and delivery of revised proposals. Keep Agent Runtime access behind the Backend API. [Runtime flows](Analytics/docs/05-runtime-flows.md) · [Backend API](Analytics/docs/10-backend-api-components.md) · [ISSUE-V3-12](Analytics/docs/08-risks-and-open-issues.md#combined-text-and-document-request-orchestration) · [ISSUE-V3-13](Analytics/docs/08-risks-and-open-issues.md#issue-v3-13) |
 | Production charts | Approved versioned OpenAPI artifact and compatibility policy, authorized `ChartSpec` delivery, and the allowlist, limits, numeric display, and validation rules in Doc 17. [Presentation contract](Analytics/docs/17-chart-presentation-contract.md) |
 
 ## Post-delivery frontend follow-up
 
-- [ ] After [Backend Stage 8](BACKEND_DEVELOPMENT_STAGES.md#8-full-replay-acceptance-and-evaluation-deployment) and all frontend stages are complete, review the product request flows for report priorities, organization changes, and KPI warning thresholds. Determine who may submit and who may approve each request, and whether approval must come from another person. Reflect the approved workflow in the Web Application and enforce the final permissions in the Backend API. [Current evaluation grants](verification/durable-replay-design.md#provisional-command-grants)
+- [ ] After [Backend Stage 8](BACKEND_DEVELOPMENT_STAGES.md#8-full-replay-acceptance-and-evaluation-deployment) and all frontend stages are complete, review integration feedback for report priorities, organization changes, and KPI warning thresholds. Use the approved authority and confirmation decisions in the owning contracts. Deliver mandatory Assistant operations in their applicable stages. [Current evaluation grants](verification/durable-replay-design.md#provisional-command-grants)
 
 Record stage completion with its checkpoint and evidence after its exit gate passes. Keep new decisions in their owning architecture documents and decision register. Documentation changes remain uncommitted until manual user review and approval.

@@ -1,7 +1,8 @@
 import { CustomChart } from 'echarts/charts'
-import type { CustomSeriesOption, LineSeriesOption } from 'echarts/charts'
+import type { BarSeriesOption, CustomSeriesOption, LineSeriesOption } from 'echarts/charts'
 import { use } from 'echarts/core'
-import { luminousChartAxisLabel } from './chart-theme'
+import type { ThemeName } from '../../design-system/tokens/theme-contract'
+import { chartThemes, luminousChartAxisLabel } from './chart-theme'
 import type { ChartOption } from './echarts-runtime'
 
 use([CustomChart])
@@ -12,43 +13,32 @@ type Point = { x: number; y: number }
 type RenderItem = NonNullable<CustomSeriesOption['renderItem']>
 export type TrendValues = { current: (number | null)[]; previous: (number | null)[] }
 export type TrendFrame = { reveal: number; values?: TrendValues }
+const periodSymbolSizes = { current: 8, previous: 5 }
 
 // Scale the approved NeuroAI stroke and blur dimensions to the live plot width.
 const referencePlotWidth = 1376
-const blue = {
-  area: [
-    [0, '#2079ffe8'], [.16, '#1455ffde'], [.37, '#005aec6e'], [.74, '#003a9e29'], [1, '#04245d14'],
-  ] satisfies Stops,
-  stroke: [
-    [0, '#0452dc'], [.12, '#075ef6'], [.21, '#128dff'], [.28, '#037cf4'], [.36, '#0483ff'],
-    [.41, '#337fff'], [.47, '#2785ff'], [.53, '#1771fa'], [.65, '#2b7dff'], [.78, '#3578ff'],
-    [.84, '#56a1ff'], [.90, '#459aff'], [.96, '#0769f9'], [1, '#0649d2'],
-  ] satisfies Stops,
-  halo: [
-    { color: '#1648ff', width: 18, blur: 7.3, opacity: .64 },
-    { color: '#006bff', width: 10, blur: 3.2, opacity: .65 },
-  ],
+const darkLineColors = { current: '#4169FF', previous: '#008697' }
+
+const darkLineStyle = {
+  strokeWidth: 0.9,
+  halo: { width: 8, blur: 9.5, opacity: .2 },
+  highlightWidth: .38,
+  highlightOffset: -.15,
 }
-const cyan = {
+const darkCurrent = {
+  area: [
+    [0, '#1E1CFEB3'], [.38, '#2422E978'], [.74, '#13158A29'], [1, '#0B0D5000'],
+  ] satisfies Stops,
+  halo: '#7A7BFF',
+  highlight: [[0, '#8885FFC0'], [.55, '#7775FF95'], [1, '#6663FF70']] satisfies Stops,
+}
+const darkPrevious = {
   area: [
     [0, '#0ee9ff3d'], [.32, '#05c8dd30'], [.62, '#03c3da30'], [.81, '#007ba730'], [1, '#002b4908'],
   ] satisfies Stops,
-  stroke: [
-    [0, '#075268'], [.05, '#0bcbd9'], [.17, '#00ecff'], [.38, '#00f5fb'], [.68, '#00f1f6'],
-    [.83, '#0deafa'], [.93, '#02effb'], [.95, '#08dadc'], [.98, '#008697'], [1, '#07566d'],
-  ] satisfies Stops,
-  halo: [
-    { color: '#00dbe9', width: 16, blur: 7.3, opacity: .51 },
-    { color: '#08d7fa', width: 8, blur: 3.2, opacity: .25 },
-  ],
+  halo: '#00dbe9',
+  highlight: [[0, '#70DCE7C0'], [.55, '#59C5D195'], [1, '#3DB0C170']] satisfies Stops,
 }
-const cyanAreaFade: Stops = [[.86, '#fff'], [.95, '#fffc'], [1, '#ffffff42']]
-const cyanHaloFade: Stops = [
-  [0, '#fff0'], [.14, '#ffffff52'], [.65, '#ffffff42'], [.81, '#fff9'], [.91, '#fff'], [1, '#ffffff1f'],
-]
-const highlight: Stops = [
-  [0, '#b6e7ffe6'], [.22, '#9cd6ffe6'], [.42, '#3eb8ff21'], [.83, '#59c6ff57'], [1, '#00b6ff05'],
-]
 const gridFade: Stops = [[0, '#ffffffb0'], [.22, '#fff'], [.83, '#fffc'], [1, '#ffffff75']]
 
 function layer(plot: Plot, dpr: number, z2: number, image = document.createElement('canvas')) {
@@ -83,7 +73,7 @@ function plotBounds(system: Parameters<RenderItem>[0]['coordSys']): Plot | undef
   if (plot.width > 0 && plot.height > 0) return plot
 }
 
-function drawGrid(categoryCount: number, min: number, max: number, interval: number): RenderItem {
+function drawGrid(categoryCount: number, min: number, max: number, interval: number, categoryStep: number): RenderItem {
   let cached: ReturnType<typeof layer>
   let lastLayout = ''
   return ({ coordSys }, api) => {
@@ -101,29 +91,29 @@ function drawGrid(categoryCount: number, min: number, max: number, interval: num
     const { width, height, x, y } = plot
     const scale = Math.max(.4, width / referencePlotWidth)
     context.strokeStyle = '#456ab8'
-    context.lineWidth = Math.max(.75, 1.45 * scale)
+    context.lineWidth = .75
     context.setLineDash([7 * scale, 4.3 * scale])
     const tickCount = Math.round((max - min) / interval)
     for (let index = 0; index <= tickCount; index++) {
       const tick = min + index * interval
       const ordinate = api.coord([0, tick])[1] - y
-      context.globalAlpha = index === tickCount ? .31 : .49
+      context.globalAlpha = index === tickCount ? .15 : .25
       context.beginPath()
       context.moveTo(0, ordinate)
       context.lineTo(width, ordinate)
       context.stroke()
     }
-    context.globalAlpha = .45
+    context.globalAlpha = .22
     context.setLineDash([6 * scale, 4.3 * scale])
     context.beginPath()
-    for (let index = 1; index < categoryCount - 1; index++) {
+    for (let index = categoryStep; index < categoryCount - 1; index += categoryStep) {
       const abscissa = api.coord([index, 0])[0] - x
       context.moveTo(abscissa, 0)
       context.lineTo(abscissa, height)
     }
     context.stroke()
     context.setLineDash([])
-    context.globalAlpha = .44
+    context.globalAlpha = .22
     context.beginPath()
     context.moveTo(width - .5, 0)
     context.lineTo(width - .5, height)
@@ -146,28 +136,9 @@ function tangent(points: Point[], index: number) {
   return Math.sign(incoming) * Math.min(Math.abs(incoming), Math.abs(outgoing))
 }
 
-function fadeGapEdges(context: CanvasRenderingContext2D, plot: Plot, segments: Point[][]) {
-  if (segments.length < 2) return
-  context.save()
-  context.globalCompositeOperation = 'destination-out'
-  for (const points of segments) {
-    const first = points[0].x
-    const last = points[points.length - 1].x
-    const left = Math.min(first, last)
-    const right = Math.max(first, last)
-    const fade = Math.min(12, (right - left) / 2)
-    if (!fade) continue
-    for (const edge of [left, right]) {
-      if (edge < .5 || edge > plot.width - .5) continue
-      const inside = edge === left ? edge + fade : edge - fade
-      context.fillStyle = addStops(context.createLinearGradient(edge, 0, inside, 0), [[0, '#fff'], [1, '#fff0']])
-      context.fillRect(Math.min(edge, inside), 0, fade, plot.height)
-    }
-  }
-  context.restore()
-}
-
-function drawSeries(data: LineSeriesOption['data'], isCurrent: boolean, inverse: boolean, frame?: TrendFrame): RenderItem {
+function drawSeries(data: (number | null)[], id: keyof TrendValues, inverse: boolean, frame?: TrendFrame): RenderItem {
+  const isCurrent = id === 'current'
+  const lighting = isCurrent ? darkCurrent : darkPrevious
   let cached: { area: NonNullable<ReturnType<typeof layer>>; stroke: NonNullable<ReturnType<typeof layer>> } | undefined
   let lastLayout = ''
   let lastValues: typeof data
@@ -176,7 +147,7 @@ function drawSeries(data: LineSeriesOption['data'], isCurrent: boolean, inverse:
     if (!plot) return
     const { x, y, width, height } = plot
     const dpr = api.getDevicePixelRatio()
-    const values = frame?.values?.[isCurrent ? 'current' : 'previous'] ?? data
+    const values = frame?.values?.[id] ?? data
     const reveal = frame?.reveal ?? 1
     const visibleWidth = width * reveal
     const clipPath = reveal < 1 ? {
@@ -194,7 +165,9 @@ function drawSeries(data: LineSeriesOption['data'], isCurrent: boolean, inverse:
     lastLayout = layout
     lastValues = values
 
-    const baseline = api.coord([0, 0])[1] - y
+    const zero = api.coord([0, 0])[1] - y
+    // Keep the fill within the chosen axis range when zero is outside it.
+    const baseline = Math.min(height, Math.max(0, zero))
     const linePath = new Path2D()
     const areaPath = new Path2D()
     const segments: Point[][] = []
@@ -202,7 +175,7 @@ function drawSeries(data: LineSeriesOption['data'], isCurrent: boolean, inverse:
     let top = baseline
     let bottom = baseline
 
-    values?.forEach((value, index) => {
+    values.forEach((value, index) => {
       if (typeof value !== 'number' || !Number.isFinite(value)) {
         segment = []
         return
@@ -237,7 +210,6 @@ function drawSeries(data: LineSeriesOption['data'], isCurrent: boolean, inverse:
       areaPath.addPath(curve)
     }
 
-    const palette = isCurrent ? blue : cyan
     if (top < baseline) {
       const crossesZero = bottom > baseline
       if (crossesZero) {
@@ -246,7 +218,7 @@ function drawSeries(data: LineSeriesOption['data'], isCurrent: boolean, inverse:
         area.context.rect(0, 0, width, baseline)
         area.context.clip()
       }
-      area.context.fillStyle = addStops(area.context.createLinearGradient(0, top, 0, baseline), palette.area)
+      area.context.fillStyle = addStops(area.context.createLinearGradient(0, top, 0, baseline), lighting.area)
       area.context.fill(areaPath)
       if (crossesZero) area.context.restore()
     }
@@ -255,46 +227,39 @@ function drawSeries(data: LineSeriesOption['data'], isCurrent: boolean, inverse:
       area.context.beginPath()
       area.context.rect(0, baseline, width, height - baseline)
       area.context.clip()
-      area.context.fillStyle = addStops(area.context.createLinearGradient(0, bottom, 0, baseline), palette.area)
+      area.context.fillStyle = addStops(area.context.createLinearGradient(0, bottom, 0, baseline), lighting.area)
       area.context.fill(areaPath)
       area.context.restore()
-    }
-    if (!isCurrent) {
-      fadeHorizontally(area.context, plot, cyanAreaFade)
-      fadeGapEdges(area.context, plot, segments)
     }
 
     const scale = Math.max(.4, width / referencePlotWidth)
     const { context } = stroke
     context.lineCap = 'round'
     context.lineJoin = 'round'
-    for (const { color, width: haloWidth, blur, opacity } of palette.halo) {
-      context.globalAlpha = opacity
-      context.filter = `blur(${blur * scale * dpr}px)`
-      context.strokeStyle = color
-      context.lineWidth = haloWidth * scale
-      context.stroke(linePath)
-    }
+    context.globalAlpha = darkLineStyle.halo.opacity
+    context.filter = `blur(${darkLineStyle.halo.blur * dpr}px)`
+    context.strokeStyle = lighting.halo
+    context.lineWidth = darkLineStyle.halo.width
+    context.stroke(linePath)
     context.filter = 'none'
     context.globalAlpha = 1
-    if (!isCurrent) fadeHorizontally(context, plot, cyanHaloFade)
-    context.strokeStyle = addStops(context.createLinearGradient(0, 0, width, 0), palette.stroke)
-    context.lineWidth = 5.6 * scale
+    context.strokeStyle = darkLineColors[id]
+    context.lineWidth = darkLineStyle.strokeWidth
     context.stroke(linePath)
 
-    if (isCurrent) {
-      context.fillStyle = '#56a1ff'
-      for (const points of segments) {
-        if (points.length !== 1) continue
-        context.beginPath()
-        context.arc(points[0].x, points[0].y, 2.8 * scale, 0, Math.PI * 2)
-        context.fill()
-      }
-      context.translate(0, -.45 * scale)
-      context.lineWidth = 2.4 * scale
-      context.strokeStyle = addStops(context.createLinearGradient(0, top, 0, height - 8 * scale), highlight)
-      context.stroke(linePath)
+    context.fillStyle = darkLineColors[id]
+    for (const points of segments) {
+      if (points.length !== 1) continue
+      context.beginPath()
+      context.arc(points[0].x, points[0].y, 2.8 * scale, 0, Math.PI * 2)
+      context.fill()
     }
+
+    context.translate(0, darkLineStyle.highlightOffset)
+    context.lineWidth = darkLineStyle.highlightWidth
+    const highlightStart = top === baseline && bottom > baseline ? bottom : top
+    context.strokeStyle = addStops(context.createLinearGradient(0, highlightStart, 0, baseline), lighting.highlight)
+    context.stroke(linePath)
 
     return { type: 'group', clipPath, children: [area.element, stroke.element] }
   }
@@ -315,48 +280,88 @@ function visualLayer(id: string, name: string, renderItem: RenderItem): CustomSe
   }
 }
 
-export function createLuminousSalesTrendOption(trend: ChartOption, frame?: TrendFrame): ChartOption {
-  const xAxis = Array.isArray(trend.xAxis) ? trend.xAxis[0] : trend.xAxis
-  const yAxis = Array.isArray(trend.yAxis) ? trend.yAxis[0] : trend.yAxis
-  const legend = Array.isArray(trend.legend) ? trend.legend[0] : trend.legend
-  if (xAxis?.type !== 'category' || yAxis?.type !== 'value') return trend
-  const { min, max, interval } = yAxis
-  if (typeof min !== 'number' || typeof max !== 'number' || typeof interval !== 'number' || !(interval > 0)) return trend
-  const series = Array.isArray(trend.series) ? trend.series : [trend.series]
-  const lines = series.filter((item): item is LineSeriesOption => item?.type === 'line')
+type PeriodLine = LineSeriesOption & { id: keyof TrendValues; data: (number | null)[] }
 
-  const interactiveLines = lines.map((line): LineSeriesOption => ({
-    ...line,
-    lineStyle: { opacity: 0 },
-    areaStyle: undefined,
-    itemStyle: { color: line.id === 'current' ? '#005afe' : '#02fbff' },
-    emphasis: { lineStyle: { opacity: 0 } },
-    symbolSize: line.id === 'current' ? line.symbolSize : 5,
-  }))
-  const visualLines = lines.map((line) => (
-    visualLayer(`${line.id}-lighting`, String(line.name), drawSeries(line.data, line.id === 'current', xAxis.inverse === true, frame))
-  ))
+export function lineChartColors(theme: ThemeName) {
+  const { primary, comparison } = chartThemes.light
+  return theme === 'dark' ? darkLineColors : { current: primary, previous: comparison }
+}
+
+function isPeriodLine(series: LineSeriesOption | CustomSeriesOption | BarSeriesOption | undefined): series is PeriodLine {
+  return series?.type === 'line' && (series.id === 'current' || series.id === 'previous')
+    && (series.xAxisIndex ?? 0) === 0 && (series.yAxisIndex ?? 0) === 0
+    && Array.isArray(series.data)
+    && series.data.every((value) => value === null || (typeof value === 'number' && Number.isFinite(value)))
+}
+
+/** Style numeric period series on one category axis and one value axis. Keep other series native. */
+export function createLineChartOption(option: ChartOption, theme: ThemeName, frame: TrendFrame): ChartOption {
+  const xAxis = Array.isArray(option.xAxis) ? option.xAxis[0] : option.xAxis
+  const yAxis = Array.isArray(option.yAxis) ? option.yAxis[0] : option.yAxis
+  if (xAxis?.type !== 'category' || yAxis?.type !== 'value') return option
+  if ((Array.isArray(option.xAxis) && option.xAxis.length > 1) || (Array.isArray(option.yAxis) && option.yAxis.length > 1)) return option
+  const { min, max, interval } = yAxis
+  if (typeof min !== 'number' || typeof max !== 'number' || typeof interval !== 'number'
+    || ![min, max, interval].every(Number.isFinite) || max <= min || interval <= 0) return option
+  const series = Array.isArray(option.series) ? option.series : [option.series]
+  const lines = series.filter(isPeriodLine)
+  if (!lines.length) return option
+
+  const dark = theme === 'dark'
+  const colors = lineChartColors(theme)
+  const visualLines = dark ? lines.map((line) => visualLayer(
+    `${line.id}-lighting`, String(line.name),
+    drawSeries(line.data, line.id, xAxis.inverse === true, frame),
+  )) : []
+  const labelInterval = xAxis.axisLabel?.interval
+  const categoryStep = typeof labelInterval === 'number' ? Math.max(1, labelInterval + 1) : 1
+  const styledSeries = series.filter((item) => item !== undefined).map((line) => {
+    if (!isPeriodLine(line)) return line
+    const color = colors[line.id]
+    const base: LineSeriesOption = {
+      ...line,
+      connectNulls: false,
+      showSymbol: false,
+      itemStyle: { ...line.itemStyle, color },
+    }
+    if (dark) {
+      return {
+        ...base,
+        lineStyle: { opacity: 0 },
+        areaStyle: undefined,
+        emphasis: { ...line.emphasis, lineStyle: { opacity: 0 } },
+        symbolSize: periodSymbolSizes[line.id],
+      } satisfies LineSeriesOption
+    }
+    const isolated = line.data.map((value, index) => value !== null && line.data[index - 1] == null && line.data[index + 1] == null)
+    const showSymbol = isolated.some(Boolean)
+    const current = line.id === 'current'
+    return {
+      ...base,
+      showSymbol,
+      symbolSize: showSymbol ? (_value, point) => isolated[point.dataIndex] ? 5 : 0 : periodSymbolSizes[line.id],
+      lineStyle: current ? { color, width: 1.65 } : { color, width: 2, type: 'dashed' },
+      areaStyle: current ? {
+        color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [
+          { offset: 0, color: `${color}29` }, { offset: 1, color: `${color}00` },
+        ] },
+      } : undefined,
+    } satisfies LineSeriesOption
+  })
 
   return {
-    ...trend,
+    ...option,
+    animation: false,
     backgroundColor: 'transparent',
-    grid: { top: 14, bottom: 64, left: 25, right: 40 },
-    xAxis: { ...xAxis, axisLabel: { ...xAxis.axisLabel, color: luminousChartAxisLabel }, axisLine: { show: false } },
-    yAxis: { ...yAxis, axisLabel: { ...yAxis.axisLabel, color: luminousChartAxisLabel }, splitLine: { show: false } },
-    legend: {
-      ...legend,
-      top: undefined,
-      bottom: 8,
-      right: 30,
-      icon: 'circle',
-      itemWidth: 10,
-      itemHeight: 10,
-      textStyle: { color: '#f4f5ff' },
-    },
-    series: [
-      ...interactiveLines,
+    tooltip: option.tooltip && { ...option.tooltip, trigger: 'axis', renderMode: 'html', confine: true },
+    xAxis: dark ? { ...xAxis, axisLabel: { ...xAxis.axisLabel, color: luminousChartAxisLabel }, axisLine: { show: false } } : xAxis,
+    yAxis: dark
+      ? { ...yAxis, axisLabel: { ...yAxis.axisLabel, color: luminousChartAxisLabel }, splitLine: { show: false } }
+      : { ...yAxis, splitLine: { ...yAxis.splitLine, lineStyle: { ...yAxis.splitLine?.lineStyle, type: 'dashed' } } },
+    series: dark ? [
+      ...styledSeries,
       ...visualLines,
-      visualLayer('trend-grid', '', drawGrid(xAxis.data?.length ?? 0, min, max, interval)),
-    ],
+      visualLayer('trend-grid', '', drawGrid(xAxis.data?.length ?? 0, min, max, interval, categoryStep)),
+    ] : styledSeries,
   }
 }

@@ -18,7 +18,7 @@ The Web Application is for the development and demonstration profile. The graded
 
 ## Current implementation
 
-The Vite entry mounts the router inside the shared application providers. The Classic Mode Shell hosts the Assistant and the Home, Dashboard, and Workflow Control Room placeholders. Home has its own feature entry. The application uses mock presentation capabilities while authenticated Backend integration is pending. [App router](../../../src/WebApp/src/app/AppRouter.tsx) · [Application providers](../../../src/WebApp/src/app/AppProviders.tsx) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md)
+The Vite entry mounts the router inside the shared application providers. The Classic Mode Shell hosts the Assistant, the Senior Dashboard checkpoint, and the Home and Workflow Control Room placeholders. Home has its own feature entry. The Dashboard uses the mock manager role to show the Senior view or a Unit or Team placeholder. Authenticated Backend integration is pending. [App router](../../../src/WebApp/src/app/AppRouter.tsx) · [Application providers](../../../src/WebApp/src/app/AppProviders.tsx) · [Dashboard entry](../../../src/WebApp/src/features/dashboard/DashboardPage.tsx) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md#senior-dashboard-migration-checkpoint)
 
 ## Application Shell and shared ownership
 
@@ -110,7 +110,7 @@ Use one Assistant feature for all three manager roles. Adapt the content, sugges
 
 ### Role-Based Dashboard UI
 
-**MD-D01 — Approved architectural amendment.** Use one Management Dashboard feature in `src/WebApp/src/features/dashboard/` at `/dashboard`. Keep the three independent compositions. Select the composition from the trusted Managed Scope Type mapping. Authorized scope and level KPI grants bound the data. Use the supplied capabilities to control presentation. Keep layouts owned by their compositions and shared components reusable. [Dashboard specification](../../MANAGEMENT_DASHBOARD.md#3-approved-dashboard-architecture) · [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md)
+**MD-D01 — Approved architectural amendment.** Use one Management Dashboard feature in `src/WebApp/src/features/dashboard/` at `/dashboard`. Select one of three independent compositions from the trusted Managed Scope Type. Organization selects Senior Dashboard, Unit selects Unit Dashboard, and Team selects Team Dashboard. Intermediate and empty units use Unit Dashboard. Each composition owns its layout, information hierarchy, and interactions. Share common components and infrastructure. Do not add per-manager or per-entity Dashboard implementations, a generic Dashboard Builder, or arbitrary server-defined layouts. The Backend authorizes data by effective scope and applicable KPI permissions. Use the supplied capabilities for presentation. Support recursive navigation through authorized scopes. Opening a child scope keeps the session, permissions, and Dashboard composition. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md) · [Management Dashboard coordination](../../MANAGEMENT_DASHBOARD.md) · [Frontend decisions and status](../../FRONTEND_DEVELOPMENT_STAGES.md#management-dashboard-md-01)
 
 Request and present authorized KPIs, targets, trends, drill-downs, decisions, and open actions. Show direct workload details only where the Backend permits them. Own temporary filters and view state. Use repeatable reads via Report and Dashboard API. Show explicit unavailable or forbidden states and apply scope invalidation. [Security and trust](04-security-and-trust.md) · [Backend API](10-backend-api-components.md)
 
@@ -124,7 +124,7 @@ Present Backend-supplied WF1–WF3 state, stage SLA, bottlenecks, escalations, a
 
 ### Management Center UI
 
-The authorized Senior Manager uses Organization Management for subordinate levels, units, teams, manager assignments, and KPI visibility by level. KPI Management accepts definitions, PostgreSQL SQL, targets, and thresholds. The feature sends manual submissions to the Configuration Service and displays validation and activation state. MVP submissions require no separate approval interaction. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md)
+The authorized Senior Manager uses Organization Management for subordinate levels, units, teams, and manager assignments. The Backend uses Access Policy to authorize requests based on the effective Managed Scope and applicable permissions. KPI Management accepts definitions, PostgreSQL SQL, targets, and thresholds. The feature uses the existing Backend configuration path for structured manual requests. The same authorized manager reviews and explicitly confirms the proposal before registration. That confirmation satisfies the MVP approval policy. The feature displays validation and activation state. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md) · [Frontend delivery](../../FRONTEND_DEVELOPMENT_STAGES.md#management-center-and-dynamic-dashboard)
 
 ## Backend integration and trust
 
