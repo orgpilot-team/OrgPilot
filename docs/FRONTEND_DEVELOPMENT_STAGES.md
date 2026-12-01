@@ -224,6 +224,12 @@ CA-01 through CA-07 are complete and visually approved by the project lead withi
 
 **Next focus and resume point.** Begin Management Dashboard visual design after approval. Resume Assistant work at CA-08 when the relevant contracts are approved.
 
+## Management Center and Dynamic Dashboard
+
+Add Organization Management and KPI Management behind the authorized Senior Manager capability. Deliver the manual submission flow and show validation and activation states. The MVP has no separate approval step. Defer Assistant proposals and delegation of configuration authority.
+
+Reuse the three Dashboard compositions with selection by Managed Scope Type. Show newly registered, authorized KPIs in a dedicated section. Offer visualizations supported by the shared chart contract. [ADR-0030](Analytics/adrs/0030-configure-organization-kpis-and-management-access.md)
+
 ## Backend delivery dependencies
 
 | Frontend capability | Required Backend delivery or decision |

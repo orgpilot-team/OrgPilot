@@ -39,7 +39,8 @@ features/dashboard/
 | Input | Responsibility |
 |---|---|
 | Identity | Identifies the authenticated manager. |
-| Role | Identifies the management level and helps select the composition. |
+| Management level | Determines which KPI definitions are visible within the manager's authorized scope. |
+| Managed Scope Type | Selects one of the three Dashboard compositions through a configured mapping. |
 | Scope | Defines the authorized organization and data boundaries. |
 | Capabilities | Determine which presentation features and interactions are available. |
 
@@ -78,6 +79,8 @@ Managers can review authorized performance, trends, signals, and supporting deta
 ## 6. KPI selection and presentation requirements
 
 Present authorized KPI values, approved targets, trends, and comparisons when supplied. Preserve the supplied meaning, unit, precision, and missing-data state under the owning contracts. The KPI shortlist and placement for each role remain open. [KPI authority](Analytics/docs/15-implementation-contract.md#1-kpi-numbers-and-sql-parity) · [Chart rendering boundary](Analytics/docs/17-chart-presentation-contract.md#6-web-rendering-boundary)
+
+Show newly registered and authorized KPIs in a dedicated section. Offer the visualizations compatible with each authorized result under the shared chart contract. [Management access decision](Analytics/adrs/0030-configure-organization-kpis-and-management-access.md)
 
 ## 7. Time ranges, snapshots, and comparisons
 

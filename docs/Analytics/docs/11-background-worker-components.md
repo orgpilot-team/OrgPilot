@@ -115,12 +115,12 @@ The Worker reads the OrgPilot Input Dataset, writes original bytes to the Protec
 - **DSL identifier:** `semanticRegistry`;
 - **Display name:** Semantic Registry.
 - **Purpose:** Own immutable KPI definition versions, SQL translation, semantic validation, and parity eligibility.
-- **Responsibilities:** Apply deterministic translation rules (median, date intervals, percentage, timezone), store PostgreSQL SQL and KPI metadata, accept a Parity Receipt from the Acceptance Test Harness, and mark a definition version as eligible for activation.
+- **Responsibilities:** Validate and store immutable read-only PostgreSQL product definitions independently of the baseline catalog. For evaluation definitions, apply deterministic translation, accept a Parity Receipt from the Acceptance Test Harness, and mark the version eligible according to the evaluation rules.
 - **Inputs:** Authorized KPI candidate reference, translation version, and Parity Receipt.
 - **Outputs:** Validated definition version, eligibility state, and dependency checks. This component absorbs KPI Definition Preprocessor and Configuration Validation Runner (`kpiDefinitionPreprocessor`, `configurationValidationRunnerV2` in the current DSL): translation and validation produce one immutable definition version.
 - **Owned state:** Semantic definition versions, translation artifacts, eligibility state, and validation receipts in PostgreSQL.
 - **Dependencies:** Configuration-candidate contract, Parity Receipt contract, and PostgreSQL.
-- **Security boundary:** Only validated definitions with a passing Parity Receipt are eligible for activation; reference SQL is read-only.
+- **Security boundary:** Only validated definitions are eligible. Evaluation definitions also require a passing Parity Receipt. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md)
 - **Forbidden responsibilities:** Execute SQL at registration, translate arbitrary text at calculation time, change reference SQLite SQL, or control the active-version pointer.
 - **Failure behavior:** Reject the candidate version and preserve the current eligible definition. Configuration Service leaves its active-version pointer unchanged.
 - **Idempotency:** Definition ID and version prevent duplicate registration.

@@ -4,6 +4,8 @@ Date: 2026-11-25
 
 ## Status
 
+The Management Center feature and Dashboard composition selector are amended by [ADR-0030](0030-configure-organization-kpis-and-management-access.md).
+
 Accepted
 
 ## Context

@@ -259,6 +259,14 @@ The follow-up review verified semantic naming, C# conventions, migration compati
 
 **Exit gate:** The root image builds successfully and the documented evaluator command runs unattended with a fresh database, read-only input and writable output directory. All required manager-day reports and QA artifacts exist and pass the read-only schemas and semantic acceptance checks. The independent repeat satisfies the approved determinism contract. Evidence demonstrates the complete daily time and total cost limits, security, recovery, traceability, and all applicable quality gates from docs 07 and 15. Record build/runtime, architecture, and skill-conformance evidence under the repository completion workflow. Only then mark the backend complete for the approved evaluation and demonstration scope.
 
+## Configuration and Management Center delivery
+
+Deliver the manual path first. Extend the effective organization and KPI model to support configured levels, managers, scopes, and KPI grants. Add product PostgreSQL KPI validation and registration through the Semantic Registry. Retain the evaluation parity path and define Dashboard reads over the registered KPI catalog.
+
+Use the shared Configuration Service to validate submissions, record the versioned approval policy outcome, and apply effective-date activation. The authorized Senior Manager's MVP submission needs no separate approval. Use the same flow when a later policy requires a separate approver.
+
+Integrate Assistant proposals later. Track the independently trusted replay command authority in [Remove Dataset-Specific Replay Command Grants](https://github.com/orgpilot-team/OrgPilot/issues/20). Preserve evaluation Replay through Demo Day. [ADR-0030](Analytics/adrs/0030-configure-organization-kpis-and-management-access.md)
+
 ## References and change control
 
 - Accepted implementation rules: `Analytics/docs/15-implementation-contract.md`.

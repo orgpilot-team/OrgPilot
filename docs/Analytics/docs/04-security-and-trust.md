@@ -53,6 +53,8 @@ The Web Application receives only the authorized points required for the request
 
 ## Browser session and scope isolation
 
+For the Management Center MVP, the Backend permits configuration changes by authorized Senior Managers. Level KPI visibility and each manager's organizational scope jointly bound KPI reads. Managed Scope Type selects a Dashboard composition. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md)
+
 The Web Application can manage session lifecycle and Backend-supplied scope context for presentation. It is not an authentication or authorization authority. The Backend API validates the session and applies role, resource, row, column, purpose, organization, and policy scope on every request.
 
 ### Prototype account administration

@@ -2,7 +2,7 @@
 
 ## Scope and authority
 
-The DIDRAH Web Application is one Persian RTL desktop application. The current C4 model identifies three management interfaces. The application presents authorized data and sends manager requests to the Backend API. [Structurizr workspace](../workspace.dsl) · [ADR-0029](../adrs/0029-adopt-feature-based-web-application-and-progressive-presentation.md)
+The DIDRAH Web Application is one Persian RTL desktop application. Its management features share the Backend API and Design System. [Structurizr workspace](../workspace.dsl) · [ADR-0029](../adrs/0029-adopt-feature-based-web-application-and-progressive-presentation.md) · [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md)
 
 This document owns the frontend architecture. Use the owning documents for security, quality gates, chart and wire contracts, design policies, and stage progress. [Doc 04](04-security-and-trust.md) · [Doc 07](07-quality-attributes.md) · [Doc 17](17-chart-presentation-contract.md) · [Doc 18](18-ux-and-design-system.md) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md)
 
@@ -65,6 +65,7 @@ Capabilities control browser presentation. Production integration must supply th
 | `chatUi` | `features/assistant/` | [Conversational Assistant UI](#conversational-assistant-ui) | Senior Manager, Unit Manager, Team Supervisor |
 | `dashboardUi` | `features/dashboard/` | [Role-Based Dashboard UI](#role-based-dashboard-ui) | Senior Manager, Unit Manager, Team Supervisor |
 | `workflowUi` | `features/workflow-control/` | [Workflow Control Room UI](#workflow-control-room-ui) | Senior Manager |
+| `managementCenterUi` | `features/management-center/` | [Management Center UI](#management-center-ui) | Authorized Senior Manager |
 
 The table lists the existing C4 components. Home is an approved frontend feature. Its separate C4 Level 3 component status remains open until the team defines its detailed responsibilities.
 
@@ -109,7 +110,7 @@ Use one Assistant feature for all three manager roles. Adapt the content, sugges
 
 ### Role-Based Dashboard UI
 
-**MD-D01 — Approved architectural amendment.** Use one Management Dashboard feature in `src/WebApp/src/features/dashboard/` at `/dashboard`. Use independent Senior Manager, Unit Manager, and Team Supervisor compositions. Each composition owns its layout, information hierarchy, and interactions. Share common components and infrastructure. Use the trusted role to select the composition, the authorized scope to bound its data, and the supplied capabilities to control presentation. Use the same composition for all managers at the same level. Keep organizational data dynamic. Do not add per-manager or per-entity implementations, a generic Dashboard Builder, or server-defined layouts. Use the [Management Dashboard functional specification](../../MANAGEMENT_DASHBOARD.md#3-approved-dashboard-architecture) for feature requirements and decision status.
+**MD-D01 — Approved architectural amendment.** Use one Management Dashboard feature in `src/WebApp/src/features/dashboard/` at `/dashboard`. Keep the three independent compositions. Select the composition from the trusted Managed Scope Type mapping. Authorized scope and level KPI grants bound the data. Use the supplied capabilities to control presentation. Keep layouts owned by their compositions and shared components reusable. [Dashboard specification](../../MANAGEMENT_DASHBOARD.md#3-approved-dashboard-architecture) · [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md)
 
 Request and present authorized KPIs, targets, trends, drill-downs, decisions, and open actions. Show direct workload details only where the Backend permits them. Own temporary filters and view state. Use repeatable reads via Report and Dashboard API. Show explicit unavailable or forbidden states and apply scope invalidation. [Security and trust](04-security-and-trust.md) · [Backend API](10-backend-api-components.md)
 
@@ -118,6 +119,12 @@ Request and present authorized KPIs, targets, trends, drill-downs, decisions, an
 ### Workflow Control Room UI
 
 Present Backend-supplied WF1–WF3 state, stage SLA, bottlenecks, escalations, and pending decisions for the Senior Manager. Use repeatable reads for authorized drill-downs. Show explicit unavailable or forbidden states and clear stale scoped data. Workflow reconstruction and calculations remain with the Backend and Worker. React Flow or custom 2D presentation can be used when suitable. The production renderer remains open. [Backend API](10-backend-api-components.md) · [Background Worker](11-background-worker-components.md) · [Open decisions](08-risks-and-open-issues.md#open-decisions)
+
+<a id="management-center-ui"></a>
+
+### Management Center UI
+
+The authorized Senior Manager uses Organization Management for subordinate levels, units, teams, manager assignments, and KPI visibility by level. KPI Management accepts definitions, PostgreSQL SQL, targets, and thresholds. The feature sends manual submissions to the Configuration Service and displays validation and activation state. MVP submissions require no separate approval interaction. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md)
 
 ## Backend integration and trust
 
