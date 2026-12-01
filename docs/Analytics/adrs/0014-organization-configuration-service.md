@@ -4,7 +4,7 @@ Date: 2026-11-17
 
 ## Status
 
-The Management Center MVP submission policy and shared configuration pipeline are amended by [ADR-0030](0030-configure-organization-kpis-and-management-access.md).
+The shared Configuration Service, interactive confirmation, and organizational concurrency rules are amended by [ADR-0030](0030-configure-organization-kpis-and-management-access.md#decision). The Agent restriction for organization changes remains in force until an explicit future amendment.
 
 Accepted
 
@@ -16,7 +16,7 @@ The dataset includes an `org_change` on day 75 introducing M11 as the new market
 - Snapshot Service (pins org version)
 - Configuration Service
 
-But no specific component handles versioned organization changes that affect:
+Versioned organization changes affect:
 
 - Active manager
 - Scope
@@ -28,37 +28,12 @@ But no specific component handles versioned organization changes that affect:
 - Query visibility
 - Report recipient list
 
-Configuration Service alone is insufficient because org changes have wider impact than KPI configuration.
-
 ## Decision
 
-Add `Organization Configuration Service` as a separate component (or split Configuration Service into two modules: KPI Configuration and Organization Configuration).
+Configuration Service owns both KPI and organization configuration. Organization revisions use the shared versioned candidate lifecycle. The Backend authorizes and validates each organization revision and activates it at D+1. The Snapshot Service pins the effective organization version. See [ADR-0030](0030-configure-organization-kpis-and-management-access.md#management-center-and-configuration-lifecycle).
 
-Flow:
-
-```
-Manager Input → Authorization → Organization Configuration Service
-→ inactive org revision → deterministic validation → activation at D+1
-→ Snapshot pins org_version
-```
-
-Agent must NOT participate in organization changes.
+The Agent must not participate in organization changes. This rule remains in force until an explicit future decision changes it.
 
 ## Consequences
 
-- Org changes are versioned, validated, and activated at D+1
-- Snapshot Service pins the org_version for each run
-- All downstream effects (RLS, scope, recipients, cache) handled deterministically
-- Clear separation from KPI configuration changes
-
-## Amendment (2026-11-20)
-
-The separate `Organization Configuration Service` component is **folded into `Configuration Service`** in the target component model. The decision above remains valid in substance: organization changes are still versioned, validated, and activated at D+1, and the agent is still excluded. What changes is the component boundary, not the behavior.
-
-Reason: both KPI configuration and organization configuration are versioned candidates with the same activation state machine. Organization config is a candidate class, not a separate invariant-bearing aggregate, so a separate component did not earn its own box under the scoping rule in `docs/16-domain-model.md` §0. The single Configuration Service now owns both candidate classes.
-
-- `docs/10-backend-api-components.md` and `docs/16-domain-model.md` §6.1 define the implementation boundary. The DSL is a visual overview of those documents.
-
-## Source
-
-Addresses Gap 3 from architectural review: "تغییر سازمان"
+The effective revision drives scope, row-level security, report recipients, and cache invalidation. Organization and KPI candidates retain their respective validation rules inside Configuration Service. See [Doc 10](../docs/10-backend-api-components.md#configuration-service) and [Doc 16](../docs/16-domain-model.md#organization-revisions).

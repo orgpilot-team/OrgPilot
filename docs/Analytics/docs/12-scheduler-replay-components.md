@@ -89,7 +89,7 @@ The container reads the OrgPilot Input Dataset, calls the Backend API over authe
 - **DSL identifier:** `acceptanceTestHarnessV2`;
 - **Display name:** Acceptance Test Harness.
 - **Purpose:** Run replay, regression, leakage, performance, contract, and KPI parity checks.
-- **Responsibilities:** Load limits, verify terminal state, run suites, execute read-only reference SQL on embedded SQLite, compare against PostgreSQL results under approved tolerances, and store receipts.
+- **Responsibilities:** Load limits, verify terminal state, and run suites. Execute the versioned read-only reference SQL on embedded SQLite, compare equivalent PostgreSQL results under the approved tolerance, and store receipts. Independently verify whether each required configuration command was applied, including the applicable effective version. Successful Worker execution alone does not establish command application.
 - **Inputs:** Terminal run, evaluation profile, reference contracts, reference SQLite assets, and PostgreSQL results.
 - **Outputs:** Acceptance results, per-KPI parity results, and Parity Receipts. This component absorbs KPI Parity Validator (`kpiParityValidator` in the current DSL): parity is one acceptance check inside the harness, which already owns the SQLite boundary. A second owner duplicated the responsibility (ADR-0016 amended).
 - **Owned state:** Acceptance and parity results in PostgreSQL; temporary SQLite is inside the harness only.
@@ -108,19 +108,19 @@ The container reads the OrgPilot Input Dataset, calls the Backend API over authe
 
 - **DSL identifier:** `scriptedManagerInputAdapter`;
 - **Display name:** Scripted Manager Input Adapter.
-- **Purpose:** Submit versioned replay inputs through the same Backend API as interactive input.
-- **Responsibilities:** Read pinned manager input, create an authenticated product request, and preserve order and identity.
+- **Purpose:** Submit versioned manager inputs noninteractively through the authenticated Backend Replay entry point.
+- **Responsibilities:** Read pinned manager input from the existing dataset contract and send it in deterministic order through the authenticated Replay entry point. The Backend applies the [Replay trust boundary](04-security-and-trust.md#evaluation-replay-identity) and shared Configuration Service operations.
 - **Inputs:** Versioned scripted manager input and replay day.
 - **Outputs:** Backend API request and accepted result or job ID.
 - **Owned state:** None.
 - **Dependencies:** OrgPilot Input Dataset and Backend API.
-- **Security boundary:** Scripts do not bypass authentication, authorization, or validation.
+- **Security boundary:** Run without interactive steps. Scripts do not bypass authorization, validation, effective-date controls, or audit.
 - **Forbidden responsibilities:** Write product state directly or call internal Backend components.
 - **Failure behavior:** Record the rejected input and stop or continue under the evaluation profile.
 - **Idempotency:** Script event ID and replay day prevent duplicate submission.
 - **Observability:** Record event ID, request type, result, job ID, and trace ID.
 - **Related ADRs:** ADR-0010, ADR-0011, ADR-0012, ADR-0018.
-- **Open issues:** None.
+- **Open issues:** The exact interpretation, validation, and confirmation mechanism for noninteractive commands remains open. [Issue #20](https://github.com/orgpilot-team/OrgPilot/issues/20) tracks removal of fixture-specific grants.
 
 ## Consolidation log (implementation model)
 

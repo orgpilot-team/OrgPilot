@@ -4,19 +4,18 @@ Date: 2026-11-17
 
 ## Status
 
-Accepted
+Accepted for reference evaluation KPIs. See [ADR-0030](0030-configure-organization-kpis-and-management-access.md#decision) for the separate product registration path. The reference parity checks and tolerance below remain in force.
 
 ## Context
 
 The architecture has KPI Calculator and Acceptance Test Harness, but parity between SQLite reference SQL and PostgreSQL translated SQL needs an executable contract. SQLite is not a product database or a runtime container. It is embedded only in the Acceptance Test Harness.
 
-- A component in Replayer should convert SQLite SQL to PostgreSQL
 - Only two functions differ: `median()` → `percentile_cont(0.5)` and date difference calculations
 - Initial tests show results are correct with <1% difference
 
 ## Decision
 
-Add `KPI Parity Validator` component in Scheduler/Replay Runner as part of the Acceptance Test Harness. The harness owns the SQLite execution boundary.
+The Acceptance Test Harness in Scheduler and Replay Runner owns reference KPI parity and the SQLite execution boundary.
 
 Tasks:
 
@@ -40,12 +39,6 @@ Important: Agent Runtime has NO role in parity. If KPI is wrong, Agent must not 
 - SQLite exists only inside the Acceptance Test Harness
 - Deterministic validation with receipts
 - Agent completely excluded from parity
-
-## Amendment (2026-11-20)
-
-The standalone `KPI Parity Validator` component is **folded into the `Acceptance Test Harness`**. Every task and requirement in this ADR remains in force; only the component boundary changes. The harness already owns the SQLite execution boundary, so a separate parity component duplicated that ownership. Parity is one acceptance check inside the harness, not a product component, and `KpiParityService` is removed from the Worker domain services.
-
-- `docs/12-scheduler-replay-components.md` and `docs/16-domain-model.md` §6.3 define the implementation boundary. The DSL is a visual overview of those documents.
 
 ## Related requirements
 

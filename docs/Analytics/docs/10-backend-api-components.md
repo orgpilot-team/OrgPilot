@@ -58,7 +58,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 
 - **DSL identifier:** `authorizationService`;
 - **Display name:** Authorization Service.
-- **Purpose:** Validate the session, then build and verify row, column, role, purpose, and policy scope.
+- **Purpose:** Validate the session and apply [Access Policy](04-security-and-trust.md#access-policy) to each request.
 - **Responsibilities:** Validate identity, read grants, and check authority.
 - **Inputs:** Authenticated request, identity-provider result, purpose, resource, and policy request.
 - **Outputs:** Authorized scope or denial. Identity validation (`identityBoundary` in the current DSL) is a function inside this component, not a separate box.
@@ -78,19 +78,19 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 
 - **DSL identifier:** `configurationService`;
 - **Display name:** Configuration Service.
-- **Purpose:** Store inactive KPI, organization, and manager-priority configuration candidates and activate only approved valid versions at D+1.
-- **Responsibilities:** Apply shared authority, validation, versioning, approval policy, audit, and activation to manual entry, Assistant proposals, and replay commands. An authorized Senior Manager's valid MVP submission satisfies the approval policy in the same operation. Retain the policy outcome and applicable activation date. Require a passing Parity Receipt for evaluation KPI definitions.
+- **Purpose:** Manage configuration proposals, registration, and effective-date activation.
+- **Responsibilities:** Apply the shared [configuration lifecycle](05-runtime-flows.md#configuration-lifecycle) to manual requests, Assistant operations, and Replay. Validate organization revisions within Configuration Service. Coordinate applicable KPI previews and validation with the Semantic Registry. Own final revalidation, idempotent registration, audit, and active-version selection.
 - **Inputs:** Authorized KPI, organization, target, threshold, or manager-priority candidate and version metadata.
-- **Outputs:** Candidate ID, validation job, activation state, and the active-version pointer consumed by Snapshot Service. This component absorbs Organization Configuration Service (`organizationConfigurationService` in the current DSL); org changes are one candidate class, not a separate aggregate (ADR-0014 amended).
+- **Outputs:** Proposal reference, applicable preview and validation result, registration and activation state, and active-version references for Snapshot Service. Organization revisions are a candidate class in this service under ADR-0014.
 - **Owned state:** Versioned configuration candidates, approval state, activation schedule, manager-priority settings, and active-version pointers in PostgreSQL.
-- **Dependencies:** Authorization Service, Semantic Registry, and PostgreSQL.
-- **Security boundary:** The authorized Senior Manager owns product configuration writes in the MVP. Read access is governed by the read policy. The trusted evaluation path uses its approved provisional command grants. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md)
+- **Dependencies:** Authorization Service, the Worker-owned Semantic Registry validation and registration boundary, and PostgreSQL.
+- **Security boundary:** Check each operation against [Configuration authority](../adrs/0030-configure-organization-kpis-and-management-access.md#centralized-management-and-scoped-operational-configuration) and [Access Policy](04-security-and-trust.md#access-policy). Apply the [Replay trust boundary](04-security-and-trust.md#evaluation-replay-identity) to scripted requests.
 - **Forbidden responsibilities:** Translate KPI SQL, issue a Parity Receipt, activate invalid candidates, perform same-day org activation, mutate history, or calculate KPIs.
 - **Failure behavior:** Keep the active version and record failed validation.
 - **Idempotency:** Candidate version and key prevent duplicate activation.
 - **Observability:** Record version, job, receipt, status, and trace ID.
 - **Related ADRs:** ADR-0011, ADR-0014, ADR-0018, [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md).
-- **Open issues:** None.
+- **Open issues:** The cross-container mechanism for requesting Semantic Registry validation and preview and receiving registration results remains open. See [Doc 08](08-risks-and-open-issues.md#open-decisions).
 
 <a id="decision-and-follow-up"></a>
 
@@ -264,7 +264,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Outputs:** Authorized Presentation response, authorized status response, explicit failure, and the corresponding versioned OpenAPI response schema. A Presentation response contains validated content and zero or more `ChartSpec` values. This component absorbs Agent Job Status API (`agentJobStatusService` in the current DSL): job status is an authorized read with no owned state. A job ID never grants result access.
 - **Owned state:** None. An interactive `ChartSpec` is a derived read record persisted with its validated answer; it is not component-owned state.
 - **Dependencies:** Authorization Service, Query Gateway, PostgreSQL, Shared Chart Presentation Library, and Web Application.
-- **Security boundary:** Recheck audience, purpose, and scope before delivery. Chart points and query lineage cannot exceed the authorized content scope. Do not disclose cross-scope job state.
+- **Security boundary:** Recheck audience, purpose, and scope before delivery. Chart points and query lineage cannot exceed the authorized content scope. Do not disclose cross-scope job state. Apply the [SQL visibility policy](04-security-and-trust.md#sql-visibility) to delivered answers.
 - **Forbidden responsibilities:** Generate unvalidated answers, use language-model values as chart data, recalculate a stored report chart, bypass scope, read arbitrary tables, mutate jobs, or add presentation fields to formal Submission output.
 - **Failure behavior:** Return explicit unavailable, incomplete, forbidden, or failed state. Reject a response that does not conform to the supported wire contract. A chart-specific failure does not remove validated content.
 - **Idempotency:** Reads repeat for the same version. Interactive chart construction is stable for the same validated result, `ChartIntent`, and chart-contract version.

@@ -135,6 +135,12 @@ The mapping must preserve point order, values, units, target values, and evidenc
 
 The mapping must not round an authoritative KPI. If a tooltip, label, or table needs formatted numeric text, it uses the approved display representation or formatting metadata from the accepted wire contract. The exact numeric display contract remains open.
 
+### Shared visualization configuration
+
+Use one setting per additional KPI. The authorized Senior Manager manages it in Management Center. Supply a default compatible with the KPI's semantics and result structure. Use renderer-neutral metadata and restrict selection to compatible supported patterns. Select the exact allowlist during implementation. The Design System and reusable components own styling.
+
+The setting does not accept arbitrary ECharts options, scripts, custom styles, layout placement, or per-manager or composition-specific overrides. Personal visualization settings are outside the initial MVP. [Management Center](09-web-application-components.md#management-center-ui)
+
 ## 7. Security and validation
 
 The following checks are required before delivery:

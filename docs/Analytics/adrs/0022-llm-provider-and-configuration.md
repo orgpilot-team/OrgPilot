@@ -31,7 +31,7 @@ The evaluation profile uses the following model configuration:
 
 The three environment variable names are declared in `.env.example` with no secret values. The provider, model identifier, and version are declared in this ADR and in the deployment documentation.
 
-The Model Gateway is the only model path. It applies the approved token, time, retry, and cost controls to every call and records provider, model, token counts, cost, latency, status, and trace context for each call. Cost is computed from logged input/output tokens at the provider's official rate on the evaluation day and reconciled with the provider dashboard. The ceiling is **five US dollars for the complete 30-day run**, not per day. It does not select scope, calculate numbers, or treat a completion as validated output.
+The Model Gateway is the only model path. It applies the approved token, time, retry, and cost controls to every call and records provider, model, token counts, cost, latency, status, and trace context for each call. Apply the daily budget, provider rates, and reconciliation in the [evaluation contract](../docs/15-implementation-contract.md#3-llm-provider-cost-and-secrets). It does not select scope, calculate numbers, or treat a completion as validated output.
 
 All other generation parameters are defaults for now. They are not accepted architectural values. Implementation may tune them without an ADR change as long as the model identity, environment-variable contract, cost ceiling, and fail-open behavior are preserved.
 
@@ -49,7 +49,7 @@ The provisional values must not be reported as final tuned decisions. Any change
 - Model and version declared in documentation.
 - Timeout and retry behavior on every model call.
 - Model failure must not stop deterministic reports.
-- Per-call token logging and the five-dollar ceiling for the complete 30-day run remain in force.
+- Log input and output token counts for each call.
 
 ## Related model elements
 

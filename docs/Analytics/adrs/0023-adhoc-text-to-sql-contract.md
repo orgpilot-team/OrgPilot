@@ -8,7 +8,7 @@ Accepted
 
 ## Context
 
-The brief requires a conversational assistant for follow-up questions such as "show this by channel" or "compare with last week." For these ad-hoc numbers, the language model writes SQL, the number comes from executing that SQL against the database, and the query is registered and displayed beside the answer. The acceptance suite contains roughly sixty reference questions with at least eighty-five percent accuracy, including rejected out-of-scope requests.
+The brief requires a conversational assistant for follow-up questions such as "show this by channel" or "compare with last week." For these ad-hoc numbers, the language model writes SQL, the number comes from executing that SQL against the database, and the query is registered and the answer includes its identifier and authorized evidence. The acceptance suite contains roughly sixty reference questions with at least eighty-five percent accuracy, including rejected out-of-scope requests.
 
 The current sources are incomplete on this point. ADR-0005 permits only registered read-only queries, which describes the pre-approved reference KPI world. ADR-0002 states that "the complete contract for ad hoc numbers remains open in `ISSUE-V3-02`." Without a decision, the team must choose between answering no follow-up questions and letting the model query business tables with weak controls. Both fail acceptance.
 
@@ -26,7 +26,7 @@ Ad-hoc questions use a deterministic, scoped Text-to-SQL lifecycle. The language
 
 4. **Execute on the pinned snapshot.** The Query Gateway executes the validated SQL on the pinned snapshot. The number comes only from execution. The model never supplies, estimates, or rounds a value.
 
-5. **Register the query after validation.** The system persists the generated SQL, a new `query_id`, the scope, the result hash, and the link to the question. "Registered" for an ad-hoc query means persisted, validated, and auditable and displayed beside the answer. It does not mean pre-approved in the KPI Dictionary. The brief example `Q-1187` is an identifier of this kind.
+5. **Register the query after validation.** The system persists the generated SQL, a new `query_id`, the scope, the result hash, and the link to the question. "Registered" for an ad-hoc query means persisted, validated, and auditable. Show only the query identifier and authorized evidence and source references under the [SQL visibility policy](../docs/04-security-and-trust.md#sql-visibility). Keep SQL in the restricted audit path. It does not mean pre-approved in the KPI Dictionary. The brief example `Q-1187` is an identifier of this kind.
 
 6. **Validate the answer.** The Output Validator checks that every number in the Persian answer maps to a `value` and `query_id` pair, that no out-of-scope data reached the narrative, and that the response follows the required status rules. This is the same number-to-JSON rule used for reports.
 
@@ -40,12 +40,12 @@ Follow-up questions can be answered with execution-derived numbers while the zer
 
 The semantic layer must expose the drill dimensions used by the reference questions. If a dimension such as channel, product, or day is not queryable through an approved view, no SQL contract can answer questions about it. This is a data-contract check for implementation, not a change to this decision.
 
-Every ad-hoc number is traceable from the answer text to a persisted query and result. These calls share the single five-dollar ceiling for the complete 30-day run.
+Every ad-hoc number is traceable from the answer text to a persisted query and result. These calls count against the [evaluation-day budget](../docs/15-implementation-contract.md#3-llm-provider-cost-and-secrets).
 
 ## Related requirements
 
 - Numbers come from SQL execution, not from the language model.
-- Ad-hoc queries are registered, displayed, and auditable.
+- Ad-hoc queries are registered and auditable.
 - Access is enforced before generation and again before delivery.
 - Out-of-scope and unavailable data have distinct, explicit statuses.
 - At least eighty-five percent accuracy on the reference question set.

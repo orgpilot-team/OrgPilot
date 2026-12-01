@@ -42,7 +42,7 @@ A component earns its own box only if it coordinates at least one invariant-bear
 | Analysis Coordination | Creates and leases durable agent jobs; never executes them | `AgentJob` | Agent Runtime Gateway |
 | Decision Governance | Decision cards, manager confirmation, follow-up contracts | `Decision` (includes card + follow-ups) | Decision and Follow-Up (includes card review) |
 | Publication & Delivery | Immutable report versions, validation receipts, export | `ReportVersion`, `ExportBatch` | Output Validator, Publisher, Submission Exporter, Report and Dashboard API (includes job status) |
-| Configuration | Versioned KPI, organization, and manager-priority configuration; approval and activation at D+1 | none (versioned candidates with state machine) | Configuration Service (single, covers KPI, organization, and manager priority) |
+| Configuration | Versioned KPI, organization, and manager-priority configuration, with confirmation and effective-date activation | none (versioned candidates with state machine) | Configuration Service (single, covers KPI, organization, and manager priority) |
 | Audit | Append-only evidence, cost, validation, and failure records | none (append-only) | Audit Service (repository adapter) |
 
 ### Aggregates and value objects
@@ -50,18 +50,26 @@ A component earns its own box only if it coordinates at least one invariant-bear
 - `AgentJob` (root): `JobId`, `JobType`, `ScopeSnapshot`, `Lease`, `Attempt[]`, `JobStatus`. Invariant: a job is claimed by at most one runner; a terminal job is immutable; wake-ups are hints and never change state.
 - `Decision` (root): `DecisionCardId`, `ChosenOption`, `SuccessCriterion` (value object: target KPI, target value, measurement window 3–5 days, guardrail KPI + limit), `FollowUp[]`, `ConfirmationReceipt`, `ReviewState`. Invariant: a decision cannot be recorded without manager confirmation and a complete success criterion; the system never executes the action. The card and its review state are entities of this root, not a separate aggregate or component.
 - `ReportVersion` (root): `as_reported` or `restated` state, `PublicationReceipt`, `ScopeSnapshot`, `QueryRef[]`, `ChartSpecRef[]`. Invariant: published reports and their chart references are immutable; a late-arrival recomputation creates a new `restated` version and never overwrites the original.
-- `AccessPolicy` (root): `Grant[]` with `Scope`, `Purpose`, `Predicate` value objects. Invariant: undefined access is denied; row-level predicates are attached before any query port is called.
+- `AccessPolicy` (root) contains `Grant[]` with `Scope`, `Purpose`, and `Predicate` value objects. Deny undefined access. Attach row predicates before calling a query port. Evaluate identity, effective Managed Scope, hierarchy, resource, and operation under the [Access Policy](04-security-and-trust.md#access-policy).
 - `ExportBatch` (root): `OutputDir`, `FileRef[]`, `AtomicRenameReceipt`. Invariant: every path is contained in `OUTPUT_DIR`; export is atomic.
 - `ManagerRequest` is a command/value object, not an aggregate: it is validated and dispatched to one fixed handler, and carries no invariant across calls.
 - `ChartIntent` is an untrusted candidate value object: allowed chart type, KPI, time range, and grouping only. It never carries authoritative values.
 - `ChartSpec` is an immutable internal presentation value object or derived read record: contract version, chart ID, source kind and version, scope reference, snapshot reference, ordered series and points, unit, optional target line, and query references. It is not an aggregate and has no repository or component of its own.
 - `PresentationResponse` is an internal API DTO that contains validated content and zero or more authorized `ChartSpec` values. It is not a Submission contract.
 
+### Organization revisions
+
+Keep one root and one parent for each non-root organizational entity. Preserve an acyclic hierarchy with variable depth and effective-dated revisions. Support adding managers, units, teams, and intermediate levels, assigning or changing responsible managers, assigning staff to scopes, and moving entities. Use configuration data for these operations. Support recursive traversal and retrieval of the revision effective for a historical date. Matrix organizations, multiple parents, Event Sourcing, and separate graph infrastructure are outside this model.
+
+Use optimistic concurrency. Reject a stale interactive base revision and require applicable revalidation and confirmation on a current valid base. Preserve accepted future-dated changes when applying new interactive or deterministically ordered Replay commands. Do not silently overwrite another valid change. The applicable effective revision governs interpretation of historical data. Current Access Policy governs delivery. Preserve immutable published reports.
+
 ### Application use cases
 
 `SubmitManagerQuestion`, `SubmitUpload`, `ConfirmDecision`, `ReviewDecisionCard`, `RecordFollowUp`, `CloseSignal`, `ReferSignal`, `SetManagerPriority`, `ChangeKpiTarget`, `ChangeKpiThreshold`, `PublishReport`, `ExportSubmission`, `ActivateConfiguration`, `ActivateOrganizationRevision`, `StartRun`, `CloseRun`, `ReadJobStatus`, `ReadScopedReport`, `ReadScopedPresentation`.
 
 `CloseSignal` and `ReferSignal` enter through Decision and Follow-Up and create an authorized disposition record. `SetManagerPriority`, `ChangeKpiTarget`, and `ChangeKpiThreshold` enter through Configuration Service and follow its validation and activation rules. Manager priority is ranking input for Signal Engine. It is not part of `KpiDefinition`.
+
+Use cases for Management Center include reading the effective or applicable historical organization and configuration status, proposing authorized organization and KPI changes, reviewing validation and any applicable preview, and confirming the exact proposal for final revalidation and versioned registration. KPI changes include creation, definition and SQL edits, scope and ownership, thresholds and escalation, disabling, and shared visualization settings. Manual, Assistant, and Replay use the applicable shared Configuration Service operations under the [configuration lifecycle](05-runtime-flows.md#configuration-lifecycle).
 
 ### Ports and adapters
 
@@ -98,6 +106,12 @@ A component earns its own box only if it coordinates at least one invariant-bear
 
 A report-linked `ChartSpec` is a derived read record of one pinned Evidence Package and chart-policy version. Report Evidence Builder creates it through the Shared Chart Presentation Library and stores it with the report candidate. Restatement creates new chart records for the new report version and never mutates the records of the previous version.
 
+### KPI aggregation
+
+Roll up only where KPI semantics and population rules permit it. Aggregate additive measures over disjoint populations. Preserve distinct-count semantics. Recompute ratios and rates from the applicable underlying measures. Do not average subordinate medians to obtain an ancestor median.
+
+KPI definitions and thresholds remain independent across scopes. A subordinate threshold change does not change an ancestor definition, value, target, or threshold. It can affect signals, escalation, and higher-level reports.
+
 ### Domain services
 
 `DeduplicationService`, `DataIssueClassifier`, `KpiSqlTranslationService`, `RollupService`, `WorkflowReconstructionService`, `SignalDetectionService` (rules R1–R5), `EscalationPolicyService`, `DecisionEffectService`, `ReportEvidenceAssembler`. `ReportEvidenceAssembler` uses the shared deterministic chart builder; the builder is a stateless library function, not a domain service or component. `KpiParityService` is not a Worker domain service; parity is owned by the Acceptance Test Harness (see §6.3).
@@ -126,7 +140,7 @@ Ports: `ISourceAdapter`, `IFileArchive`, `IKpiQueryPort`, `IReferenceOraclePort`
 - `AgentJobExecution` (root): `JobId`, `Lease`, `Attempt[]`, `GraphKind`, `TerminalState`. Invariant: one active execution per job; a lost wake-up never loses a committed job. Resume state is a checkpoint record written through a repository adapter, not an aggregate and not a component.
 - `ReasoningSession` (root): `EvidenceBundleRef`, `GraphKind`, `Candidate[]`, `TerminationReason`. Invariant: the graph is bounded to one report/interactive/document-card task; evidence is supplied by the Backend ACL; the graph cannot invent numbers or change signal status.
 - `Candidate` (value object): structured narrative/decision-card proposal with `EvidenceRef[]`, never a validated report.
-- `ModelReservation` (root): `BudgetWindow` (30-day $5 ceiling), `ReservedTokens`, `SettledTokens`, `Cost`, `Timeout`, `RetryPolicy` (bounded backoff). Invariant: no call without a reservation; cost uses the provider's official rate on the evaluation day; on exhaustion or failure the runtime returns an explicit no-narrative result. `ModelCallReceipt` is an append-only audit record, not an aggregate.
+- `ModelReservation` (root): `BudgetWindow` for the [applicable evaluation day](15-implementation-contract.md#3-llm-provider-cost-and-secrets), `ReservedTokens`, `SettledTokens`, `Cost`, `Timeout`, `RetryPolicy` (bounded backoff). Invariant: no call without a reservation; cost uses the provider's official rate on the evaluation day; on exhaustion or failure the runtime returns an explicit no-narrative result. `ModelCallReceipt` is an append-only audit record, not an aggregate.
 - `ConversationSession` (root): `ManagerScope`, `TurnId`, `BoundedHistoryRef`, `ConversationTurn[]`. Invariant: history is scoped to the manager and truncated to a bounded window. Turns are entities of this root.
 
 ### Domain services

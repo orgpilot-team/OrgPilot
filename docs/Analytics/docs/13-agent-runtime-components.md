@@ -111,7 +111,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **DSL identifier:** `agentModelGateway`;
 - **Display name:** Model Gateway.
 - **Purpose:** Apply token, time, retry, and cost limits to every model call.
-- **Responsibilities:** Reserve budget, redact and send bounded input, call the provider, settle cost, and return completion or failure.
+- **Responsibilities:** Reserve against the applicable evaluation-day budget, redact and send bounded input, call the provider, settle cost, and return completion or failure. [Evaluation cost contract](15-implementation-contract.md#3-llm-provider-cost-and-secrets)
 - **Inputs:** Authorized prompt, evidence subset, model policy, and budget.
 - **Outputs:** Completion metadata and content or explicit failure.
 - **Owned state:** Cost reservation and settlement metadata in PostgreSQL.

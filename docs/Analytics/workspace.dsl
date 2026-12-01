@@ -49,8 +49,8 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                 "database.decision" "PostgreSQL 18 selected; any engine with identical results permitted"
                 "agent.boundary" "One bounded AI agent; deterministic core outside the agent"
                 "budget.minutes_per_day" "5"
-                "budget.usd_total_30_days" "5"
-                "budget.cost_formula" "logged input+output tokens x provider official rate on evaluation day"
+                "budget.usd_per_evaluation_day" "5"
+                "budget.cost_policy" "See Doc 15 for separate input and output rates, provider pricing units, and daily reconciliation"
                 "determinism.two_runs" "identical numbers and discovered signals (ADR-0026)"
                 "network.egress.evaluation" "LLM API only (ADR-0027)"
                 "kpi.parity.tolerance" "±1% (dev and evaluation); zero only for text-to-JSON number matching"
@@ -60,13 +60,13 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                 chatUi = component "Conversational Assistant UI" "Feature UI that shows validated reports and answers with optional authorized charts. Accepts scoped questions, uploads, and manager operations. Owns temporary presentation state only." "React feature UI" "Web" {
                     url "{workspace}/documentation/OrgPilot#conversational-assistant-ui"
                 }
-                dashboardUi = component "Role-Based Dashboard UI" "Selects one of three compositions by managed scope type. Shows authorized KPI results including newly registered indicators and renders compatible ChartSpec records." "React feature UI" "Web" {
+                dashboardUi = component "Role-Based Dashboard UI" "Selects one of three compositions by trusted Backend Managed Scope Type. Shows authorized KPI results, including applicable additional KPIs, and renders compatible ChartSpec records." "React feature UI" "Web" {
                     url "{workspace}/documentation/OrgPilot#role-based-dashboard-ui"
                 }
-                managementCenterUi = component "Management Center UI" "Organization Management and KPI Management for authorized Senior Managers. Submits manual versioned configuration changes and shows their state." "React feature UI" "Web,ExecutiveOnly" {
+                managementCenterUi = component "Management Center UI" "Planned Organization Management and KPI Management for authorized Senior Managers. Supports structured manual proposals, applicable previews, explicit confirmation, and activation status." "React feature UI" "Web,ExecutiveOnly" {
                     url "{workspace}/documentation/OrgPilot#management-center-ui"
                 }
-                workflowUi = component "Workflow Control Room UI" "Feature UI that presents Backend-supplied WF1-WF3 state, stage SLA, bottlenecks, escalations, and pending decisions. Can use React Flow or custom 2D presentation. Senior Manager only." "React feature UI" "Web,ExecutiveOnly" {
+                workflowUi = component "Workflow Control Room UI" "Feature UI that presents Backend-supplied WF1-WF3 state, dependencies, stage SLA, bottlenecks, escalation information, and dedicated Workflow KPIs. Can use React Flow or custom 2D presentation. Senior Manager only." "React feature UI" "Web,ExecutiveOnly" {
                     url "{workspace}/documentation/OrgPilot#workflow-control-room-ui"
                 }
             }
@@ -86,7 +86,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                 }
 
                 group "02 Request Routing" {
-                    configurationService = component "Configuration Service" "Shares authorization, validation, versioning, approval policy, audit, and activation across manual entry, Assistant, and Replay. Valid authorized Senior Manager submissions satisfy the MVP approval policy." "Deterministic configuration control" "Governance" {
+                    configurationService = component "Configuration Service" "Shares authorization, validation, registration, versioning, audit, and activation across manual entry, Assistant, and Replay. Interactive requests require exact-proposal confirmation by the same authorized manager and final revalidation." "Deterministic configuration control" "Governance" {
                         url "{workspace}/documentation/OrgPilot#configuration-service"
                     }
                     decisionTracker = component "Decision and Follow-Up" "Stores validated decision cards, handles human confirm/edit/reject review, records authorized signal close or referral dispositions, and records decisions and follow-up contracts. Absorbs the former Decision Confirmation Service. It does not execute decisions." "Deterministic decision control" "Decision" {
@@ -180,10 +180,10 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                 runStatusClientV2 = component "Run Status Client" "Starts and monitors runs only through the Backend Run Coordinator." "Internal API client" "Scheduler,Candidate" {
                     url "{workspace}/documentation/OrgPilot#run-status-client"
                 }
-                acceptanceTestHarnessV2 = component "Acceptance Test Harness" "Runs replay, regression, leakage, performance, contract, and KPI parity checks. Absorbs the former KPI Parity Validator; it is the single owner of the SQLite oracle." "Deterministic test harness" "Evaluation,Candidate" {
+                acceptanceTestHarnessV2 = component "Acceptance Test Harness" "Runs replay, regression, leakage, performance, contract, and reference KPI parity checks. Independently verifies required configuration command application and owns the SQLite reference check." "Deterministic test harness" "Evaluation,Candidate" {
                     url "{workspace}/documentation/OrgPilot#acceptance-test-harness"
                 }
-                scriptedManagerInputAdapter = component "Scripted Manager Input Adapter" "Submits versioned replay inputs through the same Backend API as interactive inputs." "Deterministic evaluation input adapter" "Evaluation" {
+                scriptedManagerInputAdapter = component "Scripted Manager Input Adapter" "Submits pinned, ordered inputs noninteractively through the authenticated Backend Replay boundary." "Deterministic evaluation input adapter" "Evaluation" {
                     url "{workspace}/documentation/OrgPilot#scripted-manager-input-adapter"
                 }
             }
@@ -222,7 +222,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                 conversationService = component "Conversation Service" "Stores manager-scoped conversation sessions and validated turns, returns bounded history window." "Deterministic conversation module" "AI" {
                     url "{workspace}/documentation/OrgPilot#conversation-service"
                 }
-                agentModelGateway = component "Model Gateway" "Applies token, time (30s), retry (max 2), and cost limits to every model call. Reserves and settles the single $5/30-day budget using provider official rates; temperature 0; on failure returns no-narrative deterministic report. Only external endpoint in the graded run." "Provider-neutral model client" "AI" {
+                agentModelGateway = component "Model Gateway" "Applies token, time (30s), retry (max 2), and cost limits to every model call. Reserves and settles the USD 5 budget per evaluation day using provider official rates; temperature 0; on failure returns no-narrative deterministic report. Only external endpoint in the graded run." "Provider-neutral model client" "AI" {
                     url "{workspace}/documentation/OrgPilot#model-gateway"
                 }
             }
@@ -423,15 +423,15 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         kpiTranslation -> kpiValidation "Validate SQL and fixtures" "In-process function call"
         kpiValidation -> kpiParity "Run acceptance parity" "Acceptance test interface"
 
-        orgCandidate = element "Inactive Organization Revision Intake" "Organization configuration D+1" "Accepts an authorized inactive revision." "ScenarioStep,ScenarioBackend"
-        orgValidation = element "Organization Revision Validator" "Organization configuration D+1" "Validates the inactive revision." "ScenarioStep,ScenarioWorker"
+        orgCandidate = element "Inactive Organization Revision Intake" "Organization configuration D+1" "Handles the authorized proposal and applicable confirmation for an inactive revision." "ScenarioStep,ScenarioBackend"
+        orgValidation = element "Organization Revision Validator" "Organization configuration D+1" "Checks the hierarchy and rejects a stale base within Configuration Service." "ScenarioStep,ScenarioBackend"
         orgActivation = element "D+1 Organization Activator" "Organization configuration D+1" "Activates an approved revision at D+1." "ScenarioStep,ScenarioBackend"
-        orgCandidate -> orgValidation "Queue deterministic validation" "PostgreSQL-backed job queue"
-        orgValidation -> orgActivation "Return D+1 validation receipt" "PostgreSQL protocol over TLS"
+        orgCandidate -> orgValidation "Validate the proposed revision" "Configuration Service workflow"
+        orgValidation -> orgActivation "Register eligible revision for D+1 activation" "Configuration Service workflow"
 
         scriptedInput = element "Scripted Manager Input Adapter" "Scripted manager input replay" "Reads versioned replay input." "ScenarioStep,ScenarioScheduler"
-        scriptedApi = element "Backend API" "Scripted manager input replay" "Applies the product request boundary." "ScenarioStep,ScenarioBackend"
-        scriptedResult = element "Replay Acceptance" "Scripted manager input replay" "Checks result and contract evidence." "ScenarioStep,ScenarioScheduler"
+        scriptedApi = element "Backend API" "Scripted manager input replay" "Applies the trusted Replay entry point and shared configuration operations." "ScenarioStep,ScenarioBackend"
+        scriptedResult = element "Replay Acceptance" "Scripted manager input replay" "Checks contract evidence and verifies required configuration application independently of Worker success." "ScenarioStep,ScenarioScheduler"
         scriptedInput -> scriptedApi "Submit the pinned scripted input" "HTTPS, REST/JSON"
         scriptedApi -> scriptedResult "Return validated result references" "HTTPS, REST/JSON"
 
@@ -493,7 +493,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         chatUi -> backendApi "Submits questions and manager operations; retrieves reports and answers" "HTTPS/JSON"
         dashboardUi -> backendApi "Retrieves authorized metrics, trends, and drill-down results" "HTTPS/JSON"
         workflowUi -> backendApi "Retrieves executive workflow, bottleneck, and escalation results" "HTTPS/JSON"
-        managementCenterUi -> backendApi "Submits organization, KPI, and KPI visibility changes" "HTTPS/JSON"
+        managementCenterUi -> backendApi "Submits manual KPI and organization proposals and confirmations; reads preview and activation status" "HTTPS/JSON"
 
         // API component relationships.
         // Request path: Web -> Identity -> Authorization -> Router -> durable Agent Job -> Runtime Runner -> persisted outcome -> validation/status/delivery.
@@ -508,7 +508,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         webApp -> reportApi "Request report, dashboard, workflow, or answer presentation" "HTTPS/JSON" {
             tags "ControlFlow"
         }
-        webApp -> configurationService "Submit KPI, organization, or manager-priority candidate" "HTTPS/JSON" {
+        webApp -> configurationService "Submit authorized configuration proposals and confirmations; read configuration status" "HTTPS/JSON" {
             tags "ControlFlow"
         }
         webApp -> agentGateway "Request durable agent job" "HTTPS/JSON" {
@@ -705,7 +705,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         acceptanceTestHarnessV2 -> postgres "Store acceptance and parity results" "PostgreSQL protocol over TLS"
 
         runCoordinatorV2 -> postgres "Plan and close pinned run" "PostgreSQL protocol over TLS"
-        configurationService -> semanticRegistry "Validate and register KPI candidates under the product or evaluation profile" "In-process function call"
+        configurationService -> semanticRegistry "Request applicable KPI validation, preview, and definition registration across containers. Communication mechanism remains open."
         runStageCoordinatorV2 -> postgres "Claim and record run-stage jobs" "PostgreSQL protocol over TLS"
         runStageCoordinatorV2 -> ingestionCoordinator "Run pinned intake" "In-process function call"
         runStageCoordinatorV2 -> snapshotService "Create snapshot" "In-process function call"
@@ -878,7 +878,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
             autoLayout lr 140 100
         }
 
-        custom S11_KpiTranslationAndParity "04.11 - Scenario - KPI Translation and Parity" "Versioned PostgreSQL KPI translation, deterministic validation, and SQLite/PostgreSQL acceptance parity outside the product runtime." {
+        custom S11_KpiTranslationAndParity "04.11 - Scenario - KPI Translation and Parity" "Reference evaluation KPI translation, deterministic validation, and SQLite/PostgreSQL acceptance parity outside the product runtime." {
             include kpiTranslation kpiValidation kpiParity
             autoLayout lr 140 100
         }
@@ -888,7 +888,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
             autoLayout lr 140 100
         }
 
-        custom S13_ScriptedManagerInputReplay "04.13 - Scenario - Scripted Manager Input Replay" "Versioned evaluation inputs enter through the same authenticated Backend API boundary as interactive manager inputs." {
+        custom S13_ScriptedManagerInputReplay "04.13 - Scenario - Scripted Manager Input Replay" "Pinned noninteractive inputs use the trusted Backend Replay entry point and shared configuration operations." {
             include scriptedInput scriptedApi scriptedResult
             autoLayout lr 140 100
         }

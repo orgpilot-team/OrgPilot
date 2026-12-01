@@ -38,9 +38,15 @@ Source Intake verifies the manifest and source hash. Schema Registry selects the
 
 The pipeline does not infer an unknown schema, unit, key, or alias. A failed source record remains outside the valid snapshot and has a traceable issue receipt.
 
+## Product KPI registration
+
+New product KPIs use native read-only PostgreSQL SQL. The [Semantic Registry](11-background-worker-components.md#semantic-registry) validates definitions before versioned registration. Production registration and calculation must support valid native definitions without `BaselineKpiSql`, SQLite execution, evaluation Parity Receipts, or a generic translation subsystem. This is intended architecture. The current registry and query executor still check `BaselineKpiSql`.
+
+Scheduled calculation uses eligible definitions pinned to the run and the applicable restricted database execution role. Interactive Assistant queries retain their Query Gateway path. [SQL access and visibility](04-security-and-trust.md#business-data-query-path)
+
 ## KPI acceptance plane
 
-KPI acceptance is separate from the daily product path:
+The reference evaluation KPI acceptance check runs outside the daily product path.
 
 ```text
 Read-only reference SQL
