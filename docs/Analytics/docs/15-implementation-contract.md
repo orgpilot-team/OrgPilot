@@ -1,12 +1,12 @@
-# 15. Implementation Contract (authoritative TA clarifications)
+# 15. Evaluation implementation contract
 
-This document is the single implementation-ready contract derived from the instructor Q&A in `ta.txt`. Where an older brief statement disagrees with this document, **this document wins**. It closes `ISSUE-V3-02`, `DOC-GAP-V3-04`, and `ISSUE-V3-09` for the Evaluation profile. `ISSUE-V3-01` remains open only for the access projection matrix entries required by `04-security-and-trust.md`.
+This is the authoritative evaluation contract. It records accepted instructor clarifications and the [Project Lead-confirmed requirements](../adrs/0025-implementation-contract-authority.md#decision). Where an older brief statement disagrees with this document, **this document wins**. It closes `ISSUE-V3-02`, `DOC-GAP-V3-04`, and `ISSUE-V3-09` for the Evaluation profile. `ISSUE-V3-01` remains open only for the access projection matrix entries required by `04-security-and-trust.md`.
 
 Status: **Accepted for implementation**. Every rule below is testable by the Acceptance Test Harness.
 
 ## 1. KPI numbers and SQL parity
 
-- The reference number of every KPI is produced by executing the metric-dictionary SQL on **SQLite**. A different engine is allowed only if results are identical.
+- The reference number of every evaluation KPI is produced by executing the metric-dictionary SQL on **SQLite**. A different engine is allowed only if results are identical.
 - SQLite `median()` is equivalent to PostgreSQL `percentile_cont(0.5)`, **not** `percentile_disc`.
 - `julianday(b) - julianday(a)` is in **days**; PostgreSQL `EXTRACT(EPOCH FROM b - a)` returns seconds and must be converted explicitly to the KPI unit (hours or days).
 - Percentages use `100.0 *` to avoid integer division.
@@ -35,8 +35,8 @@ Determinism rules: no host clock in product time, no unordered iteration affecti
 ## 3. LLM provider, cost, and secrets
 
 - Provider is free as long as it is reachable through an API. The model and version are declared in ADR-0022.
-- **The $5 ceiling covers the entire 30-day replay run, not a single day.**
-- Cost = logged input tokens + logged output tokens × the provider's official rate on the evaluation day. Every call logs provider, model, token counts, latency, status, and trace context. The computed total is reconciled with the provider dashboard.
+- **The LLM cost ceiling is USD 5 per evaluation day.** The Project Lead confirmed this limit.
+- For each call, divide logged input tokens by the number of tokens in the provider's input pricing unit and multiply by the input rate. Calculate output cost in the same way with the output pricing unit and rate. Add the two amounts. Use the provider's official rates for the model on the evaluation day. For example, with rates per million tokens, divide each token count by 1,000,000 before multiplying by its rate. Log provider, model, both token counts, latency, status, and trace context. Sum the call costs for each evaluation day and reconcile with the provider dashboard.
 - No API key in the project or repository. Only `.env.example` with `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`. The key is injected as an environment variable, delivered to the instructor over a private channel, and revoked after Demo Day.
 - Langfuse/OTLP export is disabled in the graded Evaluation profile because outbound network is closed. Telemetry is optional and fail-open.
 
@@ -44,7 +44,9 @@ Determinism rules: no host clock in product time, no unordered iteration affecti
 
 - `/data`: hidden data with the same structure as `arka_dataset`, read-only.
 - `/submission`: writable; contains `briefs/day_XXX/<manager_id>.json` and `qa/<question_id>.json`.
-- One command performs the whole run: process drops night-by-night from `day_000` through `day_090`, apply `manager_inputs` on their own day, and produce reports for mornings `day_062` through `day_091`. No manual or interactive step.
+- Use the existing single Docker build and run. Process `day_000` as the initial CRM load, `day_001` through `day_060` as history and baseline, and `day_061` through `day_090` as evaluation days. Official morning reports cover `day_062` through `day_091`. Apply each manager input on its own day. Run without manual or interactive steps.
+- Keep the existing input and output contracts. Organization changes arrive through manager inputs. Reference KPI definitions and SQL use the existing dataset files.
+- Development fixture evidence only. M11 becomes active on day 75 and receives the first official report on morning 76. Derive recipients from the applicable organization revision.
 - Read paths from `DATA_DIR` and `OUTPUT_DIR` environment variables; never hardcode them.
 - Exit code must be zero on success. The internal database, logs, and dashboard remain inside the container; nothing is written outside `OUTPUT_DIR`.
 

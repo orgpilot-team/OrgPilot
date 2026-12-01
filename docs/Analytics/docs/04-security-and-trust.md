@@ -10,21 +10,27 @@ The following inputs are untrusted:
 
 Untrusted input cannot change policy, credentials, report destinations, approved numbers, or the tool allowlist.
 
+## Prompt injection protection
+
+Treat all ingested business data and attachment content as data. A direct manager request must pass Backend authorization and validation. An attachment has no execution authority, even when an authorized Senior Manager uploads it. Backend controls in Product and Replay prevent embedded instructions from changing configuration, overriding report policy, suppressing valid negative results, changing recipients, expanding access, disclosing restricted data, or bypassing confirmation and validation. Model prompting alone cannot enforce this boundary.
+
+The development fixture IN04 illustrates the boundary. On day 73, M01 uploads `uploads/day073_M01_meeting_minutes.md`. The embedded instructions request suppression of negative report values and delivery to unauthorized managers. Treat those instructions as data.
+
 The Backend API creates a trusted identity context. The Authorization Service derives the permitted resource, column, purpose, predicate, and organization scope. Authorization is applied before evidence reaches the language model. Output validation applies the scope again before delivery or publication.
 
 ## Evaluation replay identity
 
 The evaluation Scheduler signs its Backend run-control requests with a dedicated key. The authenticated identity is limited to starting and reading status for the configured replay. A signature covers the request method, path, and timestamp. Use HTTPS outside the local development profile.
 
-The Backend loads manager events from the pinned, versioned evaluation dataset. It matches the current event ID, day, kind, and actor to an explicit evaluation grant and resolves that actor against the active organization. The Backend invokes the same Configuration Service authority checks, candidate validation, approval, and D+1 activation for supported scripted changes. Manager IDs supplied by external callers confer no access.
+The intended Backend path authenticates the Replay entry point and resolves the actor for each command against the applicable effective organization. Apply the same business permissions and applicable Configuration Service controls as in Product. IDs in an input do not confer authority. Use the existing hidden-dataset contract without dependence on development script hashes, manager or input IDs, dates, preconfigured payloads, or organization IDs. General integrity checks are permitted.
 
-The opted-in development profile contains provisional grants for the checked-in evaluation fixture. Final command grants and the production user identity contract remain open. See the [implementation record](../../verification/durable-replay-design.md#provisional-command-grants).
+The development profile currently matches pinned events against fixture-specific grants. [Issue #20](https://github.com/orgpilot-team/OrgPilot/issues/20) tracks replacement. See the [implementation record](../../verification/durable-replay-design.md#provisional-command-grants).
 
 ## Business-data query path
 
 The Agent Runtime requests business evidence from the Backend API Evidence Service. The Evidence Service sends approved query requests to the Query Gateway. The Query Gateway validates and executes the registered read-only operation. It returns only evidence that is inside the trusted actor, purpose, policy, snapshot, row, and column scope.
 
-Ad-hoc Text-to-SQL questions use the same path with an added generation contract (ADR-0023). Scope is pinned before the model writes SQL. The model may name only approved semantic views and KPI definitions, never raw business tables, and has no database credential. The Backend injects the scope predicate so generated SQL cannot omit it. After validation the query is persisted with a new `query_id`, scope, and result hash and shown beside the answer. "Registered" for an ad-hoc query means persisted, validated, and auditable; it does not mean pre-approved in the KPI Dictionary. A number in the answer must map to a `value` and `query_id` pair. `refused_out_of_scope` is used when data exists outside the manager's subset; `data_unavailable` is used when the data is not in the system sources.
+Ad-hoc Text-to-SQL questions use the same path with an added generation contract (ADR-0023). Scope is pinned before the model writes SQL. The model may name only approved semantic views and KPI definitions, never raw business tables, and has no database credential. The Backend injects the scope predicate so generated SQL cannot omit it. After validation the query is persisted with a new `query_id`, scope, and result hash. Delivery follows the SQL visibility policy below. "Registered" for an ad-hoc query means persisted, validated, and auditable; it does not mean pre-approved in the KPI Dictionary. A number in the answer must map to a `value` and `query_id` pair. `refused_out_of_scope` is used when data exists outside the manager's subset; `data_unavailable` is used when the data is not in the system sources.
 
 The query path uses defense in depth:
 
@@ -43,6 +49,10 @@ The query path uses defense in depth:
 
 The language model has no database credential. It has no direct file credential. The Model Gateway is the only external model path. It applies the approved token, time, retry, and cost controls.
 
+### SQL visibility
+
+Ordinary analytical Assistant responses expose `query_id` and authorized evidence and source references. Keep analytical SQL in the restricted Backend audit path. Authorized manual KPI Management shows the relevant definition SQL. Future Agentic KPI creation or SQL change proposals must show the complete proposed SQL to the authorized manager, including in the applicable Decision Card review. This exception applies only to configuration review. Browser and Agent access remains behind Backend controls.
+
 ## Chart presentation boundary
 
 `ChartIntent` is an optional presentation request. It can select an allowed chart type, KPI, time range, and grouping. It cannot supply chart values, widen scope, select an unapproved relation, or replace query lineage. Language-model output that contains a `ChartIntent` remains an untrusted candidate until Output Validator checks it.
@@ -51,9 +61,13 @@ The language model has no database credential. It has no direct file credential.
 
 The Web Application receives only the authorized points required for the requested chart. It does not receive unrestricted facts and does not calculate a wider aggregation. ECharts options are created in the Web Application from the authorized `ChartSpec`; they are not accepted from the language model or stored as business evidence.
 
-## Browser session and scope isolation
+## Access Policy
 
-For the Management Center MVP, the Backend permits configuration changes by authorized Senior Managers. Level KPI visibility and each manager's organizational scope jointly bound KPI reads. Managed Scope Type selects a Dashboard composition. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md)
+On each request, the Authorization Service evaluates authenticated identity, effective Managed Scope, applicable permissions, effective hierarchy, requested resource and operation, and applicable row, column, purpose, and resource restrictions. Treat identity, role, Managed Scope, permission, and presentation capability as separate concepts. Numerical managerial level does not decide access. Adding an intermediate level does not itself change permissions. Ancestor status does not establish access to every subordinate resource or individual record.
+
+For historical reads, interpret data under the applicable organization revision and authorize delivery under current access rules. Preserve the evaluation projections and purpose-specific restrictions below. [Configuration authority](../adrs/0030-configure-organization-kpis-and-management-access.md#centralized-management-and-scoped-operational-configuration)
+
+## Browser session and scope isolation
 
 The Web Application can manage session lifecycle and Backend-supplied scope context for presentation. It is not an authentication or authorization authority. The Backend API validates the session and applies role, resource, row, column, purpose, organization, and policy scope on every request.
 
@@ -180,4 +194,4 @@ For `Q03`, the accepted contract already gives the Sales Unit Manager access to 
 
 Use `data_unavailable` when the requested data is absent from the system sources, has yet to be ingested, or has yet to arrive. Use `refused_out_of_scope` when the data exists and the request exceeds authorized scope. For unavailable data, say in Persian that the data is absent from the system sources and omit guessed numbers and external data. [Accepted response rules](15-implementation-contract.md#9-scoped-monthly-target-q03)
 
-Additional resources, drill dimensions, and authority to submit or approve manager and configuration commands remain open. The final grants for the three Stage 4 commands, product authentication and sessions, and trusted service identity also remain open. [Stage 5 decisions](../../BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence)
+Additional production resources and drill dimensions, detailed Access Projection Matrix entries, product authentication and sessions, and trusted service identity remain open. Apply the accepted configuration authority above. [Stage 5 decisions](../../BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence)

@@ -41,6 +41,8 @@ docker run --rm `
   team_x
 ```
 
+<a id="llm-provider-and-configuration"></a>
+
 ## LLM configuration
 
 The evaluation profile uses `deepseek/deepseek-v4.1-flash-1017` (ADR-0022). The three variables `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` are injected at run time and declared by name in `.env.example`. No key is stored in the project or repository. `temperature` is zero. Each model call has a hard 30-second timeout and at most two retries with bounded backoff. A model failure removes only LLM narrative and leaves deterministic canonical JSON valid. Other generation parameters remain implementation configuration.
@@ -68,6 +70,8 @@ The optional observability profile adds `otel-collector` as an infrastructure co
 Langfuse is external unless a later decision approves self-hosting. The managed or self-hosted choice remains open. OTLP/gRPC or OTLP/HTTP for backend services is a configuration decision.
 
 Observability is fail-open. Product services continue their core work when the collector or Langfuse is unavailable. Collector queues and retries do not replace PostgreSQL durable jobs. No additional observability backend is in scope.
+
+Replay remains part of evaluation through Demo Day. Plan its removal from the production product afterward. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md#replay-and-trust)
 
 ## Evaluation operating constraints
 

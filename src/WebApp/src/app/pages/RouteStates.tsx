@@ -1,21 +1,13 @@
 import { Link } from 'react-router'
 import { PanelState } from '../../shared/design-system/patterns/PanelState'
 
-function RoutePlaceholder({ title }: { title: string }) {
+export function WorkflowPlaceholder() {
   return (
     <>
-      <h1>{title}</h1>
+      <h1>اتاق کنترل گردش کار</h1>
       <p>این صفحه موقت است.</p>
     </>
   )
-}
-
-export function DashboardPlaceholder() {
-  return <RoutePlaceholder title="داشبورد مدیریتی" />
-}
-
-export function WorkflowPlaceholder() {
-  return <RoutePlaceholder title="اتاق کنترل گردش کار" />
 }
 
 export function NotFoundPage() {

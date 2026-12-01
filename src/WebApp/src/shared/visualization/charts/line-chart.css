@@ -1,0 +1,26 @@
+[data-theme="dark"] .didrah-line-chart {
+  background:
+    radial-gradient(ellipse at 62% 100%, color-mix(in srgb, #1E1CFE 8%, transparent), transparent 70%),
+    var(--didrah-color-surface-input);
+}
+
+[data-theme="dark"] .didrah-line-chart .didrah-chart-canvas {
+  background: transparent;
+}
+
+[data-theme="dark"] .didrah-line-chart-compact {
+  padding: 5px;
+}
+
+[data-theme="dark"] .didrah-line-chart-compact > .didrah-panel {
+  padding: var(--didrah-space-inset);
+  border: 0;
+}
+
+[data-theme="dark"] .didrah-line-chart-compact .didrah-chart {
+  --didrah-chart-height: 16rem;
+}
+
+[data-theme="dark"] .didrah-line-chart-compact .didrah-chart-canvas {
+  border: 0;
+}

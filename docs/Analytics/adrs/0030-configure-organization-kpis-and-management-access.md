@@ -6,17 +6,38 @@ Date: 2026-12-01
 
 Accepted
 
+## Context
+
+Managers need scoped operational configuration. The authorized Senior Manager also needs a controlled way to manage the organization and KPI definitions. Manual entry, Assistant, and evaluation Replay use the same configuration domain.
+
 ## Decision
 
-- Keep versioned organization data. An authorized Senior Manager can define subordinate management levels, units, teams, manager assignments, and each level's KPI visibility in Management Center. Effective organization structure drives calculation scope, aggregation, and escalation. New supported entities, levels, and KPI definitions are configuration data.
-- Resolve each read at the Backend using the manager's assigned organizational scope and the KPI permissions of the applicable level. Preserve existing lower-manager read permissions. In the product MVP, only the authorized Senior Manager may change configuration, including KPI definitions, SQL, targets, thresholds, manager priorities, and organization structure. Add Senior Manager delegation and revocation of scoped configuration authority after the MVP.
-- Add one Management Center feature with Organization Management and KPI Management pages. Reuse the Configuration Service for versioning, authority, workflow state, audit, and activation. Use the Semantic Registry for immutable KPI definitions and validation.
-- Register product KPIs as validated read-only PostgreSQL SQL with approved data access, result shape, and execution limits. Remove the hard-coded baseline requirement from product registration and execution. Preserve SQLite parity for the evaluation profile and its reference definitions.
-- Use one Backend configuration pipeline for manual entry, Assistant proposals, and replay commands. Deliver manual entry first and add Assistant proposals later. In the MVP, a valid submission from an authorized Senior Manager satisfies the approval policy in the same operation. Record the submitter and policy outcome and follow the applicable effective-date rules.
-- Represent approval policy separately from the candidate and caller. A future policy can require a distinct authorized approver through the same candidate and activation flow. Record the policy version on the candidate and the acting approver when one is required. No MVP approval queue or policy editor is required.
-- Preserve the three Dashboard compositions. Select a composition through explicit mapping from Managed Scope Type. Show newly registered, authorized KPIs in a dedicated section. Use the shared chart contract to offer compatible displays for authorized data. The KPI grant controls data visibility.
-- Keep Replay in the evaluation profile through Demo Day and remove it from the product afterward. The approved provisional evaluation grants apply only through the trusted Replay entry point. Treat dataset contents as untrusted input. Resolve command authority from a trusted source independent of the dataset. Track removal of fixture-specific grants in [Remove Dataset-Specific Replay Command Grants](https://github.com/orgpilot-team/OrgPilot/issues/20).
+### Organization and Dashboard
+
+- Preserve a versioned, single-root, single-parent hierarchy with variable depth. Model managers, staff assignments, units, teams, and revisions as configuration data. Use optimistic concurrency and preserve accepted future revisions. Apply the domain invariants and KPI rollup rules in [Doc 16](../docs/16-domain-model.md#organization-revisions).
+- One Management Dashboard at `/dashboard` selects its Senior, Unit, or Team composition by trusted Backend Managed Scope Type. Recursive authorized navigation retains the session, permissions, and composition. Use dedicated presentation for additional KPIs. [Web Application architecture](../docs/09-web-application-components.md#role-based-dashboard-ui) · [Senior Dashboard content](../../FRONTEND_DEVELOPMENT_STAGES.md#md-d023--role-based-dashboard-content)
+- Use one shared renderer-neutral visualization setting per additional KPI. The authorized Senior Manager manages it in Management Center. [Shared visualization configuration](../docs/17-chart-presentation-contract.md#shared-visualization-configuration)
+
+### Centralized Management and Scoped Operational Configuration
+
+- The authorized Senior Manager receives the complete Management Center in MVP. Advanced authority includes KPI creation, changes to definitions, SQL, ownership and shared visualization settings, disabling, changes to Target, Warn, critical thresholds and escalation rules or parameters, and organizational configuration. All changes require Backend authorization and validation.
+- Assistant must support Target and Warn changes for authorized Senior Managers, Unit Managers, and Team Supervisors within their effective scopes. Unit authority can include an authorized subordinate team, as required by IN06. Team Supervisor authority is limited to the authorized team. Each manager may set their own report priorities. Preserve existing authorized operational commands, including signal closure and referral.
+- Unit Managers and Team Supervisors receive no advanced Management Center capabilities in MVP. Advanced delegation and revocation are post-MVP. The Backend applies [Access Policy](../docs/04-security-and-trust.md#access-policy) to resources and operations. Managed Scope Type and presentation capabilities do not confer permission.
+
+### Management Center and configuration lifecycle
+
+- Management Center is an independent Web Application C4 Level 3 component with KPI Management and Organization Management. Reuse the Shell, session and capability mechanisms, Design System, Backend API, Configuration Service, Semantic Registry, and their authorization and validation controls. [Management Center UI](../docs/09-web-application-components.md#management-center-ui)
+- Manual, Assistant, and scripted Replay entry paths share the applicable Configuration Service operations. Interactive registration requires explicit confirmation of the exact proposal by the same authorized manager, followed by final revalidation. A second approver is not required in MVP. Apply the activation rules in the [configuration lifecycle](../docs/05-runtime-flows.md#configuration-lifecycle).
+- Deliver structured manual forms first. Consider advanced Agentic KPI Configuration and Agentic Organization Configuration in the final development stages. Their MVP boundary remains open. Preserve the [ADR-0014](0014-organization-configuration-service.md) restriction on Agent involvement in organization changes until an explicit future amendment. Future authorized Agent proposals can reuse Decision Card review. Configuration owns proposals and registration, and the Agent cannot register or activate changes. Business Decision effect-follow-up does not apply by default.
+- Register product KPIs using validated native PostgreSQL SQL. Preserve SQLite/PostgreSQL parity, eligibility, and the reference reporting contract for evaluation. Remove the universal baseline catalog dependency from product registration and execution. [Data processing boundaries](../docs/03-data-and-processing.md#product-kpi-registration) · [SQL visibility](../docs/04-security-and-trust.md#sql-visibility)
+
+### Replay and trust
+
+- Use the existing noninteractive evaluation input and output contracts with the hidden dataset. Replay must share applicable Configuration Service operations without fixture-specific authority dependencies. Verify command application independently of Worker success. [Replay identity](../docs/04-security-and-trust.md#evaluation-replay-identity) · [Issue #20](https://github.com/orgpilot-team/OrgPilot/issues/20)
+- Enforce the untrusted-content boundary in Product and Replay. Keep Replay for evaluation through Demo Day and plan its removal from the production product afterward. [Prompt injection protection](../docs/04-security-and-trust.md#prompt-injection-protection) · [Deployment profiles](../docs/06-deployment-and-operations.md#evaluation-profile-one-image-one-command)
 
 ## Consequences
 
-This amends the Dashboard composition selector in ADR-0029 and the product configuration boundary in ADR-0014. Existing evaluation contracts, effective-date semantics, and parity gates remain applicable to their evaluation scope. Delivery follows the [Backend roadmap](../../BACKEND_DEVELOPMENT_STAGES.md#configuration-and-management-center-delivery) and [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md#management-center-and-dynamic-dashboard).
+Configuration Service records the submitting manager, confirmation and policy outcome, and the applicable policy version. A future policy may require a distinct approver and record that approver. The MVP requires neither an approval queue nor a policy editor.
+
+The existing Backend and Worker boundaries remain. The configuration flow changes neither the evaluation contracts nor reference parity requirements. The current Role-based Dashboard mock and fixture-specific Replay grants remain implementation records. See [Doc 09](../docs/09-web-application-components.md#current-implementation) and [Doc 04](../docs/04-security-and-trust.md#evaluation-replay-identity).

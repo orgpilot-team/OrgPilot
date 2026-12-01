@@ -136,7 +136,7 @@ export function AnalyticalResponse({ answer }: { answer: AnalyticalAnswer }) {
           <AnalysisChartBoundary>
             <Suspense fallback={<PanelState kind="loading" title="در حال بارگیری نمودار" />}>
               {chart.kind === 'sales-trend'
-                ? <SalesTrendChart {...chart.props} variant="luminous" />
+                ? <SalesTrendChart {...chart.props} compact />
                 : <BranchSalesChart {...chart.props} variant="luminous" />}
             </Suspense>
           </AnalysisChartBoundary>

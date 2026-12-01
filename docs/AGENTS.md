@@ -23,7 +23,7 @@ Keep feature implementation plans, roadmaps, task lists, progress reports, gener
 
 Use [`docs/verification/`](verification/) for Backend stage and implementation verification, including replay, KPI parity, test results, and recorded limitations. Preserve the existing evidence. Keep Frontend validation and approvals in their existing owning documents.
 
-The Backend developer maintains the [database ERD](database-erd.md). Check the physical schema against the migrations and checked-in persistence models for the stated migration scope. Coordinate any ERD change from a Frontend task with the Backend developer and obtain the applicable approval.
+The Backend developer maintains the [PostgreSQL ERD](Analytics/ERD.pgerd). Open it in the pgAdmin ERD Tool. Check the physical schema against the migrations and checked-in persistence models for the stated migration scope. Coordinate any ERD change from a Frontend task with the Backend developer and obtain the applicable approval.
 
 ## Ownership inventory
 
@@ -33,10 +33,10 @@ The Backend developer maintains the [database ERD](database-erd.md). Check the p
 | [Repository instructions](../AGENTS.md) | Repository work rules and links to scoped instructions. | Detailed architecture or feature rules. |
 | [WebApp instructions](../src/WebApp/AGENTS.md) | Frontend work rules, component workflow referral, and approval gates. | Backend permissions, wire contracts, or project-wide policy. |
 | [Coding conventions](CODING_CONVENTIONS.md) | Development standards and completion checks. | Business rules or stage results. |
-| [Frontend development stages](FRONTEND_DEVELOPMENT_STAGES.md) | Frontend-owned delivery order, gates, progress, and approval and validation records. | Architecture decisions, wire formats, or shared UX rules. |
-| [Management Dashboard functional specification](MANAGEMENT_DASHBOARD.md) | Project lead owns product scope, functional decisions, and acceptance. Frontend owns the manager experience. Backend owns data delivery, authorization, and integration feasibility. The developers jointly maintain shared functional requirements and acceptance criteria. | Architecture definitions, role grants, API fields, KPI definitions, shared UX rules, or stage progress. |
+| [Frontend development stages](FRONTEND_DEVELOPMENT_STAGES.md) | Frontend delivery order, gates, progress, approval and validation records, and Frontend-owned Management Dashboard design decisions. | Architecture decisions, wire formats, or shared UX rules. |
+| [Management Dashboard Frontend–Backend coordination](MANAGEMENT_DASHBOARD.md) | The project lead owns product scope, functional decisions, and acceptance. Frontend owns the manager experience. Backend owns data delivery, authorization, and integration feasibility. Both developers maintain the shared data, scope, delivery, integration, and acceptance requirements. | Frontend design decisions, layout, component or chart implementation, stage progress, shared UX policy, architecture rules, role grants, API fields, or KPI definitions. |
 | [Backend development stages](BACKEND_DEVELOPMENT_STAGES.md) | Backend-owned delivery order, gates, progress, and evidence links. | Architecture decisions, exact contracts, or Frontend delivery. |
-| [Database ERD](database-erd.md) | Backend-owned diagrams of the physical schema within the stated migration scope. | Logical domain rules or tables outside the stated scope. |
+| [PostgreSQL ERD](Analytics/ERD.pgerd) | Backend-owned diagram of the physical schema within the stated migration scope. | Logical domain rules or tables outside the stated scope. |
 | [Structurizr workflow guide](Analytics/README.md) | Architecture model validation, link checks, and export procedures. | Architecture decisions or model definitions. |
 | [Structurizr workspace](Analytics/workspace.dsl) | Intended C4 structure, relationships, views, scenarios, deployment, and layout. | Wire fields, delivery progress, or unapproved decisions. |
 | [01 Purpose and scope](Analytics/docs/01-purpose-and-scope.md) | Project scope and active architecture sources. | Detailed feature behavior or delivery status. |

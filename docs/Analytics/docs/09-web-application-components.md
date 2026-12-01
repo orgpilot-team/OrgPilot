@@ -18,7 +18,7 @@ The Web Application is for the development and demonstration profile. The graded
 
 ## Current implementation
 
-The Vite entry mounts the router inside the shared application providers. The Classic Mode Shell hosts the Assistant and the Home, Dashboard, and Workflow Control Room placeholders. Home has its own feature entry. The application uses mock presentation capabilities while authenticated Backend integration is pending. [App router](../../../src/WebApp/src/app/AppRouter.tsx) · [Application providers](../../../src/WebApp/src/app/AppProviders.tsx) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md)
+The Vite entry mounts the router inside the shared application providers. The Classic Mode Shell hosts the Assistant, the Senior Dashboard checkpoint, and the Home and Workflow Control Room placeholders. Home has its own feature entry. The Dashboard uses the mock manager role to show the Senior view or a Unit or Team placeholder. Authenticated Backend integration is pending. [App router](../../../src/WebApp/src/app/AppRouter.tsx) · [Application providers](../../../src/WebApp/src/app/AppProviders.tsx) · [Dashboard entry](../../../src/WebApp/src/features/dashboard/DashboardPage.tsx) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md#senior-dashboard-migration-checkpoint)
 
 ## Application Shell and shared ownership
 
@@ -67,17 +67,17 @@ Capabilities control browser presentation. Production integration must supply th
 | `workflowUi` | `features/workflow-control/` | [Workflow Control Room UI](#workflow-control-room-ui) | Senior Manager |
 | `managementCenterUi` | `features/management-center/` | [Management Center UI](#management-center-ui) | Authorized Senior Manager |
 
-The table lists the existing C4 components. Home is an approved frontend feature. Its separate C4 Level 3 component status remains open until the team defines its detailed responsibilities.
+The table lists the approved C4 Level 3 components. Home is an approved frontend feature. Its separate C4 Level 3 component status remains open until the team defines its detailed responsibilities.
 
 ### Home
 
-Home is an independent feature (AS-D13). It will present a manager overview of decisions, actions, priorities, and outcomes from authorized data. The Dashboard owns business performance, KPIs, trends, and authorized drill-downs. [Feature delivery scope](../../FRONTEND_DEVELOPMENT_STAGES.md#product-breakdown-within-stage-2)
+Home is an independent feature (AS-D13). Home owns daily priorities, signals, pending actions, operational follow-ups, and decision status summaries from authorized data. Related features can link to these summaries. [Feature delivery scope](../../FRONTEND_DEVELOPMENT_STAGES.md#product-breakdown-within-stage-2)
 
 <a id="conversational-assistant-ui"></a>
 
 ### Conversational Assistant UI
 
-Display briefs, bounded answers, and associated authorized charts. Collect scoped questions and uploads. Submit explicit, confirmed manager actions for `CloseSignal`, `ReferSignal`, `SetManagerPriority`, `ChangeKpiTarget`, and `ChangeKpiThreshold`. Display persisted job and review states or an explicit error. Use server-issued identifiers and idempotency data for repeated commands. The Backend owns evidence access, job execution, validation, and publication. [Runtime flows](05-runtime-flows.md) · [Backend API](10-backend-api-components.md)
+Display briefs, bounded answers, and associated authorized charts. Collect scoped questions and uploads. Handle decision proposals, review and confirmation, and detailed decision-effect evaluation. Apply [SQL visibility](04-security-and-trust.md#sql-visibility) to analytical answers. Submit explicit, confirmed manager actions for `CloseSignal`, `ReferSignal`, `SetManagerPriority`, `ChangeKpiTarget`, and `ChangeKpiThreshold`. Display persisted job and review states or an explicit error. Use server-issued identifiers and idempotency data for repeated commands. Target and Warn changes and personal report Priority changes are required Assistant operations. The Backend applies [configuration authority](../adrs/0030-configure-organization-kpis-and-management-access.md#centralized-management-and-scoped-operational-configuration) and owns evidence access, job execution, validation, and publication. [Runtime flows](05-runtime-flows.md) · [Backend API](10-backend-api-components.md)
 
 Load the Assistant as one feature in the existing Shell. The feature owns Hybrid Entry, Morning Brief, the transcript, analytical response composition, and the presentation state for history, drafts, attachments, and decision review. Use native React state and typed presentation models. Keep static fixtures in the feature and separate from renderers. Use them for local previews while approved Backend and OpenAPI contracts are pending. Keep job, API, and session simulations out of the Assistant. [Assistant entry](../../../src/WebApp/src/features/assistant/AssistantPage.tsx) · [Backend integration and trust](#backend-integration-and-trust)
 
@@ -110,21 +110,26 @@ Use one Assistant feature for all three manager roles. Adapt the content, sugges
 
 ### Role-Based Dashboard UI
 
-**MD-D01 — Approved architectural amendment.** Use one Management Dashboard feature in `src/WebApp/src/features/dashboard/` at `/dashboard`. Keep the three independent compositions. Select the composition from the trusted Managed Scope Type mapping. Authorized scope and level KPI grants bound the data. Use the supplied capabilities to control presentation. Keep layouts owned by their compositions and shared components reusable. [Dashboard specification](../../MANAGEMENT_DASHBOARD.md#3-approved-dashboard-architecture) · [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md)
+**MD-D01 — Approved architectural amendment.** Use one Management Dashboard feature in `src/WebApp/src/features/dashboard/` at `/dashboard`. Select one of three independent compositions from the trusted Backend Managed Scope Type. Organization selects Senior Dashboard, Unit selects Unit Dashboard, and Team selects Team Dashboard. Intermediate and empty units use Unit Dashboard. Managers with the same Managed Scope Type use the same composition with their authorized data. Managerial level, title, identifier, child count, and arbitrary presentation profiles are not composition selectors. Each composition owns its layout, information hierarchy, and interactions. Share components and infrastructure. Do not add a fourth generic composition, per-manager or per-entity implementations, a generic Dashboard Builder, arbitrary server-defined or LLM-generated layouts, or a new `PresentationProfile` abstraction. The Backend authorizes data by effective scope and applicable KPI permissions. Use the supplied capabilities for presentation. Support recursive navigation through authorized scopes. Opening a child scope keeps the session, permissions, and Dashboard composition. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md) · [Management Dashboard coordination](../../MANAGEMENT_DASHBOARD.md) · [Frontend decisions and status](../../FRONTEND_DEVELOPMENT_STAGES.md#management-dashboard-md-01)
 
-Request and present authorized KPIs, targets, trends, drill-downs, decisions, and open actions. Show direct workload details only where the Backend permits them. Own temporary filters and view state. Use repeatable reads via Report and Dashboard API. Show explicit unavailable or forbidden states and apply scope invalidation. [Security and trust](04-security-and-trust.md) · [Backend API](10-backend-api-components.md)
+Present authorized KPI performance, targets, trends, comparisons, breakdowns, organizational exploration, and contextual KPI status. Show direct workload details only where the Backend permits them. Preserve page ownership under [MD-D07](../../FRONTEND_DEVELOPMENT_STAGES.md#md-d07--decisions--actions). Own temporary filters and view state. Use repeatable reads via Report and Dashboard API. Show explicit unavailable or forbidden states and apply scope invalidation. [Security and trust](04-security-and-trust.md) · [Backend API](10-backend-api-components.md)
+
+Render additional KPIs from authorized Backend definitions without Frontend changes for each new identifier. Keep their rendering separate from specialized KPI groups and use the [shared visualization setting](17-chart-presentation-contract.md#shared-visualization-configuration). Follow the approved [Senior section order and design gate](../../FRONTEND_DEVELOPMENT_STAGES.md#md-d023--role-based-dashboard-content). Preserve the shared chart lifecycle and [UX policies](18-ux-and-design-system.md).
 
 <a id="workflow-control-room-ui"></a>
 
 ### Workflow Control Room UI
 
-Present Backend-supplied WF1–WF3 state, stage SLA, bottlenecks, escalations, and pending decisions for the Senior Manager. Use repeatable reads for authorized drill-downs. Show explicit unavailable or forbidden states and clear stale scoped data. Workflow reconstruction and calculations remain with the Backend and Worker. React Flow or custom 2D presentation can be used when suitable. The production renderer remains open. [Backend API](10-backend-api-components.md) · [Background Worker](11-background-worker-components.md) · [Open decisions](08-risks-and-open-issues.md#open-decisions)
+Present Backend-supplied WF1–WF3 state, dependencies, stage SLA, bottlenecks, escalation information, and dedicated Workflow KPIs for the Senior Manager. Use repeatable reads for authorized drill-downs. Show explicit unavailable or forbidden states and clear stale scoped data. Workflow reconstruction and calculations remain with the Backend and Worker. React Flow or custom 2D presentation can be used when suitable. The production renderer remains open. [Backend API](10-backend-api-components.md) · [Background Worker](11-background-worker-components.md) · [Open decisions](08-risks-and-open-issues.md#open-decisions)
 
 <a id="management-center-ui"></a>
 
 ### Management Center UI
 
-The authorized Senior Manager uses Organization Management for subordinate levels, units, teams, manager assignments, and KPI visibility by level. KPI Management accepts definitions, PostgreSQL SQL, targets, and thresholds. The feature sends manual submissions to the Configuration Service and displays validation and activation state. MVP submissions require no separate approval interaction. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md)
+Management Center is a planned independent feature for the authorized Senior Manager in MVP. Reuse the Shell, session and capability mechanisms, Design System, and Backend API. Send structured manual requests through the Backend. Show the exact proposal, applicable validation and preview, manager confirmation, effective date, and configuration status. Follow the [shared configuration lifecycle](05-runtime-flows.md#configuration-lifecycle).
+
+- **KPI Management** uses structured forms to create, edit, or disable KPIs. It supports definitions, direct native PostgreSQL SQL entry, ownership and applicable scope, Target, Warn, critical thresholds, escalation rules, and compatible shared visualization settings. Formula Builders, Visual SQL Builders, generic expression engines, and executable visualization configuration are outside this feature.
+- **Organization Management** shows and changes the versioned hierarchy through authorized structured operations. Interaction design and renderer selection remain open. React Flow is a candidate. A drag-and-drop editor is not required. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md) · [Frontend delivery](../../FRONTEND_DEVELOPMENT_STAGES.md#management-center-and-dynamic-dashboard)
 
 ## Backend integration and trust
 

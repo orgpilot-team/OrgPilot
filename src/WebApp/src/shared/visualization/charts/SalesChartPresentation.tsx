@@ -34,7 +34,7 @@ export type SalesChartPresentation = {
   regionLabel?: string
   className?: string
   variant?: 'default' | 'luminous'
-  /** Dark Mode luminous motion. The default variant and Light Mode are static. */
+  /** Set the Dark Mode motion preference for this chart. */
   animation?: SalesChartAnimation
   /** Set an explicit value axis instead of fitting the observations. */
   valueAxis?: SalesChartValueAxis
@@ -67,7 +67,7 @@ export function axisRange(values: (number | null)[]): SalesChartValueAxis {
   }
 }
 
-type TooltipRow = { label: string; value: string | null }
+export type TooltipRow = { label: string; value: string | null; color?: string }
 
 export function tooltipContent(title: string, rows: TooltipRow[]) {
   const content = document.createElement('div')
@@ -77,11 +77,18 @@ export function tooltipContent(title: string, rows: TooltipRow[]) {
   heading.textContent = title
   content.append(heading)
 
-  for (const { label, value } of rows) {
+  for (const { label, value, color } of rows) {
     const row = document.createElement('div')
     const name = document.createElement('span')
     const amount = document.createElement('bdi')
-    name.textContent = label
+    if (color) {
+      const key = document.createElement('i')
+      key.className = 'didrah-sales-chart-tooltip-key'
+      key.style.borderColor = color
+      key.setAttribute('aria-hidden', 'true')
+      name.append(key)
+    }
+    name.append(label)
     amount.dir = value === null ? 'rtl' : 'ltr'
     amount.textContent = value ?? missing
     row.append(name, amount)
@@ -92,11 +99,11 @@ export function tooltipContent(title: string, rows: TooltipRow[]) {
 
 type SalesChartPanelProps = PropsWithChildren<
   Pick<SalesChartPresentation, 'title' | 'description' | 'className' | 'regionLabel' | 'variant'>
-  & { kind: 'trend' | 'branch' }
+  & { kind?: 'branch' }
 >
 
 export function SalesChartPanel({ title, description, variant, className, regionLabel, kind, children }: SalesChartPanelProps) {
-  const luminousClass = variant === 'luminous' ? `didrah-luminous-chart didrah-luminous-chart--${kind}` : undefined
+  const luminousClass = kind === 'branch' && variant === 'luminous' ? 'didrah-luminous-chart didrah-luminous-chart--branch' : undefined
   const classes = [className, luminousClass].filter(Boolean).join(' ')
   const panel = (
     <Panel surface="raised" density="compact">

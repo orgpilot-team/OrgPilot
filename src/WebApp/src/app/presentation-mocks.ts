@@ -2,10 +2,13 @@ import type { PresentationContextValue } from '../shared/session/PresentationCon
 
 const commonCapabilities = ['home', 'assistant', 'dashboard'] as const
 
-const seniorManager: PresentationContextValue = { capabilities: [...commonCapabilities, 'workflow-control'] }
+const seniorManager: PresentationContextValue = {
+  role: 'senior-manager',
+  capabilities: [...commonCapabilities, 'workflow-control'],
+}
 const alternateProfiles = {
-  'unit-manager': { capabilities: commonCapabilities },
-  'team-manager': { capabilities: commonCapabilities },
+  'unit-manager': { role: 'unit-manager', capabilities: commonCapabilities },
+  'team-manager': { role: 'team-supervisor', capabilities: commonCapabilities },
 } satisfies Record<string, PresentationContextValue>
 
 export function getMockPresentation(): PresentationContextValue {

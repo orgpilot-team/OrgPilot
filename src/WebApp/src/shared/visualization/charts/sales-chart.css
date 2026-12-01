@@ -68,3 +68,11 @@
 .didrah-sales-chart-tooltip > div > span {
   color: var(--didrah-color-text-secondary);
 }
+
+.didrah-sales-chart-tooltip-key {
+  display: inline-block;
+  inline-size: 0.95rem;
+  margin-inline-end: var(--didrah-space-compact);
+  border-block-start: 2px solid;
+  vertical-align: middle;
+}

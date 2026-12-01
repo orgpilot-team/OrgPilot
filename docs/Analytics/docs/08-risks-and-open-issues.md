@@ -9,7 +9,7 @@ The active risk and decision record is this document together with the ADR Statu
 | SQLite and PostgreSQL KPI results differ | Scheduler and Replay Runner | Parity check in Acceptance Test Harness and Parity Receipt |
 | Scoped query leaks rows or columns | Backend API security boundary | Query Gateway controls and negative leakage tests |
 | Agent Runtime reads unrestricted business data | Backend API and PostgreSQL boundary | Restricted role and Evidence Service path |
-| Source content or an upload injects instructions | Document and agent boundary | Treat content as data and validate bounded evidence |
+| Source content or an upload injects instructions | Document and agent boundary | Enforce the [untrusted-content boundary](04-security-and-trust.md#prompt-injection-protection) in the Backend |
 | A lost wake-up loses accepted work | Backend API and Agent Runtime | PostgreSQL durable job and reconciliation |
 | Model latency or cost exceeds the evaluation limit | Agent Runtime and Model Gateway | Bounded calls, 30-second timeout, 2 retries, cost receipt, and two-run acceptance tests |
 | A data-quality issue becomes a business signal | Background Worker | Separate issue and signal contracts |
@@ -42,14 +42,17 @@ The active risk and decision record is this document together with the ADR Statu
 | Agent Job deadline allocation by workload | Open. The evaluation job deadline and processing-day cap are defined. | ADR-0019 |
 | Model call retry count | Accepted, at most 2 retries with bounded backoff | ADR-0022 |
 | Production dead-letter operations and reconciliation | Open. Evaluation uses persisted terminal failure and 2-second reconciliation. | ADR-0019 |
-| Evaluation scripted manager command grants | Implemented provisionally for the opted-in development fixture. Final grants remain open. | Internal replay identity in doc 04 |
+| Noninteractive Replay configuration | Dataset-independent authority and independent command verification are required. The command interpretation, validation, and confirmation mechanism remains open. Fixture-specific grants exist in the development implementation. | [Replay identity](04-security-and-trust.md#evaluation-replay-identity), [Issue #20](https://github.com/orgpilot-team/OrgPilot/issues/20) |
+| Configuration Service and Semantic Registry communication | Open. Define how the Backend requests validation, controlled preview, and registration from the Worker-owned Registry and receives results across containers. | [Configuration Service](10-backend-api-components.md#configuration-service) |
+| Management Center and Dashboard design gates | Organization Management interaction and renderer are open. React Flow is a candidate. Additional KPIs and detailed Unit and Team Dashboard visuals require approval. | [Management Center UI](09-web-application-components.md#management-center-ui), [Dashboard design](../../FRONTEND_DEVELOPMENT_STAGES.md#md-d023--role-based-dashboard-content) |
+| Advanced Agentic Configuration and delegation | Final-stage consideration. The MVP boundary for advanced Agentic KPI and Organization Configuration remains open. Advanced delegation and revocation are post-MVP. | [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md#decision) |
 | Model-call fallback | Resolved: valid deterministic output with no LLM narrative | ADR-0022 |
 | LangGraph node boundaries | Open | This document |
 | Retention and backup frequency | Open | ADR-0011 |
 | RPO and RTO | Open | ADR-0011 |
 | Frontend authentication product and protocol | Local prototype uses Keycloak and OpenID Connect. Production provider deployment remains open. | [Prototype login](../../verification/prototype-login.md) |
 | Frontend credential and token storage | The local prototype uses a Backend session cookie. Production deployment and session policy remain open. | `04-security-and-trust.md` |
-| Access Projection Matrix entries | Read projections temporarily approved for implementation and evaluation. Production policy and write grants remain open. | [Access Projection Matrix](04-security-and-trust.md#access-projection-matrix) |
+| Access Projection Matrix entries | Read projections temporarily approved for implementation and evaluation. Production projection details remain open. Configuration authority is accepted in ADR-0030. | [Access Projection Matrix](04-security-and-trust.md#access-projection-matrix) |
 | Exact OpenAPI Presentation wire schema, artifact path, schema version, and compatibility policy | Open. Approval is required before production Presentation integration. | `17-chart-presentation-contract.md` |
 | Initial chart-type allowlist | Open; arbitrary types forbidden | `17-chart-presentation-contract.md` |
 | Chart series, point, label, and response limits | Open; silent truncation forbidden | `17-chart-presentation-contract.md` |

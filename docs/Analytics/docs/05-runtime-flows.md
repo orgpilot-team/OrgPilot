@@ -36,6 +36,14 @@ The Agent Runtime Runner claims and leases the job from PostgreSQL, reloads its 
 
 For a validated interactive answer, the Report and Dashboard API uses the Shared Chart Presentation Library to combine the validated `ChartIntent` with the persisted bounded query result. The library creates a deterministic `ChartSpec`; the API stores it with the answer version and returns the authorized Presentation response. The UI polls the Backend status API, which returns only the owning manager's authorized status and validated result reference. Editing an interactive decision card creates a new idempotent revision job through the Agent Runtime Gateway; confirm, edit, or reject remains a human command, and only a confirmed card enters Decision and Follow-Up.
 
+## Configuration lifecycle
+
+The Backend sends manual Management Center and required Assistant configuration requests to Configuration Service. The service authorizes and validates a structured proposal and supplies the exact change and applicable preview. The same authorized manager explicitly confirms that proposal. Before registration, the service revalidates the proposal, authorization, and base revision. A material change or an invalid base or authorization invalidates confirmation. Obtain a fresh preview and confirmation when applicable. Reject a stale organization proposal and revalidate it against a current valid base. A second approver is not required in MVP.
+
+Register only a valid version and record its audit and idempotency evidence. Analytical and organizational changes activate at D+1 under the applicable business or evaluation date rules. This preserves existing D+1 semantics for Target, Warn, and applicable report priority changes. Purely presentational changes apply immediately after valid registration. A presentation setting that depends on an analytical revision activates with that revision. Published reports and historical analytical results retain their original versions.
+
+Scripted Replay uses the same applicable Backend operations through the trusted noninteractive entry point. Process valid commands in deterministic order and preserve previously accepted future revisions. The exact noninteractive interpretation and confirmation mechanism remains open. See [Replay identity](04-security-and-trust.md#evaluation-replay-identity) and the [Acceptance Test Harness](12-scheduler-replay-components.md#acceptance-test-harness).
+
 ## UI chart delivery flow
 
 The Report and Dashboard API rechecks audience, purpose, and scope for every report, answer, dashboard, or workflow read. For a published report it reads the immutable report version and the `ChartSpec` records stored for that same version. For an interactive answer it reads the validated answer and its versioned `ChartSpec` records. It returns one internal Presentation response containing the validated content and zero or more chart specifications.

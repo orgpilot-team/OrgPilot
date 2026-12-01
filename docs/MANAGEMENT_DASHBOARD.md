@@ -1,147 +1,66 @@
-# DIDRAH Management Dashboard functional specification
+# DIDRAH Management Dashboard Frontend–Backend coordination
 
-## 1. Purpose and document authority
+This document records the data, access, and delivery requirements that the Frontend and Backend developers must agree on for the Management Dashboard. The project lead owns product scope and acceptance. Use the Frontend roadmap for Dashboard approvals and design gates. Use the architecture documents for accepted contracts and the Backend roadmap for delivery status. [Frontend roadmap](FRONTEND_DEVELOPMENT_STAGES.md#management-dashboard-md-01) · [Web Application architecture](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui)
 
-The Management Dashboard helps managers review business performance, compare authorized KPI results, and examine the evidence behind changes. It also presents authorized signals and follow-up information when the applicable capabilities are approved.
+## 1. Scope, access, and retrieval
 
-This is a living specification under active development. An approved decision applies within its stated scope. Open sections require project-lead review. MD-01 discovery is open.
+- Supply trusted manager identity, role, Managed Scope Type, effective scope, and applicable capabilities through the approved session. Keep the session, permissions, and Dashboard composition when the manager opens an authorized child scope. Authorize each requested scope, KPI result, breakdown, and evidence read under the approved Access Projection Matrix. [Security and trust](Analytics/docs/04-security-and-trust.md)
+- Supply authorized navigation metadata for the effective hierarchy, including intermediate and empty units. Include the applicable organization version. Senior and Unit managers can explore authorized subordinate aggregates recursively. Team supervisors stay within their authorized team scope. Unit managers require an explicit grant for individual employee data. Direct supervisors need an approved workload purpose and access projection before they can receive individual workload detail. [Scoped data access](Analytics/docs/04-security-and-trust.md#business-data-query-path) · [Frontend access boundary](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui)
+- Deliver direct KPI data and authorized navigation metadata for the active scope and reference date. Deliver subordinate analytical data when a manager opens an authorized subordinate scope. Group retrieval by scope. Limit the initial analytical read to the active scope and avoid a separate request for each KPI.
+- Use applicable registered definitions and supported breakdowns. The dataset coverage includes workflow KPIs. The Senior Dashboard opening view needs the non-workflow organization KPIs. Use the discovery record for the dataset counts and the product assignments. Production availability depends on trusted sessions, the approved Access Projection Matrix, and authorized API delivery. [KPI coverage discovery](FRONTEND_DEVELOPMENT_STAGES.md#md-d021--kpi-access-and-coverage-discovery) · [Role-based content](FRONTEND_DEVELOPMENT_STAGES.md#md-d023--role-based-dashboard-content)
+
+## 2. Data and responsibilities
 
 | Owner | Responsibility |
 |---|---|
-| Project lead | Own product scope, functional decisions, and acceptance. |
-| Frontend developer | Own the manager experience, page composition, presentation, and interactions. |
-| Backend developer | Own authoritative data delivery, authorization, and integration feasibility. |
-| Frontend and Backend developers | Jointly maintain the functional requirements and acceptance criteria that apply to both. |
+| Backend | Calculate and aggregate KPIs. Supply authorized results, measurement units, calculation windows, targets, thresholds, historical baselines, favorable KPI direction, and validated KPI status where applicable. Supply historical series, comparison results, supported breakdowns, approved analytical evidence and lineage, data availability, freshness and quality states, and applicable snapshot and version metadata. Preserve the supplied precision and result semantics in delivery. |
+| Frontend | Select the composition by trusted Managed Scope Type and manage scope navigation, information hierarchy, visualization, interaction state, and presentation. Show loading, empty, unavailable, forbidden, and error states as applicable. Clear previous identity or scope data as required and manage presentation resources. Keep KPI calculations, business evaluation, authorization, and causal inference on the Backend. |
 
-Use the owning sources for architecture, access, KPI semantics, chart semantics, wire contracts, and shared UX. Use the delivery records for stage status. [Documentation governance](AGENTS.md#ownership-inventory) · [Web Application architecture](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui) · [Implementation Contract](Analytics/docs/15-implementation-contract.md) · [Domain model](Analytics/docs/16-domain-model.md)
+Apply these delivery requirements during joint design and acceptance.
 
-## 2. Management roles and organizational context
+- Preserve missing KPI values as null. Show the applicable missing or unavailable state. Keep data quality issues separate from business signals. Late data can require recalculation. Keep out-of-scope data distinct from unavailable data. [Data issues](Analytics/docs/15-implementation-contract.md#5-data-issues) · [Favorable direction](Analytics/docs/15-implementation-contract.md#7-signal-lifecycle-and-direction)
+- Agree on delivery of the Sales monthly revenue target, month-to-date net revenue through the previous day, and prorated target attainment under Q03. Deliver this as a Backend-calculated analytical measure separate from the registered KPI definitions. [Q03 clarification](Analytics/docs/15-implementation-contract.md#9-scoped-monthly-target-q03) · [Registered definitions](arka_dataset/config/kpi_dictionary.csv)
+- Supply authorized, active additional KPI definitions that apply directly to the scope. Support KPI identifiers from the registered definitions. Distinguish an unavailable result, a disabled definition, and denied access. Use the approved chart contract to preserve values and lineage. [Chart presentation contract](Analytics/docs/17-chart-presentation-contract.md) · [Dashboard content](FRONTEND_DEVELOPMENT_STAGES.md#md-d023--role-based-dashboard-content)
+- Supply authorized signal and escalation context, including applicable priority and follow-up information, where the approved Dashboard scope uses it. Use the existing decision and evidence boundaries for links to related information. [Backend delivery](Analytics/docs/10-backend-api-components.md#report-and-dashboard-api) · [Decisions and actions](FRONTEND_DEVELOPMENT_STAGES.md#md-d07--decisions--actions)
 
-The three management levels are Senior Manager, Unit Manager, and Team Supervisor. The Arka scenario starts with ten managers and adds an eleventh when Marketplace becomes active. Use these counts only as dataset context. Load the authorized hierarchy and its applicable version so the same feature can show changes to managers, units, and teams. [Dataset manager roster](arka_dataset/org/managers.csv) · [Marketplace replay evidence](verification/durable-replay-design.md#provisional-command-grants)
+### Historical reads and comparisons
 
-## 3. Approved Dashboard architecture
+- Provide the available authorized reference dates and the latest valid authorized Snapshot for the default view. For each requested date, use the historical organization structure and activation dates. Deliver navigation and historical KPI results by scope under current effective access rules. Serve available results without an Agent run or full replay. [Historical navigation](FRONTEND_DEVELOPMENT_STAGES.md#md-d031--historical-dashboard-navigation)
+- Support 7-, 14-, and 30-day ranges that end on the reference date, all available history, and custom ranges within available authorized history through that date. Deliver Snapshot values for the reference date and period series and results for the analysis range. Keep the business reference date, data cutoff, revision date, report publication date, and analysis range distinct. Changing the analysis range preserves the KPI's registered calculation window.
+- Return the latest valid authorized data version for the selected date. Identify restated data and provide a correction summary when available. Preserve previously published Morning Brief versions under the existing retention, immutability, restatement, and audit rules. [Data and processing](Analytics/docs/03-data-and-processing.md#daily-data-plane) · [Publisher](Analytics/docs/10-backend-api-components.md#publisher)
+- Calculate previous-period results against the immediately preceding period of equal duration. Check data coverage, KPI semantics, organization population, and calculation rules for comparability. Supply applicable targets and thresholds with their measurement windows and favorable directions. Use the registered baseline method for baseline results.
+- Use the registered rules for additive measures, rates, percentages, medians, Snapshot and backlog measures, month-to-date measures, and rolling windows. The Backend supplies authoritative aggregates and business status. Return explicit missing, incomplete, unavailable, and non-comparable states.
 
-**MD-D01 — Hybrid Role-Based Dashboard.** Use one feature at `src/WebApp/src/features/dashboard/` and one primary product route, `/dashboard`. Use three independently maintainable compositions. They are Senior Manager Dashboard, Unit Manager Dashboard, and Team Supervisor Dashboard. Each owns its information hierarchy, layout, and interactions. Reuse common components and infrastructure. [Doc 09 architectural amendment](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui)
+### Evidence and Assistant handoff
 
-Proposed minimum source structure for later implementation approval.
+- Supply registered and authorized breakdowns for the selected KPI. When available and authorized, supply calculation context, supporting counts and aggregates, data sources, evidence references, quality information, and applicable version and lineage. Resolve each request within the manager's effective scope. [Evidence Service](Analytics/docs/10-backend-api-components.md#evidence-service)
+- Support handoff of the analytical context to the existing Assistant. Use the applicable KPI, scope, date and range, filters, breakdown, comparison, and evidence or result references. Validate the context and reauthorize access before using it for analysis. Resolve authoritative business values from approved Backend data. Start analysis only when the manager submits the question. [MD-D06](FRONTEND_DEVELOPMENT_STAGES.md#md-d06--assistant-integration) · [Browser scope isolation](Analytics/docs/04-security-and-trust.md#browser-session-and-scope-isolation)
+- Use the existing Backend decision-effect requirements for Assistant analysis. Home owns decision and action summaries under MD-D07. The Dashboard can link to related context. Use Assistant for proposals, confirmation, and detailed effect evaluation. [Decision-effect requirements](Analytics/docs/15-implementation-contract.md#10-decision-effect-and-success-metrics) · [Approved MD-D07 page responsibilities](FRONTEND_DEVELOPMENT_STAGES.md#md-d07--decisions--actions)
 
-```text
-features/dashboard/
-  DashboardPage.tsx
-  senior/
-    SeniorDashboard.tsx
-  unit/
-    UnitDashboard.tsx
-  team/
-    TeamDashboard.tsx
-```
+### Shared acceptance checks
 
-| Input | Responsibility |
+- Verify that the available dates and navigation follow authorized historical scope. Check that Marketplace is absent before activation and that a historical date cannot restore access that current policy denies.
+- Verify that a supported new entity appears without a source change. Verify composition selection by Managed Scope Type, including intermediate and empty units. Check that navigation keeps the session, permissions, and composition. [Dashboard architecture](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui)
+- Verify reference-date KPI values, period aggregation, missing and non-comparable states, and version metadata against authorized Backend results. Verify that restatements preserve previously published Morning Briefs.
+- Verify loading, empty, unavailable, forbidden, and error states where applicable. Review approved interactions in Persian RTL and both themes, including keyboard operation, visible focus, and accessible alternatives. [Accessibility policy](Analytics/docs/18-ux-and-design-system.md#accessibility-and-desktop-scope)
+- Verify that unauthorized cross-scope reads fail and that scope changes clear restricted Frontend data. Verify that the Assistant handoff rejects unauthorized or invalid context and that the manager must submit the question. [Browser scope isolation](Analytics/docs/04-security-and-trust.md#browser-session-and-scope-isolation) · [Stage 7 exit gate](BACKEND_DEVELOPMENT_STAGES.md#7-backend-presentation-and-product-api-contracts)
+
+## 3. Backend readiness and dependencies
+
+| Stage | Readiness and Dashboard dependency |
 |---|---|
-| Identity | Identifies the authenticated manager. |
-| Management level | Determines which KPI definitions are visible within the manager's authorized scope. |
-| Managed Scope Type | Selects one of the three Dashboard compositions through a configured mapping. |
-| Scope | Defines the authorized organization and data boundaries. |
-| Capabilities | Determine which presentation features and interactions are available. |
+| [Stage 2 — Intake, snapshots, and KPIs](BACKEND_DEVELOPMENT_STAGES.md#2-intake-snapshots-and-kpis) | Complete. Supplies internal snapshots, KPI results, and parity evidence. |
+| [Stage 3 — Workflows, signals, and report evidence](BACKEND_DEVELOPMENT_STAGES.md#3-workflows-signals-and-report-evidence) | Complete. Supplies internal workflow facts, signal states, and unpublished report and evidence candidates. |
+| [Stage 4 — Durable execution and replay](BACKEND_DEVELOPMENT_STAGES.md#4-durable-execution-and-replay) | In progress. Durable replay and evaluation identity are in place. Scripted grants are provisional. [Replay evidence](verification/durable-replay-design.md) |
+| [Stage 5 — Identity, authorization, and scoped evidence](BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence) | Evaluation scope verified. The Backend prototype provides login and scoped Dashboard context. Production requires the approved session contract and production Access Projection Matrix. [Prototype login](verification/prototype-login.md#dashboard-session-context) · [Evaluation checks](verification/stage5-command-boundary.md) |
+| [Stage 6 — Bounded Agent Runtime, decisions, publication, and submission](BACKEND_DEVELOPMENT_STAGES.md#6-bounded-agent-runtime-decisions-publication-and-submission) | Open. Validated publication and authorized Assistant analysis support the approved handoff and report version requirements. |
+| [Stage 7 — Backend presentation and product API contracts](BACKEND_DEVELOPMENT_STAGES.md#7-backend-presentation-and-product-api-contracts) | Open. Production needs authorized Dashboard reads, applicable chart delivery, versioned Backend OpenAPI, and the Frontend contract handoff. [Report and Dashboard API](Analytics/docs/10-backend-api-components.md#report-and-dashboard-api) · [OpenAPI and chart policy](Analytics/docs/17-chart-presentation-contract.md#11-openapi-wire-contract-and-typescript-generation) |
 
-The Backend enforces authorization. The Frontend uses roles and capabilities for presentation. [Security and trust](Analytics/docs/04-security-and-trust.md) · [Capability-based presentation](Analytics/docs/09-web-application-components.md#capability-based-presentation)
+Internal results establish upstream readiness. Use approved, scoped Backend responses for production. [Frontend integration and trust](Analytics/docs/09-web-application-components.md#backend-integration-and-trust)
 
-Use the same composition for managers at the same level. For example, Sales, Operations, and Support Unit Managers use `UnitDashboard` with their own authorized data. KPIs, targets, trends, entities, breakdowns, and signals can differ with that data and approved requirements. An additional entity can use the existing composition when existing components support its requirements. New presentation requirements can require new components.
+## 4. Open joint decisions
 
-Do not implement separate Dashboards for individual managers, units, or teams. Do not add a generic Dashboard Builder, a dynamic widget engine, arbitrary server-defined layouts, or drag-and-drop configuration.
-
-### Component ownership
-
-Follow DOC-G04. Reuse existing components first. Add a new component directly in its owning module. The paths below are relative to `src/WebApp/`.
-
-| Location | Use |
-|---|---|
-| `src/shared/design-system/` | Reusable UI patterns. |
-| `src/shared/visualization/` | Reusable visualizations. |
-| `src/features/dashboard/components/` | Components shared only within the Dashboard, when needed. |
-| Role-specific Dashboard directories | Role-specific compositions and components. |
-
-Add directories and abstractions only for a current requirement. Validate components in the product feature. Lab use is optional under DOC-G04. [Component workflow](../.agents/skills/didrah-component-workflow/SKILL.md#product-component-development) · [Lab rules](Analytics/docs/18-ux-and-design-system.md#design-system-lab)
-
-## 4. Frontend and Backend responsibility boundaries
-
-| Owner | Initial functional expectations |
-|---|---|
-| Backend | Supply trusted manager identity, role, authorized scope, and applicable capabilities. Supply the authorized organization hierarchy, authoritative KPI values and approved targets, approved historical results and comparisons, authorized trends and supported breakdowns, and applicable availability, freshness, snapshot, and version information. Supply authorized evidence and lineage, applicable signal state, priority and escalation context, and decision and follow-up information when approved. |
-| Frontend | Own role-specific composition, information hierarchy, layout, typed presentation models, temporary filters and view state, visualization, and interactions. Render authorized data and show loading, unavailable, empty, error, and forbidden states as applicable. Clear scope-sensitive state under the security policy. Support accessible Persian RTL in both approved themes. |
-
-The Backend must enforce access restrictions for every production read and interaction. Send only data that the manager is authorized to receive. Preserve accepted semantic definitions, security rules, and data integrity. The Frontend must not calculate authoritative KPI values, detect business signals, infer business causes, or enforce production authorization independently. These are capability expectations. The first-release API contract remains open. [Security and browser scope rules](Analytics/docs/04-security-and-trust.md#browser-session-and-scope-isolation) · [Backend delivery](Analytics/docs/10-backend-api-components.md#report-and-dashboard-api) · [Design System](Analytics/docs/18-ux-and-design-system.md)
-
-## 5. Information architecture
-
-Managers can review authorized performance, trends, signals, and supporting detail within their role composition. The opening view, content order, and role-specific information hierarchy remain open under MD-D02.
-
-## 6. KPI selection and presentation requirements
-
-Present authorized KPI values, approved targets, trends, and comparisons when supplied. Preserve the supplied meaning, unit, precision, and missing-data state under the owning contracts. The KPI shortlist and placement for each role remain open. [KPI authority](Analytics/docs/15-implementation-contract.md#1-kpi-numbers-and-sql-parity) · [Chart rendering boundary](Analytics/docs/17-chart-presentation-contract.md#6-web-rendering-boundary)
-
-Show newly registered and authorized KPIs in a dedicated section. Offer the visualizations compatible with each authorized result under the shared chart contract. [Management access decision](Analytics/adrs/0030-configure-organization-kpis-and-management-access.md)
-
-## 7. Time ranges, snapshots, and comparisons
-
-Use Backend-supplied results and version information for historical views and comparisons. Preserve the distinction between an original report and a restatement. MD-D03 leaves the calendar, time controls, defaults, comparison choices, and snapshot and version selection open. [Daily data plane](Analytics/docs/03-data-and-processing.md#daily-data-plane) · [Report and Dashboard API](Analytics/docs/10-backend-api-components.md#report-and-dashboard-api)
-
-## 8. Drill-down and evidence
-
-Let managers inspect supported breakdowns and evidence within their authorized scope. Show individual workload detail only when the Backend permits access. MD-D04 leaves the supported paths, depth, and evidence presentation open. [Scoped queries](Analytics/docs/04-security-and-trust.md#business-data-query-path) · [Evidence Service](Analytics/docs/10-backend-api-components.md#evidence-service)
-
-## 9. Visualization requirements
-
-Use the accepted chart semantics and shared Design System. Preserve supplied values and lineage. Provide accessible alternatives as required by the owning policy. MD-D05 leaves the chart selection, placement, and interactions for each role open. [Chart presentation contract](Analytics/docs/17-chart-presentation-contract.md) · [Visualization design](Analytics/docs/18-ux-and-design-system.md#information-and-visualization-design)
-
-## 10. Conversational Assistant integration
-
-The Assistant is a separate feature. MD-D06 leaves Dashboard entry points, context handoff, and the scope of any shared interaction open. Apply the existing feature and security boundaries to any approved integration. [Feature boundaries](Analytics/docs/09-web-application-components.md#accepted-target-architecture) · [Assistant architecture](Analytics/docs/09-web-application-components.md#conversational-assistant-ui)
-
-## 11. Decisions, actions, and follow-up
-
-Show Backend-supplied decision, action, and follow-up state when the project approves the Dashboard scope and the required capabilities exist. Any approved decision review must follow the existing human confirmation and authorization rules. MD-D07 leaves the Dashboard review and action scope open. [Decision and Follow-Up](Analytics/docs/10-backend-api-components.md#decision-and-follow-up) · [Decision effect and success metrics](Analytics/docs/15-implementation-contract.md#10-decision-effect-and-success-metrics)
-
-## 12. Backend integration requirements and dependencies
-
-| Backend stage | Documented status and Dashboard dependency |
-|---|---|
-| [Stage 2 — Intake, snapshots, and KPIs](BACKEND_DEVELOPMENT_STAGES.md#2-intake-snapshots-and-kpis) | Complete. Provides internal snapshots, KPI results, and parity evidence. |
-| [Stage 3 — Workflows, signals, and report evidence](BACKEND_DEVELOPMENT_STAGES.md#3-workflows-signals-and-report-evidence) | Complete. Provides internal workflow facts, signal states, and canonical report and evidence candidates. The candidates remain unpublished. |
-| [Stage 4 — Durable execution and replay](BACKEND_DEVELOPMENT_STAGES.md#4-durable-execution-and-replay) | In progress. Durable replay and evaluation identity are implemented. Scripted grants are provisional. Production sessions and access projection are Stage 5 dependencies. [Verification record](verification/durable-replay-design.md) |
-| [Stage 5 — Identity, authorization, and scoped evidence](BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence) | Evaluation scope verified. Production integration needs trusted sessions, the approved production access matrix, authorized queries, and scoped evidence. [Architecture decision register](Analytics/docs/08-risks-and-open-issues.md#open-decisions) |
-| [Stage 6 — Bounded Agent Runtime, decisions, publication, and submission](BACKEND_DEVELOPMENT_STAGES.md#6-bounded-agent-runtime-decisions-publication-and-submission) | Planned. Validated publication, authorized Assistant results, decision review, and follow-up are dependencies where approved Dashboard functions use them. MD-D06 and MD-D07 determine the Dashboard scope. |
-| [Stage 7 — Backend presentation and product API contracts](BACKEND_DEVELOPMENT_STAGES.md#7-backend-presentation-and-product-api-contracts) | Planned. Production integration needs authorized Dashboard reads, applicable chart delivery, versioned Backend OpenAPI, and the consumer handoff. The accepted chart semantics apply. The exact product wire schema, artifact path, version and compatibility policy, chart allowlist, limits, numeric display, and validation policy remain open. [Report and Dashboard API](Analytics/docs/10-backend-api-components.md#report-and-dashboard-api) · [OpenAPI and chart policy](Analytics/docs/17-chart-presentation-contract.md#11-openapi-wire-contract-and-typescript-generation) |
-
-After the applicable design approval, use isolated fixtures and typed presentation models for initial visual development. This work can proceed before the production API is available. Use the approved contracts and scoped Backend responses for production integration. Internal stored results establish upstream readiness only. [Frontend integration and trust](Analytics/docs/09-web-application-components.md#backend-integration-and-trust)
-
-### Questions for joint review
-
-- Which trusted session context supplies the role, scope, capabilities, and changes that require Frontend state cleanup? Record the outcome in the Stage 5 access and session contracts.
-- Which authorized datasets, comparison bases, calendar rules, snapshot versions, freshness states, drill dimensions, and evidence references support the approved views? Record the agreed delivery scope under Stage 7 and refer access questions to Stage 5.
-- Which Dashboard visuals use the shared chart contract? Review the chart policy and versioned OpenAPI handoff with the owners of Doc 17 and Stage 7.
-- Which Assistant handoffs and decision or follow-up functions need validated publication, evidence, or authorized interactions? Review the approved scope with the Stage 5–7 owners after MD-D06 and MD-D07 review.
-
-## 13. Acceptance criteria
-
-Apply these checks to the approved scope when development reaches the applicable review gate.
-
-- `/dashboard` uses the applicable role composition. Managers at the same level use that composition with their own authorized data. A supported new entity works without a source change.
-- The approved views present the supplied KPI, trend, comparison, and evidence values accurately. Verify the applicable loading, unavailable, empty, error, and forbidden states.
-- Review the approved interactions in Persian RTL and both themes. Verify keyboard operation, visible focus, and accessible alternatives where required. [Accessibility and desktop scope](Analytics/docs/18-ux-and-design-system.md#accessibility-and-desktop-scope)
-- Before production acceptance, verify authorized reads and interactions, scope changes and cleanup, and denial of cross-scope access. Verify that missing or unsupported data uses the applicable approved state. [Browser scope isolation](Analytics/docs/04-security-and-trust.md#browser-session-and-scope-isolation) · [Stage 7 exit gate](BACKEND_DEVELOPMENT_STAGES.md#7-backend-presentation-and-product-api-contracts)
-- Keep MD-01 open while any of MD-D02 through MD-D07 remain open.
-
-## 14. Decision register
-
-| Decision | Status |
-|---|---|
-| MD-D01 — Hybrid Role-Based Dashboard | Approved |
-| MD-D02 — Opening View and Information Architecture | Open |
-| MD-D03 — Time Range, Calendar, Snapshot and Version | Open |
-| MD-D04 — Drill-down Depth | Open |
-| MD-D05 — Visualization Strategy | Open |
-| MD-D06 — Assistant Integration | Open |
-| MD-D07 — Decision and Action Review | Open |
-
-Resume discovery at MD-D02 after project-lead review of DOC-G05. Review the open decisions individually. [Frontend development stages](FRONTEND_DEVELOPMENT_STAGES.md#product-breakdown-within-stage-2)
+- **Stage 5.** Agree on the production session contract, credential boundaries, scope invalidation, and the production Access Projection Matrix. Confirm current-policy access to historical scope, subordinate aggregates, individual workload data, Q03, breakdowns, and evidence. [Architecture decision register](Analytics/docs/08-risks-and-open-issues.md#open-decisions)
+- **Stages 5 and 7.** Agree on calendar implementation, business-date mapping, cutoffs, date discovery, and scope-level read boundaries. Define version and correction metadata, freshness, and the response states for missing, incomplete, unavailable, forbidden, or non-comparable results.
+- **Stage 7.** Agree on the delivery contract for KPI history, period results, validity of comparisons, Q03, supported breakdowns, and evidence references. Confirm applicable chart delivery and approve the chart allowlist, limits, numeric display, and validation policy. Agree on the OpenAPI artifact, version and compatibility policy, and Frontend handoff.
+- **Stages 5–7.** Agree on the secure Assistant context handoff, reference format, validation, reauthorization, and delivery of authorized results through the existing Assistant. Preserve the existing publication and report retention contracts. Keep exact API fields and wire contracts open. [Product API](Analytics/docs/10-backend-api-components.md#report-and-dashboard-api)

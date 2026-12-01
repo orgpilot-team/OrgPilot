@@ -32,9 +32,9 @@ A lost Agent Runtime wake-up must not lose a committed job. Collector or Langfus
 
 ## Performance and cost
 
-The evaluation requirement is at most five minutes for each processing day and at most five US dollars for the complete 30-day run (not per day). The model is selected in ADR-0022 (`deepseek/deepseek-v4.1-flash-1017`). The model call timeout is a hard 30-second limit with at most two bounded-backoff retries; on exhaustion the report is emitted with correct numbers and no LLM narrative. Two runs of the container must produce identical numbers and signals (ADR-0026). Internal budget allocation and Agent Job deadline remain open.
+The evaluation requirement is at most five minutes for each processing day and at most USD 5 per evaluation day under the [implementation contract](15-implementation-contract.md#3-llm-provider-cost-and-secrets). The model is selected in ADR-0022 (`deepseek/deepseek-v4.1-flash-1017`). The model call timeout is a hard 30-second limit with at most two bounded-backoff retries; on exhaustion the report is emitted with correct numbers and no LLM narrative. Two runs of the container must produce identical numbers and signals (ADR-0026). Internal budget allocation and Agent Job deadline remain open.
 
-The Acceptance Test Harness measures replay duration, manager-output coverage, model usage, and total cost without changing the daily product path.
+The Acceptance Test Harness measures replay duration, manager-output coverage, model usage, and cost for each evaluation day without changing the daily product path.
 
 The five-minute daily Evaluation limit does not define Web Application performance. The graded Evaluation does not execute the Web Application.
 

@@ -78,7 +78,7 @@ const productPages: readonly ProductPage[] = [
   {
     path: '/dashboard',
     capability: 'dashboard',
-    load: async () => (await import('./pages/RouteStates')).DashboardPlaceholder,
+    load: async () => (await import('../features/dashboard/DashboardPage')).DashboardPage,
   },
   {
     path: '/workflow-control',

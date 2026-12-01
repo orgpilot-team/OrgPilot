@@ -1,0 +1,1034 @@
+{
+  "referenceDate": "2026-10-20",
+  "marketplaceStart": "2026-10-05",
+  "thresholds": {
+    "K_ORG_NET_REV": {
+      "target": null,
+      "warn": null,
+      "crit": null
+    },
+    "K_ORG_REV_MTD_ATTAIN": {
+      "target": 100.0,
+      "warn": 95.0,
+      "crit": 90.0
+    },
+    "K_ORG_ORDERS": {
+      "target": null,
+      "warn": null,
+      "crit": null
+    },
+    "K_ORG_ONTIME": {
+      "target": 95.0,
+      "warn": 90.0,
+      "crit": 85.0
+    },
+    "K_ORG_CSAT": {
+      "target": 4.3,
+      "warn": 3.9,
+      "crit": 3.7
+    },
+    "K_ORG_FRT_MED": {
+      "target": 2.0,
+      "warn": 3.0,
+      "crit": 5.0
+    }
+  },
+  "support": {
+    "orderBaseline": 457.0,
+    "onTime": 398,
+    "delivered": 447,
+    "responses": 24
+  },
+  "history": [
+    {
+      "date": "2026-07-23",
+      "values": {
+        "K_ORG_NET_REV": "608.5",
+        "K_ORG_REV_MTD_ATTAIN": "100.9",
+        "K_ORG_ORDERS": "400",
+        "K_ORG_ONTIME": null,
+        "K_ORG_CSAT": "5.00",
+        "K_ORG_FRT_MED": "1.63"
+      }
+    },
+    {
+      "date": "2026-07-24",
+      "values": {
+        "K_ORG_NET_REV": "489.9",
+        "K_ORG_REV_MTD_ATTAIN": "91.0",
+        "K_ORG_ORDERS": "312",
+        "K_ORG_ONTIME": "100.0",
+        "K_ORG_CSAT": "4.58",
+        "K_ORG_FRT_MED": "1.78"
+      }
+    },
+    {
+      "date": "2026-07-25",
+      "values": {
+        "K_ORG_NET_REV": "468.5",
+        "K_ORG_REV_MTD_ATTAIN": "86.6",
+        "K_ORG_ORDERS": "370",
+        "K_ORG_ONTIME": "100.0",
+        "K_ORG_CSAT": "4.21",
+        "K_ORG_FRT_MED": "1.88"
+      }
+    },
+    {
+      "date": "2026-07-26",
+      "values": {
+        "K_ORG_NET_REV": "599.0",
+        "K_ORG_REV_MTD_ATTAIN": "89.8",
+        "K_ORG_ORDERS": "388",
+        "K_ORG_ONTIME": "100.0",
+        "K_ORG_CSAT": "4.36",
+        "K_ORG_FRT_MED": "2.00"
+      }
+    },
+    {
+      "date": "2026-07-27",
+      "values": {
+        "K_ORG_NET_REV": "553.9",
+        "K_ORG_REV_MTD_ATTAIN": "90.2",
+        "K_ORG_ORDERS": "384",
+        "K_ORG_ONTIME": "98.0",
+        "K_ORG_CSAT": "4.20",
+        "K_ORG_FRT_MED": "1.82"
+      }
+    },
+    {
+      "date": "2026-07-28",
+      "values": {
+        "K_ORG_NET_REV": "581.7",
+        "K_ORG_REV_MTD_ATTAIN": "91.2",
+        "K_ORG_ORDERS": "374",
+        "K_ORG_ONTIME": "98.5",
+        "K_ORG_CSAT": "4.67",
+        "K_ORG_FRT_MED": "1.81"
+      }
+    },
+    {
+      "date": "2026-07-29",
+      "values": {
+        "K_ORG_NET_REV": "875.2",
+        "K_ORG_REV_MTD_ATTAIN": "98.9",
+        "K_ORG_ORDERS": "413",
+        "K_ORG_ONTIME": "98.0",
+        "K_ORG_CSAT": "4.47",
+        "K_ORG_FRT_MED": "1.94"
+      }
+    },
+    {
+      "date": "2026-07-30",
+      "values": {
+        "K_ORG_NET_REV": "572.0",
+        "K_ORG_REV_MTD_ATTAIN": "98.4",
+        "K_ORG_ORDERS": "427",
+        "K_ORG_ONTIME": "97.3",
+        "K_ORG_CSAT": "4.23",
+        "K_ORG_FRT_MED": "2.07"
+      }
+    },
+    {
+      "date": "2026-07-31",
+      "values": {
+        "K_ORG_NET_REV": "547.7",
+        "K_ORG_REV_MTD_ATTAIN": "97.6",
+        "K_ORG_ORDERS": "306",
+        "K_ORG_ONTIME": "99.2",
+        "K_ORG_CSAT": "4.56",
+        "K_ORG_FRT_MED": "1.64"
+      }
+    },
+    {
+      "date": "2026-08-01",
+      "values": {
+        "K_ORG_NET_REV": "543.9",
+        "K_ORG_REV_MTD_ATTAIN": "96.8",
+        "K_ORG_ORDERS": "356",
+        "K_ORG_ONTIME": "98.7",
+        "K_ORG_CSAT": "4.36",
+        "K_ORG_FRT_MED": "1.88"
+      }
+    },
+    {
+      "date": "2026-08-02",
+      "values": {
+        "K_ORG_NET_REV": "622.5",
+        "K_ORG_REV_MTD_ATTAIN": "97.4",
+        "K_ORG_ORDERS": "392",
+        "K_ORG_ONTIME": "97.8",
+        "K_ORG_CSAT": "4.45",
+        "K_ORG_FRT_MED": "1.94"
+      }
+    },
+    {
+      "date": "2026-08-03",
+      "values": {
+        "K_ORG_NET_REV": "437.9",
+        "K_ORG_REV_MTD_ATTAIN": "95.3",
+        "K_ORG_ORDERS": "369",
+        "K_ORG_ONTIME": "98.3",
+        "K_ORG_CSAT": "4.18",
+        "K_ORG_FRT_MED": "1.78"
+      }
+    },
+    {
+      "date": "2026-08-04",
+      "values": {
+        "K_ORG_NET_REV": "750.8",
+        "K_ORG_REV_MTD_ATTAIN": "97.6",
+        "K_ORG_ORDERS": "376",
+        "K_ORG_ONTIME": "99.1",
+        "K_ORG_CSAT": "4.27",
+        "K_ORG_FRT_MED": "1.93"
+      }
+    },
+    {
+      "date": "2026-08-05",
+      "values": {
+        "K_ORG_NET_REV": "872.8",
+        "K_ORG_REV_MTD_ATTAIN": "100.9",
+        "K_ORG_ORDERS": "417",
+        "K_ORG_ONTIME": "97.8",
+        "K_ORG_CSAT": "3.70",
+        "K_ORG_FRT_MED": "1.71"
+      }
+    },
+    {
+      "date": "2026-08-06",
+      "values": {
+        "K_ORG_NET_REV": "612.7",
+        "K_ORG_REV_MTD_ATTAIN": "101.0",
+        "K_ORG_ORDERS": "421",
+        "K_ORG_ONTIME": "97.7",
+        "K_ORG_CSAT": "4.63",
+        "K_ORG_FRT_MED": "1.86"
+      }
+    },
+    {
+      "date": "2026-08-07",
+      "values": {
+        "K_ORG_NET_REV": "552.6",
+        "K_ORG_REV_MTD_ATTAIN": "100.4",
+        "K_ORG_ORDERS": "309",
+        "K_ORG_ONTIME": "98.1",
+        "K_ORG_CSAT": "4.29",
+        "K_ORG_FRT_MED": "1.75"
+      }
+    },
+    {
+      "date": "2026-08-08",
+      "values": {
+        "K_ORG_NET_REV": "666.2",
+        "K_ORG_REV_MTD_ATTAIN": "101.0",
+        "K_ORG_ORDERS": "381",
+        "K_ORG_ONTIME": "98.3",
+        "K_ORG_CSAT": "4.43",
+        "K_ORG_FRT_MED": "2.07"
+      }
+    },
+    {
+      "date": "2026-08-09",
+      "values": {
+        "K_ORG_NET_REV": "612.5",
+        "K_ORG_REV_MTD_ATTAIN": "101.0",
+        "K_ORG_ORDERS": "397",
+        "K_ORG_ONTIME": "98.9",
+        "K_ORG_CSAT": "4.25",
+        "K_ORG_FRT_MED": "2.10"
+      }
+    },
+    {
+      "date": "2026-08-10",
+      "values": {
+        "K_ORG_NET_REV": "564.4",
+        "K_ORG_REV_MTD_ATTAIN": "100.6",
+        "K_ORG_ORDERS": "370",
+        "K_ORG_ONTIME": "97.8",
+        "K_ORG_CSAT": "4.43",
+        "K_ORG_FRT_MED": "2.00"
+      }
+    },
+    {
+      "date": "2026-08-11",
+      "values": {
+        "K_ORG_NET_REV": "435.0",
+        "K_ORG_REV_MTD_ATTAIN": "99.2",
+        "K_ORG_ORDERS": "503",
+        "K_ORG_ONTIME": "98.9",
+        "K_ORG_CSAT": "4.47",
+        "K_ORG_FRT_MED": "2.01"
+      }
+    },
+    {
+      "date": "2026-08-12",
+      "values": {
+        "K_ORG_NET_REV": "568.3",
+        "K_ORG_REV_MTD_ATTAIN": "99.0",
+        "K_ORG_ORDERS": "553",
+        "K_ORG_ONTIME": "97.9",
+        "K_ORG_CSAT": "4.33",
+        "K_ORG_FRT_MED": "2.00"
+      }
+    },
+    {
+      "date": "2026-08-13",
+      "values": {
+        "K_ORG_NET_REV": "632.3",
+        "K_ORG_REV_MTD_ATTAIN": "99.2",
+        "K_ORG_ORDERS": "553",
+        "K_ORG_ONTIME": "98.2",
+        "K_ORG_CSAT": "4.42",
+        "K_ORG_FRT_MED": "1.81"
+      }
+    },
+    {
+      "date": "2026-08-14",
+      "values": {
+        "K_ORG_NET_REV": "354.5",
+        "K_ORG_REV_MTD_ATTAIN": "97.5",
+        "K_ORG_ORDERS": "399",
+        "K_ORG_ONTIME": "99.2",
+        "K_ORG_CSAT": "4.62",
+        "K_ORG_FRT_MED": "2.18"
+      }
+    },
+    {
+      "date": "2026-08-15",
+      "values": {
+        "K_ORG_NET_REV": "722.5",
+        "K_ORG_REV_MTD_ATTAIN": "98.4",
+        "K_ORG_ORDERS": "542",
+        "K_ORG_ONTIME": "96.4",
+        "K_ORG_CSAT": "4.59",
+        "K_ORG_FRT_MED": "1.90"
+      }
+    },
+    {
+      "date": "2026-08-16",
+      "values": {
+        "K_ORG_NET_REV": "534.1",
+        "K_ORG_REV_MTD_ATTAIN": "98.0",
+        "K_ORG_ORDERS": "398",
+        "K_ORG_ONTIME": "98.3",
+        "K_ORG_CSAT": "4.05",
+        "K_ORG_FRT_MED": "2.06"
+      }
+    },
+    {
+      "date": "2026-08-17",
+      "values": {
+        "K_ORG_NET_REV": "658.0",
+        "K_ORG_REV_MTD_ATTAIN": "98.4",
+        "K_ORG_ORDERS": "387",
+        "K_ORG_ONTIME": "97.4",
+        "K_ORG_CSAT": "4.37",
+        "K_ORG_FRT_MED": "2.10"
+      }
+    },
+    {
+      "date": "2026-08-18",
+      "values": {
+        "K_ORG_NET_REV": "658.0",
+        "K_ORG_REV_MTD_ATTAIN": "98.8",
+        "K_ORG_ORDERS": "414",
+        "K_ORG_ONTIME": "97.0",
+        "K_ORG_CSAT": "3.96",
+        "K_ORG_FRT_MED": "1.99"
+      }
+    },
+    {
+      "date": "2026-08-19",
+      "values": {
+        "K_ORG_NET_REV": "683.7",
+        "K_ORG_REV_MTD_ATTAIN": "99.3",
+        "K_ORG_ORDERS": "406",
+        "K_ORG_ONTIME": "98.4",
+        "K_ORG_CSAT": "4.07",
+        "K_ORG_FRT_MED": "1.93"
+      }
+    },
+    {
+      "date": "2026-08-20",
+      "values": {
+        "K_ORG_NET_REV": "545.3",
+        "K_ORG_REV_MTD_ATTAIN": "99.0",
+        "K_ORG_ORDERS": "417",
+        "K_ORG_ONTIME": "99.2",
+        "K_ORG_CSAT": "4.15",
+        "K_ORG_FRT_MED": "2.12"
+      }
+    },
+    {
+      "date": "2026-08-21",
+      "values": {
+        "K_ORG_NET_REV": "453.5",
+        "K_ORG_REV_MTD_ATTAIN": "98.2",
+        "K_ORG_ORDERS": "349",
+        "K_ORG_ONTIME": "99.2",
+        "K_ORG_CSAT": "4.22",
+        "K_ORG_FRT_MED": "2.40"
+      }
+    },
+    {
+      "date": "2026-08-22",
+      "values": {
+        "K_ORG_NET_REV": "1144.2",
+        "K_ORG_REV_MTD_ATTAIN": "101.2",
+        "K_ORG_ORDERS": "385",
+        "K_ORG_ONTIME": "97.6",
+        "K_ORG_CSAT": "4.12",
+        "K_ORG_FRT_MED": "2.02"
+      }
+    },
+    {
+      "date": "2026-08-23",
+      "values": {
+        "K_ORG_NET_REV": "585.7",
+        "K_ORG_REV_MTD_ATTAIN": "93.6",
+        "K_ORG_ORDERS": "413",
+        "K_ORG_ONTIME": "97.2",
+        "K_ORG_CSAT": "4.55",
+        "K_ORG_FRT_MED": "1.65"
+      }
+    },
+    {
+      "date": "2026-08-24",
+      "values": {
+        "K_ORG_NET_REV": "938.0",
+        "K_ORG_REV_MTD_ATTAIN": "121.7",
+        "K_ORG_ORDERS": "400",
+        "K_ORG_ONTIME": "98.7",
+        "K_ORG_CSAT": "4.44",
+        "K_ORG_FRT_MED": "1.85"
+      }
+    },
+    {
+      "date": "2026-08-25",
+      "values": {
+        "K_ORG_NET_REV": "496.7",
+        "K_ORG_REV_MTD_ATTAIN": "107.6",
+        "K_ORG_ORDERS": "356",
+        "K_ORG_ONTIME": "97.6",
+        "K_ORG_CSAT": "4.39",
+        "K_ORG_FRT_MED": "1.99"
+      }
+    },
+    {
+      "date": "2026-08-26",
+      "values": {
+        "K_ORG_NET_REV": "663.1",
+        "K_ORG_REV_MTD_ATTAIN": "107.2",
+        "K_ORG_ORDERS": "427",
+        "K_ORG_ONTIME": "98.4",
+        "K_ORG_CSAT": "4.42",
+        "K_ORG_FRT_MED": "1.65"
+      }
+    },
+    {
+      "date": "2026-08-27",
+      "values": {
+        "K_ORG_NET_REV": "695.5",
+        "K_ORG_REV_MTD_ATTAIN": "108.0",
+        "K_ORG_ORDERS": "406",
+        "K_ORG_ONTIME": "98.7",
+        "K_ORG_CSAT": "4.00",
+        "K_ORG_FRT_MED": "1.76"
+      }
+    },
+    {
+      "date": "2026-08-28",
+      "values": {
+        "K_ORG_NET_REV": "527.0",
+        "K_ORG_REV_MTD_ATTAIN": "104.0",
+        "K_ORG_ORDERS": "298",
+        "K_ORG_ONTIME": "98.9",
+        "K_ORG_CSAT": "4.50",
+        "K_ORG_FRT_MED": "2.11"
+      }
+    },
+    {
+      "date": "2026-08-29",
+      "values": {
+        "K_ORG_NET_REV": "593.0",
+        "K_ORG_REV_MTD_ATTAIN": "102.7",
+        "K_ORG_ORDERS": "410",
+        "K_ORG_ONTIME": "99.1",
+        "K_ORG_CSAT": "4.38",
+        "K_ORG_FRT_MED": "2.12"
+      }
+    },
+    {
+      "date": "2026-08-30",
+      "values": {
+        "K_ORG_NET_REV": "583.4",
+        "K_ORG_REV_MTD_ATTAIN": "101.5",
+        "K_ORG_ORDERS": "394",
+        "K_ORG_ONTIME": "97.8",
+        "K_ORG_CSAT": "4.13",
+        "K_ORG_FRT_MED": "1.84"
+      }
+    },
+    {
+      "date": "2026-08-31",
+      "values": {
+        "K_ORG_NET_REV": "438.4",
+        "K_ORG_REV_MTD_ATTAIN": "98.0",
+        "K_ORG_ORDERS": "225",
+        "K_ORG_ONTIME": "98.3",
+        "K_ORG_CSAT": "3.94",
+        "K_ORG_FRT_MED": "1.93"
+      }
+    },
+    {
+      "date": "2026-09-01",
+      "values": {
+        "K_ORG_NET_REV": "633.2",
+        "K_ORG_REV_MTD_ATTAIN": "98.3",
+        "K_ORG_ORDERS": "408",
+        "K_ORG_ONTIME": "98.8",
+        "K_ORG_CSAT": "4.10",
+        "K_ORG_FRT_MED": "1.95"
+      }
+    },
+    {
+      "date": "2026-09-02",
+      "values": {
+        "K_ORG_NET_REV": "507.1",
+        "K_ORG_REV_MTD_ATTAIN": "96.8",
+        "K_ORG_ORDERS": "418",
+        "K_ORG_ONTIME": "97.5",
+        "K_ORG_CSAT": "4.32",
+        "K_ORG_FRT_MED": "2.30"
+      }
+    },
+    {
+      "date": "2026-09-03",
+      "values": {
+        "K_ORG_NET_REV": "743.4",
+        "K_ORG_REV_MTD_ATTAIN": "98.6",
+        "K_ORG_ORDERS": "478",
+        "K_ORG_ONTIME": "98.9",
+        "K_ORG_CSAT": "3.86",
+        "K_ORG_FRT_MED": "1.83"
+      }
+    },
+    {
+      "date": "2026-09-04",
+      "values": {
+        "K_ORG_NET_REV": "711.1",
+        "K_ORG_REV_MTD_ATTAIN": "99.8",
+        "K_ORG_ORDERS": "287",
+        "K_ORG_ONTIME": "99.0",
+        "K_ORG_CSAT": "4.27",
+        "K_ORG_FRT_MED": "1.88"
+      }
+    },
+    {
+      "date": "2026-09-05",
+      "values": {
+        "K_ORG_NET_REV": "675.6",
+        "K_ORG_REV_MTD_ATTAIN": "100.3",
+        "K_ORG_ORDERS": "423",
+        "K_ORG_ONTIME": "98.6",
+        "K_ORG_CSAT": "4.13",
+        "K_ORG_FRT_MED": "1.87"
+      }
+    },
+    {
+      "date": "2026-09-06",
+      "values": {
+        "K_ORG_NET_REV": "741.6",
+        "K_ORG_REV_MTD_ATTAIN": "101.6",
+        "K_ORG_ORDERS": "415",
+        "K_ORG_ONTIME": "98.0",
+        "K_ORG_CSAT": "4.65",
+        "K_ORG_FRT_MED": "2.01"
+      }
+    },
+    {
+      "date": "2026-09-07",
+      "values": {
+        "K_ORG_NET_REV": "569.6",
+        "K_ORG_REV_MTD_ATTAIN": "100.9",
+        "K_ORG_ORDERS": "372",
+        "K_ORG_ONTIME": "97.6",
+        "K_ORG_CSAT": "4.13",
+        "K_ORG_FRT_MED": "1.84"
+      }
+    },
+    {
+      "date": "2026-09-08",
+      "values": {
+        "K_ORG_NET_REV": "493.3",
+        "K_ORG_REV_MTD_ATTAIN": "99.6",
+        "K_ORG_ORDERS": "410",
+        "K_ORG_ONTIME": "98.1",
+        "K_ORG_CSAT": "4.43",
+        "K_ORG_FRT_MED": "1.61"
+      }
+    },
+    {
+      "date": "2026-09-09",
+      "values": {
+        "K_ORG_NET_REV": "722.4",
+        "K_ORG_REV_MTD_ATTAIN": "100.5",
+        "K_ORG_ORDERS": "397",
+        "K_ORG_ONTIME": "98.5",
+        "K_ORG_CSAT": "4.10",
+        "K_ORG_FRT_MED": "1.98"
+      }
+    },
+    {
+      "date": "2026-09-10",
+      "values": {
+        "K_ORG_NET_REV": "586.5",
+        "K_ORG_REV_MTD_ATTAIN": "100.1",
+        "K_ORG_ORDERS": "436",
+        "K_ORG_ONTIME": "97.2",
+        "K_ORG_CSAT": "4.36",
+        "K_ORG_FRT_MED": "2.50"
+      }
+    },
+    {
+      "date": "2026-09-11",
+      "values": {
+        "K_ORG_NET_REV": "486.4",
+        "K_ORG_REV_MTD_ATTAIN": "99.0",
+        "K_ORG_ORDERS": "334",
+        "K_ORG_ONTIME": "99.0",
+        "K_ORG_CSAT": "4.47",
+        "K_ORG_FRT_MED": "1.68"
+      }
+    },
+    {
+      "date": "2026-09-12",
+      "values": {
+        "K_ORG_NET_REV": "477.3",
+        "K_ORG_REV_MTD_ATTAIN": "97.9",
+        "K_ORG_ORDERS": "336",
+        "K_ORG_ONTIME": "97.8",
+        "K_ORG_CSAT": "4.05",
+        "K_ORG_FRT_MED": "2.03"
+      }
+    },
+    {
+      "date": "2026-09-13",
+      "values": {
+        "K_ORG_NET_REV": "691.6",
+        "K_ORG_REV_MTD_ATTAIN": "98.5",
+        "K_ORG_ORDERS": "391",
+        "K_ORG_ONTIME": "97.9",
+        "K_ORG_CSAT": "4.60",
+        "K_ORG_FRT_MED": "2.04"
+      }
+    },
+    {
+      "date": "2026-09-14",
+      "values": {
+        "K_ORG_NET_REV": "635.9",
+        "K_ORG_REV_MTD_ATTAIN": "98.6",
+        "K_ORG_ORDERS": "398",
+        "K_ORG_ONTIME": "98.9",
+        "K_ORG_CSAT": "4.41",
+        "K_ORG_FRT_MED": "2.07"
+      }
+    },
+    {
+      "date": "2026-09-15",
+      "values": {
+        "K_ORG_NET_REV": "809.3",
+        "K_ORG_REV_MTD_ATTAIN": "99.9",
+        "K_ORG_ORDERS": "368",
+        "K_ORG_ONTIME": "98.0",
+        "K_ORG_CSAT": "4.27",
+        "K_ORG_FRT_MED": "1.47"
+      }
+    },
+    {
+      "date": "2026-09-16",
+      "values": {
+        "K_ORG_NET_REV": "760.8",
+        "K_ORG_REV_MTD_ATTAIN": "100.8",
+        "K_ORG_ORDERS": "405",
+        "K_ORG_ONTIME": "98.6",
+        "K_ORG_CSAT": "4.29",
+        "K_ORG_FRT_MED": "2.20"
+      }
+    },
+    {
+      "date": "2026-09-17",
+      "values": {
+        "K_ORG_NET_REV": "881.3",
+        "K_ORG_REV_MTD_ATTAIN": "102.3",
+        "K_ORG_ORDERS": "453",
+        "K_ORG_ONTIME": "97.8",
+        "K_ORG_CSAT": "4.16",
+        "K_ORG_FRT_MED": "2.35"
+      }
+    },
+    {
+      "date": "2026-09-18",
+      "values": {
+        "K_ORG_NET_REV": "410.2",
+        "K_ORG_REV_MTD_ATTAIN": "100.9",
+        "K_ORG_ORDERS": "324",
+        "K_ORG_ONTIME": "98.7",
+        "K_ORG_CSAT": "4.33",
+        "K_ORG_FRT_MED": "1.72"
+      }
+    },
+    {
+      "date": "2026-09-19",
+      "values": {
+        "K_ORG_NET_REV": "599.2",
+        "K_ORG_REV_MTD_ATTAIN": "100.8",
+        "K_ORG_ORDERS": "413",
+        "K_ORG_ONTIME": "98.7",
+        "K_ORG_CSAT": "4.29",
+        "K_ORG_FRT_MED": "1.90"
+      }
+    },
+    {
+      "date": "2026-09-20",
+      "values": {
+        "K_ORG_NET_REV": "456.4",
+        "K_ORG_REV_MTD_ATTAIN": "99.8",
+        "K_ORG_ORDERS": "398",
+        "K_ORG_ONTIME": "97.6",
+        "K_ORG_CSAT": "4.00",
+        "K_ORG_FRT_MED": "1.95"
+      }
+    },
+    {
+      "date": "2026-09-21",
+      "values": {
+        "K_ORG_NET_REV": "500.1",
+        "K_ORG_REV_MTD_ATTAIN": "99.1",
+        "K_ORG_ORDERS": "401",
+        "K_ORG_ONTIME": "97.3",
+        "K_ORG_CSAT": "4.43",
+        "K_ORG_FRT_MED": "1.95"
+      }
+    },
+    {
+      "date": "2026-09-22",
+      "values": {
+        "K_ORG_NET_REV": "1132.9",
+        "K_ORG_REV_MTD_ATTAIN": "101.8",
+        "K_ORG_ORDERS": "390",
+        "K_ORG_ONTIME": "97.8",
+        "K_ORG_CSAT": "4.22",
+        "K_ORG_FRT_MED": "1.86"
+      }
+    },
+    {
+      "date": "2026-09-23",
+      "values": {
+        "K_ORG_NET_REV": "721.0",
+        "K_ORG_REV_MTD_ATTAIN": "109.8",
+        "K_ORG_ORDERS": "618",
+        "K_ORG_ONTIME": "97.2",
+        "K_ORG_CSAT": "4.09",
+        "K_ORG_FRT_MED": "2.15"
+      }
+    },
+    {
+      "date": "2026-09-24",
+      "values": {
+        "K_ORG_NET_REV": "814.6",
+        "K_ORG_REV_MTD_ATTAIN": "116.9",
+        "K_ORG_ORDERS": "655",
+        "K_ORG_ONTIME": "98.8",
+        "K_ORG_CSAT": "4.23",
+        "K_ORG_FRT_MED": "5.81"
+      }
+    },
+    {
+      "date": "2026-09-25",
+      "values": {
+        "K_ORG_NET_REV": "385.5",
+        "K_ORG_REV_MTD_ATTAIN": "97.5",
+        "K_ORG_ORDERS": "455",
+        "K_ORG_ONTIME": "99.0",
+        "K_ORG_CSAT": "4.03",
+        "K_ORG_FRT_MED": "14.15"
+      }
+    },
+    {
+      "date": "2026-09-26",
+      "values": {
+        "K_ORG_NET_REV": "543.7",
+        "K_ORG_REV_MTD_ATTAIN": "93.8",
+        "K_ORG_ORDERS": "596",
+        "K_ORG_ONTIME": "98.1",
+        "K_ORG_CSAT": "3.84",
+        "K_ORG_FRT_MED": "16.98"
+      }
+    },
+    {
+      "date": "2026-09-27",
+      "values": {
+        "K_ORG_NET_REV": "618.9",
+        "K_ORG_REV_MTD_ATTAIN": "93.9",
+        "K_ORG_ORDERS": "588",
+        "K_ORG_ONTIME": "98.2",
+        "K_ORG_CSAT": "4.03",
+        "K_ORG_FRT_MED": "15.37"
+      }
+    },
+    {
+      "date": "2026-09-28",
+      "values": {
+        "K_ORG_NET_REV": "855.0",
+        "K_ORG_REV_MTD_ATTAIN": "100.0",
+        "K_ORG_ORDERS": "603",
+        "K_ORG_ONTIME": "95.2",
+        "K_ORG_CSAT": "3.94",
+        "K_ORG_FRT_MED": "17.40"
+      }
+    },
+    {
+      "date": "2026-09-29",
+      "values": {
+        "K_ORG_NET_REV": "775.8",
+        "K_ORG_REV_MTD_ATTAIN": "102.6",
+        "K_ORG_ORDERS": "580",
+        "K_ORG_ONTIME": "96.6",
+        "K_ORG_CSAT": "3.72",
+        "K_ORG_FRT_MED": "15.32"
+      }
+    },
+    {
+      "date": "2026-09-30",
+      "values": {
+        "K_ORG_NET_REV": "552.2",
+        "K_ORG_REV_MTD_ATTAIN": "100.3",
+        "K_ORG_ORDERS": "411",
+        "K_ORG_ONTIME": "97.0",
+        "K_ORG_CSAT": "3.88",
+        "K_ORG_FRT_MED": "12.95"
+      }
+    },
+    {
+      "date": "2026-10-01",
+      "values": {
+        "K_ORG_NET_REV": "836.1",
+        "K_ORG_REV_MTD_ATTAIN": "103.3",
+        "K_ORG_ORDERS": "446",
+        "K_ORG_ONTIME": "97.3",
+        "K_ORG_CSAT": "4.04",
+        "K_ORG_FRT_MED": "7.30"
+      }
+    },
+    {
+      "date": "2026-10-02",
+      "values": {
+        "K_ORG_NET_REV": "458.6",
+        "K_ORG_REV_MTD_ATTAIN": "99.9",
+        "K_ORG_ORDERS": "328",
+        "K_ORG_ONTIME": "96.0",
+        "K_ORG_CSAT": "3.83",
+        "K_ORG_FRT_MED": "12.62"
+      }
+    },
+    {
+      "date": "2026-10-03",
+      "values": {
+        "K_ORG_NET_REV": "714.3",
+        "K_ORG_REV_MTD_ATTAIN": "100.7",
+        "K_ORG_ORDERS": "440",
+        "K_ORG_ONTIME": "93.3",
+        "K_ORG_CSAT": "3.90",
+        "K_ORG_FRT_MED": "1.78"
+      }
+    },
+    {
+      "date": "2026-10-04",
+      "values": {
+        "K_ORG_NET_REV": "637.6",
+        "K_ORG_REV_MTD_ATTAIN": "100.4",
+        "K_ORG_ORDERS": "429",
+        "K_ORG_ONTIME": "97.1",
+        "K_ORG_CSAT": "3.90",
+        "K_ORG_FRT_MED": "2.20"
+      }
+    },
+    {
+      "date": "2026-10-05",
+      "values": {
+        "K_ORG_NET_REV": "546.9",
+        "K_ORG_REV_MTD_ATTAIN": "99.1",
+        "K_ORG_ORDERS": "426",
+        "K_ORG_ONTIME": "98.1",
+        "K_ORG_CSAT": "4.29",
+        "K_ORG_FRT_MED": "1.85"
+      }
+    },
+    {
+      "date": "2026-10-06",
+      "values": {
+        "K_ORG_NET_REV": "548.9",
+        "K_ORG_REV_MTD_ATTAIN": "98.0",
+        "K_ORG_ORDERS": "437",
+        "K_ORG_ONTIME": "99.0",
+        "K_ORG_CSAT": "4.17",
+        "K_ORG_FRT_MED": "1.93"
+      }
+    },
+    {
+      "date": "2026-10-07",
+      "values": {
+        "K_ORG_NET_REV": "597.8",
+        "K_ORG_REV_MTD_ATTAIN": "97.5",
+        "K_ORG_ORDERS": "488",
+        "K_ORG_ONTIME": "98.8",
+        "K_ORG_CSAT": "4.25",
+        "K_ORG_FRT_MED": "2.00"
+      }
+    },
+    {
+      "date": "2026-10-08",
+      "values": {
+        "K_ORG_NET_REV": "757.0",
+        "K_ORG_REV_MTD_ATTAIN": "98.6",
+        "K_ORG_ORDERS": "555",
+        "K_ORG_ONTIME": "98.1",
+        "K_ORG_CSAT": "4.21",
+        "K_ORG_FRT_MED": "1.54"
+      }
+    },
+    {
+      "date": "2026-10-09",
+      "values": {
+        "K_ORG_NET_REV": "406.0",
+        "K_ORG_REV_MTD_ATTAIN": "96.5",
+        "K_ORG_ORDERS": "348",
+        "K_ORG_ONTIME": "98.5",
+        "K_ORG_CSAT": "4.44",
+        "K_ORG_FRT_MED": "1.74"
+      }
+    },
+    {
+      "date": "2026-10-10",
+      "values": {
+        "K_ORG_NET_REV": "379.5",
+        "K_ORG_REV_MTD_ATTAIN": "94.3",
+        "K_ORG_ORDERS": "243",
+        "K_ORG_ONTIME": "98.6",
+        "K_ORG_CSAT": "4.48",
+        "K_ORG_FRT_MED": "1.83"
+      }
+    },
+    {
+      "date": "2026-10-11",
+      "values": {
+        "K_ORG_NET_REV": "561.2",
+        "K_ORG_REV_MTD_ATTAIN": "93.9",
+        "K_ORG_ORDERS": "483",
+        "K_ORG_ONTIME": "97.5",
+        "K_ORG_CSAT": "4.00",
+        "K_ORG_FRT_MED": "1.70"
+      }
+    },
+    {
+      "date": "2026-10-12",
+      "values": {
+        "K_ORG_NET_REV": "579.4",
+        "K_ORG_REV_MTD_ATTAIN": "93.6",
+        "K_ORG_ORDERS": "463",
+        "K_ORG_ONTIME": "96.2",
+        "K_ORG_CSAT": "4.05",
+        "K_ORG_FRT_MED": "1.79"
+      }
+    },
+    {
+      "date": "2026-10-13",
+      "values": {
+        "K_ORG_NET_REV": "676.1",
+        "K_ORG_REV_MTD_ATTAIN": "94.0",
+        "K_ORG_ORDERS": "477",
+        "K_ORG_ONTIME": "99.7",
+        "K_ORG_CSAT": "4.11",
+        "K_ORG_FRT_MED": "1.92"
+      }
+    },
+    {
+      "date": "2026-10-14",
+      "values": {
+        "K_ORG_NET_REV": "506.3",
+        "K_ORG_REV_MTD_ATTAIN": "93.3",
+        "K_ORG_ORDERS": "430",
+        "K_ORG_ONTIME": "99.1",
+        "K_ORG_CSAT": "4.13",
+        "K_ORG_FRT_MED": "2.35"
+      }
+    },
+    {
+      "date": "2026-10-15",
+      "values": {
+        "K_ORG_NET_REV": "641.9",
+        "K_ORG_REV_MTD_ATTAIN": "93.5",
+        "K_ORG_ORDERS": "457",
+        "K_ORG_ONTIME": "98.5",
+        "K_ORG_CSAT": "4.27",
+        "K_ORG_FRT_MED": "2.20"
+      }
+    },
+    {
+      "date": "2026-10-16",
+      "values": {
+        "K_ORG_NET_REV": "447.9",
+        "K_ORG_REV_MTD_ATTAIN": "92.4",
+        "K_ORG_ORDERS": "368",
+        "K_ORG_ONTIME": "98.1",
+        "K_ORG_CSAT": "4.19",
+        "K_ORG_FRT_MED": "3.17"
+      }
+    },
+    {
+      "date": "2026-10-17",
+      "values": {
+        "K_ORG_NET_REV": "527.1",
+        "K_ORG_REV_MTD_ATTAIN": "91.9",
+        "K_ORG_ORDERS": "429",
+        "K_ORG_ONTIME": "97.2",
+        "K_ORG_CSAT": "3.80",
+        "K_ORG_FRT_MED": "1.90"
+      }
+    },
+    {
+      "date": "2026-10-18",
+      "values": {
+        "K_ORG_NET_REV": "557.3",
+        "K_ORG_REV_MTD_ATTAIN": "91.6",
+        "K_ORG_ORDERS": "454",
+        "K_ORG_ONTIME": "98.8",
+        "K_ORG_CSAT": "4.33",
+        "K_ORG_FRT_MED": "1.87"
+      }
+    },
+    {
+      "date": "2026-10-19",
+      "values": {
+        "K_ORG_NET_REV": "661.3",
+        "K_ORG_REV_MTD_ATTAIN": "92.0",
+        "K_ORG_ORDERS": "474",
+        "K_ORG_ONTIME": "87.5",
+        "K_ORG_CSAT": "4.20",
+        "K_ORG_FRT_MED": "2.36"
+      }
+    },
+    {
+      "date": "2026-10-20",
+      "values": {
+        "K_ORG_NET_REV": "748.8",
+        "K_ORG_REV_MTD_ATTAIN": "92.8",
+        "K_ORG_ORDERS": "456",
+        "K_ORG_ONTIME": "89.0",
+        "K_ORG_CSAT": "4.29",
+        "K_ORG_FRT_MED": "2.52"
+      }
+    }
+  ]
+}

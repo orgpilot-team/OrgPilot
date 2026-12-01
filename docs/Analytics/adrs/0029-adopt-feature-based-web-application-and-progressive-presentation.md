@@ -4,7 +4,7 @@ Date: 2026-11-25
 
 ## Status
 
-The Management Center feature and Dashboard composition selector are amended by [ADR-0030](0030-configure-organization-kpis-and-management-access.md).
+The accepted three primary interfaces below remain. [ADR-0030](0030-configure-organization-kpis-and-management-access.md#decision) adds Management Center as an independent Web Application component and amends Dashboard selection to use trusted Backend Managed Scope Type.
 
 Accepted
 
@@ -20,7 +20,7 @@ Without one frontend architecture, the implementation can duplicate API contract
 
 OrgPilot uses one feature-based Web Application.
 
-- The three existing C4 components remain the three primary frontend features.
+- The three management interfaces remain in the Web Application. Management Center is an independent C4 Level 3 component under ADR-0030.
 - Features do not call or import another feature's internal implementation.
 - Features own temporary presentation state only and do not share business state.
 - Shared frontend modules can provide the Design System, generic UI, generated API contracts, transport, session lifecycle, scope-aware cache infrastructure, visualization adapters, Motion presets, telemetry, and focused technical utilities.
@@ -72,7 +72,6 @@ Rejected. Classic Mode supplies complete required functionality and must not dep
 
 ## Consequences
 
-- The three accepted Web Application components remain stable.
 - Frontend implementation has explicit feature and shared-module boundaries.
 - The product has one visual system across its renderers.
 - Classic Mode has no 3D bundle, asset, hardware, or compatibility dependency.
