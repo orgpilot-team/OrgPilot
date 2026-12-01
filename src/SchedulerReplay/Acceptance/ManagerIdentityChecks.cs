@@ -27,7 +27,7 @@ internal static class ManagerIdentityChecks
             [new("E08", "T_WH")]));
         var query = new QueryProbe(projection);
         var policy = new AccessPolicy();
-        var service = new ScopedEvidenceService(identities, policy, query);
+        var service = new ScopedEvidenceService(identities, policy, query, new AuditService(new AuditProbe()));
         var login = new VerifiedLogin(issuer, subject);
         var workload = new EvidenceRequest(EvidenceResource.Workload, EvidencePurpose.ManageWorkload, "T_WH");
         var passes = 0;

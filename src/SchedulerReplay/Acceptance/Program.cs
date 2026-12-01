@@ -52,7 +52,25 @@ if (args is ["--check-manager-identity"])
 if (args is ["--check-extended-evidence"])
 {
     await ExtendedEvidenceChecks.RunAsync(Required("ConnectionStrings__Configuration"),
-        Required("ConnectionStrings__EvidenceFixture"));
+        Required("ConnectionStrings__EvidenceFixture"), Required("Archive__RootPath"));
+    return 0;
+}
+
+if (args is ["--check-command-authorization"])
+{
+    await CommandAuthorizationChecks.RunAsync();
+    return 0;
+}
+
+if (args is ["--check-audit-trail"])
+{
+    await AuditTrailChecks.RunAsync(Required("ConnectionStrings__Configuration"), Required("ConnectionStrings__Parity"));
+    return 0;
+}
+
+if (args is ["--check-migrations"])
+{
+    await MigrationReconciliationChecks.RunAsync(Required("ConnectionStrings__Parity"));
     return 0;
 }
 
@@ -81,6 +99,7 @@ if (args is not ["--report-day", var reportDayText, "--cutoff", var cutoffText] 
     Console.Error.WriteLine("Usage: --report-day N --cutoff yyyy-MM-dd [--check-configuration] | --check-dev-dataset | "
         + "--check-daily-analytics-rules | --check-manager-report-persistence | --check-kpi-sql | "
         + "--check-manager-identity | --check-account-provisioning | --check-extended-evidence | "
+        + "--check-migrations | --check-command-authorization | --check-audit-trail | "
         + "--check-scoped-evidence SALES_SNAPSHOT WORKLOAD_SNAPSHOT LATEST_SNAPSHOT | "
         + "--check-performance SNAPSHOT_ID");
     return 2;

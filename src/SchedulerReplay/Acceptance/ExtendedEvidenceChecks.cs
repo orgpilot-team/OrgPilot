@@ -1,20 +1,29 @@
+using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NpgsqlTypes;
+using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
+using OrgPilot.BackendApi.Modules.RunControl;
+using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;
+using OrgPilot.Foundation.Replay;
 
 namespace OrgPilot.Acceptance;
 
 internal static class ExtendedEvidenceChecks
 {
-    internal static async Task RunAsync(string apiConnection, string fixtureConnection)
+    internal static async Task RunAsync(string apiConnection, string fixtureConnection, string archiveRoot)
     {
         await using var api = NpgsqlDataSource.Create(apiConnection);
         await using var fixture = NpgsqlDataSource.Create(fixtureConnection);
         var fixtureId = Guid.NewGuid().ToString("N");
         var snapshot = new EvidenceSnapshot(fixtureId, "fixture-org", EvidenceProjectionVersion.Current);
-        await SeedAsync(fixture, snapshot);
+        var archive = new FileSystemArchive(archiveRoot);
+        using var sourceBytes = new MemoryStream("scope evidence fixture"u8.ToArray());
+        var sourceReference = await archive.StoreAsync(sourceBytes, default);
+        await SeedAsync(fixture, snapshot, sourceReference);
 
         const string issuer = "https://orgpilot-evaluation.invalid";
         var senior = new VerifiedLogin(issuer, "senior");
@@ -23,8 +32,9 @@ internal static class ExtendedEvidenceChecks
             new(issuer, senior.Subject, "M1"), new(issuer, team.Subject, "M2")
         ]);
         var gateway = new PostgreSqlScopedQuery(api);
-        var queries = new AdHocEvidenceService(identities, new AccessPolicy(), gateway);
-        var reports = new ReportEvidenceService(identities, new AccessPolicy(), gateway);
+        var auditTrail = new AuditService(new AuditProbe());
+        var queries = new AdHocEvidenceService(identities, new AccessPolicy(), gateway, auditTrail);
+        var reports = new ReportEvidenceService(identities, new AccessPolicy(), gateway, auditTrail);
         var request = new EvidenceRequest(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, "ORG");
         const string sql = "SELECT scope_id, value FROM scoped_evidence.metrics WHERE measure = 'KPI'";
         var passed = 0;
@@ -44,13 +54,14 @@ internal static class ExtendedEvidenceChecks
               AdHocEvidenceQuery.Parse("SELECT value FROM metrics WHERE scope_id = 'T1'", request.Resource) is null,
             "The validator rejects unapproved columns, relations and client-selected scope predicates");
         Check(AdHocEvidenceQuery.Parse("SELECT value FROM metrics; SELECT value FROM metrics", request.Resource) is null &&
-              AdHocEvidenceQuery.Parse("SELECT value FROM metrics WHERE period = '2026-11-30'", request.Resource)?.Filter
-                is DateOnly, "The validator accepts a typed date and rejects multiple statements");
+              AdHocEvidenceQuery.Parse("SELECT value FROM metrics WHERE period = '2026-11-30'", request.Resource)
+                  ?.Filters.Single().Value is DateOnly, "The validator accepts a typed date and rejects multiple statements");
         var channel = await queries.ReadAsync(senior, snapshot, request, "fixture-channel",
-            "SELECT period, dimension_value, value FROM metric_history WHERE dimension_type = 'channel'", default);
+            "SELECT period, dimension_value, value FROM metric_history WHERE dimension_type = 'channel' " +
+            "AND period >= '2026-11-29' AND period <= '2026-11-30'", default);
         Check(channel.Outcome == "available" &&
             channel.Rows.Select(row => (row.GetProperty("dimension_value").GetString(), row.GetProperty("value").GetDecimal()))
-                .SequenceEqual([("web", 11m)]), "Historical drill retains only the manager's authorized channel results");
+                .SequenceEqual([("web", 11m)]), "A filtered date range retains only authorized channel results");
 
         var reportId = $"{fixtureId}-report";
         var report = await reports.ReadAsync(senior, snapshot, "ORG", reportId, default);
@@ -71,6 +82,27 @@ internal static class ExtendedEvidenceChecks
         Check((long?)await unbound.ExecuteScalarAsync() == 0, "The database report function requires a transaction-bound grant");
         var projection = await gateway.ReadProjectionAsync(snapshot.Id, default)
             ?? throw new InvalidOperationException("The fixture projection is missing.");
+        var policy = new AccessPolicy();
+        var archiveGrant = policy.AuthorizeArchive(new("M1"), projection)
+            ?? throw new InvalidOperationException("The fixture archive grant is missing.");
+        var sources = new ArchiveEvidenceService(gateway, archive);
+        Check(await sources.ReadAsync(archiveGrant, "KpiDictionary", default) is
+            { Outcome: "available", ContentHash: var sourceHash } && sourceHash == sourceReference.Sha256,
+            "The API role can verify the exact pinned archive reference");
+        Check((await sources.ReadAsync(archiveGrant, "Staff", default)).Outcome == "refused_out_of_scope" &&
+            policy.AuthorizeArchive(new("M2"), projection) is null,
+            "An unapproved source and a team manager are denied archive access");
+        var metricGrant = policy.Authorize(new("M1"), projection, request)
+            ?? throw new InvalidOperationException("The fixture metric grant is missing.");
+        Check(await gateway.ReadPinnedAsync(metricGrant, "KpiDictionary", default) is null,
+            "A KPI grant cannot be reused to open archive references");
+        await using var archiveAccess = api.CreateCommand("""
+            SELECT NOT has_column_privilege('snapshots.snapshots', 'Payload', 'SELECT')
+                AND NOT EXISTS (SELECT 1 FROM snapshots.read_evidence_reference(@snapshot, 'KpiDictionary'))
+            """);
+        archiveAccess.Parameters.AddWithValue("snapshot", snapshot.Id);
+        Check(await archiveAccess.ExecuteScalarAsync() is true,
+            "The archive command grants no snapshot payload access and requires a bound request");
         var reportGrant = new AccessPolicy().AuthorizeReport(new("M1"), projection, "ORG")
             ?? throw new InvalidOperationException("The fixture report grant is missing.");
         Check((await gateway.ReadWorkflowReferencesAsync(reportGrant, reportId, default)).Count == 0,
@@ -86,6 +118,7 @@ internal static class ExtendedEvidenceChecks
         audit.Parameters.AddWithValue("sql", sql);
         audit.Parameters.AddWithValue("report", report.QueryId);
         Check((long?)await audit.ExecuteScalarAsync() == 2, "Both reads record their expected lineage and audit fields");
+        await CheckReplayCommandAsync(apiConnection, fixture, gateway, archive, sourceReference, fixtureId, Check);
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
 
         void Check(bool success, string name)
@@ -100,7 +133,112 @@ internal static class ExtendedEvidenceChecks
         }
     }
 
-    private static async Task SeedAsync(NpgsqlDataSource database, EvidenceSnapshot snapshot)
+    private static async Task CheckReplayCommandAsync(string apiConnection, NpgsqlDataSource fixture,
+        PostgreSqlScopedQuery gateway, IProtectedFileArchive archive, ArchiveReference reference, string replayId,
+        Action<bool, string> check)
+    {
+        var options = new DbContextOptionsBuilder<ConfigurationDbContext>();
+        ConfigurationDbContext.Configure(options, apiConnection);
+        await using var database = new ConfigurationDbContext(options.Options);
+        await using var source = NpgsqlDataSource.Create(apiConnection);
+        var store = new ConfigurationStore(database);
+        var commands = new CommandAuthorizationService(new ManagerIdentityResolver([]), new AccessPolicy(),
+            gateway, new AuditService(new PostgreSqlAuditStore(source)));
+        var scripted = new ScriptedConfiguration(store, new ConfigurationValidator(new PostgreSqlKpiCatalog(apiConnection)),
+            new ReplayOrganization(archive), new EligibleWarningReader(source), commands);
+        var organization = new OrganizationRevision(
+            [new("ORG", null, "M1"), new("U1", "ORG", "M3")], [], [new("M1", "ORG"), new("M3", "U1")], []);
+        var active = new ActiveConfiguration("active", 3, [
+            new("pinned-org-version", CandidateKind.Organization, "ORG", 1, 2, "M1", "bootstrap",
+                JsonSerializer.Serialize(organization))
+        ]);
+        var pinned = new SnapshotInputReferences(reference, reference, reference, reference, reference, reference,
+            reference, reference, reference, reference, reference);
+        const string organizationInput = "fixture-org-change";
+        const string priorityInput = "fixture-priority";
+        const string thresholdInput = "fixture-threshold";
+        const string kpiId = "K_FIXTURE";
+        var warningVersion = await SeedEligibleWarningAsync(fixture, replayId, kpiId, reference.Sha256);
+        const int businessDay = 3;
+        var eventDate = new DateOnly(2026, 11, 30);
+        var inputs = new EvaluationInputs("fixture", new(replayId, eventDate, 5), pinned, reference,
+            [
+                new(organizationInput, businessDay, eventDate, "M1", "org_change", 0),
+                new(priorityInput, businessDay, eventDate, "M1", "priority", 1),
+                new(thresholdInput, businessDay, eventDate, "M3", "threshold_change", 2)
+            ],
+            new("fixture-profile", reference.Sha256, [
+                new(organizationInput, businessDay, "M1", "ORG", "org_change", null, null,
+                    new("T_NEW", "U1", "M4", [])),
+                new(priorityInput, businessDay, "M1", "ORG", "priority", [kpiId], null, null),
+                new(thresholdInput, businessDay, "M3", "U1", "threshold_change", null,
+                    new(kpiId, "U1", 10m, 12m), null)
+            ]));
+
+        using var activity = new Activity("fixture.replay-command").SetIdFormat(ActivityIdFormat.W3C).Start();
+        var receipts = await scripted.ApplyAsync(inputs, businessDay, active, default);
+        check(receipts.Count == 3 && receipts.All(receipt => receipt is { State: "applied", CandidateId: not null }),
+            "Organization, priority and provisional threshold commands use the live replay configuration path");
+        var versions = new ConfigurationVersionReader(database);
+        var sameDay = await versions.ResolveAsync(businessDay, replayId, default);
+        var nextDay = await versions.ResolveAsync(businessDay + 1, replayId, default);
+        check(sameDay.Candidates.Count == 0 &&
+              nextDay.Candidates.Select(candidate => candidate.Id).ToHashSet().SetEquals(receipts.Select(r => r.CandidateId!)) &&
+              nextDay.Candidates.All(candidate => candidate.EffectiveDay == businessDay + 1),
+            "All three replay approvals activate their candidates the following business day");
+        var priority = nextDay.Candidates.Single(candidate => candidate.Kind == CandidateKind.ManagerPriority);
+        var threshold = nextDay.Candidates.Single(candidate => candidate.Kind == CandidateKind.KpiDefinition);
+        check(JsonSerializer.Deserialize<ManagerPriority>(priority.PayloadJson)?.OrderedKpiIds.SequenceEqual([kpiId]) == true &&
+              JsonSerializer.Deserialize<KpiChange>(threshold.PayloadJson)?.DefinitionVersion == warningVersion,
+            "Replay preserves the requested priority and activates the parity-eligible threshold version");
+
+        await using var audit = fixture.CreateCommand("""
+            SELECT count(*) FROM scoped_evidence.command_receipts receipt
+                JOIN scoped_evidence.audit_events event
+                    ON event.command_id = receipt.command_id AND event.trace_id = receipt.trace_id
+                WHERE receipt.command_id = ANY(@commands) AND receipt.organization_version = 'pinned-org-version'
+                    AND receipt.outcome = 'authorized' AND event.event_kind = 'command-decision'
+                    AND event.outcome = receipt.outcome
+            """);
+        audit.Parameters.AddWithValue("commands", nextDay.Candidates.Select(candidate => candidate.CommandId).ToArray());
+        check(await audit.ExecuteScalarAsync() is 3L,
+            "All three replay commands record their pinned organization version and correlated audit event");
+    }
+
+    private static async Task<string> SeedEligibleWarningAsync(NpgsqlDataSource fixture, string snapshotId,
+        string kpiId, string dictionaryHash)
+    {
+        var baselineId = $"{snapshotId}-base";
+        var variantId = $"{snapshotId}-warning";
+        const string sql = "SELECT 1";
+        await using var command = fixture.CreateCommand("""
+            INSERT INTO kpi.definitions
+                ("Id", "KpiId", "EntityId", "Name", "Unit", "Direction", "Rule", "Target", "Warn", "Crit",
+                 "EscalateAfterDays", "Owner", "ReferenceSql", "PostgreSql", "Dependencies", "Window", "DictionaryHash")
+            VALUES (@baseline, @kpi, 'U1', 'Fixture', 'count', 1, 'fixture', 15, 10, 5, 0, 'M3',
+                    @sql, @sql, ARRAY[]::text[], 0, @dictionary),
+                   (@variant, @kpi, 'U1', 'Fixture', 'count', 1, 'fixture', 15, 12, 5, 0, 'M3',
+                    @sql, @sql, ARRAY[]::text[], 0, @dictionary);
+            INSERT INTO kpi.parity_receipts
+                ("Id", "DefinitionId", "TraceId", "SnapshotId", "ProjectionHash", "ReferenceSqlHash",
+                 "PostgreSqlHash", "ReferenceCount", "ProductCount", "Passed", "Differences", "ReferenceResultHash",
+                 "ProductResultHash")
+            SELECT id || '-receipt', id, repeat('1', 32), @snapshot, 'fixture', @sql_hash, @sql_hash,
+                   1, 1, true, ARRAY[]::text[], 'fixture', 'fixture'
+            FROM unnest(ARRAY[@baseline, @variant]) AS ids(id);
+            """);
+        command.Parameters.AddWithValue("baseline", baselineId);
+        command.Parameters.AddWithValue("variant", variantId);
+        command.Parameters.AddWithValue("kpi", kpiId);
+        command.Parameters.AddWithValue("dictionary", dictionaryHash);
+        command.Parameters.AddWithValue("snapshot", snapshotId);
+        command.Parameters.AddWithValue("sql", sql);
+        command.Parameters.AddWithValue("sql_hash", ConfigurationFingerprint.Of(sql));
+        await command.ExecuteNonQueryAsync();
+        return variantId;
+    }
+
+    private static async Task SeedAsync(NpgsqlDataSource database, EvidenceSnapshot snapshot, ArchiveReference reference)
     {
         var organization = new OrganizationRevision(
             [new("ORG", null, "M1"), new("U1", "ORG", "M3")],
@@ -131,7 +269,7 @@ internal static class ExtendedEvidenceChecks
         };
         await using var seed = database.CreateCommand("""
             INSERT INTO snapshots.snapshots ("Id", "ReportDay", "Payload", "TraceId")
-            VALUES (@snapshot, 1, '{}'::jsonb, repeat('1', 32));
+            VALUES (@snapshot, 1, @snapshot_payload, repeat('1', 32));
             INSERT INTO scoped_evidence.projections
                 (snapshot_id, policy_version, organization_version, cutoff, organization, content_hash)
             VALUES (@snapshot, @policy, @org, DATE '2026-11-30', @organization, 'fixture');
@@ -144,6 +282,7 @@ internal static class ExtendedEvidenceChecks
             INSERT INTO scoped_evidence.metric_history_points
                 (snapshot_id, scope_id, period, measure, dimension_type, dimension_value, value, source_query_id)
             VALUES (@snapshot, 'ORG', DATE '2026-11-30', 'KPI', 'channel', 'web', 11, 'query-channel'),
+                   (@snapshot, 'ORG', DATE '2026-11-28', 'KPI', 'channel', 'out-of-range', 1, 'query-history'),
                    (@snapshot, 'T1', DATE '2026-11-30', 'KPI', 'channel', 'team-channel', 33, 'query-team');
             INSERT INTO report_evidence.daily_results
                 ("Id", "SnapshotId", "PolicyVersion", "ReportDay", "Cutoff", "ContentHash", "TraceId")
@@ -165,6 +304,8 @@ internal static class ExtendedEvidenceChecks
         seed.Parameters.AddWithValue("org", snapshot.OrganizationVersion);
         seed.Parameters.AddWithValue("report", reportId);
         seed.Parameters.AddWithValue("evidence_id", evidenceId);
+        seed.Parameters.AddWithValue("snapshot_payload", NpgsqlDbType.Jsonb,
+            JsonSerializer.Serialize(new { Versions = new { Sources = new { KpiDictionary = reference, Staff = reference } } }));
         seed.Parameters.AddWithValue("organization", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(organization));
         seed.Parameters.AddWithValue("candidate", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(candidate));
         seed.Parameters.AddWithValue("evidence", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(evidence));

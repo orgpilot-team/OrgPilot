@@ -7,7 +7,7 @@ internal sealed record AuthenticatedManager(string Id);
 
 internal sealed record EvidenceSnapshot(string Id, string OrganizationVersion, string PolicyVersion);
 
-internal enum EvidenceResource { Metrics, Workflow, Workload, WorkloadTotals, SalesTarget, ReportPackage }
+internal enum EvidenceResource { Metrics, Workflow, Workload, WorkloadTotals, SalesTarget, ReportPackage, ArchiveReference }
 
 internal enum EvidencePurpose { MonitorPerformance, MonitorWorkflows, ManageWorkload }
 
@@ -24,6 +24,16 @@ internal sealed record DashboardScope(string Id, string? ParentId);
 
 internal sealed record DashboardAccessContext(ManagementRole Role, string ScopeId, EvidenceSnapshot Snapshot,
     IReadOnlyList<DashboardScope> VisibleScopes);
+
+// A command is an authorized write intent. The actor, purpose and resource scope come from the
+// pinned organization, never from the request body or the route.
+internal enum CommandKind { ManagerPriority, KpiThreshold, OrganizationRevision }
+
+internal enum CommandPurpose { ConfigureManagement }
+
+internal sealed record CommandRequest(CommandKind Kind, CommandPurpose Purpose, string ScopeId, string ResourceId);
+
+internal sealed record CommandGrant(string ManagerId, EvidenceSnapshot Snapshot, CommandRequest Request);
 
 internal sealed class AccessPolicy
 {
@@ -82,6 +92,52 @@ internal sealed class AccessPolicy
         return ResolveAssignment(actor, projection)?.ScopeId == scopeId
             ? new(actor.Id, projection.Snapshot, new(EvidenceResource.ReportPackage, EvidencePurpose.MonitorPerformance, scopeId))
             : null;
+    }
+
+    internal EvidenceGrant? AuthorizeArchive(AuthenticatedManager actor, EvidenceProjection projection)
+    {
+        return ResolveAssignment(actor, projection) is { Role: ManagementRole.SeniorManager } assignment
+            ? new(actor.Id, projection.Snapshot, new(EvidenceResource.ArchiveReference,
+                EvidencePurpose.MonitorPerformance, assignment.ScopeId))
+            : null;
+    }
+
+    internal CommandGrant? AuthorizeCommand(AuthenticatedManager actor, EvidenceProjection projection,
+        CommandRequest request) => AuthorizeCommand(actor, projection, request, evaluationReplay: false);
+
+    internal CommandGrant? AuthorizeEvaluationCommand(AuthenticatedManager actor, EvidenceProjection projection,
+        CommandRequest request) => AuthorizeCommand(actor, projection, request, evaluationReplay: true);
+
+    private static CommandGrant? AuthorizeCommand(AuthenticatedManager actor, EvidenceProjection projection,
+        CommandRequest request, bool evaluationReplay)
+    {
+        if (string.IsNullOrWhiteSpace(request.ScopeId) || string.IsNullOrWhiteSpace(request.ResourceId) ||
+            request.ResourceId.Length > 100 || projection.Snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
+            ResolveAssignment(actor, projection) is not { } assignment ||
+            !evaluationReplay && assignment.Role != ManagementRole.SeniorManager)
+        {
+            return null;
+        }
+
+        var org = projection.Organization;
+        var allows = (request.Kind, request.Purpose) switch
+        {
+            (CommandKind.ManagerPriority, CommandPurpose.ConfigureManagement) =>
+                evaluationReplay
+                    ? request.ScopeId == assignment.ScopeId && request.ResourceId == actor.Id
+                    : org.Managers.Any(manager => manager.Id == request.ResourceId && manager.ScopeId == request.ScopeId),
+            (CommandKind.OrganizationRevision, CommandPurpose.ConfigureManagement) =>
+                assignment.Role == ManagementRole.SeniorManager && request.ScopeId == assignment.ScopeId &&
+                request.ResourceId == assignment.ScopeId,
+            (CommandKind.KpiThreshold, CommandPurpose.ConfigureManagement) =>
+                evaluationReplay
+                    ? assignment.Role is ManagementRole.UnitManager or ManagementRole.SeniorManager &&
+                        AllowsMetricScope(assignment, org, request.ScopeId)
+                    : org.Units.Any(unit => unit.Id == request.ScopeId) || org.Teams.Any(team => team.Id == request.ScopeId),
+            _ => false
+        };
+
+        return allows ? new(actor.Id, projection.Snapshot, request) : null;
     }
 
     private static ManagementAssignment? ResolveAssignment(AuthenticatedManager actor, EvidenceProjection projection)

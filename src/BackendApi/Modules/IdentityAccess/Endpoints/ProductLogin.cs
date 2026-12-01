@@ -130,6 +130,34 @@ internal static class ProductLogin
         accounts.MapPost("/managers", CreateManagerAsync).RequireAuthorization(AccountAdmin);
         accounts.MapGet("/evidence", ReadEvidenceAsync).RequireAuthorization(policy =>
             policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
+        accounts.MapGet("/evidence/source", ReadPinnedSourceAsync).RequireAuthorization(policy =>
+            policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
+    }
+
+    // A manager may open a pinned input of their own snapshot. The reference name is matched against
+    // the snapshot's pinned set, so there is no path, directory or arbitrary object access.
+    private static async Task<IResult> ReadPinnedSourceAsync(string reference, HttpContext context,
+        PostgreSqlScopedQuery query, AccessPolicy policy, IManagerIdentityResolver identities,
+        ArchiveEvidenceService archive, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var login = ReadLogin(context.User);
+        var manager = await identities.ResolveAsync(login, cancellationToken);
+        var projection = manager is null ? null : await query.ReadLatestProjectionAsync(cancellationToken);
+        if (manager is null || projection is null)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (policy.AuthorizeArchive(manager, projection) is not { } grant)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var result = await archive.ReadAsync(grant, reference, cancellationToken);
+        return result.Outcome == "available"
+            ? Results.Ok(new { reference = result.ReferenceName, sha256 = result.ContentHash })
+            : Results.StatusCode(StatusCodes.Status403Forbidden);
     }
 
     private static async Task<IResult> ReadSessionAsync(HttpContext context, IManagerIdentityResolver identities,

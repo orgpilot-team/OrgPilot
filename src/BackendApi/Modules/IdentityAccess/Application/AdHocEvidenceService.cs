@@ -12,7 +12,7 @@ internal interface IAdHocEvidenceQueryPort : IScopedQueryPort
 }
 
 internal sealed class AdHocEvidenceService(IManagerIdentityResolver identities, AccessPolicy policy,
-    IAdHocEvidenceQueryPort query)
+    IAdHocEvidenceQueryPort query, AuditService auditService)
 {
     internal async Task<EvidenceRead> ReadAsync(VerifiedLogin? login, EvidenceSnapshot snapshot,
         EvidenceRequest request, string questionId, string sql, CancellationToken cancellationToken)
@@ -47,6 +47,9 @@ internal sealed class AdHocEvidenceService(IManagerIdentityResolver identities, 
         var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows)));
         await query.RecordAsync(new(id, actor.Id, snapshot, request, outcome, hash, audit.TraceId.ToHexString(),
             questionId, sql), cancellationToken);
+        await auditService.RecordAsync(new(AuditEventKind.EvidenceRead, actor.Id, snapshot.Id,
+            snapshot.OrganizationVersion, snapshot.PolicyVersion, "ad-hoc", "monitor-performance", request.ScopeId,
+            outcome, hash, null, questionId, sql, audit.TraceId.ToHexString(), null), cancellationToken);
         return new(id, outcome, rows);
     }
 }

@@ -17,7 +17,8 @@ internal static class ScopedEvidenceChecks
         string[] fixtureManagers = ["M01", "M02", "M03", "M07", "M09", "M11"];
         var identities = new ManagerIdentityResolver(fixtureManagers.Select(manager =>
             new ManagerIdentityBinding(issuer, $"fixture-{manager}", manager)));
-        var evidence = new ScopedEvidenceService(identities, new AccessPolicy(), gateway);
+        var evidence = new ScopedEvidenceService(identities, new AccessPolicy(), gateway,
+            new AuditService(new AuditProbe()));
         var sales = await SnapshotAsync(salesSnapshot);
         var workload = await SnapshotAsync(workloadSnapshot);
         var latest = await SnapshotAsync(latestSnapshot);

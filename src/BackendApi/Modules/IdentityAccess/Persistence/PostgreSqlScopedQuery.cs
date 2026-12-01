@@ -1,11 +1,13 @@
 using System.Text.Json;
 using Npgsql;
 using NpgsqlTypes;
+using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
-internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHocEvidenceQueryPort, IReportEvidencePort
+internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHocEvidenceQueryPort, IReportEvidencePort,
+    ICommandReceiptPort, IPinnedArchivePort
 {
     private const int MaximumRows = 256;
     private const decimal MaximumAdHocPlanCost = 10_000;
@@ -190,10 +192,71 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return references;
     }
 
+    public async Task RecordCommandAsync(CommandReceipt receipt, CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand("""
+            INSERT INTO scoped_evidence.command_receipts
+                (command_record_id, manager_id, snapshot_id, organization_version, policy_version, command_kind,
+                 purpose, scope_id, resource_id, outcome, command_id, trace_id)
+            VALUES (@record, @manager, @snapshot, @organization, @policy, @kind, @purpose, @scope, @resource,
+                @outcome, @command, @trace)
+            """);
+        command.Parameters.AddWithValue("record", receipt.CommandRecordId);
+        command.Parameters.AddWithValue("manager", receipt.ManagerId);
+        command.Parameters.AddWithValue("snapshot", receipt.Snapshot.Id);
+        command.Parameters.AddWithValue("organization", receipt.Snapshot.OrganizationVersion);
+        command.Parameters.AddWithValue("policy", receipt.Snapshot.PolicyVersion);
+        command.Parameters.AddWithValue("kind", CommandKindName(receipt.Request.Kind));
+        command.Parameters.AddWithValue("purpose", CommandPurposeName(receipt.Request.Purpose));
+        command.Parameters.AddWithValue("scope", receipt.Request.ScopeId);
+        command.Parameters.AddWithValue("resource", receipt.Request.ResourceId);
+        command.Parameters.AddWithValue("outcome", receipt.Outcome);
+        command.Parameters.AddWithValue("command", receipt.CommandId);
+        command.Parameters.AddWithValue("trace", receipt.TraceId);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<ArchiveReference?> ReadPinnedAsync(EvidenceGrant grant, string referenceName,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+        ArchiveReference? reference = null;
+        await using (var command = new NpgsqlCommand("""
+            SELECT sha256, object_size FROM snapshots.read_evidence_reference(@snapshot, @name)
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+            command.Parameters.AddWithValue("name", referenceName);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                reference = new(reader.GetString(0), reader.GetInt64(1));
+            }
+        }
+
+        await transaction.RollbackAsync(cancellationToken);
+        return reference;
+    }
+
+    private static string CommandKindName(CommandKind kind) => kind switch
+    {
+        CommandKind.ManagerPriority => "manager-priority",
+        CommandKind.KpiThreshold => "kpi-threshold",
+        CommandKind.OrganizationRevision => "organization-revision",
+        _ => "unknown"
+    };
+
+    private static string CommandPurposeName(CommandPurpose purpose) => purpose switch
+    {
+        CommandPurpose.ConfigureManagement => "configure-management",
+        _ => "unknown"
+    };
+
     private static async Task BindGrantAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
         EvidenceGrant grant, bool useReaderRole, CancellationToken cancellationToken)
-    {
-        const string bindSql = """
+    {        const string bindSql = """
             INSERT INTO scoped_evidence.request_grants
                 (snapshot_id, policy_version, organization_version, manager_id, resource, purpose, scope_id)
             VALUES (@snapshot, @policy, @organization, @manager, @resource, @purpose, @scope);
@@ -212,9 +275,10 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         var conditions = statement.Relation is "metrics" or "metric_history" or "sales_target" or "workload_totals"
             ? "scope_id = @scope"
             : "true";
-        if (statement.FilterColumn is not null)
+        for (var index = 0; index < statement.Filters.Count; index++)
         {
-            conditions += $" AND {statement.FilterColumn} = @filter";
+            var filter = statement.Filters[index];
+            conditions += $" AND {filter.Column} {filter.Operator} @filter{index}";
         }
 
         return $"SELECT to_jsonb(r)::text FROM (SELECT {columns} FROM scoped_evidence.{statement.Relation} " +
@@ -234,9 +298,14 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
         }
 
-        if (statement?.Filter is { } filter)
+        if (statement is null)
         {
-            command.Parameters.AddWithValue("filter", filter);
+            return;
+        }
+
+        for (var index = 0; index < statement.Filters.Count; index++)
+        {
+            command.Parameters.AddWithValue($"filter{index}", statement.Filters[index].Value);
         }
     }
 
@@ -276,6 +345,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             EvidenceResource.WorkloadTotals => "workload-totals",
             EvidenceResource.SalesTarget => "sales-target",
             EvidenceResource.ReportPackage => "report-package",
+            EvidenceResource.ArchiveReference => "archive-reference",
             _ => "unknown"
         });
         command.Parameters.AddWithValue("purpose", request.Purpose switch

@@ -21,8 +21,21 @@ internal sealed class ReplayAuthenticationHandler(IOptionsMonitor<Authentication
             return Task.FromResult(AuthenticateResult.Fail("Replay control signature is invalid."));
         }
 
+        // The scheduler is a service identity with no organization scope of its own. It carries only
+        // the replay-control capability; every manager-scoped command it issues is authorized against
+        // the pinned scripted grant through AccessPolicy.
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.NameIdentifier, "evaluation-scheduler")], SchemeName));
+        [
+            new Claim(ClaimTypes.NameIdentifier, ReplayPrincipal),
+            new Claim(ReplayScopeClaim, ReplayControlScope),
+            new Claim(ReplayPurposeClaim, ReplayControlPurpose)
+        ], SchemeName));
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName)));
     }
+
+    internal const string ReplayPrincipal = "evaluation-scheduler";
+    internal const string ReplayScopeClaim = "orgpilot:scope";
+    internal const string ReplayPurposeClaim = "orgpilot:purpose";
+    internal const string ReplayControlScope = "replay-control";
+    internal const string ReplayControlPurpose = "operate-replay";
 }

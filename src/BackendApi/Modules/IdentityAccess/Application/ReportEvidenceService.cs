@@ -29,7 +29,8 @@ internal interface IReportEvidencePort : IScopedQueryPort
         CancellationToken cancellationToken);
 }
 
-internal sealed class ReportEvidenceService(IManagerIdentityResolver identities, AccessPolicy policy, IReportEvidencePort query)
+internal sealed class ReportEvidenceService(IManagerIdentityResolver identities, AccessPolicy policy, IReportEvidencePort query,
+    AuditService auditService)
 {
     internal async Task<ReportEvidenceRead> ReadAsync(VerifiedLogin? login, EvidenceSnapshot snapshot,
         string scopeId, string reportId, CancellationToken cancellationToken)
@@ -101,6 +102,9 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
         var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(evidence)));
         await query.RecordAsync(new(id, actor.Id, snapshot, grant.Request, outcome, hash, audit.TraceId.ToHexString()),
             cancellationToken);
+        await auditService.RecordAsync(new(AuditEventKind.EvidenceDelivery, actor.Id, snapshot.Id,
+            snapshot.OrganizationVersion, snapshot.PolicyVersion, "report-package", "monitor-performance", scopeId,
+            outcome, hash, null, null, null, audit.TraceId.ToHexString(), null), cancellationToken);
         return new(id, outcome, evidence);
     }
 

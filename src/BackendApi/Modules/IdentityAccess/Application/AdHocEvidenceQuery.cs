@@ -3,20 +3,20 @@ using System.Text.RegularExpressions;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
+internal sealed record AdHocEvidenceFilter(string Column, string Operator, object Value);
+
 internal sealed partial class AdHocEvidenceQuery
 {
-    private AdHocEvidenceQuery(string relation, string[] columns, object? filter, string? filterColumn)
+    private AdHocEvidenceQuery(string relation, string[] columns, AdHocEvidenceFilter[] filters)
     {
         Relation = relation;
         Columns = Array.AsReadOnly(columns);
-        Filter = filter;
-        FilterColumn = filterColumn;
+        Filters = Array.AsReadOnly(filters);
     }
 
     internal string Relation { get; }
     internal IReadOnlyList<string> Columns { get; }
-    internal object? Filter { get; }
-    internal string? FilterColumn { get; }
+    internal IReadOnlyList<AdHocEvidenceFilter> Filters { get; }
 
     internal static AdHocEvidenceQuery? Parse(string sql, EvidenceResource resource)
     {
@@ -56,19 +56,28 @@ internal sealed partial class AdHocEvidenceQuery
             return null;
         }
 
-        var filterColumn = match.Groups["filter"].Value.ToLowerInvariant();
-        var literal = match.Groups["literal"].Value;
-        if (filterColumn.Length == 0)
+        var filterColumns = match.Groups["filter"].Captures;
+        var operators = match.Groups["operator"].Captures;
+        var literals = match.Groups["literal"].Captures;
+        var filters = new AdHocEvidenceFilter[filterColumns.Count];
+        for (var index = 0; index < filterColumns.Count; index++)
         {
-            return new(relation, columns, null, null);
+            var column = filterColumns[index].Value.ToLowerInvariant();
+            var operation = operators[index].Value;
+            if (!allowed.Contains(column) || column is "scope_id" or "member_id" ||
+                column != "period" && operation != "=" ||
+                ParseLiteral(column, literals[index].Value) is not { } value)
+            {
+                return null;
+            }
+
+            filters[index] = new(column, operation, value);
         }
 
-        if (!allowed.Contains(filterColumn) || filterColumn is "scope_id" or "member_id")
-        {
-            return null;
-        }
+        return new(relation, columns, filters);
+    }
 
-        object? filter = filterColumn switch
+    private static object? ParseLiteral(string column, string literal) => column switch
         {
             "period" when DateOnly.TryParseExact(literal.Trim('\''), "yyyy-MM-dd", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var period) => period,
@@ -81,12 +90,15 @@ internal sealed partial class AdHocEvidenceQuery
             "bottleneck" when bool.TryParse(literal, out var flag) => flag,
             _ => null
         };
-        return filter is null ? null : new(relation, columns, filter, filterColumn);
-    }
 
-    // The grammar accepts a single projection over one approved view. The adapter rebuilds the command from it.
+    // The adapter rebuilds each accepted projection and binds the literal values as parameters.
+    private const string Predicate = """
+        (?<filter>[a-z_]+)\s*(?<operator><=|>=|=|<|>)\s*(?<literal>'[\p{L}\p{M}0-9_.: -]{1,100}'|-?[0-9]+(?:\.[0-9]+)?|true|false)
+        """;
+
     [GeneratedRegex("""
-        \A\s*select\s+(?<columns>[a-z_]+(?:\s*,\s*[a-z_]+)*)\s+from\s+(?:scoped_evidence\.)?(?<relation>[a-z_]+)(?:\s+where\s+(?<filter>[a-z_]+)\s*=\s*(?<literal>'[\p{L}\p{M}0-9_.: -]{1,100}'|-?[0-9]+(?:\.[0-9]+)?|true|false))?\s*;?\s*\z
-        """, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
+        \A\s*select\s+(?<columns>[a-z_]+(?:\s*,\s*[a-z_]+)*)\s+from\s+(?:scoped_evidence\.)?(?<relation>[a-z_]+)
+        """ + @"(?:\s+where\s+" + Predicate + @"(?:\s+and\s+" + Predicate + @"){0,5})?\s*;?\s*\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 100)]
     private static partial Regex SelectStatement();
 }

@@ -18,7 +18,8 @@ internal interface IScopedQueryPort
     Task RecordAsync(EvidenceReadReceipt receipt, CancellationToken cancellationToken);
 }
 
-internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities, AccessPolicy policy, IScopedQueryPort query)
+internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities, AccessPolicy policy, IScopedQueryPort query,
+    AuditService auditService)
 {
     internal async Task<EvidenceRead> ReadAsync(VerifiedLogin? login, EvidenceSnapshot snapshot,
         EvidenceRequest request, CancellationToken cancellationToken)
@@ -60,6 +61,29 @@ internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities,
         var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows)));
         await query.RecordAsync(new(id, actor?.Id ?? "", snapshot, recordedRequest, outcome, hash,
             audit.TraceId.ToHexString()), cancellationToken);
+        await auditService.RecordAsync(new(AuditEventKind.EvidenceRead, actor?.Id ?? "", snapshot.Id,
+            snapshot.OrganizationVersion, snapshot.PolicyVersion, ResourceName(request.Resource),
+            PurposeName(request.Purpose), recordedRequest.ScopeId, outcome, hash, null, null, null,
+            audit.TraceId.ToHexString(), null), cancellationToken);
         return new(id, outcome, rows);
     }
+
+    private static string ResourceName(EvidenceResource resource) => resource switch
+    {
+        EvidenceResource.Metrics => "metrics",
+        EvidenceResource.Workflow => "workflow",
+        EvidenceResource.Workload => "workload",
+        EvidenceResource.WorkloadTotals => "workload-totals",
+        EvidenceResource.SalesTarget => "sales-target",
+        EvidenceResource.ReportPackage => "report-package",
+        _ => "unknown"
+    };
+
+    private static string PurposeName(EvidencePurpose purpose) => purpose switch
+    {
+        EvidencePurpose.MonitorPerformance => "monitor-performance",
+        EvidencePurpose.MonitorWorkflows => "monitor-workflows",
+        EvidencePurpose.ManageWorkload => "manage-workload",
+        _ => "unknown"
+    };
 }

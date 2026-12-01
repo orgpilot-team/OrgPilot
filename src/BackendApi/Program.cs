@@ -70,6 +70,13 @@ builder.Services.AddScoped(services =>
 builder.Services.AddScoped<IScopedQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<IAdHocEvidenceQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<IReportEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<ICommandReceiptPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<IAuditStore>(services =>
+    new PostgreSqlAuditStore(services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+builder.Services.AddScoped<IPinnedArchivePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<AuditService>();
+builder.Services.AddScoped<CommandAuthorizationService>();
+builder.Services.AddScoped<ArchiveEvidenceService>();
 builder.Services.AddScoped<ScopedEvidenceService>();
 builder.Services.AddScoped<AdHocEvidenceService>();
 builder.Services.AddScoped<ReportEvidenceService>();

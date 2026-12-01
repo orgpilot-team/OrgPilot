@@ -53,3 +53,6 @@ output/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local runtime scratch (smoke-test logs, local archive)
+.local/

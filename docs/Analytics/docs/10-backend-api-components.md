@@ -84,7 +84,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Outputs:** Candidate ID, validation job, activation state, and the active-version pointer consumed by Snapshot Service. This component absorbs Organization Configuration Service (`organizationConfigurationService` in the current DSL); org changes are one candidate class, not a separate aggregate (ADR-0014 amended).
 - **Owned state:** Versioned configuration candidates, approval state, activation schedule, manager-priority settings, and active-version pointers in PostgreSQL.
 - **Dependencies:** Authorization Service, Semantic Registry, and PostgreSQL.
-- **Security boundary:** Authorized configuration and organization administrators only.
+- **Security boundary:** The authorized Senior Manager owns product configuration writes in the MVP. Read access is governed by the read policy. The trusted evaluation path uses its approved provisional command grants. [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md)
 - **Forbidden responsibilities:** Translate KPI SQL, issue a Parity Receipt, activate invalid candidates, perform same-day org activation, mutate history, or calculate KPIs.
 - **Failure behavior:** Keep the active version and record failed validation.
 - **Idempotency:** Candidate version and key prevent duplicate activation.
