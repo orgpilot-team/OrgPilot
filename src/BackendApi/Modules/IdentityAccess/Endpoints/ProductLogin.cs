@@ -69,7 +69,7 @@ internal static class ProductLogin
             options.UsePkce = true;
             options.MapInboundClaims = false;
             options.SaveTokens = false;
-            options.SignedOutRedirectUri = SessionPath;
+            options.SignedOutRedirectUri = settings.FrontendOrigin?.AbsoluteUri ?? SessionPath;
             options.NonceCookie.SecurePolicy = settings.CookieSecurity;
             options.CorrelationCookie.SecurePolicy = settings.CookieSecurity;
             options.NonceCookie.SameSite = SameSiteMode.Lax;
@@ -108,14 +108,17 @@ internal static class ProductLogin
 
     internal static void MapProductLogin(this WebApplication app)
     {
+        var frontend = app.Services.GetRequiredService<ProductLoginOptions>().FrontendOrigin;
+        var loginReturn = frontend is null ? SessionPath : new Uri(frontend, "/dashboard").AbsoluteUri;
+        var logoutReturn = frontend?.AbsoluteUri ?? SessionPath;
         var accounts = app.MapGroup(AccountPath);
         accounts.MapGet("/login", () => Results.Challenge(
-            new AuthenticationProperties { RedirectUri = SessionPath }, [LoginScheme]));
+            new AuthenticationProperties { RedirectUri = loginReturn }, [LoginScheme]));
         accounts.MapGet("/session", ReadSessionAsync).RequireAuthorization(policy =>
             policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
         accounts.MapPost("/logout", async (HttpContext context, IAntiforgery antiforgery) =>
             await antiforgery.IsRequestValidAsync(context)
-                ? Results.SignOut(new AuthenticationProperties { RedirectUri = SessionPath }, [SessionScheme, LoginScheme])
+                ? Results.SignOut(new AuthenticationProperties { RedirectUri = logoutReturn }, [SessionScheme, LoginScheme])
                 : Results.BadRequest()).RequireAuthorization(policy =>
             policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
 
@@ -163,16 +166,18 @@ internal static class ProductLogin
     private static async Task<IResult> ReadSessionAsync(HttpContext context, IManagerIdentityResolver identities,
         PostgreSqlScopedQuery query, AccessPolicy policy, IAntiforgery antiforgery, CancellationToken cancellationToken)
     {
+        context.Response.Headers.CacheControl = "no-store";
         var manager = await identities.ResolveAsync(ReadLogin(context.User), cancellationToken);
         var projection = manager is null ? null : await query.ReadLatestProjectionAsync(cancellationToken);
-        var dashboard = manager is not null && projection is not null
-            ? policy.DescribeDashboardAccess(manager, projection)
-            : null;
+        var pageAccess = policy.DescribeProductPageAccess(manager, projection);
+        var dashboard = pageAccess.Dashboard;
         return Results.Ok(new
         {
             managerId = manager?.Id,
             canManageAccounts = context.User.HasClaim(AdminClaim, "true"),
             antiforgeryToken = antiforgery.GetAndStoreTokens(context).RequestToken,
+            pageAccess = pageAccess.State,
+            pageAccess.Capabilities,
             dashboard = dashboard is null ? null : new
             {
                 role = dashboard.Role switch
@@ -182,12 +187,18 @@ internal static class ProductLogin
                     ManagementRole.TeamSupervisor => "teamSupervisor",
                     _ => throw new ArgumentOutOfRangeException(nameof(dashboard.Role))
                 },
+                managedScopeType = dashboard.ManagedScopeType switch
+                {
+                    ManagedScopeType.Organization => "organization",
+                    ManagedScopeType.Unit => "unit",
+                    ManagedScopeType.Team => "team",
+                    _ => throw new ArgumentOutOfRangeException(nameof(dashboard.ManagedScopeType))
+                },
                 dashboard.ScopeId,
                 dashboard.Snapshot.OrganizationVersion,
                 dashboard.Snapshot.PolicyVersion,
                 snapshotId = dashboard.Snapshot.Id,
-                dashboard.VisibleScopes,
-                capabilities = new[] { "dashboard" }
+                dashboard.VisibleScopes
             }
         });
     }

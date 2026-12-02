@@ -13,6 +13,7 @@ export type NavigationHistoryGroup = Readonly<{
 
 export type NavigationHistorySidebarProps = Readonly<{
   groups: readonly NavigationHistoryGroup[]
+  emptyMessage?: string
   activeItemId: string | null
   onSelect?: (itemId: string) => void
   onRename?: (itemId: string, title: string) => void
@@ -129,6 +130,7 @@ function normalizeSearch(text: string) {
 
 export function NavigationHistorySidebar({
   groups, activeItemId, onSelect, onRename, onDelete, onNewChat, onSettings,
+  emptyMessage = 'هنوز گفت‌وگویی ندارید.',
 }: NavigationHistorySidebarProps) {
   const searchId = useId()
   const [searchOpen, setSearchOpen] = useState(false)
@@ -289,7 +291,7 @@ export function NavigationHistorySidebar({
           <div className="didrah-history-content" ref={content}>
             {visibleGroups.length === 0 && (
               <p className="didrah-history-empty" role="status">
-                {groups.some((group) => group.items.length > 0) ? 'گفت‌وگویی پیدا نشد.' : 'هنوز گفت‌وگویی ندارید.'}
+                {groups.some((group) => group.items.length > 0) ? 'گفت‌وگویی پیدا نشد.' : emptyMessage}
               </p>
             )}
             {visibleGroups.map((group) => (

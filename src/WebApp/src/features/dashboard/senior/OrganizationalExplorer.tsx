@@ -3,39 +3,37 @@ import { Modal } from 'antd'
 import { motion, useReducedMotion } from 'motion/react'
 import { useState } from 'react'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
+import type { ExplorerUnit } from './senior-dashboard-model'
 
-const units = [
-  { name: 'فروش', description: 'عملکرد تجاری و کانال‌ها', icon: <BarChartOutlined /> },
-  { name: 'عملیات', description: 'عملکرد انبار و ارسال', icon: <RocketOutlined /> },
-  { name: 'پشتیبانی', description: 'عملکرد خدمات مشتری', icon: <MessageOutlined /> },
-] as const
+const icons = { commercial: BarChartOutlined, operations: RocketOutlined, support: MessageOutlined }
 
-type Unit = typeof units[number]
-
-export function OrganizationalExplorer() {
+export function OrganizationalExplorer({ units }: { units: readonly ExplorerUnit[] | undefined }) {
   const reducedMotion = useReducedMotion()
-  const [selected, setSelected] = useState<Unit | null>(null)
+  const [selected, setSelected] = useState<ExplorerUnit | null>(null)
 
   return (
     <section className="senior-dashboard-explorer" aria-labelledby="senior-dashboard-explorer-heading">
-      <Panel density="compact" surface="raised">
+      <Panel density="compact" surface={units?.length ? 'raised' : 'base'}>
         <SectionHeader id="senior-dashboard-explorer-heading" level={2} title="کاوش واحدهای سازمانی" />
-        <div className="senior-dashboard-unit-list">
-          {units.map((unit) => (
-            <motion.button
-              type="button"
-              key={unit.name}
-              className="senior-dashboard-unit"
-              whileTap={reducedMotion ? undefined : { scale: 0.985 }}
-              transition={{ duration: 0.16, ease: 'easeOut' }}
-              onClick={() => setSelected(unit)}
-            >
-              <span className="senior-dashboard-unit-icon" aria-hidden="true">{unit.icon}</span>
-              <span><strong>{unit.name}</strong><small>{unit.description}</small></span>
-              <LeftOutlined className="senior-dashboard-unit-arrow" aria-hidden="true" />
-            </motion.button>
-          ))}
-        </div>
+        {units?.length ? <div className="senior-dashboard-unit-list">
+          {units.map((unit) => {
+            const Icon = icons[unit.icon]
+            return (
+              <motion.button
+                type="button"
+                key={unit.id}
+                className="senior-dashboard-unit"
+                whileTap={reducedMotion ? undefined : { scale: 0.985 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
+                onClick={() => setSelected(unit)}
+              >
+                <span className="senior-dashboard-unit-icon" aria-hidden="true"><Icon /></span>
+                <span><strong>{unit.name}</strong><small>{unit.description}</small></span>
+                <LeftOutlined className="senior-dashboard-unit-arrow" aria-hidden="true" />
+              </motion.button>
+            )
+          })}
+        </div> : <p>داده‌ای برای نمایش وجود ندارد.</p>}
       </Panel>
       <Modal
         title={selected?.name}

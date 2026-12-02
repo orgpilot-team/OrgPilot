@@ -37,7 +37,7 @@ docker --context desktop-linux compose --env-file .env -f deploy/compose.product
 
 | Request | Result |
 |---|---|
-| `GET /api/account/session` | Returns the current manager binding, account administration capability, antiforgery token, and the authorized prototype Dashboard context when it is available. |
+| `GET /api/account/session` | Returns the current manager binding, account administration capability, antiforgery token, page access state, page capabilities, and Dashboard context when available. |
 | `GET /api/account/managers` | Lists managers for the account administrator. |
 | `POST /api/account/managers` | An account administrator supplies `username`, `temporaryPassword`, and `managerId` as JSON with the `X-OrgPilot-Antiforgery` header. Success returns `204`. The new user must change the temporary password at sign-in. |
 | `GET /api/account/evidence` | Applies the scoped policy to the signed-in manager using `resource`, `purpose`, `scopeId`, and optional `measure`. With `expectedSnapshotId`, returns `409` if the latest projection does not match the requested view's context. |
@@ -45,9 +45,15 @@ docker --context desktop-linux compose --env-file .env -f deploy/compose.product
 
 The Backend first creates the identity-provider account disabled, saves its binding in OrgPilot, and then enables the account. A retry with the same linked manager can finish activation. A failure before the binding commits leaves the newly created account disabled. An operator can remove that unfinished account through the identity provider's management tooling and retry creation. The app refuses to attach an existing unlinked account or change an existing binding. [Keycloak Admin REST API](https://www.keycloak.org/docs-api/26.8.0/rest-api/index.html)
 
+## Product page access
+
+The top-level `capabilities` array is the sole source of page access capabilities. Authorized managers receive `home`, `dashboard`, and `assistant`. An authorized organization manager also receives `workflow-control` when the existing policy grants `MonitorWorkflows` for their scope. The Backend applies the relevant policy again on each operation. Account administration uses the separate `canManageAccounts` field. [Access Projection Matrix](../Analytics/docs/04-security-and-trust.md#access-projection-matrix)
+
+The top-level `pageAccess` state is `authorized`, `forbidden`, or `unavailable`. An unbound account or a manager without an authorized assignment receives `forbidden`. A mapped manager receives `unavailable` when the Backend cannot select a unique latest projection, including before the first projection exists. Both states return an empty `capabilities` array and `dashboard: null`. A request without an authenticated session returns `401`.
+
 ## Dashboard session context
 
-For the prototype, the Backend resolves the manager's role in the latest unique projection and applies the temporarily approved KPI read scope to the returned organization hierarchy. The `dashboard` object contains the role, assigned scope, visible scope IDs and their visible parents, the snapshot and organization and policy versions, and the `dashboard` presentation capability. The context is absent for an unbound account, an inactive manager, or an unavailable or unapproved projection. Account administration remains a separate capability. [Dashboard requirements](../MANAGEMENT_DASHBOARD.md#4-frontend-and-backend-responsibility-boundaries) · [Access Projection Matrix](../Analytics/docs/04-security-and-trust.md#access-projection-matrix)
+The Backend resolves the manager's role in the latest unique projection and applies the temporarily approved KPI read scope to the organization hierarchy. The `dashboard` object supplies the role, `managedScopeType`, assigned scope, visible scope IDs and their visible parents, and the snapshot, organization and policy versions. The temporary analytical mock checks the top-level `dashboard` capability and the authorized organization scope from this context. [Dashboard requirements](../MANAGEMENT_DASHBOARD.md#1-scope-access-and-retrieval)
 
 A prototype client can use the returned snapshot ID as `expectedSnapshotId` on a read. A conflict means the client must refresh its session context before using a new projection. The Backend selects the latest projection and checks authorization for every read. The snapshot expectation is a consistency check. The production session contract, historical Dashboard reads, and the versioned Dashboard API remain open. [Browser scope rules](../Analytics/docs/04-security-and-trust.md#browser-session-and-scope-isolation) · [Stage 7 API scope](../BACKEND_DEVELOPMENT_STAGES.md#7-backend-presentation-and-product-api-contracts)
 

@@ -3,18 +3,20 @@ import { Button } from 'antd'
 import { useId } from 'react'
 import type { Ref } from 'react'
 import { Panel, SectionHeader } from '../../shared/design-system/patterns/Panel'
+import { PanelState } from '../../shared/design-system/patterns/PanelState'
 import { MorningBrief } from './MorningBrief'
 import type { MorningBriefReport } from './MorningBrief'
 
 type HybridEntryProps = {
   headingRef: Ref<HTMLHeadingElement>
   brief?: MorningBriefReport
+  briefOpen: boolean
   onToggleBrief: () => void
   questions: readonly string[]
   onChooseQuestion: (question: string) => void
 }
 
-export function HybridEntry({ headingRef, brief, onToggleBrief, questions, onChooseQuestion }: HybridEntryProps) {
+export function HybridEntry({ headingRef, brief, briefOpen, onToggleBrief, questions, onChooseQuestion }: HybridEntryProps) {
   const briefId = useId()
   const questionsId = useId()
 
@@ -34,16 +36,18 @@ export function HybridEntry({ headingRef, brief, onToggleBrief, questions, onCho
             <Button
               type="primary"
               icon={<SunOutlined aria-hidden />}
-              aria-expanded={Boolean(brief)}
+              aria-expanded={briefOpen}
               aria-controls={briefId}
               onClick={onToggleBrief}
             >
-              {brief ? 'بستن گزارش' : 'مشاهدهٔ گزارش'}
+              {briefOpen ? 'بستن گزارش' : 'مشاهدهٔ گزارش'}
             </Button>
           }
         />
-        <div id={briefId} hidden={!brief}>
-          {brief && <MorningBrief report={brief} />}
+        <div id={briefId} hidden={!briefOpen}>
+          {briefOpen && (brief
+            ? <MorningBrief report={brief} />
+            : <PanelState kind="empty" title="گزارش صبحگاهی در دسترس نیست." />)}
         </div>
       </Panel>
 

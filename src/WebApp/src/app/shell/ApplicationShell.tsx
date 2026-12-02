@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { matchPath, Outlet, useLocation, useNavigate } from 'react-router'
 import { PrimaryNavigationMenu } from '../../shared/design-system/patterns/PrimaryNavigationMenu'
 import type { PrimaryNavigationItem } from '../../shared/design-system/patterns/PrimaryNavigationMenu'
@@ -43,7 +44,7 @@ function NavigationIcon({ path, filled = false }: { path: string; filled?: boole
   )
 }
 
-export function ApplicationShell({ visiblePaths }: { visiblePaths: readonly string[] }) {
+export function ApplicationShell({ visiblePaths, actions }: { visiblePaths: readonly string[]; actions?: ReactNode }) {
   const [welcomeDate] = useState(() => new Date())
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -64,6 +65,7 @@ export function ApplicationShell({ visiblePaths }: { visiblePaths: readonly stri
       </div>
       <main className="didrah-application-content">
         <Outlet />
+        {actions && <footer style={{ marginBlockStart: 'var(--didrah-space-panel)' }}>{actions}</footer>}
       </main>
     </div>
   )

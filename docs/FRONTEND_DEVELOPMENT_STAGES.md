@@ -73,7 +73,6 @@ Source paths below are relative to `src/WebApp/src/` unless stated otherwise. Ke
 | `app/shell/ApplicationShell.tsx`, `app/shell/application-shell.css` | Added in AS-05. AS-06 modified `ApplicationShell.tsx`. | Own the product layout, `Outlet`, and Primary Navigation composition. The Shell filters the menu by visible route paths. |
 | `features/home/HomePage.tsx` | Added in AS-05. | Owns the independent Persian Home placeholder. |
 | `shared/session/PresentationContext.tsx` | Added in AS-06. | Supplies typed presentation capabilities from the app. |
-| `app/presentation-mocks.ts` | Added in AS-06. | Keeps the three mock profiles and development-only selection in one app module. |
 
 #### Subphase plan and review gates
 
@@ -116,7 +115,7 @@ The production build passed with a Vite warning. The main JavaScript bundle was 
 
 The project lead completed manual review and approved AS-06 on 2026-11-28. All three mock profiles can open Home, Assistant, and Dashboard. Only Senior Manager can open Workflow Control. The Team Manager mock represents the Team Supervisor scenario. [Capability architecture](Analytics/docs/09-web-application-components.md#capability-based-presentation)
 
-For local review, set `VITE_DIDRAH_MOCK_PROFILE` to `senior-manager`, `unit-manager`, or `team-manager` before running `npm run dev`. Restart Vite after a profile change. Senior Manager is the default. The current production build also uses the Senior Manager mock. The app keeps the mock data in a separate module and stores no profile in the browser. [Mock source](../src/WebApp/src/app/presentation-mocks.ts)
+This checkpoint used mock profiles. The current product routes use real Backend sessions. [Local Dashboard setup](#authenticated-senior-dashboard-development)
 
 `npm run typecheck`, `npm run build`, and `git diff --check` passed. Focused Chrome checks passed for all three profiles and the production preview. The checks covered menu visibility, active items, direct URLs, reload, Forbidden, Not Found, and Lab isolation. They also confirmed Back and Forward, Persian RTL, keyboard operation, visible focus, saved theme, and sidebar collapse. The main build bundle was 636.83 kB after minification. Vite reported the existing size warning.
 
@@ -199,7 +198,7 @@ Review the active Decision Card in the integrated Composer and require final con
 
 #### CA-D08 — Role-Based Fixtures
 
-Reuse the three existing Shell mock profiles for Assistant presentation review. [Role-based presentation](Analytics/docs/09-web-application-components.md#assistant-role-based-presentation)
+Use authenticated Backend sessions for product route review. The Assistant product route shows an unavailable state while Assistant delivery is pending. [Role-based presentation](Analytics/docs/09-web-application-components.md#assistant-role-based-presentation)
 
 #### CA-D09 — Responsive Layout
 
@@ -382,12 +381,18 @@ Review the Dashboard UI/UX design plan with the project lead within the existing
 
 #### Senior Dashboard migration checkpoint
 
-On 2026-12-01, the approved Senior concept and its current Dark Mode appearance moved to `/dashboard`. The existing Shell, navigation, theme, and mock presentation context serve the route. The mock manager role selects the Senior view or the Unit or Team placeholder. Production access requires Backend authorization. The temporary prototype was removed after validation. [Dashboard feature](../src/WebApp/src/features/dashboard/) · [Mock profiles](../src/WebApp/src/app/presentation-mocks.ts)
+On 2026-12-01, the approved Senior concept and its Dark Mode appearance moved to `/dashboard`. That checkpoint used the existing Shell, navigation, theme, and mock profiles. The temporary prototype was removed after validation. [Dashboard feature](../src/WebApp/src/features/dashboard/) · [Current local setup](#authenticated-senior-dashboard-development)
 
 - The Senior view keeps its approved panels, KPI typography, attainment ring, delivery target marker, analytical controls, and Organizational Explorer. In Dark Mode, the canvas token gives the main surface `#050414`. The Dashboard revenue chart keeps its `#4169FF` stroke at `0.9px`, its `#7A7BFF` halo at `8px` source width, `9.5px` blur, and `0.2` opacity, and its approved gloss and area fill. The `0.75px` grid uses opacities `0.25` horizontal, `0.15` top, `0.22` vertical, and `0.22` right edge. [Dashboard chart](../src/WebApp/src/features/dashboard/senior/KpiTrend.tsx) · [Shared renderer](../src/WebApp/src/shared/visualization/charts/LineChart.tsx) · [Shared chart options](../src/WebApp/src/shared/visualization/charts/line-chart-option.ts)
 - The fixture contains 90 days of organization aggregates through `2026-10-20`. The extraction script regenerates it from the read-only Arka dataset. The view offers the 7-, 14-, and 30-day ranges and all fixture history. It shows missing values and omits comparisons when coverage differs or history is insufficient. [Runtime fixture](../src/WebApp/src/features/dashboard/fixtures/reference-data.json) · [Extraction script](../src/WebApp/scripts/extract-dashboard-reference.py)
 - Chromium confirmed visual parity in both themes at 1024 × 768, 1366 × 768, 1440 × 900, and 1920 × 1080. Checks covered the six KPIs, Jalali labels and tooltips, range and comparison controls, evidence, keyboard and reduced motion, and chart disposal. Assistant and Lab chart output matched the baseline. Frontend typecheck, production build, and Git diff checks passed.
 - Final visual approval remains open. Unified Dashboard chart styling, Light Mode refinement, historical date selection and custom ranges, full drill-down, Assistant handoff, further chart lifecycle work, Unit and Team designs, and Backend integration are deferred.
+
+#### Authenticated Senior Dashboard development
+
+Start the local Backend and Keycloak. Set `VITE_DIDRAH_MOCK_ANALYTICS=true` before starting `npm run dev` in `src/WebApp`. Sign in with an account that manages the sample organization and has the Backend Dashboard capability. The Senior Dashboard labels the analytical data as a development sample. Restart Vite to change the setting. The default is off. With the setting off, the Dashboard shows the analytical unavailable state until the Backend Dashboard API is available. The Design System Lab is still available in development. [Dashboard entry](../src/WebApp/src/features/dashboard/DashboardPage.tsx)
+
+The temporary Vite endpoint `GET /__didrah-dev/senior-dashboard` returns the reference date, the two performance panels, six KPI trend series for the existing ranges, sample evidence, and visible sample units. It checks the real session for each request and limits the fixture to the organization scope it represents. It filters the listed units with the authorized child scopes. The endpoint supports one snapshot and local analytical interactions within the supplied history. Assistant handoff and deeper unit data are pending. The development endpoint and fixtures are excluded from the production application. Replace this transport after the Backend approves the Dashboard delivery contract. [Mock handler](../src/WebApp/src/features/dashboard/fixtures/mock-senior-dashboard.ts) · [Backend dependencies](MANAGEMENT_DASHBOARD.md#3-backend-readiness-and-dependencies)
 
 #### Project Lead-confirmed evaluation contract
 
