@@ -1,0 +1,147 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "OrgPilot.BackendApi | web-v1",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/account/session": {
+      "get": {
+        "tags": [
+          "ProductLogin"
+        ],
+        "operationId": "GetAccountSession",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AccountSessionResponse": {
+        "required": [
+          "managerId",
+          "canManageAccounts",
+          "antiforgeryToken",
+          "pageAccess",
+          "capabilities",
+          "dashboard"
+        ],
+        "type": "object",
+        "properties": {
+          "managerId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canManageAccounts": {
+            "type": "boolean"
+          },
+          "antiforgeryToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pageAccess": {
+            "type": "string"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dashboard": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DashboardSessionResponse"
+              }
+            ]
+          }
+        }
+      },
+      "DashboardScope": {
+        "required": [
+          "id",
+          "parentId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DashboardSessionResponse": {
+        "required": [
+          "role",
+          "managedScopeType",
+          "scopeId",
+          "organizationVersion",
+          "policyVersion",
+          "snapshotId",
+          "visibleScopes"
+        ],
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "managedScopeType": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "organizationVersion": {
+            "type": "string"
+          },
+          "policyVersion": {
+            "type": "string"
+          },
+          "snapshotId": {
+            "type": "string"
+          },
+          "visibleScopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardScope"
+            }
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "ProductLogin"
+    }
+  ]
+}

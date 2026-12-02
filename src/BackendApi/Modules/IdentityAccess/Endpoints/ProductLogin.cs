@@ -3,12 +3,14 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Npgsql;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
 internal static class ProductLogin
 {
+    internal const string SessionOperation = "GetAccountSession";
     private const string SessionScheme = "OrgPilotSession";
     private const string LoginScheme = "OrgPilotLogin";
     private const string AccountAdmin = "AccountAdministration";
@@ -114,8 +116,11 @@ internal static class ProductLogin
         var accounts = app.MapGroup(AccountPath);
         accounts.MapGet("/login", () => Results.Challenge(
             new AuthenticationProperties { RedirectUri = loginReturn }, [LoginScheme]));
-        accounts.MapGet("/session", ReadSessionAsync).RequireAuthorization(policy =>
-            policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
+        accounts.MapGet("/session", ReadSessionAsync)
+            .WithName(SessionOperation)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .RequireAuthorization(policy => policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
         accounts.MapPost("/logout", async (HttpContext context, IAntiforgery antiforgery) =>
             await antiforgery.IsRequestValidAsync(context)
                 ? Results.SignOut(new AuthenticationProperties { RedirectUri = logoutReturn }, [SessionScheme, LoginScheme])
@@ -163,7 +168,8 @@ internal static class ProductLogin
             : Results.StatusCode(StatusCodes.Status403Forbidden);
     }
 
-    private static async Task<IResult> ReadSessionAsync(HttpContext context, IManagerIdentityResolver identities,
+    private static async Task<Ok<AccountSessionResponse>> ReadSessionAsync(
+        HttpContext context, IManagerIdentityResolver identities,
         PostgreSqlScopedQuery query, AccessPolicy policy, IAntiforgery antiforgery, CancellationToken cancellationToken)
     {
         context.Response.Headers.CacheControl = "no-store";
@@ -171,23 +177,17 @@ internal static class ProductLogin
         var projection = manager is null ? null : await query.ReadLatestProjectionAsync(cancellationToken);
         var pageAccess = policy.DescribeProductPageAccess(manager, projection);
         var dashboard = pageAccess.Dashboard;
-        return Results.Ok(new
-        {
-            managerId = manager?.Id,
-            canManageAccounts = context.User.HasClaim(AdminClaim, "true"),
-            antiforgeryToken = antiforgery.GetAndStoreTokens(context).RequestToken,
-            pageAccess = pageAccess.State,
-            pageAccess.Capabilities,
-            dashboard = dashboard is null ? null : new
-            {
-                role = dashboard.Role switch
+        return TypedResults.Ok(new AccountSessionResponse(manager?.Id, context.User.HasClaim(AdminClaim, "true"),
+            antiforgery.GetAndStoreTokens(context).RequestToken, pageAccess.State, pageAccess.Capabilities,
+            dashboard is null ? null : new DashboardSessionResponse(
+                dashboard.Role switch
                 {
                     ManagementRole.SeniorManager => "seniorManager",
                     ManagementRole.UnitManager => "unitManager",
                     ManagementRole.TeamSupervisor => "teamSupervisor",
                     _ => throw new ArgumentOutOfRangeException(nameof(dashboard.Role))
                 },
-                managedScopeType = dashboard.ManagedScopeType switch
+                dashboard.ManagedScopeType switch
                 {
                     ManagedScopeType.Organization => "organization",
                     ManagedScopeType.Unit => "unit",
@@ -197,11 +197,15 @@ internal static class ProductLogin
                 dashboard.ScopeId,
                 dashboard.Snapshot.OrganizationVersion,
                 dashboard.Snapshot.PolicyVersion,
-                snapshotId = dashboard.Snapshot.Id,
-                dashboard.VisibleScopes
-            }
-        });
+                dashboard.Snapshot.Id,
+                dashboard.VisibleScopes)));
     }
+
+    internal sealed record AccountSessionResponse(string? ManagerId, bool CanManageAccounts, string? AntiforgeryToken,
+        string PageAccess, IReadOnlyList<string> Capabilities, DashboardSessionResponse? Dashboard);
+
+    internal sealed record DashboardSessionResponse(string Role, string ManagedScopeType, string ScopeId,
+        string OrganizationVersion, string PolicyVersion, string SnapshotId, IReadOnlyList<DashboardScope> VisibleScopes);
 
     private static async Task<IResult> CreateManagerAsync(CreateManagerAccount request, HttpContext context,
         IAntiforgery antiforgery, PostgreSqlScopedQuery query, ManagerIdentityStore identityStore,

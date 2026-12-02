@@ -62,7 +62,7 @@ services:
       Replay__ControlKey: ${ORGPILOT_REPLAY_CONTROL_KEY:-}
       Replay__CommandProfile: ${ORGPILOT_REPLAY_COMMAND_PROFILE:-}
       Observability__ExportEnabled: ${ORGPILOT_OTLP_EXPORT_ENABLED:-false}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${ORGPILOT_OTLP_ENDPOINT:-http://127.0.0.1:4317}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${ORGPILOT_OTLP_ENDPOINT:-http://otel-collector:4317}
     volumes:
       - protected-archive:/archive
       - ./docs/arka_dataset:/data:ro
@@ -90,7 +90,7 @@ services:
       Archive__RootPath: /archive
       DATA_DIR: /data
       Observability__ExportEnabled: ${ORGPILOT_OTLP_EXPORT_ENABLED:-false}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${ORGPILOT_OTLP_ENDPOINT:-http://127.0.0.1:4317}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${ORGPILOT_OTLP_ENDPOINT:-http://otel-collector:4317}
     volumes:
       - protected-archive:/archive
       - ./docs/arka_dataset:/data:ro
@@ -129,10 +129,17 @@ services:
       Backend__BaseUrl: http://backend-api:8080
       Replay__ControlKey: ${ORGPILOT_REPLAY_CONTROL_KEY:-}
       Observability__ExportEnabled: ${ORGPILOT_OTLP_EXPORT_ENABLED:-false}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${ORGPILOT_OTLP_ENDPOINT:-http://127.0.0.1:4317}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${ORGPILOT_OTLP_ENDPOINT:-http://otel-collector:4317}
     depends_on:
       backend-api:
         condition: service_healthy
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.166.0
+    profiles: ["observability"]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./deploy/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
 
 volumes:
   postgres-data:
