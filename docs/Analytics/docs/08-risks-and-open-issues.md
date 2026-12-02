@@ -27,6 +27,14 @@ The active risk and decision record is this document together with the ADR Statu
 | Replay reads future data | Scheduler and Replay Runner | Pinned cutoff and ordered replay tests |
 | Retention or restore evidence is incomplete | Operations | ADR-0011 accepted for evaluation; production retention open |
 
+### Post-implementation risk verification
+
+Revisit these pending checks during integrated validation after the Backend and Frontend implementations are in place.
+
+- **Sales target access.** The current policy requires the Unit Manager's scope to be `U_SAL`. Validate the approved `SalesTarget` access rules with a dataset whose sales unit has a different identifier. Check both the sales manager's access and denial for managers outside the authorized scope. [Access policy](../../../src/BackendApi/Modules/IdentityAccess/Application/AccessPolicy.cs)
+- **Replay command grants.** The optional development profile pins the script hash and grants for `IN01`, `IN05`, and `IN06` on days 62, 75, and 78. During full replay acceptance with a different dataset, verify rejection of a profile whose script hash differs and check how replay handles commands without applicable grants. [Development profile](../../../deploy/replay-command-grants.json) · [Replay profile loading](../../../src/BackendApi/Modules/RunControl/Infrastructure/ReplayDataset.cs) · [Grant matching](../../../src/BackendApi/Modules/RunControl/Application/ScriptedConfiguration.cs)
+- **Classic Mode loading.** The current `@xyflow/react` imports are reachable through the development-only Design System Lab. Inspect the production build and the network requests for Classic routes to determine whether the library and its stylesheet appear in the build output or load during normal Classic navigation. [Dependency declaration](../../../src/WebApp/package.json) · [Lab route registration](../../../src/WebApp/src/app/AppRouter.tsx) · [Workflow specimen](../../../src/WebApp/src/app/design-system-lab/WorkflowSpecimen.tsx) · [Workflow node](../../../src/WebApp/src/shared/visualization/workflow/WorkflowNode.tsx)
+
 ## Open decisions
 
 | Decision | Status | Decision location and evidence |
