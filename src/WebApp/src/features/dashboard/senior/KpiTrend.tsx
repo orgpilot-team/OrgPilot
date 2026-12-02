@@ -7,17 +7,16 @@ import { LineChart } from '../../../shared/visualization/charts/LineChart'
 import { lineChartColors } from '../../../shared/visualization/charts/line-chart-option'
 import { axisRange, chartValue, tooltipContent } from '../../../shared/visualization/charts/SalesChartPresentation'
 import type { TooltipRow } from '../../../shared/visualization/charts/SalesChartPresentation'
-import { amount, metrics, shortDate } from '../fixtures/senior-dashboard-data'
-import type { HistoryRow, MetricId } from '../fixtures/senior-dashboard-data'
+import { amount, shortDate } from './senior-dashboard-model'
+import type { HistoryRow, TrendMetric } from './senior-dashboard-model'
 
 export const currentLabel = 'دورهٔ انتخاب‌شده'
 export const previousLabel = 'دورهٔ قبل'
 
-type TrendProps = { metric: MetricId; rows: readonly HistoryRow[]; hasPrevious: boolean }
+type TrendProps = { metric: Pick<TrendMetric, 'id' | 'name' | 'unit'>; rows: readonly HistoryRow[]; hasPrevious: boolean }
 type TooltipFormatter = Exclude<NonNullable<TooltipComponentOption['formatter']>, string>
-export function KpiTrend({ metric, rows, hasPrevious }: TrendProps) {
+export function KpiTrend({ metric: { id, name, unit }, rows, hasPrevious }: TrendProps) {
   const { theme } = useDidrahTheme()
-  const { name, unit } = metrics[metric]
 
   const model = useMemo(() => {
     const colors = lineChartColors(theme)
@@ -76,9 +75,9 @@ export function KpiTrend({ metric, rows, hasPrevious }: TrendProps) {
       option,
       accepted,
       identity: JSON.stringify(rows),
-      structure: JSON.stringify([metric, range, hasPrevious, rows.map((row) => [row.date, row.current === null, row.previous === null])]),
+      structure: JSON.stringify([id, range, hasPrevious, rows.map((row) => [row.date, row.current === null, row.previous === null])]),
     }
-  }, [metric, name, unit, rows, hasPrevious, theme])
+  }, [id, name, unit, rows, hasPrevious, theme])
 
   return (
     <LineChart className="senior-dashboard-trend" name={'روند ' + name + '، ' + unit} {...model}>

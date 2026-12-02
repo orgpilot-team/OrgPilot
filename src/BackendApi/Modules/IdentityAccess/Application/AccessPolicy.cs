@@ -13,6 +13,8 @@ internal enum EvidencePurpose { MonitorPerformance, MonitorWorkflows, ManageWork
 
 internal enum ManagementRole { SeniorManager, UnitManager, TeamSupervisor }
 
+internal enum ManagedScopeType { Organization, Unit, Team }
+
 internal sealed record EvidenceRequest(EvidenceResource Resource, EvidencePurpose Purpose, string ScopeId,
     string? Measure = null);
 
@@ -22,8 +24,10 @@ internal sealed record EvidenceGrant(string ManagerId, EvidenceSnapshot Snapshot
 
 internal sealed record DashboardScope(string Id, string? ParentId);
 
-internal sealed record DashboardAccessContext(ManagementRole Role, string ScopeId, EvidenceSnapshot Snapshot,
-    IReadOnlyList<DashboardScope> VisibleScopes);
+internal sealed record DashboardAccessContext(ManagementRole Role, ManagedScopeType ManagedScopeType, string ScopeId,
+    EvidenceSnapshot Snapshot, IReadOnlyList<DashboardScope> VisibleScopes);
+internal sealed record ProductPageAccess(string State, IReadOnlyList<string> Capabilities,
+    DashboardAccessContext? Dashboard);
 
 // A command is an authorized write intent. The actor, purpose and resource scope come from the
 // pinned organization, never from the request body or the route.
@@ -66,6 +70,31 @@ internal sealed class AccessPolicy
         return allows ? new(actor.Id, projection.Snapshot, request) : null;
     }
 
+    internal ProductPageAccess DescribeProductPageAccess(AuthenticatedManager? actor, EvidenceProjection? projection)
+    {
+        if (actor is null)
+        {
+            return new("forbidden", [], null);
+        }
+
+        if (projection is null)
+        {
+            return new("unavailable", [], null);
+        }
+
+        if (DescribeDashboardAccess(actor, projection) is not { } dashboard)
+        {
+            return new("forbidden", [], null);
+        }
+
+        var canMonitorWorkflows = dashboard.ManagedScopeType == ManagedScopeType.Organization &&
+            Authorize(actor, projection,
+                new(EvidenceResource.Workflow, EvidencePurpose.MonitorWorkflows, dashboard.ScopeId)) is not null;
+        return new("authorized", canMonitorWorkflows
+            ? ["home", "dashboard", "assistant", "workflow-control"]
+            : ["home", "dashboard", "assistant"], dashboard);
+    }
+
     internal DashboardAccessContext? DescribeDashboardAccess(AuthenticatedManager actor, EvidenceProjection projection)
     {
         var assignment = ResolveAssignment(actor, projection);
@@ -84,7 +113,7 @@ internal sealed class AccessPolicy
         var hierarchy = visible.Select(scope =>
             scope.ParentId is not null && !visibleIds.Contains(scope.ParentId) ? scope with { ParentId = null } : scope)
             .ToArray();
-        return new(assignment.Role, assignment.ScopeId, projection.Snapshot, hierarchy);
+        return new(assignment.Role, assignment.ManagedScopeType, assignment.ScopeId, projection.Snapshot, hierarchy);
     }
 
     internal EvidenceGrant? AuthorizeReport(AuthenticatedManager actor, EvidenceProjection projection, string scopeId)
@@ -158,9 +187,10 @@ internal sealed class AccessPolicy
         var team = org.Teams.SingleOrDefault(t => t.Id == manager.ScopeId && t.ManagerId == actor.Id);
         return (unit, team) switch
         {
-            ({ Id: "ORG", ParentId: null }, null) => new(ManagementRole.SeniorManager, manager.ScopeId),
-            ({ Id: not "ORG" }, null) => new(ManagementRole.UnitManager, manager.ScopeId),
-            (null, not null) => new(ManagementRole.TeamSupervisor, manager.ScopeId),
+            ({ Id: "ORG", ParentId: null }, null) =>
+                new(ManagementRole.SeniorManager, ManagedScopeType.Organization, manager.ScopeId),
+            ({ Id: not "ORG" }, null) => new(ManagementRole.UnitManager, ManagedScopeType.Unit, manager.ScopeId),
+            (null, not null) => new(ManagementRole.TeamSupervisor, ManagedScopeType.Team, manager.ScopeId),
             _ => null
         };
     }
@@ -173,5 +203,5 @@ internal sealed class AccessPolicy
             _ => false
         });
 
-    private sealed record ManagementAssignment(ManagementRole Role, string ScopeId);
+    private sealed record ManagementAssignment(ManagementRole Role, ManagedScopeType ManagedScopeType, string ScopeId);
 }

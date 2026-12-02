@@ -1,12 +1,14 @@
 import { Button } from 'antd'
+import { useEffect, useState } from 'react'
 import type { ComponentType } from 'react'
-import { createBrowserRouter, isRouteErrorResponse, Outlet, useNavigation, useRouteError } from 'react-router'
-import type { RouteObject } from 'react-router'
+import { createBrowserRouter, isRouteErrorResponse, Outlet, useLoaderData, useNavigation, useRevalidator, useRouteError } from 'react-router'
+import type { LoaderFunctionArgs, RouteObject } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { PanelState } from '../shared/design-system/patterns/PanelState'
+import { accountLoginPath, accountLogoutPath, fetchAccountSession } from '../shared/session/account-session'
+import type { AccountSessionResult } from '../shared/session/account-session'
 import { PresentationProvider, usePresentationContext } from '../shared/session/PresentationContext'
 import type { PresentationCapability } from '../shared/session/PresentationContext'
-import { getMockPresentation } from './presentation-mocks'
 import { ApplicationShell } from './shell/ApplicationShell'
 
 const routeViewStyle = { padding: 'var(--didrah-space-panel)' }
@@ -87,11 +89,84 @@ const productPages: readonly ProductPage[] = [
   },
 ]
 
-function ProductShell() {
-  const { capabilities } = usePresentationContext()
-  const visiblePaths = productPages.filter(({ capability }) => capabilities.includes(capability)).map(({ path }) => path)
+function loadProductSession({ request }: LoaderFunctionArgs) {
+  return fetchAccountSession(request.signal)
+}
 
-  return <ApplicationShell visiblePaths={visiblePaths} />
+function MissingDashboardContext() {
+  return <PanelState kind="warning" title="داشبورد در دسترس نیست" description="اطلاعات حوزهٔ مدیریت در نشست موجود نیست." />
+}
+
+function ProductShell() {
+  const result = useLoaderData<AccountSessionResult>()
+  const { revalidate, state } = useRevalidator()
+  const [hasAuthenticated, setHasAuthenticated] = useState(false)
+  const authenticated = result.kind === 'authenticated'
+  if (authenticated && !hasAuthenticated) setHasAuthenticated(true)
+
+  useEffect(() => {
+    if (!authenticated) return
+
+    function refreshSession() {
+      if (document.visibilityState === 'visible') void revalidate()
+    }
+
+    const timer = window.setInterval(refreshSession, 30_000)
+    window.addEventListener('focus', refreshSession)
+    window.addEventListener('pageshow', refreshSession)
+    document.addEventListener('visibilitychange', refreshSession)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshSession)
+      window.removeEventListener('pageshow', refreshSession)
+      document.removeEventListener('visibilitychange', refreshSession)
+    }
+  }, [authenticated, revalidate])
+
+  if (result.kind !== 'authenticated') {
+    if (state === 'loading') return <RouteLoading />
+
+    const unauthenticated = result.kind === 'unauthenticated'
+    const forbidden = result.kind === 'forbidden'
+    const errorTitle = result.kind === 'invalid' ? 'پاسخ نشست معتبر نیست' : 'سرویس ورود در دسترس نیست'
+    const loginTitle = hasAuthenticated ? 'نشست پایان یافته است' : 'ورود به دیدراه'
+
+    return (
+      <main style={routeViewStyle}>
+        {unauthenticated ? (
+          <>
+            <PanelState kind="empty" title={loginTitle} />
+            <Button type="primary" href={accountLoginPath}>ورود</Button>
+          </>
+        ) : (
+          <>
+            {forbidden ? <ForbiddenState /> : <PanelState kind="error" title={errorTitle} />}
+            <Button onClick={() => void revalidate()}>تلاش دوباره</Button>
+          </>
+        )}
+      </main>
+    )
+  }
+
+  const { managerId, canManageAccounts, antiforgeryToken, dashboard, pageAccess } = result.session
+  const allowedPages = productPages.filter(({ capability }) => result.session.capabilities.includes(capability))
+  const capabilities = allowedPages.map(({ capability }) => capability)
+  const visiblePaths = allowedPages.map(({ path }) => path)
+  const scopeKey = JSON.stringify([managerId, canManageAccounts, dashboard?.managedScopeType,
+    dashboard?.scopeId, dashboard?.organizationVersion, dashboard?.policyVersion, dashboard?.snapshotId,
+    dashboard?.visibleScopes, capabilities])
+  const logout = (
+    <form method="post" action={accountLogoutPath}>
+      <input type="hidden" name="__RequestVerificationToken" value={antiforgeryToken} />
+      <Button htmlType="submit">خروج از حساب</Button>
+    </form>
+  )
+
+  return (
+    <PresentationProvider value={{ managedScopeType: dashboard?.managedScopeType ?? null, pageAccess, capabilities }}>
+      <ApplicationShell key={scopeKey} visiblePaths={visiblePaths} actions={logout} />
+    </PresentationProvider>
+  )
 }
 
 function createProductRoute({ path, capability, load }: ProductPage): RouteObject {
@@ -100,8 +175,14 @@ function createProductRoute({ path, capability, load }: ProductPage): RouteObjec
     const Page = await load()
 
     function ProtectedPage() {
-      const { capabilities } = usePresentationContext()
-      return capabilities.includes(capability) ? <Page /> : <ForbiddenState />
+      const { capabilities, managedScopeType, pageAccess } = usePresentationContext()
+      if (pageAccess === 'unavailable') {
+        return <PanelState kind="warning" title="اطلاعات دسترسی در دسترس نیست"
+          description="در حال حاضر دسترسی به صفحات قابل بررسی نیست." />
+      }
+      if (!capabilities.includes(capability)) return <ForbiddenState />
+      if (capability === 'dashboard' && managedScopeType === null) return <MissingDashboardContext />
+      return <Page />
     }
 
     return { Component: ProtectedPage }
@@ -112,6 +193,9 @@ function createProductRoute({ path, capability, load }: ProductPage): RouteObjec
 }
 
 const productRoute: RouteObject = {
+  loader: loadProductSession,
+  shouldRevalidate: () => true,
+  HydrateFallback: RouteLoading,
   Component: ProductShell,
   children: productPages.map(createProductRoute),
 }
@@ -139,12 +223,6 @@ const router = createBrowserRouter([
   },
 ])
 
-const presentation = getMockPresentation()
-
 export function AppRouter() {
-  return (
-    <PresentationProvider value={presentation}>
-      <RouterProvider router={router} />
-    </PresentationProvider>
-  )
+  return <RouterProvider router={router} />
 }

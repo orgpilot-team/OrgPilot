@@ -21,9 +21,10 @@ internal static class ManagerIdentityChecks
             .AddInMemoryCollection(configuration).Build());
         var snapshot = new EvidenceSnapshot("test-snapshot", "test-org", EvidenceProjectionVersion.Current);
         var projection = new EvidenceProjection(snapshot, new OrganizationRevision(
-            [new("ORG", null, "M01"), new("U_OPS", "ORG", "M03"), new("U_SUP", "ORG", "M04")],
+            [new("ORG", null, "M01"), new("U_OPS", "ORG", "M03"), new("U_SAL", "ORG", "M02"), new("U_SUP", "ORG", "M04")],
             [new("T_WH", "U_OPS", "M07"), new("T_CMP", "U_SUP", "M10")],
-            [new("M01", "ORG"), new("M03", "U_OPS"), new("M04", "U_SUP"), new("M07", "T_WH"), new("M10", "T_CMP")],
+            [new("M01", "ORG"), new("M02", "U_SAL"), new("M03", "U_OPS"), new("M04", "U_SUP"), new("M07", "T_WH"),
+                new("M10", "T_CMP")],
             [new("E08", "T_WH")]));
         var query = new QueryProbe(projection);
         var policy = new AccessPolicy();
@@ -69,16 +70,58 @@ internal static class ManagerIdentityChecks
 
         var senior = policy.DescribeDashboardAccess(new("M01"), projection);
         Check(senior is { Role: ManagementRole.SeniorManager, ScopeId: "ORG" } && senior.Snapshot == snapshot &&
-            senior.VisibleScopes.SequenceEqual([new("ORG", null), new("U_OPS", "ORG"), new("U_SUP", "ORG")]),
+            senior.ManagedScopeType == ManagedScopeType.Organization &&
+            senior.VisibleScopes.SequenceEqual([new("ORG", null), new("U_OPS", "ORG"), new("U_SAL", "ORG"),
+                new("U_SUP", "ORG")]),
             "Senior dashboard receives the organization and units through the approved read depth");
         var unit = policy.DescribeDashboardAccess(new("M03"), projection);
         Check(unit is { Role: ManagementRole.UnitManager, ScopeId: "U_OPS" } &&
+            unit.ManagedScopeType == ManagedScopeType.Unit &&
             unit.VisibleScopes.SequenceEqual([new("T_WH", "U_OPS"), new("U_OPS", null)]),
             "Unit dashboard contains its own unit and team without sibling scopes or organization parent");
-        var team = policy.DescribeDashboardAccess(new("M07"), projection);
+        var supervisor = (await identities.ResolveAsync(login, default))!;
+        var team = policy.DescribeDashboardAccess(supervisor, projection);
         Check(team is { Role: ManagementRole.TeamSupervisor, ScopeId: "T_WH" } &&
+            team.ManagedScopeType == ManagedScopeType.Team &&
             team.VisibleScopes.SequenceEqual([new("T_WH", null)]),
             "Supervisor dashboard contains only their assigned team");
+
+        Check(policy.DescribeProductPageAccess(new("M01"), projection) is { State: "authorized",
+            Capabilities: ["home", "dashboard", "assistant", "workflow-control"] },
+            "Organization manager receives Workflow Control under the existing workflow policy");
+        foreach (var managerId in new[] { "M02", "M07" })
+        {
+            Check(policy.DescribeProductPageAccess(new(managerId), projection) is { State: "authorized",
+                Capabilities: ["home", "dashboard", "assistant"] },
+                $"Manager {managerId} receives the common pages without Workflow Control");
+        }
+
+        Check(policy.DescribeProductPageAccess(supervisor, null) is
+            { State: "unavailable", Capabilities: [], Dashboard: null },
+            "A mapped manager without an authoritative projection receives no grants and an unavailable state");
+        Check(policy.DescribeProductPageAccess(null, projection) is
+            { State: "forbidden", Capabilities: [], Dashboard: null } &&
+            policy.DescribeProductPageAccess(new("missing-manager"), projection) is
+            { State: "forbidden", Capabilities: [], Dashboard: null },
+            "An unbound or inactive manager receives no page capabilities");
+
+        var nested = projection with
+        {
+            Organization = new OrganizationRevision(
+                [.. projection.Organization.Units, new("U_NESTED", "U_OPS", "M05"), new("U_EMPTY", "ORG", "M06")],
+                [.. projection.Organization.Teams, new("T_NESTED", "U_NESTED", "M08")],
+                [.. projection.Organization.Managers, new("M05", "U_NESTED"), new("M06", "U_EMPTY"),
+                    new("M08", "T_NESTED")],
+                projection.Organization.Staff)
+        };
+        var nestedUnit = policy.DescribeDashboardAccess(new("M05"), nested);
+        Check(nestedUnit is { ManagedScopeType: ManagedScopeType.Unit, ScopeId: "U_NESTED" } &&
+            nestedUnit.VisibleScopes.SequenceEqual([new("T_NESTED", "U_NESTED"), new("U_NESTED", null)]),
+            "An intermediate unit has the unit dashboard type and retains its authorized team");
+        var emptyUnit = policy.DescribeDashboardAccess(new("M06"), nested);
+        Check(emptyUnit is { ManagedScopeType: ManagedScopeType.Unit, ScopeId: "U_EMPTY" } &&
+            emptyUnit.VisibleScopes.SequenceEqual([new("U_EMPTY", null)]),
+            "A unit with no children has the unit dashboard type");
 
         var moved = projection with
         {
@@ -89,11 +132,38 @@ internal static class ManagerIdentityChecks
                 Teams = [new("T_WH", "U_OPS", "M10"), new("T_CMP", "U_SUP", "M07")]
             }
         };
-        var reassigned = policy.DescribeDashboardAccess(new("M07"), moved);
+        var reassigned = policy.DescribeDashboardAccess(supervisor, moved);
         Check(reassigned is { Role: ManagementRole.TeamSupervisor, ScopeId: "T_CMP" } &&
+            reassigned.ManagedScopeType == ManagedScopeType.Team &&
             reassigned.Snapshot == moved.Snapshot && reassigned.VisibleScopes.SequenceEqual([new("T_CMP", null)]) &&
-            policy.Authorize(new("M07"), moved, workload) is null,
+            policy.Authorize(supervisor, moved, workload) is null,
             "A changed assignment updates the dashboard context and denies the old team");
+
+        var promoted = projection with
+        {
+            Snapshot = snapshot with { Id = "unit-snapshot", OrganizationVersion = "unit-organization" },
+            Organization = projection.Organization with
+            {
+                Units = [new("ORG", null, "M01"), new("U_OPS", "ORG", "M07"), new("U_SUP", "ORG", "M04")],
+                Teams = [new("T_WH", "U_OPS", "M03"), new("T_CMP", "U_SUP", "M10")],
+                Managers = [new("M01", "ORG"), new("M07", "U_OPS"), new("M04", "U_SUP"), new("M03", "T_WH"),
+                    new("M10", "T_CMP")]
+            }
+        };
+        var reassignedUnit = policy.DescribeDashboardAccess(supervisor, promoted);
+        Check(reassignedUnit is { Role: ManagementRole.UnitManager, ManagedScopeType: ManagedScopeType.Unit,
+            ScopeId: "U_OPS" } && reassignedUnit.Snapshot == promoted.Snapshot &&
+            reassignedUnit.VisibleScopes.SequenceEqual([new("T_WH", "U_OPS"), new("U_OPS", null)]) &&
+            policy.Authorize(supervisor, promoted, workload) is null,
+            "The same authenticated manager receives the new scope type and version after reassignment to a unit");
+
+        var invalidAssignment = projection with
+        {
+            Organization = projection.Organization with { Managers = [new("M07", "T_CMP")] }
+        };
+        Check(policy.DescribeDashboardAccess(supervisor, invalidAssignment) is null &&
+            policy.Authorize(supervisor, invalidAssignment, workload) is null,
+            "An assignment to a scope managed by another actor produces no dashboard context or evidence grant");
         Check(policy.DescribeDashboardAccess(new("M07"), projection with
             { Snapshot = snapshot with { PolicyVersion = "unknown" } }) is null &&
             policy.DescribeDashboardAccess(new("missing-manager"), projection) is null,

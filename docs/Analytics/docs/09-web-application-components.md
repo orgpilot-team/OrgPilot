@@ -18,7 +18,7 @@ The Web Application is for the development and demonstration profile. The graded
 
 ## Current implementation
 
-The Vite entry mounts the router inside the shared application providers. The Classic Mode Shell hosts the Assistant, the Senior Dashboard checkpoint, and the Home and Workflow Control Room placeholders. Home has its own feature entry. The Dashboard uses the mock manager role to show the Senior view or a Unit or Team placeholder. Authenticated Backend integration is pending. [App router](../../../src/WebApp/src/app/AppRouter.tsx) · [Application providers](../../../src/WebApp/src/app/AppProviders.tsx) · [Dashboard entry](../../../src/WebApp/src/features/dashboard/DashboardPage.tsx) · [Frontend roadmap](../../FRONTEND_DEVELOPMENT_STAGES.md#senior-dashboard-migration-checkpoint)
+The Vite entry mounts the router inside the shared application providers. Product routes use the Backend session in development and production. The Dashboard uses the authenticated Managed Scope Type to show the Senior view or a Unit or Team placeholder. A temporary development API can supply analytical data to the same Senior view after the Backend confirms the session and scope. [App router](../../../src/WebApp/src/app/AppRouter.tsx) · [Application providers](../../../src/WebApp/src/app/AppProviders.tsx) · [Dashboard entry](../../../src/WebApp/src/features/dashboard/DashboardPage.tsx) · [Local Dashboard setup](../../FRONTEND_DEVELOPMENT_STAGES.md#authenticated-senior-dashboard-development)
 
 ## Application Shell and shared ownership
 
@@ -54,9 +54,9 @@ Keep the development-only `/design-system` Lab outside the product Shell and its
 
 ### Capability-based presentation
 
-Use one source of route capability requirements to filter primary navigation and guard known product routes (AS-D10). `PresentationContext` supplies a typed, read-only capability list from its caller. Keep mock profiles in the application layer, separate from shared session infrastructure. The shared context must remain independent of mock fixtures. [Context source](../../../src/WebApp/src/shared/session/PresentationContext.tsx) · [Mock source](../../../src/WebApp/src/app/presentation-mocks.ts)
+Use one source of route capability requirements to filter primary navigation and guard known product routes (AS-D10). `PresentationContext` supplies a typed, read-only list from the product session's page capabilities. Dashboard context supplies the managed scope and snapshot. The development analytical mock checks the same session page capabilities and the authorized Dashboard scope. Keep the shared context independent of analytical fixtures. [Context source](../../../src/WebApp/src/shared/session/PresentationContext.tsx) · [Prototype session contract](../../verification/prototype-login.md#product-page-access)
 
-Capabilities control browser presentation. Production integration must supply them from the trusted Backend session. [Backend integration and trust](#backend-integration-and-trust)
+Page capabilities control browser presentation. The Backend authorizes each data read and operation with the applicable policy. [Backend integration and trust](#backend-integration-and-trust)
 
 ## Component map
 
