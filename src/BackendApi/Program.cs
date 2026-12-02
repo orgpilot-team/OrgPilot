@@ -87,6 +87,9 @@ if (!productLogin)
 }
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
+builder.Services.AddOpenApi("web-v1", options =>
+    options.ShouldInclude = description => description.ActionDescriptor.EndpointMetadata
+        .OfType<IEndpointNameMetadata>().Any(metadata => metadata.EndpointName == ProductLogin.SessionOperation));
 builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("postgresql", tags: ["ready"]);
 var replayKey = builder.Configuration["Replay:ControlKey"];
 if (!string.IsNullOrWhiteSpace(replayKey))
@@ -96,6 +99,26 @@ if (!string.IsNullOrWhiteSpace(replayKey))
 }
 
 var app = builder.Build();
+if (app.Environment.IsProduction())
+{
+    app.UseHsts();
+    var formTargets = productLogin
+        ? $"'self' {new Uri(app.Services.GetRequiredService<ProductLoginOptions>().Issuer).GetLeftPart(UriPartial.Authority)}"
+        : "'self'";
+    app.Use(async (context, next) =>
+    {
+        context.Response.Headers["Content-Security-Policy"] =
+            "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+            "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; " +
+            $"base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action {formTargets}";
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        context.Response.Headers["X-Frame-Options"] = "DENY";
+        context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+        context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+        await next(context);
+    });
+    app.UseStaticFiles();
+}
 app.UseExceptionHandler();
 if (productLogin || !string.IsNullOrWhiteSpace(replayKey))
 {
@@ -121,6 +144,11 @@ if (app.Environment.IsDevelopment())
 
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
+if (app.Environment.IsProduction() && app.Environment.WebRootFileProvider.GetFileInfo("index.html").Exists)
+{
+    app.MapFallback("/api/{**path}", () => Results.NotFound());
+    app.MapFallbackToFile("index.html");
+}
 
 await app.RunAsync();
 return 0;

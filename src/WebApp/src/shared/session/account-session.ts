@@ -1,29 +1,22 @@
+import type { AccountSessionResponse, DashboardScope, DashboardSessionResponse } from '../api/account-contract'
+
 export const accountLoginPath = '/api/account/login'
 export const accountLogoutPath = '/api/account/logout'
 
 export type ManagedScopeType = 'organization' | 'unit' | 'team'
 export type PageAccessState = 'authorized' | 'forbidden' | 'unavailable'
 
-type DashboardScope = Readonly<{ id: string; parentId: string | null }>
-
-type DashboardSession = Readonly<{
+type DashboardSession = Pick<DashboardSessionResponse,
+  'scopeId' | 'organizationVersion' | 'policyVersion' | 'snapshotId' | 'visibleScopes'> & Readonly<{
   role: 'seniorManager' | 'unitManager' | 'teamSupervisor'
   managedScopeType: ManagedScopeType
-  scopeId: string
   scopeDisplayName: string
-  organizationVersion: string
-  policyVersion: string
-  snapshotId: string
-  visibleScopes: readonly DashboardScope[]
 }>
 
-export type AccountSession = Readonly<{
-  managerId: string | null
+export type AccountSession = Pick<AccountSessionResponse, 'managerId' | 'canManageAccounts' | 'capabilities'> & Readonly<{
   displayName: string | null
-  canManageAccounts: boolean
   antiforgeryToken: string
   pageAccess: PageAccessState
-  capabilities: readonly string[]
   dashboard: DashboardSession | null
 }>
 
