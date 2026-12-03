@@ -118,7 +118,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **Dependencies:** PostgreSQL and Language Model Provider.
 - **Security boundary:** Do not send secrets, full documents, or unauthorized business context.
 - **Forbidden responsibilities:** Select unapproved scope, bypass limits, or treat a completion as validated product output.
-- **Failure behavior:** Enforce the 30-second timeout and at most two bounded-backoff retries, then return an explicit no-narrative failure result while deterministic output remains valid.
+- **Failure behavior:** Enforce the 30-second timeout and at most two bounded-backoff retries. Return an explicit failure or budget-exhausted result for durable outcome persistence; for report workloads Backend validates the preserved deterministic report under [ADR-0009](../adrs/0009-publish-manager-reports-independently.md). The Runtime does not invent substitute causes or decision cards.
 - **Idempotency:** Call ID and reservation state prevent duplicate settlement.
 - **Observability:** Record model metadata, tokens, cost, latency, status, and trace ID with redaction.
 - **Related ADRs:** ADR-0008, ADR-0019, ADR-0020, ADR-0022.
