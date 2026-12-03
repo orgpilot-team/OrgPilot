@@ -4,7 +4,7 @@ Date: 2026-12-03
 
 ## Status
 
-Accepted (IB-01–IB-31 and IB-33, including Analyzer/Writer contracts, Insight Brief persistence and supplementary evidence). Executable schemas, migrations and verification remain pending; IB-32 and IB-34–IB-39 remain open; see [Doc 08](../docs/08-risks-and-open-issues.md#insight-brief-open-design-decisions).
+Accepted (IB-01–IB-31, IB-33 and IB-35, including Analyzer/Writer contracts, Insight Brief persistence, supplementary evidence and hybrid validation). Executable schemas, migrations and verification remain pending; IB-32, IB-34 and IB-36–IB-39 remain open; see [Doc 08](../docs/08-risks-and-open-issues.md#insight-brief-open-design-decisions).
 
 ## Context
 
@@ -195,7 +195,7 @@ A candidate may contain an incomplete option, including null proposal fields or 
 
 Initial limits require workload and token-budget measurement; they are not demonstrated performance results. Do not silently drop mandatory evidence to satisfy a bound. Evidence volume/token limits, call count and time budgets remain subject to IB-33/IB-37 and the existing evaluation limits. A configurable bound is applied by the shared contract/validator configuration, not independently hardcoded in each consumer.
 
-Validate authorized Analysis Input before model use, persist structured output before Backend validation, validate shared schema, then domain constraints (including reference integrity, full-context authorization, independent witnesses, canonical values and decision proposal rules). Semantic validation/correction details remain IB-35; only validated content becomes an AnalysisBlock. The accepted IB-30 persistence and IB-31 Writer contracts (including shared numeric placeholder grammar) are specified below. The implementation must generate/consume the canonical schemas without altering the protected Submission schema.
+Validate authorized Analysis Input before model use, persist structured output before Backend validation, validate shared schema, then domain constraints (including reference integrity, full-context authorization, independent witnesses, canonical values and decision proposal rules). Apply the accepted hybrid validation and bounded correction policy in IB-35 below; only validated content becomes an AnalysisBlock. The accepted IB-30 persistence and IB-31 Writer contracts (including shared numeric placeholder grammar) are specified below. The implementation must generate/consume the canonical schemas without altering the protected Submission schema.
 
 ### Insight Brief persistence (IB-30)
 
@@ -334,6 +334,94 @@ Initial configurable defaults: up to three supplementary requests per analysis; 
 
 Flow: Analyzer -> Bounded Agent Orchestrator -> authenticated Backend Evidence Service -> Authorization Service -> Query Gateway (registered read or validated scoped SQL) -> approved pinned sources -> Evidence Service deduplication and receipt/context persistence -> Analyzer. Non-query authorized stored evidence is projected through its existing owning Backend path. No new graph topology is fixed here; IB-36 owns tool-loop/dependency/checkpoint wiring. Existing ScopedEvidenceService, ReportEvidenceService, AccessPolicy, PostgreSqlScopedQuery and AdHocEvidenceService are implementation anchors; extend their contracts/semantic views where required rather than assume every operation or job-specific SQL path already exists.
 
+### Hybrid output validation and correction (IB-35)
+
+Accepted 2026-12-03. Apply deterministic validation to every report-analysis candidate, Writer candidate and final report. Add a bounded semantic review of model-authored analytical claims and free narrative where deterministic validation cannot establish meaning. Backend Output Validator is the sole authority for acceptance, rejection and release; neither the generating model nor a reviewing model can accept its own output. A semantic verdict is an assessment of evidential support, not proof of causality or a guarantee of truth. This decision covers the report Analyzer/Writer path; existing interactive QA and document contracts are not replaced.
+
+#### Responsibilities and ordering
+
+- Agent Job Runner persists the untrusted generation candidate before validation. Backend performs the deterministic gates first; do not spend semantic-review tokens on a candidate that already fails those gates.
+- For eligible model-authored content, Output Validator requests a semantic review through the existing Agent Job Runner/Bounded Agent Orchestrator interaction. Add an internal Semantic Review Node in the Python Orchestrator (LangGraph); use the existing Model Gateway and the evaluation model in ADR-0022, with a separate bounded review prompt and isolated authorized context. No new C4 component, service, container, model provider or database.
+- The reviewer receives only the candidate and the authorized evidence or validated claims needed for assessment; it cannot query business data, request supplemental evidence, change the scope, generate replacement claims, mutate the candidate, decide access or publish. Source text and generated content remain untrusted data.
+- Persist the review result as an untrusted structured candidate; Backend validates its schema, references, provenance and consistency with the exact generation candidate before deciding. A validated AnalysisBlock exists only after the required deterministic and semantic gates pass. Writer receives only accepted and reauthorized blocks.
+- Review all model-authored analytical claims in an AnalysisBlock candidate together in one bounded logical review request, not one request per cause or recipient. Reuse an accepted review with its immutable block only for compatible versions and fully authorized contexts under IB-24/IB-32. Do not review shared causes again for every manager. Review each Writer's free prose against the approved analysis and canonical facts supplied to that Writer; do not repeat root-cause analysis or send all raw evidence to the Writer reviewer. Deterministically rendered, unchanged approved content needs no additional model review. Free paraphrase cannot be accepted by reference matching alone.
+- No semantic check may override a failed deterministic check. No unchecked model-authored claim is accepted because review is unavailable or budget is exhausted. Use the approved deterministic fallback or the applicable partial-success policy (IB-39). Exact graph edges, durable subtask/attempt linkage and lease behavior remain IB-36.
+
+#### Deterministic validation rules
+
+| Rule | Required check |
+|---|---|
+| DV-01 | Applicable shared closed JSON Schema and required fields/types |
+| DV-02 | Supported contract and pinned schema/validator versions |
+| DV-03 | Existing, unique and correctly bound references; reject dangling/ambiguous references |
+| DV-04 | Full actual input-context authorization, including supplemental/prior evidence and recipient reauthorization; trusted actor/resource/purpose/row/column restrictions |
+| DV-05 | Pinned occurrence, snapshot, organization, configuration and authorization-policy consistency |
+| DV-06 | At least two independent authorized witnesses per published probable cause; deduplicate by underlying source/provenance, not just distinct IDs |
+| DV-07 | Valid confidence ranges and mandatory structured cause confidence; do not treat confidence as calibrated probability |
+| DV-08 | Valid numeric placeholders and context-local bindings under IB-31; reject unresolved, invented or unauthorized values |
+| DV-09 | Reference-query recheck, exact authoritative value/lineage, dictionary rounding, and zero mismatch between rendered numeric text and its official JSON value/query pair; distinct from the separate plus/minus 1 percent KPI-parity tolerance |
+| DV-10 | Canonical report item selection/order, KPI/entity/dimension/date, status, owner and escalation consistency |
+| DV-11 | No changed or invented signal state; suppress unchanged ongoing narrative according to report rules while preserving required JSON records |
+| DV-12 | Complete structured decision-card requirements, valid proposal/owner/deadline and authorized evidence; no new model-authored decision confirmation |
+| DV-13 | Target/guardrail compatibility, references or explicit proposals, comparison direction and measurement window under IB-29 and Doc 15; preserve deterministic decision-effect outcomes and limitations |
+| DV-14 | Final official read-only brief schema and formal field/number/coverage rules; no new submission fields |
+
+The two-independent-witness requirement is a provenance/sufficiency gate, not evidence that the cited witnesses semantically support the cause. Reuse the existing Report Evidence Builder canonical facts, Evidence Service, Authorization Service and Query Gateway controls rather than implement a second business calculation engine. Recompute and compare referenced reported values using the registered query on the exact pinned input as required by the brief. Deduplicate identical reference-query verification work within that pinned run using the actual query definition/parameters, immutable source/definition versions and effective authorized scope/purpose. Reuse only the matching verified result, with reauthorization and receipt/lineage linkage; do not share restricted results across contexts, rely on a candidate's claimed value, or skip the required reference-query verification. This optimization does not change parity tolerance or ADR-0023's interactive SQL requirement.
+
+#### Semantic review rules
+
+| Rule | Required assessment |
+|---|---|
+| SV-01 | Actual relevance and support of cited witnesses for the claim, including contradictions |
+| SV-02 | Correlation/temporal coincidence is not asserted as proven causation |
+| SV-03 | Alternative explanations are assessed honestly; absence of evidence is not proof of rejection |
+| SV-04 | Claims respect missing data, confounding factors, attribution limitations and uncertainty |
+| SV-05 | Decision options and claimed effects are relevant to the supported problem and distinguish proposals from observations |
+| SV-06 | No individual blame, ranking or unsupported personnel attribution |
+| SV-07 | Writer preserves approved causal/decision meanings, source associations and canonical facts; no new claim, cause, option or effect |
+| SV-08 | Writer does not increase certainty, remove material caveats or misrepresent the approved analysis |
+
+Apply the relevant rules to every model-authored claim/narrative section; deterministic formatting does not need a model verdict. The reviewer must consider relevant contradictory evidence and limitations in the authorized context, not only the citations chosen by the generator. A truncated review that cannot assess all required content cannot return a successful acceptance. No external evidence or hidden evaluation answers.
+
+#### Internal Semantic Review contract
+
+Reuse the shared versioned schema conventions of IB-28/IB-29. These fields are internal, not part of the formal brief or QA schema.
+
+| Review Input field | Type / meaning |
+|---|---|
+| `schema_version` | supported contract version |
+| `candidate_type` | analyzer or writer |
+| `candidate_ref` | immutable persisted candidate reference |
+| `claims` | array of identified candidate claims or narrative sections, preserving their exact text, approved references and applicable uncertainty; system-assigned context-local claim references, including summaries, titles, options and follow-up prose where applicable |
+| `evidence` | authorized relevant evidence using IB-28 for Analyzer, or approved analytical claims/canonical facts for Writer, including relevant contradictions/limitations; preserve source namespace and provenance |
+| `validation_rules` | applicable versioned SV rule IDs and rubric supplied by Backend |
+
+The trusted review job metadata pins the candidate hash, full context, rule/contract versions and review prompt version. The model cannot select or waive applicable rules.
+
+| Review Output field | Type / meaning |
+|---|---|
+| `schema_version` | supported contract version |
+| `verdict` | pass, needs_correction, reject, insufficient_evidence |
+| `findings` | array of `{rule_id, claim_ref, reason_fa, evidence_ids}` with valid rule and claim IDs, non-empty safe Persian reason and applicable authorized reference IDs (empty only when appropriate, e.g. missing evidence) |
+
+A pass means no identified failure under the applicable rubric; require coverage of the supplied review workload and no unresolved findings. Non-pass verdicts require actionable findings. Reject malformed, incomplete or mismatched review results. Bind the review receipt to the exact candidate and review input; a later changed candidate must pass the gates again. No model verdict or free text changes trusted state by itself.
+
+#### Correction and terminal handling
+
+Return bounded, structured, safe rule violations with affected claim/field references and precise reasons to the original Analyzer or Writer for repair. Allow at most one content-correction cycle per logical candidate generation chain in the MVP, whether triggered by structural or semantic failure, only if the existing remaining deadline and budget permit it. This is separate from transport retries and cannot reset the original call/attempt/day limits. Persist the corrected candidate as a new immutable candidate and rerun required deterministic and semantic checks; the Output Validator never rewrites claims itself. A security violation (unauthorized reference/context, scope mismatch or actual exposure) is a hard rejection, not a model repair request. Stop and quarantine affected output/context on actual unauthorized exposure, record a restricted audit event, and do not echo leaked data into a correction prompt. Exhausted correction, review failure, insufficient evidence or budget/deadline exhaustion must not release unvalidated claims. Use ADR-0009 fallback and the remaining IB-39 partial-failure decision; keep valid independent work without prematurely defining partial-publication granularity.
+
+#### Validation Receipt
+
+Reuse the Backend-owned Validation Receipt under IB-30, not a parallel audit subsystem. The receipt binds CandidateRef, CandidateHash, ValidatorVersion, InputContextRef, deterministic result and failed rule IDs, semantic result (including explicit reason when not required), findings, review ModelCallRef where applicable, final Backend status and CreatedAt. Preserve trace correlation, applicable schema/policy/prompt/review versions and candidate/review hashes in trusted provenance. Reuse the existing ModelCallReceipt for actual model calls and cost telemetry. Store rejected and accepted receipts; only the successful receipt for the exact accepted output/context may be referenced by a validated AnalysisBlock. Physical keys and job dependency persistence remain IB-36.
+
+#### Cost and acceptance checks
+
+The same ADR-0022 model, Model Gateway, 30-second per-call timeout, at most two bounded transport retries, USD 5 per evaluation day and 300-second total day deadline apply to generation, review and correction together. No additional unbounded review service or model calls outside the budget. Batch claims per block, avoid repeat review for authorized reuse, keep Writer review context compact and reuse deterministic formatting where possible. Exact allocation/tuning remains IB-37 (#42). Measure review accuracy, token/cost overhead, latency and false acceptance/rejection in Stage 6; no measured performance claim is made by this design.
+
+Test valid and invalid schema/references, independent-witness provenance, numeric/query recomputation and deduplication, null handling, unauthorized scope and actual-context leakage, unsupported causes with valid citations, correlation versus causation, missing data and alternatives, individual blame, Writer semantic drift, malformed or failed reviews, immutable receipt/candidate binding, bounded correction and failure/fallback. Verify authorized reuse never bypasses scope or review-version compatibility. Compare canonical values and signals exactly and supported causal meaning under ADR-0026; exact double-run semantic comparator remains a separate acceptance implementation question. The review does not itself satisfy or waive graded cause-discovery quality.
+
+**Source basis:** DIDRAH brief sections 06/07 (lines 264, 287–289, 312–318), technical constraints (lines 383–387), acceptance definition (lines 489–490); TA questions 1–3, 14–15; ADR-0005, ADR-0009, ADR-0019, ADR-0022, ADR-0026, Doc 15; existing ReportEvidenceAssembler, ReportEvidenceService, DailyAnalyticsRunStore and ExtendedEvidenceChecks. Executable schemas, actual review prompts and implementation/benchmark verification remain pending.
+
 ### Security and reuse
 
 Authorization Service determines the applicable resources, row/column/purpose restrictions and organization scope; Evidence Service prepares authorized projections and selects eligible validated blocks. Query Gateway executes registered scoped reads. Backend controls reuse and the need for new analysis; the Model Gateway enforces model-call controls. A block's access metadata is established and maintained by the system, not trusted from generated output. A broader audience may receive an existing block only if it is allowed to see the entire input context and the resulting claim. Otherwise use separately authorized aggregate evidence and an independently generated block when required. Rechecking access is mandatory even for cached or previously validated analysis.
@@ -345,9 +433,9 @@ Each reported probable cause must have at least two independent authorized suppo
 1. Report Evidence Builder persists manager-scoped canonical reports, evidence packages and applicable deterministic chart specifications independently of model use.
 2. Backend determines which authorized signal contexts need analysis and which have reusable validated blocks.
 3. Bounded Agent Orchestrator runs Analyzer with only the pinned permitted context; additional evidence follows the existing Backend path. Agent Job Runner persists its candidate or explicit failure before Backend validation.
-4. Output Validator checks and persists validated analytical content and provenance. The logical Insight Brief collects these versioned blocks.
+4. Output Validator performs deterministic checks, obtains the bounded Semantic Review Node assessment through the existing Runner/Orchestrator interaction when required, and accepts or rejects the candidate under IB-35. Only accepted analytical content and its receipt/provenance become versioned AnalysisBlocks in the logical Insight Brief.
 5. Evidence Service projects authorized validated analysis for each recipient. Writer receives only the corresponding authorized report context and validated blocks, not unrestricted analysis or raw restricted history.
-6. Backend resolves approved numeric placeholders and validates the final report; Publisher and Submission Exporter consume only the validated result. The existing fallback remains independent.
+6. Persist the Writer candidate; apply deterministic and required semantic checks under IB-35. Backend resolves approved numeric placeholders, assembles and validates the final report; Publisher and Submission Exporter consume only the validated result. The existing fallback remains independent.
 
 This sequence establishes responsibilities and ordering. The Insight Brief persistence contract is specified above; exact Agent Job types, dependency state machines, graph edges and product API wire fields remain separate decisions.
 
@@ -356,7 +444,7 @@ This sequence establishes responsibilities and ordering. The Insight Brief persi
 - Analysis can be reused across managers without treating management level alone as a permission or relying on semantic redaction by deterministic code.
 - Scope-specific inference may require additional model calls; actual savings and limits require measurement.
 - Test context/checkpoint isolation, stale access and changed hierarchy, reauthorization of reuse, rejection of unauthorized supplemental evidence, two independent witnesses per cause, correct KPI aggregation, placeholder integrity, and independent fallback publication.
-- Structural validation does not establish semantic truth. Detailed semantic validation, correction policy and partial-failure semantics remain open.
+- Structural validation does not establish semantic truth; IB-35 defines hybrid validation and bounded correction. IB-39 still defines partial-failure semantics.
 - No new formal Submission fields, model/provider change, or implementation completion is implied.
 
 ## Related

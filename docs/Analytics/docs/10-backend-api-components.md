@@ -199,18 +199,18 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `outputValidator`;
 - **Display name:** Output Validator.
 - **Purpose:** Validate agent output before delivery, publication, review, or export.
-- **Responsibilities:** Check schema, values, evidence, scope, recipient, alternatives, and response rules. Validate persisted analysis candidates before Writer use; persist accepted analysis blocks and validation receipts with trusted full-context provenance. Resolve and validate numeric references and assemble the formal report from canonical data, validated analysis and Writer narrative under [IB-31](../adrs/0031-scoped-insight-brief-and-report-generation.md#writer-contracts-ib-31) before final validation.
+- **Responsibilities:** Check schema, values, evidence, scope, recipient, alternatives, and response rules. Validate persisted analysis candidates before Writer use; perform deterministic gates, request bounded semantic review through the existing Runner/Orchestrator interaction when required, and decide acceptance or rejection under [IB-35](../adrs/0031-scoped-insight-brief-and-report-generation.md#hybrid-output-validation-and-correction-ib-35). Persist accepted analysis blocks and validation receipts with trusted full-context provenance. Resolve and validate numeric references and assemble the formal report from canonical data, validated analysis and Writer narrative under [IB-31](../adrs/0031-scoped-insight-brief-and-report-generation.md#writer-contracts-ib-31) before final validation.
 - **Inputs:** Persisted candidate or explicit model failure, pinned canonical report for report workloads, reference contract, scope, and evidence references.
-- **Outputs:** Validated analysis block, validated enriched or deterministic fallback report, validated non-report result, or rejection.
+- **Outputs:** Validated analysis block, validated enriched or deterministic fallback report, validated non-report result, or structured review/correction request or rejection.
 - **Owned state:** Validation state and receipt in PostgreSQL.
 - **Dependencies:** Query Gateway, Authorization Service, Evidence Service, Audit Service, and PostgreSQL.
 - **Security boundary:** Unvalidated model output cannot become a product result.
-- **Forbidden responsibilities:** Repair claims, change schemas, or publish.
+- **Forbidden responsibilities:** Repair claims, directly invoke the model, change schemas, bypass failed checks, or publish.
 - **Failure behavior:** Persist rejection or model degradation. When model content is unavailable, validate the preserved canonical fallback under [ADR-0009](../adrs/0009-publish-manager-reports-independently.md) before release; reject if final validation fails.
 - **Idempotency:** Candidate hash and validator version make results stable.
 - **Observability:** Record receipt, hash, failed rule, status, and trace ID.
 - **Related ADRs:** ADR-0004, ADR-0005, ADR-0008, ADR-0010, ADR-0013, ADR-0022, ADR-0023.
-- **Open issues:** None. For ad-hoc answers, check that every number maps to a `value` and `query_id` pair and apply the `refused_out_of_scope` and `data_unavailable` status rules (ADR-0023). For each reported probable cause, require at least two independent authorized evidence references before validation.
+- **Open issues:** IB-35 hybrid validation and correction are accepted; exact job wiring and partial-failure policy remain IB-36/IB-39. For ad-hoc answers, check that every number maps to a `value` and `query_id` pair and apply the `refused_out_of_scope` and `data_unavailable` status rules (ADR-0023).
 
 <a id="publisher"></a>
 

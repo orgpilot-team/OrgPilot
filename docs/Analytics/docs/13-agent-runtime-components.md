@@ -51,7 +51,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **DSL identifier:** `agentOrchestrator`;
 - **Display name:** Bounded Agent Orchestrator.
 - **Purpose:** Coordinate one bounded report, interactive, or decision-card graph.
-- **Responsibilities:** Load authorized evidence, manage bounded steps, use scoped conversation context where applicable, request model work, and return structured candidates. For reports, internal Analyzer and Writer responsibilities are distinct ([ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md)): Analyzer interprets permitted signal evidence and may submit bounded supplementary requests, including generated scoped SQL, through the [IB-33 tool](../adrs/0031-scoped-insight-brief-and-report-generation.md#supplementary-evidence-tool-contract-ib-33); Writer consumes the authorized validated analysis and report context under [IB-31](../adrs/0031-scoped-insight-brief-and-report-generation.md#writer-contracts-ib-31), produces narrative only and has no evidence tool. Use the accepted single deep-analysis mode and Analyzer contracts in [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md#analyzer-contracts-ib-28-and-ib-29). An interactive candidate can contain an optional `ChartIntent` with an allowed measure, time range, grouping, and chart type.
+- **Responsibilities:** Load authorized evidence, manage bounded steps, use scoped conversation context where applicable, request model work, and return structured candidates. For reports, internal Analyzer and Writer responsibilities are distinct ([ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md)): Analyzer interprets permitted signal evidence and may submit bounded supplementary requests, including generated scoped SQL, through the [IB-33 tool](../adrs/0031-scoped-insight-brief-and-report-generation.md#supplementary-evidence-tool-contract-ib-33); Writer consumes the authorized validated analysis and report context under [IB-31](../adrs/0031-scoped-insight-brief-and-report-generation.md#writer-contracts-ib-31), produces narrative only and has no evidence tool. The internal Semantic Review Node assesses the required Analyzer/Writer claims after Backend deterministic checks using the existing Model Gateway and isolated review context under [IB-35](../adrs/0031-scoped-insight-brief-and-report-generation.md#hybrid-output-validation-and-correction-ib-35); it has no evidence tool or acceptance authority. Route safe correction requests to the original producer within the approved bound. Use the accepted single deep-analysis mode and Analyzer contracts in [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md#analyzer-contracts-ib-28-and-ib-29). An interactive candidate can contain an optional `ChartIntent` with an allowed measure, time range, grouping, and chart type.
 - **Inputs:** Claimed job, scope, evidence references, and graph configuration.
 - **Outputs:** Structured candidate, optional untrusted `ChartIntent`, or terminal graph failure.
 - **Owned state:** Graph state through checkpoint records written via `ICheckpointRepository`.
@@ -62,7 +62,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **Idempotency:** Job attempt and checkpoint state control replay.
 - **Observability:** Record graph, node, job, attempt, model calls, and trace ID with redaction.
 - **Related ADRs:** ADR-0005, ADR-0008, ADR-0019, ADR-0020, ADR-0028.
-- **Open issues:** Analyzer, Writer and supplementary tool contracts are accepted; executable schema realization, integration and verification are pending implementation. Reuse, selection, semantic validation, graph wiring, budget allocation, prompts and failure policies remain open (Doc 08, IB-32 and IB-34–IB-39).
+- **Open issues:** Analyzer, Writer, supplementary tool and hybrid validation contracts are accepted; executable schema realization, integration and verification are pending implementation. Reuse, selection, graph wiring, budget allocation, prompts and failure policies remain open (Doc 08, IB-32, IB-34 and IB-36–IB-39).
 
 <a id="agent-job-runner"></a>
 
@@ -71,7 +71,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **DSL identifier:** `agentJobRunner`;
 - **Display name:** Agent Job Runner.
 - **Purpose:** Claim leased jobs and persist a candidate or terminal failure.
-- **Responsibilities:** Poll or accept a hint, claim a job, invoke the graph, validate the persisted outcome through Backend, and settle the attempt.
+- **Responsibilities:** Poll or accept a hint, claim a job, invoke the graph, persist generation/review outcomes, submit them to Backend Output Validator, route bounded review/correction requests under IB-35, and settle the attempt. Exact durable wiring remains IB-36.
 - **Inputs:** PostgreSQL Ready job or authenticated job-ID wake-up.
 - **Outputs:** Persisted candidate, terminal failure, attempt, and validation request.
 - **Owned state:** Job lease, attempt, and candidate state in PostgreSQL.

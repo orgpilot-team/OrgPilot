@@ -152,7 +152,7 @@ The Agent Runtime does not perform migrations, grant permissions, change policie
 
 - Protected uploads are treated as data, not instructions.
 - The Document Processing Runner parses only archived bytes with an approved contract (the former Document Parser is a function inside it).
-- Output Validator verifies schema, scope, and evidence before publication or export.
+- Output Validator verifies schema, scope, and evidence before publication or export. Under [IB-35](../adrs/0031-scoped-insight-brief-and-report-generation.md#hybrid-output-validation-and-correction-ib-35), semantic review cannot override deterministic security failures; review contexts remain authorized and isolated, and unauthorized exposure is rejected and quarantined without forwarding leaked content to a correction prompt.
 - Submission Exporter writes only validated contract fields to a contained path below `OUTPUT_DIR`.
 - Submission Exporter excludes `ChartIntent`, `ChartSpec`, Presentation responses, and ECharts options from formal output.
 - OpenTelemetry and Langfuse instrumentation must remove secrets, raw restricted business data, full documents, and unauthorized manager context.

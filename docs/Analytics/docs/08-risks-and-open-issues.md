@@ -62,7 +62,7 @@ Revisit these pending checks during integrated validation after the Backend and 
 | Model-call fallback | Resolved: validate and publish the persisted deterministic report without new model causes or cards; same official schema | [ADR-0009](../adrs/0009-publish-manager-reports-independently.md), [ADR-0022](../adrs/0022-llm-provider-and-configuration.md) |
 | Semantic and computational determinism | Approved 2026-12-03; exact full JSON equality no longer required. Semantic comparator implementation remains open. | [ADR-0026](../adrs/0026-deterministic-double-run-contract.md) |
 | Rule-based cause analysis without LLM | Deferred; not required for Stage 6 | [Issue #39](https://github.com/orgpilot-team/OrgPilot/issues/39) |
-| Scoped Insight Brief architecture, persistence, Analyzer/Writer contracts and evidence tool (IB-01–IB-31, IB-33) | Accepted 2026-12-03; executable schemas, migrations and verification pending; IB-32 and IB-34–IB-39 remain open | [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md) |
+| Scoped Insight Brief architecture, persistence, Analyzer/Writer contracts, evidence tool and hybrid validation (IB-01–IB-31, IB-33, IB-35) | Accepted 2026-12-03; executable schemas, migrations and verification pending; IB-32, IB-34 and IB-36–IB-39 remain open | [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md) |
 | LangGraph node boundaries | Analyzer and Writer responsibilities accepted for report work; exact graph, state and dependency wiring remain open | [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md) |
 | Retention and backup frequency | Open | ADR-0011 |
 | RPO and RTO | Open | ADR-0011 |
@@ -166,13 +166,12 @@ Measure deployment capacity before setting numerical concurrency limits.
 
 ### Insight Brief open design decisions
 
-The accepted architecture, Analyzer/Writer contracts, persistence and supplementary evidence contract (IB-01–IB-31, IB-33) are recorded in [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md). Executable schemas, migrations, tool integration and verification remain implementation work. The remaining decisions below are open.
+The accepted architecture, Analyzer/Writer contracts, persistence, supplementary evidence and hybrid validation (IB-01–IB-31, IB-33, IB-35) are recorded in [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md). Executable schemas, migrations, tool/review integration and verification remain implementation work. The remaining decisions below are open.
 
 | ID | Open decision |
 |---|---|
 | IB-32 | Exact analysis reuse matching and invalidation algorithm |
 | IB-34 | Selection and prioritization of signals for the single deep-analysis mode; reconcile required probable-cause coverage for report items and decision-card obligations with daily cost/time limits |
-| IB-35 | Semantic validation, correction and rejection policy |
 | IB-36 | LangGraph execution graph and durable Job dependencies |
 | IB-37 | Internal budget allocation between Analyzer and Writer |
 | IB-38 | Prompt engineering, versioning and management |
