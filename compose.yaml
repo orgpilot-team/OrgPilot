@@ -24,7 +24,7 @@ services:
   database-migrate:
     build:
       context: .
-      dockerfile: deploy/Dockerfile
+      dockerfile: deploy/Dockerfile.dotnet
       target: backend-api
     command: ["--migrate"]
     environment:
@@ -37,7 +37,7 @@ services:
   worker-database-migrate:
     build:
       context: .
-      dockerfile: deploy/Dockerfile
+      dockerfile: deploy/Dockerfile.dotnet
       target: background-worker
     command: ["--migrate"]
     environment:
@@ -51,7 +51,7 @@ services:
   backend-api:
     build:
       context: .
-      dockerfile: deploy/Dockerfile
+      dockerfile: deploy/Dockerfile.dotnet
       target: backend-api
     environment:
       ASPNETCORE_ENVIRONMENT: Development
@@ -69,6 +69,9 @@ services:
       - ./deploy/replay-command-grants.json:/profiles/replay-command-grants.json:ro
     ports:
       - "127.0.0.1:${ORGPILOT_API_PORT:-5080}:8080"
+    networks:
+      - default
+      - web-api
     depends_on:
       database-migrate:
         condition: service_completed_successfully
@@ -79,10 +82,29 @@ services:
       retries: 12
       start_period: 5s
 
+  web-app:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.web
+    environment:
+      ORGPILOT_WEB_OIDC_ORIGIN: http://localhost:${ORGPILOT_IDENTITY_PORT:-8081}
+    ports:
+      - "127.0.0.1:${ORGPILOT_WEB_PORT:-5081}:8080"
+    networks:
+      - web-api
+    depends_on:
+      backend-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/index.html"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   background-worker:
     build:
       context: .
-      dockerfile: deploy/Dockerfile
+      dockerfile: deploy/Dockerfile.dotnet
       target: background-worker
     environment:
       DOTNET_ENVIRONMENT: Development
@@ -102,7 +124,7 @@ services:
     profiles: ["acceptance"]
     build:
       context: .
-      dockerfile: deploy/Dockerfile
+      dockerfile: deploy/Dockerfile.dotnet
       target: acceptance
     environment:
       DATA_DIR: /data
@@ -122,7 +144,7 @@ services:
   scheduler-replay:
     build:
       context: .
-      dockerfile: deploy/Dockerfile
+      dockerfile: deploy/Dockerfile.dotnet
       target: scheduler-replay
     environment:
       DOTNET_ENVIRONMENT: Development
@@ -144,3 +166,6 @@ services:
 volumes:
   postgres-data:
   protected-archive:
+
+networks:
+  web-api:
