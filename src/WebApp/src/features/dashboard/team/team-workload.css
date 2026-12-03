@@ -1,0 +1,41 @@
+.team-workload-plot {
+  min-block-size: var(--didrah-chart-height);
+  min-inline-size: 0;
+}
+
+.team-workload-table {
+  min-inline-size: 0;
+  font: var(--didrah-type-table);
+}
+
+.team-workload-table summary {
+  inline-size: fit-content;
+  color: var(--didrah-color-accent-cyan-content);
+  cursor: pointer;
+}
+
+.team-workload-table summary:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: 3px;
+}
+
+.team-workload-table table {
+  inline-size: 100%;
+  max-inline-size: 32rem;
+  margin-block-start: var(--didrah-space-compact);
+  border-collapse: collapse;
+}
+
+.team-workload-table caption {
+  padding-block-end: var(--didrah-space-compact);
+  color: var(--didrah-color-text-secondary);
+  text-align: start;
+}
+
+.team-workload-table th,
+.team-workload-table td {
+  padding: var(--didrah-space-compact);
+  border-block-end: 1px solid var(--didrah-color-border-subtle);
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,5 @@
+.unit-dashboard-explorer:not([hidden]) {
+  display: grid;
+  gap: var(--didrah-space-gap);
+  min-inline-size: 0;
+}

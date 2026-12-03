@@ -1,32 +1,48 @@
 import { ArrowDownOutlined, AimOutlined } from '@ant-design/icons'
 import type { CSSProperties } from 'react'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
-import { amount } from './senior-dashboard-model'
-import type { FinancialPerformanceData, OperationalPerformanceData } from './senior-dashboard-model'
+import { amount, missingKpiLabel } from './senior-dashboard-model'
+import type { FinancialPerformanceData, KpiResult, OperationalPerformanceData } from './senior-dashboard-model'
 
-function AttainmentRing({ value, target }: { value: string; target: number }) {
-  const actual = Number(value)
-  const upper = Math.max(target, Math.ceil(actual / 25) * 25)
-  const ringStyle = {
+function percentageUnit(unit: string) {
+  return unit === 'درصد' || unit === '٪' || unit === '%'
+}
+
+function KpiValue({ value, unit }: { value: string | number; unit?: string }) {
+  const percent = unit !== undefined && percentageUnit(unit)
+  return <><bdi dir="ltr">{amount(value)}{percent ? '٪' : ''}</bdi>{unit && !percent && <> {unit}</>}</>
+}
+
+function KpiObservation({ result, unit }: { result: KpiResult; unit?: string }) {
+  return result.status === 'available' ? <KpiValue value={result.value} unit={unit} />
+    : <span className="senior-dashboard-kpi-context">{missingKpiLabel(result.status)}</span>
+}
+
+function AttainmentRing({ result, target, unit }: { result: KpiResult; target: number | null; unit: string }) {
+  const actual = result.status === 'available' ? Number(result.value) : null
+  const upper = actual !== null && target !== null ? Math.max(target, Math.ceil(actual / 25) * 25) : 0
+  const showRing = actual !== null && actual >= 0 && target !== null && target >= 0 && upper > 0 && percentageUnit(unit)
+  const expanded = showRing && upper > target
+  const ringStyle = showRing ? {
     '--ring-sweep': (actual / upper * 360) + 'deg',
     '--ring-target': (target / upper * 360) + 'deg',
-  } as CSSProperties
+  } as CSSProperties : undefined
 
   return (
     <div className="senior-dashboard-attainment">
-      <div className="senior-dashboard-ring" data-expanded={upper > target || undefined} style={ringStyle}>
+      <div className="senior-dashboard-ring" data-expanded={expanded || undefined} style={ringStyle}>
         <span className="senior-dashboard-ring-track" aria-hidden="true" />
-        <span className="senior-dashboard-ring-fill" aria-hidden="true" />
-        {upper > target && <span className="senior-dashboard-ring-target" aria-hidden="true" />}
+        {showRing && <span className="senior-dashboard-ring-fill" aria-hidden="true" />}
+        {expanded && <span className="senior-dashboard-ring-target" aria-hidden="true" />}
         <div className="senior-dashboard-ring-label">
-          <strong><bdi dir="ltr">{amount(value)}٪</bdi></strong>
+          <strong><KpiObservation result={result} unit={unit} /></strong>
           <span>تحقق هدف درآمد ماه</span>
         </div>
       </div>
-      <div className="senior-dashboard-ring-caption">
-        <span><AimOutlined aria-hidden="true" /> هدف <bdi dir="ltr">{amount(target)}٪</bdi></span>
-        {upper > target && <span>مقیاس تا <bdi dir="ltr">{amount(upper)}٪</bdi></span>}
-      </div>
+      {target !== null && <div className="senior-dashboard-ring-caption">
+        <span><AimOutlined aria-hidden="true" /> هدف <KpiValue value={target} unit={unit} /></span>
+        {expanded && <span>مقیاس تا <KpiValue value={upper} unit={unit} /></span>}
+      </div>}
     </div>
   )
 }
@@ -40,21 +56,24 @@ function FinancialPerformance({ data }: { data: FinancialPerformanceData | undef
           <div className="senior-dashboard-financial-values">
             <div>
               <h3>درآمد خالص روزانه</h3>
-              <strong className="senior-dashboard-revenue"><bdi dir="ltr">{amount(data.revenue)}</bdi></strong>
-              <span className="senior-dashboard-kpi-context">میلیون تومان</span>
+              <strong className="senior-dashboard-revenue"><KpiObservation result={data.revenue} /></strong>
+              {data.revenue.status === 'available' && <span className="senior-dashboard-kpi-context">{data.revenueUnit}</span>}
             </div>
             <div>
               <h3>تعداد سفارش‌ها</h3>
-              <strong><bdi dir="ltr">{amount(data.orders)}</bdi></strong>
-              <span className="senior-dashboard-kpi-context">خط مبنا {amount(data.orderBaseline)} سفارش</span>
+              <strong><KpiObservation result={data.orders} /></strong>
+              <span className="senior-dashboard-kpi-context">
+                {data.orderBaseline !== null ? <>خط مبنا <KpiValue value={data.orderBaseline} unit={data.ordersUnit} /></>
+                  : data.orders.status === 'available' && data.ordersUnit}
+              </span>
             </div>
           </div>
           <div className="senior-dashboard-financial-target">
-            <AttainmentRing value={data.attainment} target={data.attainmentTarget} />
-            {data.threshold && (
+            <AttainmentRing result={data.attainment} target={data.attainmentTarget} unit={data.attainmentUnit} />
+            {data.attainment.status === 'available' && data.threshold && (
               <span className="senior-dashboard-threshold" data-status={data.threshold.status}>
                 <ArrowDownOutlined aria-hidden="true" /> {data.threshold.atThreshold ? 'در آستانهٔ' : 'کمتر از آستانهٔ'}{' '}
-                <bdi dir="ltr">{amount(data.threshold.value)}٪</bdi>
+                <KpiValue value={data.threshold.value} unit={data.attainmentUnit} />
               </span>
             )}
           </div>
@@ -64,25 +83,33 @@ function FinancialPerformance({ data }: { data: FinancialPerformanceData | undef
   )
 }
 
-function OnTimeDelivery({ delivery: value, deliveryTarget: target, deliveryStatus, onTime, delivered }: Pick<
-  OperationalPerformanceData, 'delivery' | 'deliveryTarget' | 'deliveryStatus' | 'onTime' | 'delivered'
+function OnTimeDelivery({ delivery, deliveryTarget: target, deliveryUnit: unit, deliveryStatus, onTime, delivered }: Pick<
+  OperationalPerformanceData, 'delivery' | 'deliveryTarget' | 'deliveryUnit' | 'deliveryStatus' | 'onTime' | 'delivered'
 >) {
-  const trackStyle = { '--actual': value + '%', '--target': target + '%' } as CSSProperties
+  const actual = delivery.status === 'available' ? Number(delivery.value) : null
+  const showTrack = actual !== null && actual >= 0 && actual <= 100 &&
+    target !== null && target >= 0 && target <= 100 && percentageUnit(unit)
 
   return (
-    <div className="senior-dashboard-delivery" data-status={deliveryStatus}>
+    <div className="senior-dashboard-delivery" data-status={delivery.status === 'available' ? deliveryStatus ?? undefined : undefined}>
       <h3>تحویل به‌موقع</h3>
       <div className="senior-dashboard-delivery-values">
-        <strong><bdi dir="ltr">{amount(value)}٪</bdi></strong>
-        <span>هدف <bdi dir="ltr">{amount(target)}٪</bdi></span>
+        <strong><KpiObservation result={delivery} unit={unit} /></strong>
+        {target !== null && <span>هدف <KpiValue value={target} unit={unit} /></span>}
       </div>
-      <div className="senior-dashboard-delivery-track" style={trackStyle} dir="ltr" aria-hidden="true">
+      {showTrack && <div
+        className="senior-dashboard-delivery-track"
+        style={{ '--actual': actual + '%', '--target': target + '%' } as CSSProperties}
+        dir="ltr"
+        aria-hidden="true"
+      >
         <span className="senior-dashboard-delivery-fill" />
         <span className="senior-dashboard-delivery-marker" />
-      </div>
-      <span className="senior-dashboard-kpi-context">
+      </div>}
+      {onTime !== null && delivered !== null && <span className="senior-dashboard-kpi-context">
         {amount(onTime)} از {amount(delivered)} تحویل به‌موقع
-      </span>
+      </span>}
+      {onTime === null && delivered === 0 && <span className="senior-dashboard-kpi-context">{amount(delivered)} تحویل ثبت‌شده</span>}
     </div>
   )
 }
@@ -97,16 +124,18 @@ function OperationalPerformance({ data }: { data: OperationalPerformanceData | u
           <div className="senior-dashboard-support-metrics">
             <div>
               <h3>رضایت مشتری</h3>
-              <p><strong><bdi dir="ltr">{amount(data.csat)}</bdi></strong> <span>از ۵</span></p>
+              <p><strong><KpiObservation result={data.csat} /></strong> {data.csat.status === 'available' && <span>{data.csatUnit}</span>}</p>
               <span className="senior-dashboard-kpi-context senior-dashboard-csat-context">
-                <span>هدف {amount(data.csatTarget.toFixed(2))}</span>
-                <span>{amount(data.responses)} پاسخ</span>
+                {data.csatTarget !== null && <span>هدف {amount(data.csatTarget.toFixed(2))}</span>}
+                {data.responses !== null && <span>{amount(data.responses)} پاسخ</span>}
               </span>
             </div>
             <div>
               <h3>میانهٔ پاسخ اول</h3>
-              <p><strong><bdi dir="ltr">{amount(data.responseTime)}</bdi></strong> <span>ساعت</span></p>
-              <span className="senior-dashboard-kpi-context">هدف {amount(data.responseTarget)} ساعت</span>
+              <p><strong><KpiObservation result={data.responseTime} /></strong> {data.responseTime.status === 'available' && <span>{data.responseUnit}</span>}</p>
+              {data.responseTarget !== null && <span className="senior-dashboard-kpi-context">
+                هدف <KpiValue value={data.responseTarget} unit={data.responseUnit} />
+              </span>}
             </div>
           </div>
         </> : <p>داده‌ای برای نمایش وجود ندارد.</p>}

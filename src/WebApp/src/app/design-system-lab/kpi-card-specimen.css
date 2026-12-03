@@ -1,0 +1,24 @@
+.lab-kpi-specimen {
+  display: grid;
+  gap: var(--didrah-space-panel);
+}
+
+.lab-kpi-specimen > p {
+  margin: 0;
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-secondary);
+}
+
+.lab-kpi-example {
+  display: grid;
+  gap: var(--didrah-space-gap);
+  min-inline-size: 0;
+}
+
+.lab-kpi-example > h3 {
+  margin: 0;
+}
+
+.lab-kpi-example > .didrah-kpi-card-row {
+  inline-size: 100%;
+}

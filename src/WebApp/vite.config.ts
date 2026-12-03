@@ -12,7 +12,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
   return {
     plugins: [react(), mock],
     server: {
-      port: 5173,
+      port: 4173,
       strictPort: true,
       fs: {
         // Keep Vite's default exclusions and keep the analytical fixture directory server-only.

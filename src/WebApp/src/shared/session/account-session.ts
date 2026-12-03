@@ -24,6 +24,15 @@ export type AccountSessionResult =
   | { kind: 'authenticated'; session: AccountSession }
   | { kind: 'unauthenticated' | 'forbidden' | 'unavailable' | 'invalid' }
 
+export function dashboardAccessKey({ managerId, dashboard, pageAccess, capabilities }: AccountSession): string | null {
+  if (!managerId || !dashboard || pageAccess !== 'authorized' || !capabilities.includes('dashboard')) return null
+
+  const { role, managedScopeType, scopeId, organizationVersion, policyVersion, snapshotId, visibleScopes } = dashboard
+  const scopeLinks = visibleScopes.map(({ id, parentId }) => JSON.stringify([id, parentId])).sort()
+  return JSON.stringify([managerId, role, managedScopeType, scopeId, organizationVersion, policyVersion, snapshotId,
+    scopeLinks, [...capabilities].sort()])
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

@@ -5,7 +5,7 @@ import { createBrowserRouter, isRouteErrorResponse, Outlet, useLoaderData, useNa
 import type { LoaderFunctionArgs, RouteObject } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { PanelState } from '../shared/design-system/patterns/PanelState'
-import { accountLoginPath, accountLogoutPath, fetchAccountSession } from '../shared/session/account-session'
+import { accountLoginPath, accountLogoutPath, dashboardAccessKey, fetchAccountSession } from '../shared/session/account-session'
 import type { AccountSessionResult } from '../shared/session/account-session'
 import { PresentationProvider, usePresentationContext } from '../shared/session/PresentationContext'
 import type { PresentationCapability } from '../shared/session/PresentationContext'
@@ -152,9 +152,10 @@ function ProductShell() {
   const allowedPages = productPages.filter(({ capability }) => result.session.capabilities.includes(capability))
   const capabilities = allowedPages.map(({ capability }) => capability)
   const visiblePaths = allowedPages.map(({ path }) => path)
+  const accessKey = dashboardAccessKey(result.session)
   const scopeKey = JSON.stringify([managerId, canManageAccounts, dashboard?.managedScopeType,
     dashboard?.scopeId, dashboard?.organizationVersion, dashboard?.policyVersion, dashboard?.snapshotId,
-    dashboard?.visibleScopes, capabilities])
+    dashboard?.visibleScopes, capabilities, accessKey])
   const logout = (
     <form method="post" action={accountLogoutPath}>
       <input type="hidden" name="__RequestVerificationToken" value={antiforgeryToken} />
@@ -163,7 +164,8 @@ function ProductShell() {
   )
 
   return (
-    <PresentationProvider value={{ managedScopeType: dashboard?.managedScopeType ?? null, pageAccess, capabilities }}>
+    <PresentationProvider value={{ managedScopeType: dashboard?.managedScopeType ?? null, pageAccess, capabilities,
+      dashboardAccessKey: accessKey, dashboardScopeId: dashboard?.scopeId ?? null }}>
       <ApplicationShell key={scopeKey} visiblePaths={visiblePaths} actions={logout} />
     </PresentationProvider>
   )

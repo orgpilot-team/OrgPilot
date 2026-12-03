@@ -1,0 +1,88 @@
+import { Radio, Select, Switch } from 'antd'
+import { useId, useMemo, useState } from 'react'
+import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
+import { useDidrahTheme } from '../../../shared/design-system/theme/DidrahThemeProvider'
+import { lineChartColors } from '../../../shared/visualization/charts/line-chart-option'
+import { dashboardRanges } from '../scoped-dashboard-model'
+import type { ScopedMetric } from '../scoped-dashboard-model'
+import { amount, fullDate, missingKpiLabel } from '../senior/senior-dashboard-model'
+import { currentLabel, previousLabel } from './KpiTrend'
+import { TrendPlot } from './TrendPlot'
+import './scoped-trend-analysis.css'
+
+export type TrendSelection = { metricId?: string; range: number }
+
+export function ScopedTrendAnalysis({ metrics, selection, onSelectionChange, headingLevel = 3 }: {
+  metrics: readonly ScopedMetric[]
+  selection: TrendSelection
+  onSelectionChange: (selection: TrendSelection) => void
+  headingLevel?: 2 | 3
+}) {
+  const headingId = useId()
+  const { theme } = useDidrahTheme()
+  const colors = lineChartColors(theme)
+  const [compare, setCompare] = useState(true)
+  const [showTable, setShowTable] = useState(false)
+  const metric = metrics.find(({ id }) => id === selection.metricId) ?? metrics[0]
+  const series = metric?.series.find(({ range }) => range === selection.range)
+  const hasPrevious = compare && Boolean(series?.hasPrevious)
+  const rows = useMemo(() => {
+    if (!series) return []
+    return compare || !series.hasPrevious ? series.rows
+      : series.rows.map((row) => ({ ...row, previous: null, previousDate: null }))
+  }, [series, compare])
+  if (!metric || !series) return null
+
+  return (
+    <section className="dashboard-scoped-trend" aria-labelledby={headingId}>
+      <Panel surface="raised" density="compact">
+        <SectionHeader id={headingId} title="تحلیل روند شاخص‌ها" level={headingLevel} actions={(
+          <div className="dashboard-scoped-trend-toolbar">
+            <div className="dashboard-scoped-trend-compare">
+              <span id={`${headingId}-compare`}>مقایسهٔ دورهٔ قبل</span>
+              <Switch size="small" aria-labelledby={`${headingId}-compare`} checked={compare} onChange={setCompare} />
+            </div>
+            <Select aria-label="بازهٔ تحلیل" size="small" value={selection.range} options={dashboardRanges}
+              onChange={(range) => onSelectionChange({ ...selection, range })} />
+          </div>
+        )} />
+        <Radio.Group className="dashboard-scoped-trend-metric-buttons" role="radiogroup" name={`${headingId}-metric`}
+          aria-label="شاخص روند" value={metric.id}
+          onChange={(event) => onSelectionChange({ ...selection, metricId: event.target.value })}>
+          {metrics.map(({ id, label }) => <Radio.Button key={id} value={id} title={label}>{label}</Radio.Button>)}
+        </Radio.Group>
+        <TrendPlot metric={metric} rows={rows} hasPrevious={hasPrevious} />
+        <div className="dashboard-scoped-trend-key" aria-live="polite">
+          <span><i style={{ borderColor: colors.current }} aria-hidden="true" />{currentLabel}</span>
+          {hasPrevious && <span><i style={{ borderColor: colors.previous }} aria-hidden="true" />{previousLabel}</span>}
+          {series.coverageNotice && <span>{series.coverageNotice}</span>}
+          {compare && series.comparisonNotice && <span>{series.comparisonNotice}</span>}
+        </div>
+        <details open={showTable} onToggle={(event) => setShowTable(event.currentTarget.open)}>
+          <summary>جدول داده‌های روند</summary>
+          {showTable && <div className="dashboard-trend-table didrah-scrollbar" role="region" tabIndex={0} aria-label="جدول داده‌های روند">
+            <table>
+              <caption>{metric.name} · {metric.unit}</caption>
+              <thead><tr>
+                <th scope="col">تاریخ</th><th scope="col">{currentLabel}</th>
+                {hasPrevious && <><th scope="col">تاریخ دورهٔ قبل</th><th scope="col">{previousLabel}</th></>}
+              </tr></thead>
+              <tbody>
+                {[...rows].reverse().map(({ date, current, previous, previousDate }) => (
+                  <tr key={date}>
+                    <th scope="row"><time dateTime={date}>{fullDate(date)}</time></th>
+                    <td>{current.status === 'available' ? <bdi dir="ltr">{amount(current.value)}</bdi> : missingKpiLabel(current.status)}</td>
+                    {hasPrevious && <>
+                      <td>{previousDate && <time dateTime={previousDate}>{fullDate(previousDate)}</time>}</td>
+                      <td>{previous !== null && <bdi dir="ltr">{amount(previous)}</bdi>}</td>
+                    </>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>}
+        </details>
+      </Panel>
+    </section>
+  )
+}

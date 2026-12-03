@@ -67,7 +67,7 @@ export function axisRange(values: (number | null)[]): SalesChartValueAxis {
   }
 }
 
-export type TooltipRow = { label: string; value: string | null; color?: string }
+export type TooltipRow = { label: string; value: string | null; missingLabel?: string; color?: string }
 
 export function tooltipContent(title: string, rows: TooltipRow[]) {
   const content = document.createElement('div')
@@ -77,7 +77,7 @@ export function tooltipContent(title: string, rows: TooltipRow[]) {
   heading.textContent = title
   content.append(heading)
 
-  for (const { label, value, color } of rows) {
+  for (const { label, value, missingLabel, color } of rows) {
     const row = document.createElement('div')
     const name = document.createElement('span')
     const amount = document.createElement('bdi')
@@ -90,7 +90,7 @@ export function tooltipContent(title: string, rows: TooltipRow[]) {
     }
     name.append(label)
     amount.dir = value === null ? 'rtl' : 'ltr'
-    amount.textContent = value ?? missing
+    amount.textContent = value ?? missingLabel ?? missing
     row.append(name, amount)
     content.append(row)
   }

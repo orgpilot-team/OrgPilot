@@ -67,6 +67,8 @@ On each request, the Authorization Service evaluates authenticated identity, eff
 
 For historical reads, interpret data under the applicable organization revision and authorize delivery under current access rules. Preserve the evaluation projections and purpose-specific restrictions below. [Configuration authority](../adrs/0030-configure-organization-kpis-and-management-access.md#centralized-management-and-scoped-operational-configuration)
 
+The Dashboard presentation classification confers no role, capability, or permission. The Backend validates the manager identity and assigned scope. It derives session capabilities from the effective Access Policy independently of composition selection. It authorizes each KPI result, subordinate scope, individual workload record, evidence read, and operation under the applicable rules. Workflow Control access requires both Organization scope and authorization for `MonitorWorkflows`. [Dashboard classification](../adrs/0030-configure-organization-kpis-and-management-access.md#amendment-2026-12-02) · [Policy implementation](../../../src/BackendApi/Modules/IdentityAccess/Application/AccessPolicy.cs)
+
 ## Browser session and scope isolation
 
 The Web Application can manage session lifecycle and Backend-supplied scope context for presentation. It is not an authentication or authorization authority. The Backend API validates the session and applies role, resource, row, column, purpose, organization, and policy scope on every request.
@@ -84,7 +86,7 @@ The frontend uses the Backend session and same-origin account endpoints. Product
 Scope-sensitive browser state follows these rules:
 
 - Cache identity includes the authenticated principal, authorized scope reference, purpose, policy version, resource, and immutable source version when applicable.
-- An identity, role, scope, purpose, or policy-version change invalidates affected cached data before the new view is shown.
+- An identity, role, scope, purpose, or policy-version change invalidates affected cached data before the new view is shown. Opening an authorized subordinate scope keeps the authenticated identity, assigned scope, permissions, and Dashboard composition.
 - Logout and session expiration clear restricted in-memory data and pending scope-sensitive work.
 - A request that belongs to an old session or scope is canceled when possible. Its response is ignored if it arrives later.
 - A feature does not reuse business data from another feature as shared state.

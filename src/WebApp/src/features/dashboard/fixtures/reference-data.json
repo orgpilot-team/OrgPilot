@@ -1,43 +1,54 @@
 {
-  "referenceDate": "2026-10-20",
   "marketplaceStart": "2026-10-05",
   "thresholds": {
     "K_ORG_NET_REV": {
+      "unit": "میلیون تومان",
+      "direction": 1,
+      "rule": "dow_baseline:35",
       "target": null,
       "warn": null,
       "crit": null
     },
     "K_ORG_REV_MTD_ATTAIN": {
+      "unit": "%",
+      "direction": 1,
+      "rule": "threshold_from_day8",
       "target": 100.0,
       "warn": 95.0,
       "crit": 90.0
     },
     "K_ORG_ORDERS": {
+      "unit": "عدد",
+      "direction": 1,
+      "rule": "dow_baseline:30",
       "target": null,
       "warn": null,
       "crit": null
     },
     "K_ORG_ONTIME": {
+      "unit": "%",
+      "direction": 1,
+      "rule": "threshold",
       "target": 95.0,
       "warn": 90.0,
       "crit": 85.0
     },
     "K_ORG_CSAT": {
+      "unit": "از ۵",
+      "direction": 1,
+      "rule": "threshold",
       "target": 4.3,
       "warn": 3.9,
       "crit": 3.7
     },
     "K_ORG_FRT_MED": {
+      "unit": "ساعت",
+      "direction": -1,
+      "rule": "threshold",
       "target": 2.0,
       "warn": 3.0,
       "crit": 5.0
     }
-  },
-  "support": {
-    "orderBaseline": 457.0,
-    "onTime": 398,
-    "delivered": 447,
-    "responses": 24
   },
   "history": [
     {
@@ -49,6 +60,9 @@
         "K_ORG_ONTIME": null,
         "K_ORG_CSAT": "5.00",
         "K_ORG_FRT_MED": "1.63"
+      },
+      "missing": {
+        "K_ORG_ONTIME": "not-computable"
       }
     },
     {
@@ -1030,5 +1044,433 @@
         "K_ORG_FRT_MED": "2.52"
       }
     }
-  ]
+  ],
+  "snapshots": [
+    {
+      "referenceDate": "2026-07-23",
+      "dataCutoff": "2026-07-23",
+      "revisionMorning": "2026-07-24",
+      "snapshotId": "arka-reference-001-001",
+      "support": {
+        "orderBaseline": null,
+        "onTime": null,
+        "delivered": 0,
+        "responses": 1
+      },
+      "unitIds": [
+        "U_SAL",
+        "U_OPS",
+        "U_SUP"
+      ],
+      "activeTeamIds": [
+        "T_ENT",
+        "T_DIG",
+        "T_WH",
+        "T_SHP",
+        "T_RSP",
+        "T_CMP"
+      ],
+      "monthDay": 1,
+      "historyOverrides": []
+    },
+    {
+      "referenceDate": "2026-07-29",
+      "dataCutoff": "2026-07-29",
+      "revisionMorning": "2026-07-30",
+      "snapshotId": "arka-reference-007-007",
+      "support": {
+        "orderBaseline": null,
+        "onTime": 345,
+        "delivered": 352,
+        "responses": 17
+      },
+      "unitIds": [
+        "U_SAL",
+        "U_OPS",
+        "U_SUP"
+      ],
+      "activeTeamIds": [
+        "T_ENT",
+        "T_DIG",
+        "T_WH",
+        "T_SHP",
+        "T_RSP",
+        "T_CMP"
+      ],
+      "monthDay": 7,
+      "historyOverrides": [
+        {
+          "date": "2026-07-29",
+          "values": {
+            "K_ORG_NET_REV": "875.2",
+            "K_ORG_REV_MTD_ATTAIN": "98.9",
+            "K_ORG_ORDERS": "413",
+            "K_ORG_ONTIME": "98.0",
+            "K_ORG_CSAT": "4.47",
+            "K_ORG_FRT_MED": "1.89"
+          }
+        }
+      ]
+    },
+    {
+      "referenceDate": "2026-09-05",
+      "dataCutoff": "2026-09-05",
+      "revisionMorning": "2026-09-06",
+      "snapshotId": "arka-reference-045-045",
+      "support": {
+        "orderBaseline": 397.5,
+        "onTime": 360,
+        "delivered": 365,
+        "responses": 16
+      },
+      "unitIds": [
+        "U_SAL",
+        "U_OPS",
+        "U_SUP"
+      ],
+      "activeTeamIds": [
+        "T_ENT",
+        "T_DIG",
+        "T_WH",
+        "T_SHP",
+        "T_RSP",
+        "T_CMP"
+      ],
+      "monthDay": 14,
+      "historyOverrides": []
+    },
+    {
+      "referenceDate": "2026-09-21",
+      "dataCutoff": "2026-09-21",
+      "revisionMorning": "2026-09-22",
+      "snapshotId": "arka-reference-061-061",
+      "support": {
+        "orderBaseline": 398,
+        "onTime": 367,
+        "delivered": 377,
+        "responses": 14
+      },
+      "unitIds": [
+        "U_SAL",
+        "U_OPS",
+        "U_SUP"
+      ],
+      "activeTeamIds": [
+        "T_ENT",
+        "T_DIG",
+        "T_WH",
+        "T_SHP",
+        "T_RSP",
+        "T_CMP"
+      ],
+      "monthDay": 30,
+      "historyOverrides": []
+    },
+    {
+      "referenceDate": "2026-09-25",
+      "dataCutoff": "2026-09-25",
+      "revisionMorning": "2026-09-26",
+      "snapshotId": "arka-reference-065-065",
+      "support": {
+        "orderBaseline": 311.0,
+        "onTime": 490,
+        "delivered": 495,
+        "responses": 29
+      },
+      "unitIds": [
+        "U_SAL",
+        "U_OPS",
+        "U_SUP"
+      ],
+      "activeTeamIds": [
+        "T_ENT",
+        "T_DIG",
+        "T_WH",
+        "T_SHP",
+        "T_RSP",
+        "T_CMP"
+      ],
+      "monthDay": 3,
+      "historyOverrides": [
+        {
+          "date": "2026-09-24",
+          "values": {
+            "K_ORG_NET_REV": "826.9",
+            "K_ORG_REV_MTD_ATTAIN": "117.9",
+            "K_ORG_ORDERS": "655",
+            "K_ORG_ONTIME": "98.8",
+            "K_ORG_CSAT": "4.23",
+            "K_ORG_FRT_MED": "5.81"
+          }
+        },
+        {
+          "date": "2026-09-25",
+          "values": {
+            "K_ORG_NET_REV": "385.5",
+            "K_ORG_REV_MTD_ATTAIN": "98.1",
+            "K_ORG_ORDERS": "455",
+            "K_ORG_ONTIME": "99.0",
+            "K_ORG_CSAT": "4.03",
+            "K_ORG_FRT_MED": "13.79"
+          }
+        }
+      ]
+    },
+    {
+      "referenceDate": "2026-09-26",
+      "dataCutoff": "2026-09-30",
+      "revisionMorning": "2026-10-01",
+      "snapshotId": "arka-reference-066-070",
+      "support": {
+        "orderBaseline": 411.5,
+        "onTime": 521,
+        "delivered": 531,
+        "responses": 25
+      },
+      "unitIds": [
+        "U_SAL",
+        "U_OPS",
+        "U_SUP"
+      ],
+      "activeTeamIds": [
+        "T_ENT",
+        "T_DIG",
+        "T_WH",
+        "T_SHP",
+        "T_RSP",
+        "T_CMP"
+      ],
+      "monthDay": 4,
+      "historyOverrides": [],
+      "correction": {
+        "arrivalDate": "2026-09-27",
+        "summary": "داده‌های دیررس تیکت‌ها، رویدادهای تیکت و رضایت مشتری دریافت شدند. سپس اصلاح مبلغ قرارداد، تحقق هدف درآمد را تغییر داد.",
+        "metricIds": [
+          "K_ORG_REV_MTD_ATTAIN",
+          "K_ORG_CSAT",
+          "K_ORG_FRT_MED"
+        ]
+      }
+    },
+    {
+      "referenceDate": "2026-09-27",
+      "dataCutoff": "2026-09-27",
+      "revisionMorning": "2026-09-28",
+      "snapshotId": "arka-reference-067-067",
+      "support": {
+        "orderBaseline": 396.0,
+        "onTime": 499,
+        "delivered": 508,
+        "responses": 33
+      },
+      "unitIds": [
+        "U_SAL",
+        "U_OPS",
+        "U_SUP"
+      ],
+      "activeTeamIds": [
+        "T_ENT",
+        "T_DIG",
+        "T_WH",
+        "T_SHP",
+        "T_RSP",
+        "T_CMP"
+      ],
+      "monthDay": 5,
+      "historyOverrides": [
+        {
+          "date": "2026-09-24",
+          "values": {
+            "K_ORG_NET_REV": "826.9",
+            "K_ORG_REV_MTD_ATTAIN": "117.9",
+            "K_ORG_ORDERS": "655",
+            "K_ORG_ONTIME": "98.8",
+            "K_ORG_CSAT": "4.23",
+            "K_ORG_FRT_MED": "5.81"
+          }
+        },
+        {
+          "date": "2026-09-25",
+          "values": {
+            "K_ORG_NET_REV": "385.5",
+            "K_ORG_REV_MTD_ATTAIN": "98.1",
+            "K_ORG_ORDERS": "455",
+            "K_ORG_ONTIME": "99.0",
+            "K_ORG_CSAT": "4.03",
+            "K_ORG_FRT_MED": "14.15"
+          }
+        },
+        {
+          "date": "2026-09-26",
+          "values": {
+            "K_ORG_NET_REV": "543.7",
+            "K_ORG_REV_MTD_ATTAIN": "94.3",
+            "K_ORG_ORDERS": "596",
+            "K_ORG_ONTIME": "98.1",
+            "K_ORG_CSAT": "3.84",
+            "K_ORG_FRT_MED": "16.98"
+          }
+        },
+        {
+          "date": "2026-09-27",
+          "values": {
+            "K_ORG_NET_REV": "618.9",
+            "K_ORG_REV_MTD_ATTAIN": "94.3",
+            "K_ORG_ORDERS": "588",
+            "K_ORG_ONTIME": "98.2",
+            "K_ORG_CSAT": "4.03",
+            "K_ORG_FRT_MED": "15.43"
+          }
+        }
+      ]
+    },
+    {
+      "referenceDate": "2026-10-04",
+      "dataCutoff": "2026-10-04",
+      "revisionMorning": "2026-10-05",
+      "snapshotId": "arka-reference-074-074",
+      "support": {
+        "orderBaseline": 406.5,
+        "onTime": 363,
+        "delivered": 374,
+        "responses": 20
+      },
+      "unitIds": [
+        "U_SAL",
+        "U_OPS",
+        "U_SUP"
+      ],
+      "activeTeamIds": [
+        "T_ENT",
+        "T_DIG",
+        "T_WH",
+        "T_SHP",
+        "T_RSP",
+        "T_CMP"
+      ],
+      "monthDay": 12,
+      "historyOverrides": []
+    },
+    {
+      "referenceDate": "2026-10-05",
+      "dataCutoff": "2026-10-05",
+      "revisionMorning": "2026-10-06",
+      "snapshotId": "arka-reference-075-075",
+      "support": {
+        "orderBaseline": 399.5,
+        "onTime": 367,
+        "delivered": 374,
+        "responses": 24
+      },
+      "unitIds": [
+        "U_SAL",
+        "U_OPS",
+        "U_SUP"
+      ],
+      "activeTeamIds": [
+        "T_ENT",
+        "T_DIG",
+        "T_WH",
+        "T_SHP",
+        "T_RSP",
+        "T_CMP",
+        "T_MKT"
+      ],
+      "monthDay": 13,
+      "historyOverrides": []
+    },
+    {
+      "referenceDate": "2026-10-20",
+      "dataCutoff": "2026-10-20",
+      "revisionMorning": "2026-10-21",
+      "snapshotId": "arka-reference-090-090",
+      "support": {
+        "orderBaseline": 457.0,
+        "onTime": 398,
+        "delivered": 447,
+        "responses": 24
+      },
+      "unitIds": [
+        "U_SAL",
+        "U_OPS",
+        "U_SUP"
+      ],
+      "activeTeamIds": [
+        "T_ENT",
+        "T_DIG",
+        "T_WH",
+        "T_SHP",
+        "T_RSP",
+        "T_CMP",
+        "T_MKT"
+      ],
+      "monthDay": 28,
+      "historyOverrides": []
+    }
+  ],
+  "beforeArrival": {
+    "referenceDate": "2026-09-26",
+    "dataCutoff": "2026-09-26",
+    "revisionMorning": "2026-09-27",
+    "snapshotId": "arka-reference-066-066",
+    "support": {
+      "orderBaseline": 411.5,
+      "onTime": 521,
+      "delivered": 531,
+      "responses": null
+    },
+    "unitIds": [
+      "U_SAL",
+      "U_OPS",
+      "U_SUP"
+    ],
+    "activeTeamIds": [
+      "T_ENT",
+      "T_DIG",
+      "T_WH",
+      "T_SHP",
+      "T_RSP",
+      "T_CMP"
+    ],
+    "monthDay": 4,
+    "historyOverrides": [
+      {
+        "date": "2026-09-24",
+        "values": {
+          "K_ORG_NET_REV": "826.9",
+          "K_ORG_REV_MTD_ATTAIN": "117.9",
+          "K_ORG_ORDERS": "655",
+          "K_ORG_ONTIME": "98.8",
+          "K_ORG_CSAT": "4.23",
+          "K_ORG_FRT_MED": "5.81"
+        }
+      },
+      {
+        "date": "2026-09-25",
+        "values": {
+          "K_ORG_NET_REV": "385.5",
+          "K_ORG_REV_MTD_ATTAIN": "98.1",
+          "K_ORG_ORDERS": "455",
+          "K_ORG_ONTIME": "99.0",
+          "K_ORG_CSAT": "4.03",
+          "K_ORG_FRT_MED": "13.79"
+        }
+      },
+      {
+        "date": "2026-09-26",
+        "values": {
+          "K_ORG_NET_REV": "543.7",
+          "K_ORG_REV_MTD_ATTAIN": "94.3",
+          "K_ORG_ORDERS": "596",
+          "K_ORG_ONTIME": "98.1",
+          "K_ORG_CSAT": null,
+          "K_ORG_FRT_MED": null
+        },
+        "missing": {
+          "K_ORG_CSAT": "missing-source",
+          "K_ORG_FRT_MED": "missing-source"
+        }
+      }
+    ]
+  }
 }

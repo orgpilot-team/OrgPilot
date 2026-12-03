@@ -1,0 +1,130 @@
+.dashboard-scoped-trend {
+  min-inline-size: 0;
+}
+
+.dashboard-scoped-trend-toolbar,
+.dashboard-scoped-trend-compare,
+.dashboard-scoped-trend-key,
+.dashboard-scoped-trend-key > span {
+  display: flex;
+  align-items: center;
+  gap: var(--didrah-space-compact);
+}
+
+.dashboard-scoped-trend-toolbar {
+  flex-wrap: wrap;
+}
+
+.dashboard-scoped-trend-toolbar .ant-select {
+  min-inline-size: 8.25rem;
+}
+
+.dashboard-scoped-trend-compare {
+  min-block-size: 1.75rem;
+  padding-inline: var(--didrah-space-compact);
+  border: 1px solid var(--didrah-color-border-subtle);
+  border-radius: var(--didrah-radius-control);
+  color: var(--didrah-color-text-secondary);
+  background: var(--didrah-color-surface-overlay);
+  font: var(--didrah-type-caption);
+}
+
+.dashboard-scoped-trend .dashboard-scoped-trend-metric-buttons {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--didrah-space-compact);
+}
+
+.dashboard-scoped-trend .dashboard-scoped-trend-metric-buttons > .ant-radio-button-wrapper {
+  display: grid;
+  place-items: center;
+  min-inline-size: 0;
+  min-block-size: 1.85rem;
+  block-size: auto;
+  margin-inline-end: 0;
+  padding: calc(var(--didrah-space-compact) / 2) var(--didrah-space-compact);
+  border: 1px solid var(--didrah-color-border-subtle);
+  border-radius: var(--didrah-radius-control);
+  color: var(--didrah-color-text-secondary);
+  background: var(--didrah-color-surface-overlay);
+  font: var(--didrah-type-caption);
+  text-align: center;
+}
+
+.dashboard-scoped-trend-metric-buttons .ant-radio-button-label {
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-scoped-trend-metric-buttons .ant-radio-button-wrapper::before {
+  display: none;
+}
+
+.dashboard-scoped-trend .dashboard-scoped-trend-metric-buttons > .ant-radio-button-wrapper:hover {
+  border-color: var(--didrah-color-border-control);
+  color: var(--didrah-color-text-primary);
+}
+
+.dashboard-scoped-trend .dashboard-scoped-trend-metric-buttons > .ant-radio-button-wrapper-checked,
+.dashboard-scoped-trend .dashboard-scoped-trend-metric-buttons > .ant-radio-button-wrapper-checked:hover {
+  border-color: var(--didrah-color-brand-indigo);
+  color: var(--didrah-color-text-primary);
+  background: color-mix(in srgb, var(--didrah-color-brand-indigo) 20%, var(--didrah-color-surface-input));
+  font-weight: var(--didrah-weight-semibold);
+}
+
+.dashboard-scoped-trend-metric-buttons label:has(:focus-visible),
+.dashboard-scoped-trend :is(summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.dashboard-scoped-trend-key {
+  flex-wrap: wrap;
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-caption);
+}
+
+.dashboard-scoped-trend-key i {
+  inline-size: 0.95rem;
+  border-block-start: 2px solid;
+}
+
+.dashboard-scoped-trend-key > span:nth-child(2) i {
+  border-block-start-style: dashed;
+}
+
+[data-theme='dark'] .dashboard-scoped-trend-key > span:nth-child(2) i {
+  border-block-start-style: solid;
+}
+
+.dashboard-scoped-trend summary {
+  inline-size: fit-content;
+  cursor: pointer;
+}
+
+.dashboard-trend-table {
+  max-block-size: 22rem;
+  overflow: auto;
+  margin-block-start: var(--didrah-space-compact);
+  border: 1px solid var(--didrah-color-border-subtle);
+  border-radius: var(--didrah-radius-control);
+}
+
+.dashboard-trend-table table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.dashboard-trend-table :is(caption, th, td) {
+  padding: var(--didrah-space-compact);
+  text-align: start;
+}
+
+.dashboard-trend-table :is(th, td) {
+  border-block-start: 1px solid var(--didrah-color-border-subtle);
+}

@@ -6,6 +6,7 @@ import { colorVariableName } from '../../shared/design-system/theme/css-variable
 import { useDidrahTheme } from '../../shared/design-system/theme/DidrahThemeProvider'
 import { ButtonFieldSpecimens, DataFeedbackSpecimens, OverlaySpecimens, SelectionSpecimens } from './AntSpecimens'
 import { DecisionCardSpecimen } from './DecisionCardSpecimen'
+import { KpiCardSpecimen } from './KpiCardSpecimen'
 import { LuminousChatComposerSpecimen } from './LuminousChatComposerSpecimen'
 import { NavigationHistorySpecimen } from './NavigationHistorySpecimen'
 import { InsightSpecimen, NavigationPatternSpecimen, ReviewStateSpecimen } from './PatternSpecimens'
@@ -28,6 +29,7 @@ const sections = {
   'decision-cards': 'کارت‌های تصمیم',
   'data-feedback': 'داده و بازخورد',
   insights: 'شاخص‌ها و بینش‌ها',
+  'kpi-cards': 'کارت‌های شاخص عملکرد',
   charts: 'نمودارها',
   workflow: 'گردش کار',
   validation: 'کنترل‌های اعتبارسنجی',
@@ -243,6 +245,7 @@ export default function DesignSystemLab() {
             <CatalogSection id="decision-cards"><DecisionCardSpecimen /></CatalogSection>
             <CatalogSection id="data-feedback"><DataFeedbackSpecimens /></CatalogSection>
             <CatalogSection id="insights" headingId="lab-pattern-heading"><InsightSpecimen /></CatalogSection>
+            <CatalogSection id="kpi-cards"><KpiCardSpecimen /></CatalogSection>
             <CatalogSection id="charts" headingId="lab-visualization-heading"><ChartCatalogSpecimen /></CatalogSection>
             <CatalogSection id="workflow"><WorkflowCatalogSpecimen /></CatalogSection>
             <CatalogSection id="validation"><ReviewStateSpecimen /></CatalogSection>

@@ -1,32 +1,42 @@
 import { ExportOutlined, FileSearchOutlined, InfoCircleOutlined } from '@ant-design/icons'
 import { Button, Modal, Radio, Select, Switch } from 'antd'
-import { useInView, useReducedMotion } from 'motion/react'
-import { useMemo, useRef, useState } from 'react'
+import { useReducedMotion } from 'motion/react'
+import { useMemo, useState } from 'react'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
-import { PanelState } from '../../../shared/design-system/patterns/PanelState'
 import { useDidrahTheme } from '../../../shared/design-system/theme/DidrahThemeProvider'
 import { lineChartColors } from '../../../shared/visualization/charts/line-chart-option'
-import { currentLabel, KpiTrend, previousLabel } from './KpiTrend'
-import { amount, fullDate } from './senior-dashboard-model'
-import type { HistoryRow, TrendData, TrendMetric } from './senior-dashboard-model'
+import { currentLabel, previousLabel } from '../components/KpiTrend'
+import { TrendPlot } from '../components/TrendPlot'
+import { amount, fullDate, missingKpiLabel } from './senior-dashboard-model'
+import type { HistoryRow, SeniorDashboardData, TrendMetric } from './senior-dashboard-model'
 
-function EvidenceTable({ metric, rows, hasPrevious, evidenceScope, evidenceSource, referenceDate }: {
+function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
   metric: TrendMetric
   rows: readonly HistoryRow[]
   hasPrevious: boolean
-  evidenceScope: string
-  evidenceSource: string
-  referenceDate: string
+  snapshot: SeniorDashboardData
+  rangeLabel: string | undefined
 }) {
-  const { name, unit, referenceValue } = metric
+  const { name, unit, reference } = metric
+  const { referenceDate, dataCutoff, revisionMorning, snapshotId, correction, trend: { evidenceScope, evidenceSource } } = snapshot
   return (
     <div className="senior-dashboard-evidence">
       <dl>
         <div><dt>دامنه</dt><dd>{evidenceScope}</dd></div>
-        <div><dt>تاریخ مرجع</dt><dd>{fullDate(referenceDate)}</dd></div>
-        <div><dt>مقدار در تاریخ مرجع</dt><dd><bdi dir="ltr">{amount(referenceValue)}</bdi> {unit}</dd></div>
+        <div><dt>تاریخ مرجع</dt><dd><time dateTime={referenceDate}>{fullDate(referenceDate)}</time></dd></div>
+        <div>
+          <dt>مقدار در تاریخ مرجع</dt>
+          <dd>{reference.status === 'available'
+            ? <><bdi dir="ltr">{amount(reference.value)}</bdi> {unit}</> : missingKpiLabel(reference.status)}</dd>
+        </div>
         <div><dt>منبع</dt><dd>{evidenceSource}</dd></div>
+        <div><dt>داده‌های ورودی تا پایان روز</dt><dd><time dateTime={dataCutoff}>{fullDate(dataCutoff)}</time></dd></div>
+        <div><dt>نسخهٔ داده‌ها</dt><dd><bdi dir="ltr">{snapshotId}</bdi></dd></div>
+        <div><dt>صبح متناظر با نسخه</dt><dd><time dateTime={revisionMorning}>{fullDate(revisionMorning)}</time></dd></div>
+        {rangeLabel && <div><dt>بازهٔ تحلیل</dt><dd>{rangeLabel}</dd></div>}
+        {correction && <div><dt>تاریخ دریافت داده‌های دیررس</dt><dd><time dateTime={correction.arrivalDate}>{fullDate(correction.arrivalDate)}</time></dd></div>}
       </dl>
+      {correction && <p className="senior-dashboard-correction">{correction.summary}</p>}
       <div className="senior-dashboard-evidence-scroll didrah-scrollbar" tabIndex={0} role="region" aria-label="جدول روند شاخص">
         <table>
           <caption>{name} · {unit}</caption>
@@ -42,9 +52,10 @@ function EvidenceTable({ metric, rows, hasPrevious, evidenceScope, evidenceSourc
             {[...rows].reverse().map((row) => (
               <tr key={row.date}>
                 <th scope="row"><time dateTime={row.date}>{fullDate(row.date)}</time></th>
-                <td>{row.current === null ? 'ثبت نشده' : <bdi dir="ltr">{amount(row.current)}</bdi>}</td>
+                <td>{row.current.status === 'available' ? <bdi dir="ltr">{amount(row.current.value)}</bdi>
+                  : missingKpiLabel(row.current.status)}</td>
                 {hasPrevious && <td>{row.previousDate && fullDate(row.previousDate)}</td>}
-                {hasPrevious && <td>{row.previous === null ? 'ثبت نشده' : <bdi dir="ltr">{amount(row.previous)}</bdi>}</td>}
+                {hasPrevious && <td>{row.previous !== null && <bdi dir="ltr">{amount(row.previous)}</bdi>}</td>}
               </tr>
             ))}
           </tbody>
@@ -54,16 +65,21 @@ function EvidenceTable({ metric, rows, hasPrevious, evidenceScope, evidenceSourc
   )
 }
 
-export function TrendAnalysis({ data, referenceDate }: { data: TrendData | undefined; referenceDate: string | undefined }) {
+export function TrendAnalysis({ snapshot }: { snapshot: SeniorDashboardData | undefined }) {
   const reducedMotion = useReducedMotion()
   const { theme } = useDidrahTheme()
   const legendColors = lineChartColors(theme)
   const [metricId, setMetricId] = useState<string>()
   const [selectedRange, setSelectedRange] = useState<number>()
   const [compare, setCompare] = useState(true)
-  const [dialog, setDialog] = useState<'evidence' | 'assistant' | null>(null)
+  const [dialog, setDialog] = useState<{ kind: 'evidence' | 'assistant'; snapshotId: string } | null>(null)
+  const data = snapshot?.trend
+  const dialogOpen = dialog !== null && dialog.snapshotId === snapshot?.snapshotId
+  if (dialog !== null && !dialogOpen) setDialog(null)
+
   const metric = data?.metrics.find(({ id }) => id === metricId) ?? data?.metrics[0]
   const range = selectedRange ?? data?.defaultRange
+  const rangeLabel = data?.ranges.find(({ value }) => value === range)?.label
   const series = metric?.series.find((item) => item.range === range)
   const rows = useMemo(() => {
     if (!series) return []
@@ -72,10 +88,8 @@ export function TrendAnalysis({ data, referenceDate }: { data: TrendData | undef
   }, [series, compare])
   const hasPrevious = compare && Boolean(series?.hasPrevious)
   const comparisonNotice = compare ? series?.comparisonNotice : null
-  const chart = useRef<HTMLDivElement>(null)
-  const visible = useInView(chart, { once: true, margin: '40px' })
-  const hasValues = rows.some((row) => row.current !== null)
-  const assistant = dialog === 'assistant'
+  const coverageNotice = series?.coverageNotice ?? (!series ? 'دادهٔ این بازه در دسترس نیست' : null)
+  const assistant = dialog?.kind === 'assistant'
 
   return (
     <section className="senior-dashboard-analysis" aria-labelledby="senior-dashboard-analysis-heading">
@@ -89,7 +103,7 @@ export function TrendAnalysis({ data, referenceDate }: { data: TrendData | undef
             <Select<number> size="small" aria-label="بازهٔ تحلیل" value={range} onChange={setSelectedRange} options={data.ranges} />
           </div>
         )} />
-        {data && metric ? <>
+        {snapshot && data && metric ? <>
           <Radio.Group
             name="senior-dashboard-kpi"
             className="senior-dashboard-metric-tabs"
@@ -99,27 +113,31 @@ export function TrendAnalysis({ data, referenceDate }: { data: TrendData | undef
           >
             {data.metrics.map(({ id, label }) => <Radio.Button key={id} value={id}>{label}</Radio.Button>)}
           </Radio.Group>
-          <div className="senior-dashboard-plot" ref={chart}>
-            {visible && (hasValues
-              ? <KpiTrend key={metric.id} metric={metric} rows={rows} hasPrevious={hasPrevious} />
-              : <PanelState kind="empty" title="داده‌ای برای این بازه وجود ندارد" />)}
-          </div>
+          <TrendPlot key={snapshot.snapshotId} metric={metric} rows={rows} hasPrevious={hasPrevious} senior />
+          {metric.reference.status !== 'available' && (
+            <p className="senior-dashboard-reference-note" role="status">
+              <InfoCircleOutlined aria-hidden="true" />{' '}
+              {metric.name} در تاریخ مرجع <time dateTime={snapshot.referenceDate}>{fullDate(snapshot.referenceDate)}</time>
+              {' · '}{missingKpiLabel(metric.reference.status)}
+            </p>
+          )}
           <footer className="senior-dashboard-analysis-footer">
             <div className="senior-dashboard-analysis-actions">
-              <Button type="primary" icon={<ExportOutlined aria-hidden="true" />} onClick={() => setDialog('assistant')}>تحلیل با دستیار</Button>
-              <Button icon={<FileSearchOutlined aria-hidden="true" />} onClick={() => setDialog('evidence')}>جزئیات و شواهد</Button>
+              <Button type="primary" icon={<ExportOutlined aria-hidden="true" />} onClick={() => setDialog({ kind: 'assistant', snapshotId: snapshot.snapshotId })}>تحلیل با دستیار</Button>
+              <Button icon={<FileSearchOutlined aria-hidden="true" />} onClick={() => setDialog({ kind: 'evidence', snapshotId: snapshot.snapshotId })}>جزئیات و شواهد</Button>
             </div>
             <div className="senior-dashboard-chart-key" aria-live="polite">
               <span><i style={{ borderColor: legendColors.current }} aria-hidden="true" />{currentLabel}</span>
               {hasPrevious && <span><i className="senior-dashboard-key-previous" style={{ borderColor: legendColors.previous }} aria-hidden="true" />{previousLabel}</span>}
+              {coverageNotice && <span className="senior-dashboard-comparison-note"><InfoCircleOutlined aria-hidden="true" />{coverageNotice}</span>}
               {comparisonNotice && <span className="senior-dashboard-comparison-note"><InfoCircleOutlined aria-hidden="true" />{comparisonNotice}</span>}
             </div>
           </footer>
         </> : <p>داده‌ای برای نمایش وجود ندارد.</p>}
       </Panel>
-      {data && metric && referenceDate && <Modal
+      {snapshot && metric && <Modal
         title={assistant ? 'تحلیل با دستیار' : 'جزئیات و شواهد · ' + metric.name}
-        open={dialog !== null}
+        open={dialogOpen}
         onCancel={() => setDialog(null)}
         footer={null}
         width={assistant ? 420 : 660}
@@ -128,8 +146,7 @@ export function TrendAnalysis({ data, referenceDate }: { data: TrendData | undef
       >
         {assistant ? (
           <p>ارسال شاخص «{metric.name}» به دستیار در حال حاضر در دسترس نیست.</p>
-        ) : <EvidenceTable metric={metric} rows={rows} hasPrevious={hasPrevious} referenceDate={referenceDate}
-          evidenceScope={data.evidenceScope} evidenceSource={data.evidenceSource} />}
+        ) : <EvidenceTable metric={metric} rows={rows} hasPrevious={hasPrevious} snapshot={snapshot} rangeLabel={rangeLabel} />}
       </Modal>}
     </section>
   )
