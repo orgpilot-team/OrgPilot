@@ -62,7 +62,8 @@ Revisit these pending checks during integrated validation after the Backend and 
 | Model-call fallback | Resolved: validate and publish the persisted deterministic report without new model causes or cards; same official schema | [ADR-0009](../adrs/0009-publish-manager-reports-independently.md), [ADR-0022](../adrs/0022-llm-provider-and-configuration.md) |
 | Semantic and computational determinism | Approved 2026-12-03; exact full JSON equality no longer required. Semantic comparator implementation remains open. | [ADR-0026](../adrs/0026-deterministic-double-run-contract.md) |
 | Rule-based cause analysis without LLM | Deferred; not required for Stage 6 | [Issue #39](https://github.com/orgpilot-team/OrgPilot/issues/39) |
-| LangGraph node boundaries | Open | This document |
+| Scoped Insight Brief architecture (IB-01–IB-27) | Accepted 2026-12-03; details IB-28–IB-39 remain open | [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md) |
+| LangGraph node boundaries | Analyzer and Writer responsibilities accepted for report work; exact graph, state and dependency wiring remain open | [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md) |
 | Retention and backup frequency | Open | ADR-0011 |
 | RPO and RTO | Open | ADR-0011 |
 | Frontend authentication product and protocol | Resolved for the local prototype. The Backend uses Keycloak with OpenID Connect Authorization Code and PKCE. The Web Application route loader reads `/api/account/session` and the product routes use Backend-provided page capabilities. Production provider deployment remains open. | [Prototype login](../../verification/prototype-login.md), [Account session client](../../../src/WebApp/src/shared/session/account-session.ts), [Route loader and page access](../../../src/WebApp/src/app/AppRouter.tsx), [Backend login](../../../src/BackendApi/Modules/IdentityAccess/Endpoints/ProductLogin.cs) |
@@ -162,6 +163,25 @@ Measure deployment capacity before setting numerical concurrency limits.
 - Resource saturation and recovery from failures.
 - Scope isolation across managers.
 - Capacity testing in the evaluation environment with 4 CPU cores and 16 GB RAM. [Evaluation environment](15-implementation-contract.md#2-reference-machine-network-and-determinism)
+
+### Insight Brief open design decisions
+
+The accepted architecture is recorded in [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md). The following design decisions are not yet approved and must not be inferred from illustrative JSON or diagrams.
+
+| ID | Open decision |
+|---|---|
+| IB-28 | Exact Analysis Input fields |
+| IB-29 | Exact Analysis Output fields |
+| IB-30 | Final Insight Brief and AnalysisBlock structure |
+| IB-31 | Exact Writer Input and Writer Output fields, including numeric placeholder grammar and mapping |
+| IB-32 | Exact analysis reuse matching and invalidation algorithm |
+| IB-33 | Supplementary evidence request contract and permitted model tools |
+| IB-34 | Deep-analysis signal selection criteria |
+| IB-35 | Semantic validation, correction and rejection policy |
+| IB-36 | LangGraph execution graph and durable Job dependencies |
+| IB-37 | Internal budget allocation between Analyzer and Writer |
+| IB-38 | Prompt engineering, versioning and management |
+| IB-39 | Partial analysis and writing failure policy |
 
 ## Decision rules
 

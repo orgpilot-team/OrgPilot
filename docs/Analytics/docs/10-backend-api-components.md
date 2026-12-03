@@ -159,9 +159,9 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `evidenceService`;
 - **Display name:** Evidence Service.
 - **Purpose:** Build a traceable Evidence Bundle inside authorized scope.
-- **Responsibilities:** Verify scope, run registered queries, and read approved bytes.
+- **Responsibilities:** Verify scope, run registered queries, and read approved bytes. Prepare scoped signal evidence and reauthorize the full input provenance of validated AnalysisBlocks before projecting them into each manager's Writer context ([ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md)).
 - **Inputs:** Trusted actor, purpose, policy, scope, and evidence requests.
-- **Outputs:** Evidence Bundle with citations and lineage, or failure.
+- **Outputs:** Evidence Bundle with citations and lineage, authorized report-analysis projection, or failure.
 - **Owned state:** Evidence references and receipts in PostgreSQL.
 - **Dependencies:** Authorization Service, Query Gateway, and Protected File Archive.
 - **Security boundary:** Evidence cannot exceed trusted scope.
@@ -199,9 +199,9 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `outputValidator`;
 - **Display name:** Output Validator.
 - **Purpose:** Validate agent output before delivery, publication, review, or export.
-- **Responsibilities:** Check schema, values, evidence, scope, recipient, alternatives, and response rules.
+- **Responsibilities:** Check schema, values, evidence, scope, recipient, alternatives, and response rules. Validate persisted analysis candidates before Writer use; persist accepted analysis blocks and validation receipts with trusted full-context provenance. Resolve and validate numeric references in report assembly against authoritative evidence before final validation ([ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md)).
 - **Inputs:** Persisted candidate or explicit model failure, pinned canonical report for report workloads, reference contract, scope, and evidence references.
-- **Outputs:** Validated enriched or deterministic fallback report, validated non-report result, or rejection.
+- **Outputs:** Validated analysis block, validated enriched or deterministic fallback report, validated non-report result, or rejection.
 - **Owned state:** Validation state and receipt in PostgreSQL.
 - **Dependencies:** Query Gateway, Authorization Service, Evidence Service, Audit Service, and PostgreSQL.
 - **Security boundary:** Unvalidated model output cannot become a product result.

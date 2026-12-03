@@ -18,6 +18,8 @@ The development fixture IN04 illustrates the boundary. On day 73, M01 uploads `u
 
 The Backend API creates a trusted identity context. The Authorization Service derives the permitted resource, column, purpose, predicate, and organization scope. Authorization is applied before evidence reaches the language model. Output validation applies the scope again before delivery or publication.
 
+For shared report analysis, [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md) requires each AnalysisBlock to be generated from an independently authorized context. Its trusted access provenance covers every actual input, including supplementary evidence and prior context, not merely model-declared citations. Isolate contexts, memory and checkpoints across incompatible scopes. Reauthorize the entire block context for each recipient before Writer input and delivery. A restricted block's free text is not made safe by removing its evidence references; use separately authorized aggregate evidence and analysis where needed.
+
 ## Evaluation replay identity
 
 The evaluation Scheduler signs its Backend run-control requests with a dedicated key. The authenticated identity is limited to starting and reading status for the configured replay. A signature covers the request method, path, and timestamp. Use HTTPS outside the local development profile.

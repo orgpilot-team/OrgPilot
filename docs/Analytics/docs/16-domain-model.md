@@ -56,6 +56,7 @@ A component earns its own box only if it coordinates at least one invariant-bear
 - `ChartIntent` is an untrusted candidate value object: allowed chart type, KPI, time range, and grouping only. It never carries authoritative values.
 - `ChartSpec` is an immutable internal presentation value object or derived read record: contract version, chart ID, source kind and version, scope reference, snapshot reference, ordered series and points, unit, optional target line, and query references. It is not an aggregate and has no repository or component of its own.
 - `PresentationResponse` is an internal API DTO that contains validated content and zero or more authorized `ChartSpec` values. It is not a Submission contract.
+- `InsightBrief` is a logical versioned internal analytical record for a signal and pinned snapshot, consisting of separately authorized validated `AnalysisBlock` records. Backend validation owns acceptance and trusted full-context provenance; Analyzer produces candidates only. Evidence Service reauthorizes blocks for consumption. No new aggregate invariant, independent component, physical table design or formal Submission fields are implied by [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md).
 
 ### Organization revisions
 
@@ -142,7 +143,7 @@ Ports: `ISourceAdapter`, `IFileArchive`, `IKpiQueryPort`, `IReferenceOraclePort`
 ### Aggregates and value objects
 
 - `AgentJobExecution` (root): `JobId`, `Lease`, `Attempt[]`, `GraphKind`, `TerminalState`. Invariant: one active execution per job; a lost wake-up never loses a committed job. Resume state is a checkpoint record written through a repository adapter, not an aggregate and not a component.
-- `ReasoningSession` (root): `EvidenceBundleRef`, `GraphKind`, `Candidate[]`, `TerminationReason`. Invariant: the graph is bounded to one report/interactive/document-card task; evidence is supplied by the Backend ACL; the graph cannot invent numbers or change signal status.
+- `ReasoningSession` (root): `EvidenceBundleRef`, `GraphKind`, `Candidate[]`, `TerminationReason`. Invariant: the graph is bounded to an authorized report-analysis/writing, interactive, or document-card task; evidence is supplied by the Backend ACL; the graph cannot invent numbers or change signal status. Report analysis contexts with incompatible access are isolated under [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md).
 - `Candidate` (value object): structured narrative/decision-card proposal with `EvidenceRef[]`, never a validated report.
 - `ModelReservation` (root): `BudgetWindow` for the [applicable evaluation day](15-implementation-contract.md#3-llm-provider-cost-and-secrets), `ReservedTokens`, `SettledTokens`, `Cost`, `Timeout`, `RetryPolicy` (bounded backoff). Invariant: no call without a reservation; cost uses the provider's official rate on the evaluation day; on exhaustion or failure the runtime returns an explicit no-narrative result. `ModelCallReceipt` is an append-only audit record, not an aggregate.
 - `ConversationSession` (root): `ManagerScope`, `TurnId`, `BoundedHistoryRef`, `ConversationTurn[]`. Invariant: history is scoped to the manager and truncated to a bounded window. Turns are entities of this root.
