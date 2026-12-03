@@ -1,3 +1,4 @@
+.didrah-application-content:has(> .senior-dashboard),
 .didrah-application-content:has(> .scoped-dashboard) {
   box-sizing: border-box;
   min-block-size: var(--application-panel-height);
@@ -8,10 +9,12 @@
     var(--application-panel-shadow);
 }
 
+[data-theme='dark'] .didrah-application-content:has(> .senior-dashboard),
 [data-theme='dark'] .didrah-application-content:has(> .scoped-dashboard) {
   background-color: var(--didrah-color-canvas);
 }
 
+.senior-dashboard,
 .scoped-dashboard {
   display: grid;
   gap: var(--didrah-space-gap);
@@ -22,43 +25,11 @@
   min-inline-size: 0;
 }
 
+.senior-dashboard .didrah-section-header h2,
 .scoped-dashboard .didrah-section-header h2 {
   font: var(--didrah-type-heading-3);
   font-weight: var(--didrah-weight-semibold);
   line-height: 1.28;
-}
-
-.scoped-dashboard-header,
-.scoped-dashboard-header p {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--didrah-space-compact);
-}
-
-.scoped-dashboard-header {
-  justify-content: space-between;
-  padding-inline: 2px;
-}
-
-.scoped-dashboard-header h1 {
-  margin: 0;
-  line-height: 1.25;
-}
-
-.scoped-dashboard-header p {
-  margin: 0.2rem 0 0;
-  color: var(--didrah-color-text-secondary);
-  font: var(--didrah-type-label);
-}
-
-.scoped-dashboard-header p .anticon {
-  color: var(--didrah-color-brand-indigo);
-}
-
-.scoped-dashboard-header button time {
-  margin-inline-start: 0.25rem;
-  white-space: nowrap;
 }
 
 .scoped-dashboard .didrah-panel > .didrah-kpi-card-row {

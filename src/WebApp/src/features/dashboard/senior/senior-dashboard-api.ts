@@ -1,11 +1,7 @@
-import { daysBetween, isBusinessDate, isScopeEntries, isSnapshotContext, isSnapshotSelection, record, text } from '../dashboard-api-validation.ts'
-import { isMissingKpiStatus } from './senior-dashboard-model.ts'
-import type { AnalyticalSnapshot } from '../scoped-dashboard-model'
-import type { HistoryRow, KpiResult, SeniorDashboardData, SeniorDashboardResult, TrendSeries } from './senior-dashboard-model'
-
-// Temporary development API. Replace this transport when the Backend Dashboard contract is approved.
-export const seniorDashboardMockPath = '/__didrah-dev/senior-dashboard'
-export const seniorDashboardMockScopeId = 'ORG'
+import { isBusinessDate, isKpiResult, isScopeEntries, isSnapshotContext, isSnapshotSelection, isTrendMetrics, record, text } from '../analytics/dashboard-api-validation.ts'
+import type { AnalyticalSnapshot } from '../analytics/dashboard-analytics-model'
+import { dashboardMockOrganizationScopeId, dashboardMockPath } from '../analytics/dashboard-mock-contract.ts'
+import type { SeniorDashboardData, SeniorDashboardResult } from './senior-dashboard-model'
 
 type SnapshotMetadata = AnalyticalSnapshot & Pick<SeniorDashboardData, 'correction'>
 
@@ -20,28 +16,15 @@ export type SeniorDashboardMockResponse = {
   sections: Omit<SeniorDashboardData, keyof SnapshotMetadata>
 }
 
-function numericValue(value: unknown): value is string {
-  return typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value))
-}
-
 function optionalNumber(value: unknown) {
   return value === null || typeof value === 'number' && Number.isFinite(value)
-}
-
-export function isKpiResult(result: unknown): result is KpiResult {
-  return record(result) && (result.status === 'available' ? numericValue(result.value) :
-    isMissingKpiStatus(result.status) && result.value === null)
-}
-
-function sameResult(a: KpiResult, b: KpiResult) {
-  return a.status === b.status && a.value === b.value
 }
 
 function isMockResponse(
   value: unknown, requestedDate: string | undefined, beforeArrival: boolean,
 ): value is SeniorDashboardMockResponse {
   if (!record(value) || value.source !== 'development-mock' || !text(value.authorizationKey) ||
-    value.scopeId !== seniorDashboardMockScopeId || value.beforeArrival !== beforeArrival ||
+    value.scopeId !== dashboardMockOrganizationScopeId || value.beforeArrival !== beforeArrival ||
     !isBusinessDate(value.historyStart) || !isSnapshotContext(value.snapshot) || !record(value.sections) ||
     !isSnapshotSelection(value.dates, value.snapshot, requestedDate, beforeArrival)) return false
 
@@ -100,52 +83,6 @@ function isTrendData(
   return isTrendMetrics(metrics, summary, historyStart, referenceDate)
 }
 
-export function isTrendMetrics(metrics: unknown[], summary: Record<string, unknown[]>, historyStart: string, referenceDate: string) {
-  const rangeValues = [7, 14, 30, 0] as const
-  const allDays = daysBetween(historyStart, referenceDate) + 1
-  if (allDays < 1 || metrics.length !== Object.keys(summary).length) return false
-  const seen = new Set<string>()
-  return metrics.every((metric: unknown) => {
-    if (!record(metric) || !text(metric.id) || seen.has(metric.id) || !Object.hasOwn(summary, metric.id) || !text(metric.label) ||
-      !text(metric.name) || !text(metric.unit) || !isKpiResult(metric.reference) || !Array.isArray(metric.series) ||
-      metric.series.length !== rangeValues.length) return false
-    seen.add(metric.id)
-
-    const [value, unit] = summary[metric.id]
-    if (!isKpiResult(value) || !sameResult(value, metric.reference) || unit !== metric.unit) return false
-
-    const metricSeries: unknown[] = metric.series
-    const history = metricSeries[3]
-    if (!isTrendSeries(history, 0, allDays, referenceDate) || !sameResult(history.rows[allDays - 1].current, value)) return false
-
-    return rangeValues.slice(0, -1).every((range, index) => {
-      const series = metricSeries[index]
-      if (!isTrendSeries(series, range, allDays, referenceDate)) return false
-      const offset = allDays - series.rows.length
-      return series.rows.every((row, i) => sameResult(row.current, history.rows[offset + i].current) &&
-        (!series.hasPrevious || row.previous === history.rows[offset - range + i].current.value))
-    })
-  })
-}
-
-function isTrendSeries(value: unknown, range: number, allDays: number, referenceDate: string): value is TrendSeries {
-  if (!record(value) || value.range !== range || typeof value.hasPrevious !== 'boolean' ||
-    (value.coverageNotice !== null && !text(value.coverageNotice)) ||
-    (value.hasPrevious ? value.comparisonNotice !== null : !text(value.comparisonNotice)) ||
-    !Array.isArray(value.rows) || value.rows.length !== (range === 0 ? allDays : Math.min(range, allDays))) return false
-
-  const { rows, hasPrevious } = value
-  if (hasPrevious && (range === 0 || allDays < range * 2)) return false
-  return rows.every((row: unknown, index): row is HistoryRow => {
-    if (!record(row) || !isBusinessDate(row.date) || !isKpiResult(row.current) ||
-      daysBetween(row.date, referenceDate) !== rows.length - 1 - index) return false
-    return hasPrevious
-      ? isBusinessDate(row.previousDate) && daysBetween(row.previousDate, row.date) === range &&
-        row.current.status === 'available' && numericValue(row.previous)
-      : row.previousDate === null && row.previous === null
-  })
-}
-
 export async function fetchSeniorDashboardMock(
   signal: AbortSignal,
   authorizationKey: string,
@@ -156,7 +93,7 @@ export async function fetchSeniorDashboardMock(
     const query = new URLSearchParams()
     if (requestedDate) query.set('date', requestedDate)
     if (beforeArrival) query.set('lateArrival', 'before')
-    const path = query.size ? seniorDashboardMockPath + '?' + query.toString() : seniorDashboardMockPath
+    const path = query.size ? dashboardMockPath + '?' + query.toString() : dashboardMockPath
     const response = await fetch(path, {
       headers: { Accept: 'application/json' },
       cache: 'no-store',

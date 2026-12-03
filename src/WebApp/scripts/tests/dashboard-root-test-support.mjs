@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { mockSeniorDashboard } from '../../src/features/dashboard/fixtures/mock-senior-dashboard.ts'
-import { seniorDashboardMockPath } from '../../src/features/dashboard/senior/senior-dashboard-api.ts'
+import { mockDashboardAnalytics } from '../../src/features/dashboard/fixtures/mock-dashboard-analytics.ts'
+import { dashboardMockPath } from '../../src/features/dashboard/analytics/dashboard-mock-contract.ts'
 import { dashboardAccessKey } from '../../src/shared/session/account-session.ts'
 
 const testCookie = 'test-session=dashboard'
@@ -13,8 +13,8 @@ export function mockEndpoint(t, initialSession) {
   let cookie = testCookie
   let session = initialSession
   let handler
-  mockSeniorDashboard('http://localhost:5080').configureServer({ middlewares: { use(path, middleware) {
-    assert.equal(path, seniorDashboardMockPath)
+  mockDashboardAnalytics('http://localhost:5080').configureServer({ middlewares: { use(path, middleware) {
+    assert.equal(path, dashboardMockPath)
     handler = middleware
   } } })
 
@@ -41,7 +41,7 @@ export function mockEndpoint(t, initialSession) {
         ? Response.json(session) : new Response(null, { status: 401 })
     }
     const url = new URL(input, 'http://localhost:4173')
-    assert.equal(url.pathname, seniorDashboardMockPath)
+    assert.equal(url.pathname, dashboardMockPath)
     assert.equal(options.cache, 'no-store')
     assert.equal(options.credentials, 'same-origin')
     return get(url.search)

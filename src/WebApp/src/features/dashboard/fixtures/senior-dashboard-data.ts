@@ -1,9 +1,10 @@
 import reference from './reference-data.json' with { type: 'json' }
+import type { KpiResult, ScopeEntry } from '../analytics/dashboard-analytics-model'
+import { isMissingKpiStatus } from '../analytics/dashboard-api-validation.ts'
+import { dashboardRanges } from '../analytics/scoped-dashboard-model.ts'
 import type { SeniorDashboardMockResponse } from '../senior/senior-dashboard-api'
-import { dashboardRanges, dashboardTrendSeries } from '../scoped-dashboard-model.ts'
-import type { ScopeEntry } from '../scoped-dashboard-model'
-import { isMissingKpiStatus } from '../senior/senior-dashboard-model.ts'
-import type { KpiResult, SeniorDashboardData } from '../senior/senior-dashboard-model'
+import type { SeniorDashboardData } from '../senior/senior-dashboard-model'
+import { dashboardTrendSeries } from './dashboard-trend-fixture.ts'
 
 type MetricId = keyof typeof reference.thresholds
 type ReferenceRow = { date: string; values: Record<MetricId, string | null>; missing?: Partial<Record<MetricId, string>> }

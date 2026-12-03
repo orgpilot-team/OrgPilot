@@ -7,8 +7,9 @@ import { useDidrahTheme } from '../../../shared/design-system/theme/DidrahThemeP
 import { lineChartColors } from '../../../shared/visualization/charts/line-chart-option'
 import { currentLabel, previousLabel } from '../components/KpiTrend'
 import { TrendPlot } from '../components/TrendPlot'
-import { amount, fullDate, missingKpiLabel } from './senior-dashboard-model'
-import type { HistoryRow, SeniorDashboardData, TrendMetric } from './senior-dashboard-model'
+import type { HistoryRow, TrendMetric } from '../analytics/dashboard-analytics-model'
+import { amount, fullDate, missingKpiLabel } from '../analytics/dashboard-format'
+import type { SeniorDashboardData } from './senior-dashboard-model'
 
 function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
   metric: TrendMetric

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import reference from '../../src/features/dashboard/fixtures/scoped-reference-data.json' with { type: 'json' }
 import { currentScopedResult, fetchScopedDashboard, fetchScopedDashboardRoot }
-  from '../../src/features/dashboard/scoped-dashboard-api.ts'
+  from '../../src/features/dashboard/analytics/scoped-dashboard-api.ts'
 import { mockEndpoint, rootRequest } from './dashboard-root-test-support.mjs'
 
 const teams = [

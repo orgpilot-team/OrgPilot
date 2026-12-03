@@ -1,8 +1,9 @@
 import reference from './scoped-reference-data.json' with { type: 'json' }
-import { dashboardRanges, dashboardTrendSeries } from '../scoped-dashboard-model.ts'
-import type { AnalyticalSnapshot, KpiEvaluation, KpiGroup, ScopeEntry, ScopedDashboardData, ScopedMetric } from '../scoped-dashboard-model'
-import { isMissingKpiStatus } from '../senior/senior-dashboard-model.ts'
-import type { KpiResult } from '../senior/senior-dashboard-model'
+import type { AnalyticalSnapshot, KpiResult, ScopeEntry } from '../analytics/dashboard-analytics-model'
+import { isMissingKpiStatus } from '../analytics/dashboard-api-validation.ts'
+import { dashboardRanges } from '../analytics/scoped-dashboard-model.ts'
+import type { KpiEvaluation, KpiGroup, ScopedDashboardData, ScopedMetric } from '../analytics/scoped-dashboard-model'
+import { dashboardTrendSeries } from './dashboard-trend-fixture.ts'
 
 type ScopeLink = { id: string; parentId: string | null }
 type EffectiveScopeLink = ScopeLink & { effectiveFrom?: string }

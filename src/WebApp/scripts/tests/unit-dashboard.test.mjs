@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { currentScopedResult, fetchScopedDashboard, fetchScopedDashboardRoot as fetchUnitDashboard }
-  from '../../src/features/dashboard/scoped-dashboard-api.ts'
+  from '../../src/features/dashboard/analytics/scoped-dashboard-api.ts'
 import { mockEndpoint, rootRequest } from './dashboard-root-test-support.mjs'
 
 const lateDate = '2026-09-26'

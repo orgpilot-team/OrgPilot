@@ -1,8 +1,8 @@
 import type { Connect, Plugin } from 'vite'
 import { dashboardAccessKey, readAccountSession } from '../../../shared/session/account-session.ts'
-import { isBusinessDate } from '../dashboard-api-validation.ts'
-import type { AnalyticalSnapshot } from '../scoped-dashboard-model'
-import { seniorDashboardMockPath, seniorDashboardMockScopeId } from '../senior/senior-dashboard-api.ts'
+import type { AnalyticalSnapshot } from '../analytics/dashboard-analytics-model'
+import { isBusinessDate } from '../analytics/dashboard-api-validation.ts'
+import { dashboardMockOrganizationScopeId, dashboardMockPath } from '../analytics/dashboard-mock-contract.ts'
 import { effectiveScopeLinks, permitsScope, readScopedDashboardFixture, readScopedFixtureScope } from './scoped-dashboard-data.ts'
 import { readSeniorDashboardFixture, selectReferenceSnapshot } from './senior-dashboard-data.ts'
 import { readTeamWorkloadFixture } from './team-workload-data.ts'
@@ -11,7 +11,7 @@ function snapshotContext({ referenceDate, dataCutoff, revisionMorning, snapshotI
   return { referenceDate, dataCutoff, revisionMorning, snapshotId }
 }
 
-export function mockSeniorDashboard(backendOrigin: string): Plugin {
+export function mockDashboardAnalytics(backendOrigin: string): Plugin {
   const accountSessionUrl = new URL('/api/account/session', backendOrigin)
 
   const readMockDashboard: Connect.SimpleHandleFunction = async (incoming, response) => {
@@ -53,7 +53,7 @@ export function mockSeniorDashboard(backendOrigin: string): Plugin {
       const authorizationKey = dashboardAccessKey(session)
       const team = dashboard?.managedScopeType === 'team' && dashboard.role === 'teamSupervisor'
       const scopedRoot = dashboard?.managedScopeType === 'unit' || team
-      const organization = dashboard?.managedScopeType === 'organization' && dashboard.scopeId === seniorDashboardMockScopeId
+      const organization = dashboard?.managedScopeType === 'organization' && dashboard.scopeId === dashboardMockOrganizationScopeId
       const visibleScopes = team
         ? dashboard.visibleScopes.filter(({ id }) => id === dashboard.scopeId)
         : organization
@@ -134,7 +134,7 @@ export function mockSeniorDashboard(backendOrigin: string): Plugin {
   return {
     name: 'didrah-senior-dashboard-mock',
     configureServer(server) {
-      server.middlewares.use(seniorDashboardMockPath, readMockDashboard)
+      server.middlewares.use(dashboardMockPath, readMockDashboard)
     },
   }
 }

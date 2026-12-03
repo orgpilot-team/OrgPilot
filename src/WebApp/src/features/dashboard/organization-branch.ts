@@ -1,4 +1,4 @@
-import type { ScopeEntry } from './scoped-dashboard-model'
+import type { ScopeEntry } from './analytics/dashboard-analytics-model'
 
 export function selectBranch(path: readonly string[], depth: number, scopeId: string): readonly string[] {
   if (path[depth] === scopeId) return path

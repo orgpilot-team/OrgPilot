@@ -1,8 +1,7 @@
-import { isBusinessDate, isScopeEntries, isScopeEntry, isSnapshotContext, isSnapshotSelection, record, sameSnapshot, text } from './dashboard-api-validation.ts'
-import { isKpiResult, isTrendMetrics, seniorDashboardMockPath } from './senior/senior-dashboard-api.ts'
-import type {
-  AnalyticalSnapshot, ScopedDashboardData, ScopedDashboardResult, ScopedDashboardRootResult, TeamWorkload,
-} from './scoped-dashboard-model'
+import type { AnalyticalSnapshot } from './dashboard-analytics-model'
+import { isBusinessDate, isKpiResult, isScopeEntries, isScopeEntry, isSnapshotContext, isSnapshotSelection, isTrendMetrics, record, sameSnapshot, text } from './dashboard-api-validation.ts'
+import { dashboardMockPath } from './dashboard-mock-contract.ts'
+import type { ScopedDashboardData, ScopedDashboardResult, ScopedDashboardRootResult, TeamWorkload } from './scoped-dashboard-model'
 
 type ScopedRequestContext = {
   scopeId: string
@@ -98,7 +97,7 @@ type ScopedResponse =
 async function readScopedResponse(signal: AbortSignal, query: URLSearchParams,
   { scopeId, authorizationKey, beforeArrival }: ScopedRequestContext): Promise<ScopedResponse> {
   if (beforeArrival) query.set('lateArrival', 'before')
-  const path = query.size > 0 ? seniorDashboardMockPath + '?' + query : seniorDashboardMockPath
+  const path = query.size > 0 ? dashboardMockPath + '?' + query : dashboardMockPath
 
   try {
     signal.throwIfAborted()

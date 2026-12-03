@@ -1,7 +1,7 @@
 import { ApartmentOutlined, BarChartOutlined, DownOutlined, MessageOutlined, RocketOutlined } from '@ant-design/icons'
 import { motion, useReducedMotion } from 'motion/react'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
-import type { ScopeEntry } from '../scoped-dashboard-model'
+import type { ScopeEntry } from '../analytics/dashboard-analytics-model'
 import './organizational-child-navigation.css'
 
 const icons = { commercial: BarChartOutlined, operations: RocketOutlined, support: MessageOutlined }

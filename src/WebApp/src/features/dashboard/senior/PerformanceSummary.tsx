@@ -1,8 +1,9 @@
 import { ArrowDownOutlined, AimOutlined } from '@ant-design/icons'
 import type { CSSProperties } from 'react'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
-import { amount, missingKpiLabel } from './senior-dashboard-model'
-import type { FinancialPerformanceData, KpiResult, OperationalPerformanceData } from './senior-dashboard-model'
+import type { KpiResult } from '../analytics/dashboard-analytics-model'
+import { amount, missingKpiLabel } from '../analytics/dashboard-format'
+import type { FinancialPerformanceData, OperationalPerformanceData } from './senior-dashboard-model'
 
 function percentageUnit(unit: string) {
   return unit === 'درصد' || unit === '٪' || unit === '%'

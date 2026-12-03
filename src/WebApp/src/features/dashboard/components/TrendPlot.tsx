@@ -2,7 +2,7 @@ import { useInView } from 'motion/react'
 import { useRef } from 'react'
 import { PanelState } from '../../../shared/design-system/patterns/PanelState'
 import { KpiTrend } from './KpiTrend'
-import type { HistoryRow, TrendMetric } from '../senior/senior-dashboard-model'
+import type { HistoryRow, TrendMetric } from '../analytics/dashboard-analytics-model'
 
 export function TrendPlot({ metric, rows, hasPrevious, senior = false }: {
   metric: TrendMetric
