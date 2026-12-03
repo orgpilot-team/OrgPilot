@@ -19,11 +19,11 @@ Use [`docs/Analytics/`](Analytics/) only for architecture. This includes archite
 
 Keep feature implementation plans, roadmaps, task lists, progress reports, general test reports, temporary analysis, feature functional specifications, and screenshots or other UI review evidence unrelated to architecture outside this directory. Follow the [Structurizr guide](Analytics/README.md) for generation and Git rules.
 
-### Backend verification and physical database
+### Backend verification
 
 Use [`docs/verification/`](verification/) for Backend stage and implementation verification, including replay, KPI parity, test results, and recorded limitations. Preserve the existing evidence. Keep Frontend validation and approvals in their existing owning documents.
 
-The Backend developer maintains the [PostgreSQL ERD](Analytics/ERD.pgerd). Open it in the pgAdmin ERD Tool. Check the physical schema against the migrations and checked-in persistence models for the stated migration scope. Coordinate any ERD change from a Frontend task with the Backend developer and obtain the applicable approval.
+Verify the physical database schema against the applicable migrations and checked-in persistence models. The [PostgreSQL ERD](Analytics/ERD.pgerd) is an optional reference; its reconciliation or maintenance is not a development completion or acceptance criterion.
 
 ## Ownership inventory
 
@@ -37,7 +37,7 @@ The Backend developer maintains the [PostgreSQL ERD](Analytics/ERD.pgerd). Open 
 | [Frontend development stages](FRONTEND_DEVELOPMENT_STAGES.md) | Frontend delivery order, gates, progress, approval and validation records, and Frontend-owned Management Dashboard design decisions. | Architecture decisions, wire formats, or shared UX rules. |
 | [Management Dashboard Frontend–Backend coordination](MANAGEMENT_DASHBOARD.md) | The project lead owns product scope, functional decisions, and acceptance. Frontend owns the manager experience. Backend owns data delivery, authorization, and integration feasibility. Both developers maintain the shared data, scope, delivery, integration, and acceptance requirements. | Frontend design decisions, layout, component or chart implementation, stage progress, shared UX policy, architecture rules, role grants, API fields, or KPI definitions. |
 | [Backend development stages](BACKEND_DEVELOPMENT_STAGES.md) | Backend-owned delivery order, gates, progress, and evidence links. | Architecture decisions, exact contracts, or Frontend delivery. |
-| [PostgreSQL ERD](Analytics/ERD.pgerd) | Backend-owned diagram of the physical schema within the stated migration scope. | Logical domain rules or tables outside the stated scope. |
+| [PostgreSQL ERD](Analytics/ERD.pgerd) | Optional Backend-owned reference diagram of the physical schema. | Logical domain rules or tables outside the stated scope. |
 | [Structurizr workflow guide](Analytics/README.md) | Architecture model validation, link checks, and export procedures. | Architecture decisions or model definitions. |
 | [Structurizr workspace](Analytics/workspace.dsl) | Intended C4 structure, relationships, views, scenarios, deployment, and layout. | Wire fields, delivery progress, or unapproved decisions. |
 | [01 Purpose and scope](Analytics/docs/01-purpose-and-scope.md) | Project scope and active architecture sources. | Detailed feature behavior or delivery status. |
