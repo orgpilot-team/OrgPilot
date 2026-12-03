@@ -1,0 +1,59 @@
+name: Interactive product preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Preview lifetime in minutes
+        type: choice
+        options:
+          - '15'
+          - '30'
+          - '60'
+        default: '60'
+  # Until this workflow is merged into the default branch, an explicit push to
+  # this reserved preview branch is the opt-in trigger. No ordinary push opens a tunnel.
+  push:
+    branches:
+      - msoltani/preview/product-setup
+
+permissions:
+  contents: read
+
+concurrency:
+  group: interactive-product-preview
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    if: github.repository == 'orgpilot-team/OrgPilot' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/msoltani/feat/product-setup' || github.ref == 'refs/heads/msoltani/preview/product-setup')
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    environment: interactive-preview
+    env:
+      PREVIEW_MINUTES: ${{ inputs.minutes || '60' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            src
+            deploy
+            .github
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Validate preview scripts
+        run: |
+          bash -n deploy/ci/common.sh
+          bash -n deploy/ci/preview.sh
+      - name: Start protected preview and publish link
+        env:
+          PREVIEW_ALLOWED_EMAILS: ${{ secrets.PREVIEW_ALLOWED_EMAILS }}
+          PREVIEW_ADMIN_PASSWORD: ${{ secrets.PREVIEW_ADMIN_PASSWORD }}
+        run: bash deploy/ci/preview.sh start
+      - name: Keep the preview available
+        run: bash deploy/ci/preview.sh hold
+      - name: Close tunnel and remove disposable volumes
+        if: always()
+        run: bash deploy/ci/preview.sh cleanup

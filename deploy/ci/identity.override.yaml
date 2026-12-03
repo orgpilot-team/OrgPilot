@@ -1,0 +1,7 @@
+# Preview only: fixed public HTTPS issuer via the runner's trusted gateway.
+services:
+  identity-provider:
+    environment:
+      KC_HOSTNAME: ${ORGPILOT_API_ORIGIN:?Set the preview origin}
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"

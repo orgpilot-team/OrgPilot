@@ -14,6 +14,16 @@ The **Senior Manager** is an organization manager whose role and organization sc
 
 No checked-in procedure or endpoint assigns the initial `orgpilot-account-admin` role to the Senior Manager, nor should operators assume that the two roles are automatically combined. The identity-provider bootstrap user is a separate account-administration principal. Bootstrap does not combine these roles. Any separate decision to grant both roles to one person needs explicit approval and implementation. [Realm import](../deploy/keycloak/orgpilot-realm.json) · [Prototype role behavior](verification/prototype-login.md#product-page-access)
 
+## Continuous integration and interactive preview
+
+The [Product integration workflow](../.github/workflows/product-ci.yml) builds and starts the current Compose services on a disposable GitHub-hosted runner, removes evaluation mounts, uses fresh generated credentials, and runs migrations and selected acceptance checks. The host Backend and separate Keycloak challenge are checked without assuming production authenticated Compose. It never uses an existing local or production database.
+
+The optional [Interactive product preview](../.github/workflows/interactive-preview.yml) is a development-only installation for manual inspection. Configure a protected GitHub environment named `interactive-preview`, restrict its deployment branches to `main`, `msoltani/feat/product-setup`, and `msoltani/preview/product-setup`, and use required reviewers if available. Define environment secrets `PREVIEW_ALLOWED_EMAILS` (explicit comma-separated individual email addresses) and `PREVIEW_ADMIN_PASSWORD` (random temporary password, 20–128 ASCII letters/digits). Share the password privately with authorized reviewers only. Never reuse a real account credential.
+
+After the workflow is present on the default branch, manually run it in Actions with a trusted branch and a 15-, 30-, or 60-minute lifetime. Before that, an explicit push of the reviewed feature commit to the reserved `msoltani/preview/product-setup` branch is the opt-in trigger; ordinary feature pushes and pull requests do not start a tunnel. Read the protected HTTPS link in the running job's summary once the start step succeeds. Authenticate with an allowed email, then use the temporary `preview-admin` account. Cancel the job to close the preview early.
+
+The preview uses a protected Cloudflare Quick Tunnel. The runner's private TLS gateway keeps the Backend-to-Keycloak calls on a locally trusted HTTPS issuer without bypassing certificate verification; only explicit browser routes are exposed. The public route denies Keycloak admin, health, OpenAPI, Replay and other internal paths. All databases and credentials are disposable. No persistent server, production deployment, or public database access is established. Netlify remains the separate frontend Deploy Preview. Quick Tunnel availability is best effort; the first authenticated preview must be verified before claiming readiness. The current bootstrap HTTP and live analytical APIs remain incomplete, so the preview cannot demonstrate functionality that has not been implemented.
+
 ## Chronological setup
 
 ### 1. Prepare infrastructure and start the local development services

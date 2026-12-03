@@ -28,6 +28,9 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Validate CI shell scripts
-        run: bash -n deploy/ci/common.sh deploy/ci/integration.sh
+        run: |
+          bash -n deploy/ci/common.sh
+          bash -n deploy/ci/integration.sh
+          bash -n deploy/ci/preview.sh
       - name: Build, deploy and verify disposable product stack
         run: bash deploy/ci/integration.sh

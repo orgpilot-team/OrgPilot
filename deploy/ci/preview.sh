@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# The preview is a throwaway installation; no dataset or production credentials are accepted.
+set -euo pipefail
+source deploy/ci/common.sh
+
+preview_cleanup() {
+  docker rm -f orgpilot-ci-tunnel orgpilot-ci-preview-gateway >/dev/null 2>&1 || true
+  if [[ -f "$STATE/host" ]]; then
+    # Delete only the entry created by this script.
+    sudo sed -i '/# orgpilot-ci-preview$/d' /etc/hosts || true
+    sudo rm -f /usr/local/share/ca-certificates/orgpilot-ci-preview.crt
+    sudo update-ca-certificates >/dev/null 2>&1 || true
+  fi
+  cleanup
+  rm -rf "$STATE"
+}
+
+if [[ "${1:-}" == cleanup ]]; then
+  preview_cleanup
+  exit 0
+fi
+if [[ "${1:-}" == hold ]]; then
+  minutes="${PREVIEW_MINUTES:-60}"
+  [[ "$minutes" =~ ^(15|30|60)$ ]] || exit 1
+  for ((elapsed=0; elapsed<minutes*60; elapsed+=10)); do
+    [[ "$(docker inspect -f '{{.State.Running}}' orgpilot-ci-tunnel)" == true ]]
+    [[ "$(docker inspect -f '{{.State.Running}}' orgpilot-ci-preview-gateway)" == true ]]
+    kill -0 "$(cat "$STATE/host-api.pid")"
+    sleep 10
+  done
+  exit 0
+fi
+
+[[ "${1:-}" == start ]] || exit 2
+trap 'preview_cleanup' ERR
+umask 077
+# The protected tunnel is an explicit opt-in. No unauthenticated fallback.
+[[ "${PREVIEW_MINUTES:-60}" =~ ^(15|30|60)$ ]] || {
+  echo "::error::Preview duration must be 15, 30 or 60 minutes."; exit 1;
+}
+[[ "${PREVIEW_ADMIN_PASSWORD:-}" =~ ^[A-Za-z0-9]{20,128}$ ]] || {
+  echo "::error::Set PREVIEW_ADMIN_PASSWORD (20–128 ASCII letters/digits) in the protected environment."; exit 1;
+}
+[[ -n "${PREVIEW_ALLOWED_EMAILS:-}" ]] || {
+  echo "::error::Set PREVIEW_ALLOWED_EMAILS in the protected environment."; exit 1;
+}
+IFS=',' read -r -a emails <<< "$PREVIEW_ALLOWED_EMAILS"
+for email in "${emails[@]}"; do
+  [[ "$email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || {
+    echo "::error::Use explicit comma-separated allowed email addresses, not wildcards."; exit 1;
+  }
+  echo "::add-mask::$email"
+done
+[[ "$PREVIEW_ALLOWED_EMAILS" != *, ]] || exit 1
+echo "::add-mask::$PREVIEW_ADMIN_PASSWORD"
+
+prepare_env
+# Replace the generated temporary account password privately; preserve all other generated credentials.
+sed -i '/^ORGPILOT_FIRST_ADMIN_PASSWORD=/d' "$ENV_FILE"
+write_secret ORGPILOT_FIRST_ADMIN_PASSWORD "$PREVIEW_ADMIN_PASSWORD"
+load_env
+
+product config --quiet
+product build backend-api database-migrate background-worker worker-database-migrate web-app scheduler-replay
+product up -d --wait --wait-timeout 240 backend-api background-worker web-app scheduler-replay
+wait_http http://127.0.0.1:5081/dashboard
+product stop backend-api scheduler-replay
+
+# Cloudflare protected Quick Tunnel: verified feature, version-pinned; fail if unavailable.
+image=cloudflare/cloudflared:2026.11.2
+docker pull "$image"
+docker run --rm "$image" tunnel --help > "$STATE/tunnel-help" 2>&1
+grep -q -- '--allowed-mail' "$STATE/tunnel-help" || {
+  echo "::error::The selected cloudflared version lacks protected Quick Tunnels."; exit 1;
+}
+docker run -d --name orgpilot-ci-tunnel --network host "$image" \
+  tunnel --no-autoupdate --url http://127.0.0.1:8085 --allowed-mail "$PREVIEW_ALLOWED_EMAILS" >/dev/null
+origin=
+for ((i=0; i<90; i++)); do
+  docker logs orgpilot-ci-tunnel > "$STATE/tunnel.log" 2>&1
+  origin="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$STATE/tunnel.log" | head -n 1 || true)"
+  [[ -n "$origin" ]] && break
+  sleep 2
+done
+[[ "$origin" =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]] || {
+  echo "::error::Protected tunnel did not return a hostname."; exit 1;
+}
+host="${origin#https://}"
+# Save an edge IP before installing the runner-only DNS override.
+edge_ip=
+for ((i=0; i<30; i++)); do
+  edge_ip="$(getent ahostsv4 "$host" | awk 'NR==1 {print $1}' || true)"
+  [[ -n "$edge_ip" ]] && break
+  sleep 2
+done
+[[ "$edge_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+printf '%s\n' "$host" > "$STATE/host"
+
+# A local CA exists only for this disposable runner. The browser uses Cloudflare's public TLS.
+mkdir -p "$STATE/gateway"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=OrgPilot CI temporary CA' \
+  -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+  -keyout "$STATE/ca.key" -out "$STATE/gateway/ca.crt" >/dev/null 2>&1
+openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$host" \
+  -keyout "$STATE/gateway/server.key" -out "$STATE/server.csr" >/dev/null 2>&1
+printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:FALSE\n' "$host" \
+  > "$STATE/server.ext"
+openssl x509 -req -in "$STATE/server.csr" -CA "$STATE/gateway/ca.crt" -CAkey "$STATE/ca.key" \
+  -CAcreateserial -days 1 -extfile "$STATE/server.ext" -out "$STATE/gateway/server.crt" >/dev/null 2>&1
+sudo cp "$STATE/gateway/ca.crt" /usr/local/share/ca-certificates/orgpilot-ci-preview.crt
+sudo update-ca-certificates >/dev/null
+printf '127.0.0.1 %s # orgpilot-ci-preview\n' "$host" | sudo tee -a /etc/hosts >/dev/null
+
+for file in nginx.conf public.inc backend.inc identity.inc; do
+  sed "s/__HOST__/$host/g" "deploy/ci/preview-$file" > "$STATE/gateway/$file"
+done
+docker run --rm --network host -v "$STATE/gateway:/preview:ro" nginx:1.28-alpine \
+  nginx -t -c /preview/nginx.conf
+docker run -d --name orgpilot-ci-preview-gateway --network host \
+  -v "$STATE/gateway:/preview:ro" nginx:1.28-alpine nginx -c /preview/nginx.conf -g 'daemon off;' >/dev/null
+
+# Import a fresh realm with callbacks on the SAME public origin.
+# Host environment overrides compose interpolation; the saved file supports cleanup.
+sed -i "s|^ORGPILOT_API_ORIGIN=.*|ORGPILOT_API_ORIGIN=$origin|" "$ENV_FILE"
+load_env
+docker compose -p orgpilot-ci-identity --env-file "$ENV_FILE" -f deploy/compose.product-login.yaml \
+  -f deploy/ci/identity.override.yaml up -d --wait --wait-timeout 240
+wait_http "$origin/realms/orgpilot/.well-known/openid-configuration"
+curl --noproxy '*' -fsS "$origin/realms/orgpilot/.well-known/openid-configuration" | \
+  python -c 'import json,sys; assert json.load(sys.stdin)["issuer"] == sys.argv[1]' "$origin/realms/orgpilot"
+
+# The Backend runs on the runner loopback using TLS itself, not untrusted forwarded headers.
+# Its HTTPS client resolves the public issuer to the local, trusted TLS gateway.
+export PFX_PASSWORD="$(password)"
+echo "::add-mask::$PFX_PASSWORD"
+openssl pkcs12 -export -in "$STATE/gateway/server.crt" -inkey "$STATE/gateway/server.key" \
+  -certfile "$STATE/gateway/ca.crt" -out "$STATE/backend.pfx" -passout env:PFX_PASSWORD
+export ASPNETCORE_ENVIRONMENT=Development
+export ASPNETCORE_URLS=https://127.0.0.1:5080
+export ASPNETCORE_Kestrel__Certificates__Default__Path="$STATE/backend.pfx"
+export ASPNETCORE_Kestrel__Certificates__Default__Password="$PFX_PASSWORD"
+export ConnectionStrings__Product="Host=127.0.0.1;Database=orgpilot;Username=orgpilot_api;Password=$ORGPILOT_API_PASSWORD;Timeout=5;GSS Encryption Mode=Disable"
+export Archive__RootPath="$STATE/archive"
+export ProductLogin__Enabled=true
+export ProductLogin__Issuer="$origin/realms/orgpilot"
+export ProductLogin__FrontendOrigin="$origin"
+export ProductLogin__ClientId=orgpilot-web
+export ProductLogin__ClientSecret="$ORGPILOT_OIDC_CLIENT_SECRET"
+export ProductLogin__ProvisioningClientId=orgpilot-provision
+export ProductLogin__ProvisioningClientSecret="$ORGPILOT_OIDC_PROVISION_SECRET"
+export Replay__ControlKey=
+mkdir -p "$Archive__RootPath"
+dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$STATE/host-api"
+nohup dotnet "$STATE/host-api/OrgPilot.BackendApi.dll" > "$STATE/host-api.log" 2>&1 </dev/null &
+echo "$!" > "$STATE/host-api.pid"
+
+# Use the certificate's hostname rather than disabling TLS checks.
+for ((i=0; i<90; i++)); do
+  status="$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 3 "$origin/api/account/session" 2>/dev/null || true)"
+  [[ "$status" == 401 ]] && break
+  sleep 2
+done
+[[ "$status" == 401 ]]
+wait_http "$origin/dashboard"
+curl --noproxy '*' -fsS -o /dev/null -D "$STATE/preview-login.headers" "$origin/api/account/login"
+python - "$STATE/preview-login.headers" "$origin" <<'PY'
+import sys
+from urllib.parse import urlparse, parse_qs
+headers = open(sys.argv[1]).read().splitlines()
+location = next(h.split(':',1)[1].strip() for h in headers if h.lower().startswith('location:'))
+assert location.startswith(sys.argv[2] + '/realms/orgpilot/protocol/openid-connect/auth?')
+assert parse_qs(urlparse(location).query)['redirect_uri'] == [sys.argv[2] + '/signin-oidc']
+PY
+rm -f "$STATE/preview-login.headers"
+# Test the public-origin gateway itself, including denial of sensitive routes.
+[[ "$(curl -sS -H "Host: $host" http://127.0.0.1:8085/_preview_probe)" == orgpilot-preview-origin ]]
+for route in /admin/realms/orgpilot/users /internal /openapi /health/ready; do
+  [[ "$(curl -sS -H "Host: $host" -o /dev/null -w '%{http_code}' "http://127.0.0.1:8085$route")" == 404 ]]
+done
+# Probe Cloudflare from outside the runner's split DNS, without authentication.
+# Do not publish a link unless the unauthenticated client is stopped before reaching the origin.
+protected=false
+for ((i=0; i<20; i++)); do
+  status="$(curl --noproxy '*' --resolve "$host:443:$edge_ip" -sS --max-time 10 \
+    -o "$STATE/edge-response" -w '%{http_code}' "$origin/_preview_probe" 2>/dev/null || true)"
+  if [[ "$status" =~ ^(200|302|303|307|401|403)$ ]] &&
+      [[ -s "$STATE/edge-response" || "$status" != 200 ]] &&
+      ! grep -q 'orgpilot-preview-origin' "$STATE/edge-response"; then
+    protected=true
+    break
+  fi
+  if grep -q 'orgpilot-preview-origin' "$STATE/edge-response" 2>/dev/null; then
+    echo "::error::Unauthenticated public probe reached the origin."; exit 1
+  fi
+  sleep 3
+done
+[[ "$protected" == true ]] || {
+  echo "::error::Could not verify protected tunnel access."; exit 1;
+}
+minutes="${PREVIEW_MINUTES:-60}"
+{
+  echo '## Protected interactive preview'
+  echo
+  printf '**[Open the temporary product](%s)**\n\n' "$origin"
+  printf 'Available for up to %s minutes after this step. Authenticate with an allowed email, then use the privately supplied temporary preview administrator credentials. The username is preview-admin.\n\n' "$minutes"
+  echo 'This is a fresh development installation. Bootstrap HTTP and live analytical APIs are not yet implemented; no fixture manager or snapshot is manufactured.'
+  echo 'Cancel the run to close the tunnel early. No raw credentials, cookies, or provider logs are uploaded.'
+} >> "$GITHUB_STEP_SUMMARY"
+printf 'Protected preview: %s\n' "$origin"
+trap - ERR
