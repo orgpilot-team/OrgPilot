@@ -74,6 +74,12 @@ if (args is ["--check-migrations"])
     return 0;
 }
 
+if (args is ["--check-first-install-storage", "--isolated-empty-database"])
+{
+    await FirstInstallChecks.RunAsync(Required("ConnectionStrings__Configuration"));
+    return 0;
+}
+
 if (args is ["--check-account-provisioning"])
 {
     await AccountProvisioningChecks.RunAsync();
@@ -99,6 +105,7 @@ if (args is not ["--report-day", var reportDayText, "--cutoff", var cutoffText] 
     Console.Error.WriteLine("Usage: --report-day N --cutoff yyyy-MM-dd [--check-configuration] | --check-dev-dataset | "
         + "--check-daily-analytics-rules | --check-manager-report-persistence | --check-kpi-sql | "
         + "--check-manager-identity | --check-account-provisioning | --check-extended-evidence | "
+        + "--check-first-install-storage --isolated-empty-database | "
         + "--check-migrations | --check-command-authorization | --check-audit-trail | "
         + "--check-scoped-evidence SALES_SNAPSHOT WORKLOAD_SNAPSHOT LATEST_SNAPSHOT | "
         + "--check-performance SNAPSHOT_ID");

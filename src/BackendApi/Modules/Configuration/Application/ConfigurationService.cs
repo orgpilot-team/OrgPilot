@@ -17,7 +17,8 @@ public sealed class ConfigurationService(IConfigurationStore store, IConfigurati
     public async Task<ConfigurationCandidate> SubmitAsync<T>(CandidateKind kind, string key, int businessDay,
         string actorId, string commandId, T payload, CancellationToken cancellationToken = default)
     {
-        if (businessDay < 1 || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(commandId))
+        if (businessDay < 1 || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(commandId) ||
+            commandId == FirstInstallPlan.CommandId)
         {
             throw new ArgumentException("An explicit command identity, key and business day are required.");
         }

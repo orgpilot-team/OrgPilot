@@ -19,6 +19,22 @@ internal sealed class ManagerIdentityStore(NpgsqlDataSource dataSource) : IManag
         return await command.ExecuteScalarAsync(cancellationToken) is string managerId ? new(managerId) : null;
     }
 
+    // First-install shares the caller's local transaction with configuration registration.
+    // Never adopt an existing binding through this path.
+    internal static async Task<bool> BindNewAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        VerifiedLogin login, string managerId, string administratorSubject, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand("""
+            INSERT INTO identity_access.manager_bindings (issuer, subject, manager_id, linked_by)
+            VALUES (@issuer, @subject, @manager, @administrator) ON CONFLICT DO NOTHING
+            """, connection, transaction);
+        command.Parameters.AddWithValue("issuer", login.Issuer);
+        command.Parameters.AddWithValue("subject", login.Subject);
+        command.Parameters.AddWithValue("manager", managerId);
+        command.Parameters.AddWithValue("administrator", administratorSubject);
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
     internal async Task<bool> BindAsync(VerifiedLogin login, string managerId, string administratorSubject,
         CancellationToken cancellationToken)
     {
