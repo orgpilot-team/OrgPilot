@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Npgsql;
+using OrgPilot.BackendApi.Modules.Configuration;
+using OrgPilot.BackendApi.Persistence;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
@@ -35,6 +37,12 @@ internal static class ProductLogin
             new ManagerIdentityStore(services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
         builder.Services.AddScoped<IManagerIdentityResolver>(services => services.GetRequiredService<ManagerIdentityStore>());
         builder.Services.AddHttpClient<KeycloakAccountProvisioner>(client => client.Timeout = TimeSpan.FromSeconds(10));
+        builder.Services.AddScoped<FirstInstallStore>();
+        builder.Services.AddScoped<FirstInstallProvisioning>();
+        builder.Services.AddScoped<FirstInstallAuthorization>();
+        builder.Services.AddScoped(services => new FirstInstallAudit(
+            services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+        builder.Services.AddScoped<FirstInstallApplication>();
         builder.Services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-OrgPilot-Antiforgery";
@@ -136,6 +144,11 @@ internal static class ProductLogin
         }).RequireAuthorization(AccountAdmin);
 
         accounts.MapPost("/managers", CreateManagerAsync).RequireAuthorization(AccountAdmin);
+        // Replay and product first-install must not mutate the same installation concurrently.
+        if (string.IsNullOrWhiteSpace(app.Configuration["Replay:ControlKey"]))
+        {
+            accounts.MapPost("/first-install", ConfirmFirstInstallAsync).RequireAuthorization(AccountAdmin);
+        }
         accounts.MapGet("/evidence", ReadEvidenceAsync).RequireAuthorization(policy =>
             policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
         accounts.MapGet("/evidence/source", ReadPinnedSourceAsync).RequireAuthorization(policy =>
@@ -206,6 +219,34 @@ internal static class ProductLogin
 
     internal sealed record DashboardSessionResponse(string Role, string ManagedScopeType, string ScopeId,
         string OrganizationVersion, string PolicyVersion, string SnapshotId, IReadOnlyList<DashboardScope> VisibleScopes);
+
+    private static async Task<IResult> ConfirmFirstInstallAsync(ConfirmFirstInstallRequest request,
+        HttpContext context, IAntiforgery antiforgery, FirstInstallApplication application,
+        CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!await antiforgery.IsRequestValidAsync(context) || ReadLogin(context.User) is not { } administrator)
+        {
+            return Results.BadRequest();
+        }
+
+        var plan = new FirstInstallPlan(request.OperationId, administrator.Issuer, administrator.Subject,
+            request.OrganizationName, request.ManagerName, request.Username);
+        var outcome = await application.ConfirmAsync(administrator, plan, request.Confirmed,
+            request.TemporaryPassword, cancellationToken);
+        return outcome switch
+        {
+            FirstInstallOutcome.Completed => Results.NoContent(),
+            FirstInstallOutcome.Invalid => Results.BadRequest(),
+            FirstInstallOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
+            FirstInstallOutcome.Conflict => Results.Conflict(),
+            FirstInstallOutcome.RetryRequired => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
+            _ => throw new InvalidOperationException("Unknown first-install outcome.")
+        };
+    }
+
+    internal sealed record ConfirmFirstInstallRequest(Guid OperationId, string OrganizationName, string ManagerName,
+        string Username, string TemporaryPassword, bool Confirmed);
 
     private static async Task<IResult> CreateManagerAsync(CreateManagerAccount request, HttpContext context,
         IAntiforgery antiforgery, PostgreSqlScopedQuery query, ManagerIdentityStore identityStore,

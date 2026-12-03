@@ -21,7 +21,8 @@ internal static class FirstInstallChecks
 
         Check(await store.ReadAsync(ct) is null, "Dedicated database has no bootstrap reservation");
         var plan = new FirstInstallPlan(Guid.NewGuid(), settings?.Issuer ?? "https://bootstrap-test.invalid/realms/product",
-            "administrator-test", "Acceptance organization", "First manager", "first-manager");
+            settings is null ? "administrator-test" : await FirstInstallRecoveryChecks.ReadAdministratorSubjectAsync(settings),
+            "Acceptance organization", "First manager", "first-manager");
         var candidate = plan.BuildCandidate();
         Check(candidate.SubmittedDay == 0 && candidate.EffectiveDay == 1 && candidate.Id == plan.BuildCandidate().Id,
             "Genesis revision is deterministic without a calendar or dataset");

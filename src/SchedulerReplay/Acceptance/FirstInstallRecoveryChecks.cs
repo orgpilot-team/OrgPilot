@@ -1,3 +1,5 @@
+using System.Net.Http.Headers;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using OrgPilot.BackendApi.Modules.Configuration;
@@ -10,6 +12,35 @@ namespace OrgPilot.Acceptance;
 // Only a disposable identity realm and empty migrated product database may run this fixture.
 internal static class FirstInstallRecoveryChecks
 {
+    internal static async Task<string> ReadAdministratorSubjectAsync(ProductLoginOptions settings)
+    {
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        using var credentials = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials",
+            ["client_id"] = settings.ProvisioningClientId,
+            ["client_secret"] = settings.ProvisioningClientSecret
+        });
+        using var token = await client.PostAsync(settings.Issuer + "/protocol/openid-connect/token", credentials);
+        token.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await token.Content.ReadAsStringAsync());
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            json.RootElement.GetProperty("access_token").GetString());
+        var username = Environment.GetEnvironmentVariable("ORGPILOT_FIRST_ADMIN_USERNAME")
+            ?? throw new InvalidOperationException("Missing disposable deployment administrator username.");
+        using var response = await client.GetAsync(
+            $"{settings.UsersUri}?exact=true&max=2&username={Uri.EscapeDataString(username)}");
+        response.EnsureSuccessStatusCode();
+        using var users = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        if (users.RootElement.GetArrayLength() != 1)
+        {
+            throw new InvalidOperationException("Expected one disposable deployment administrator.");
+        }
+
+        return users.RootElement[0].GetProperty("id").GetString()
+            ?? throw new InvalidDataException("Missing administrator subject.");
+    }
+
     internal static async Task RunAsync(FirstInstallStore store, ConfigurationDbContext db, FirstInstallPlan plan,
         Guid marker, ProductLoginOptions settings)
     {
@@ -17,9 +48,19 @@ internal static class FirstInstallRecoveryChecks
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
         var provider = new KeycloakAccountProvisioner(client, settings);
         var service = new FirstInstallProvisioning(store, provider);
+        await using var dataSource = NpgsqlDataSource.Create(db.Database.GetConnectionString()!);
+        var authorization = new FirstInstallAuthorization(provider);
+        var application = new FirstInstallApplication(authorization, service, new FirstInstallAudit(dataSource));
+        var administrator = new VerifiedLogin(plan.Issuer, plan.AdministratorSubject);
         var password = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
         var ct = CancellationToken.None;
 
+        Check(await authorization.IsEligibleAsync(administrator, ct),
+            "Verified deployment administrator is eligible");
+        Check(!await authorization.IsEligibleAsync(new(plan.Issuer, Guid.NewGuid().ToString("D")), ct),
+            "Unrelated provider subject is not eligible");
+        Check(await application.ConfirmAsync(administrator, plan, false, password, ct) == FirstInstallOutcome.Invalid
+              && handler.Creates == 0, "Missing explicit confirmation cannot provision an account");
         await ExpectLostResponseAsync();
         var reserved = await store.ReadAsync(ct);
         Check(reserved is { ProviderSubject: null, Completed: false },
@@ -34,7 +75,6 @@ internal static class FirstInstallRecoveryChecks
         Check(ConfigurationVersionReader.References(await new ConfigurationVersionReader(db)
             .ResolveAsync(1, ct)).OrganizationRevisionId is null,
             "Organization remains inactive after an ambiguous enable");
-        await using var dataSource = NpgsqlDataSource.Create(db.Database.GetConnectionString()!);
         var identities = new ManagerIdentityStore(dataSource);
         var login = new VerifiedLogin(plan.Issuer, bound!.ProviderSubject!);
         Check(await identities.ResolveAsync(login, ct) is null,
@@ -42,8 +82,21 @@ internal static class FirstInstallRecoveryChecks
         var account = await provider.ReadFirstInstallAsync(login.Subject, plan.Username, marker, ct);
         Check(account is { Enabled: true }, "The provider actually enabled the bound account");
 
-        Check(await service.ResumeAsync(plan, password, ct), "Retry recovers the enabled account and completes");
-        Check(await service.ResumeAsync(plan, password, ct), "Completed operation is safely repeatable");
+        Check(await application.ConfirmAsync(administrator, plan, true, password, ct) == FirstInstallOutcome.Completed,
+            "Retry recovers the enabled account and completes");
+        Check(await application.ConfirmAsync(administrator, plan, true, password, ct) == FirstInstallOutcome.Completed,
+            "Completed operation is safely repeatable");
+        Check(!await authorization.IsEligibleAsync(login, ct),
+            "First manager has no deployment-administrator marker");
+        Check(await application.ConfirmAsync(administrator, plan with { OperationId = Guid.NewGuid() },
+            true, password, ct) == FirstInstallOutcome.Conflict, "A different operation cannot restart installation");
+        await using var grants = dataSource.CreateCommand("""
+            SELECT has_column_privilege(current_user, 'configuration.first_install_audit', 'attempt_id', 'INSERT')
+                AND NOT has_table_privilege(current_user, 'configuration.first_install_audit', 'SELECT')
+                AND NOT has_table_privilege(current_user, 'configuration.first_install_audit', 'UPDATE')
+                AND NOT has_table_privilege(current_user, 'configuration.first_install_audit', 'DELETE')
+            """);
+        Check(await grants.ExecuteScalarAsync(ct) is true, "Runtime audit storage is append-only");
         Check((await identities.ResolveAsync(login, ct))?.Id == plan.ManagerId,
             "Completed first-install binding resolves the assigned manager");
         Check(handler.Creates == 1 && handler.Enables == 1,
@@ -51,17 +104,10 @@ internal static class FirstInstallRecoveryChecks
 
         async Task ExpectLostResponseAsync()
         {
-            try
-            {
-                await service.ResumeAsync(plan, password, ct);
-            }
-            catch (HttpRequestException) when (handler.LostResponse)
-            {
-                handler.LostResponse = false;
-                return;
-            }
-
-            throw new InvalidOperationException("Expected a deliberately lost provider mutation response.");
+            Check(await application.ConfirmAsync(administrator, plan, true, password, ct) ==
+                FirstInstallOutcome.RetryRequired && handler.LostResponse,
+                "Ambiguous provider response is retryable");
+            handler.LostResponse = false;
         }
     }
 

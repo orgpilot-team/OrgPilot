@@ -47,13 +47,40 @@ internal sealed class KeycloakAccountProvisioner(HttpClient client, ProductLogin
     }
 
     internal const string FirstInstallMarkerAttribute = "orgpilotFirstInstallMarker";
+    internal const string FirstInstallAdministratorAttribute = "orgpilotFirstInstallAdministrator";
+
+    // A verified session role alone is insufficient: this exact provider subject must be
+    // the deployment-provisioned administrator, with an administrator-only marker.
+    internal async Task<bool> IsDeploymentAdministratorAsync(VerifiedLogin login, CancellationToken cancellationToken)
+    {
+        if (login.Issuer != options.Issuer || string.IsNullOrWhiteSpace(login.Subject) ||
+            login.Subject.Length > 255 ||
+            !await HasProtectedAttributeAsync(FirstInstallAdministratorAttribute, cancellationToken))
+        {
+            return false;
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            $"{options.UsersUri}/{Uri.EscapeDataString(login.Subject)}");
+        using var response = await SendAsync(request, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+
+        response.EnsureSuccessStatusCode();
+        var account = await response.Content.ReadFromJsonAsync<MarkedProviderAccount>(cancellationToken);
+        return account is { Enabled: true, Attributes: not null } && account.Id == login.Subject &&
+            account.Attributes.TryGetValue(FirstInstallAdministratorAttribute, out var values) &&
+            values is ["true"];
+    }
 
     // An unbound reservation may recover only a disabled account bearing its exact admin-only marker.
     // A bound reservation must use the persisted provider subject, never a username lookup.
     internal async Task<FirstInstallProviderAccount?> PrepareFirstInstallAsync(string username, Guid marker,
         string? boundSubject, string temporaryPassword, CancellationToken cancellationToken)
     {
-        if (!await HasProtectedMarkerAsync(cancellationToken))
+        if (!await HasProtectedAttributeAsync(FirstInstallMarkerAttribute, cancellationToken))
         {
             throw new InvalidOperationException("The identity provider lacks the protected first-install marker.");
         }
@@ -129,7 +156,7 @@ internal sealed class KeycloakAccountProvisioner(HttpClient client, ProductLogin
             : null;
     }
 
-    private async Task<bool> HasProtectedMarkerAsync(CancellationToken cancellationToken)
+    private async Task<bool> HasProtectedAttributeAsync(string name, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, $"{options.UsersUri}/profile");
         using var response = await SendAsync(request, cancellationToken);
@@ -141,7 +168,7 @@ internal sealed class KeycloakAccountProvisioner(HttpClient client, ProductLogin
         }
 
         return attributes.EnumerateArray().Any(attribute =>
-            attribute.GetProperty("name").GetString() == FirstInstallMarkerAttribute &&
+            attribute.GetProperty("name").GetString() == name &&
             attribute.TryGetProperty("permissions", out var permissions) &&
             AdminOnly(permissions, "view") && AdminOnly(permissions, "edit"));
 

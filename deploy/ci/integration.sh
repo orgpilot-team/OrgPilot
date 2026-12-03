@@ -49,6 +49,8 @@ dotnet "$STATE/host-api/OrgPilot.BackendApi.dll" > "$STATE/host-api.log" 2>&1 &
 echo "$!" > "$STATE/host-api.pid"
 wait_http http://localhost:5080/health/ready
 [[ "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:5080/api/account/session)" == 401 ]]
+[[ "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+  -d '{}' http://localhost:5080/api/account/first-install)" == 401 ]]
 curl -fsS -o /dev/null -D "$STATE/login.headers" http://localhost:5080/api/account/login
 grep -qi '^location: http://localhost:8081/realms/orgpilot/protocol/openid-connect/auth?' "$STATE/login.headers"
 # These headers contain protocol state; never print or upload them.
