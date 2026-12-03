@@ -30,7 +30,7 @@ A component earns its own box only if it coordinates at least one invariant-bear
 - **Persistence:** PostgreSQL is the single product database. Repositories are interfaces in the domain/application layer; SQL lives in infrastructure. Row-level security is enforced in the database and in every query port.
 - **Determinism:** the domain clock is injected; no ambient time, randomness, or unordered iteration enters a domain decision. A domain event's payload is immutable and fully derived from pinned inputs.
 - **Naming convention:** a use case is `VerbObject` (e.g. `ConfirmDecision`); a domain event is past tense (e.g. `DecisionConfirmed`).
-- **One job contract.** There is a single durable-job contract for claim/lease/attempt/terminal semantics, shared by the Worker stage runner and the Agent Runtime job runner. Both consume it; neither redefines it (see §6.4).
+- **One job contract.** There is a single durable-job contract for claim/lease/attempt/terminal semantics, shared by the Worker stage runner and the Agent Runtime job runner. Both consume it; neither redefines it. [ADR-0019](../adrs/0019-use-postgresql-durable-agent-jobs-and-limited-runtime-access.md) owns the shared lifecycle and Agent-specific persistence/dependency design; see §6.4.
 - **One chart-presentation contract.** `ChartIntent`, `ChartSpec`, and `PresentationResponse` are immutable internal types supplied by the Shared Chart Presentation Library. The library is not a bounded context, component, process, data owner, or authorization boundary. Report Evidence Builder and Report and Dashboard API consume the same contract; neither redefines it.
 
 ## 1. Backend API bounded contexts
@@ -47,7 +47,7 @@ A component earns its own box only if it coordinates at least one invariant-bear
 
 ### Aggregates and value objects
 
-- `AgentJob` (root): `JobId`, `JobType`, `ScopeSnapshot`, `Lease`, `Attempt[]`, `JobStatus`. Invariant: a job is claimed by at most one runner; a terminal job is immutable; wake-ups are hints and never change state.
+- `AgentJob` (root): `JobId`, `JobType`, `ScopeSnapshot`, `Lease`, `Attempt[]`, `JobStatus`. Invariant: a job is claimed by at most one valid leased attempt; a terminal job is immutable; wake-ups are hints and never change state. Accepted results and dependency eligibility follow ADR-0019; report coverage follows ADR-0009.
 - `Decision` (root): `DecisionCardId`, `ChosenOption`, `SuccessCriterion` (value object: target KPI, target value, measurement window 3–5 days, guardrail KPI + limit), `FollowUp[]`, `ConfirmationReceipt`, `ReviewState`. Invariant: a decision cannot be recorded without manager confirmation and a complete success criterion; the system never executes the action. The card and its review state are entities of this root, not a separate aggregate or component.
 - `ReportVersion` (root): `as_reported` or `restated` state, `PublicationReceipt`, `ScopeSnapshot`, `QueryRef[]`, `ChartSpecRef[]`. Invariant: published reports and their chart references are immutable; a late-arrival recomputation creates a new `restated` version and never overwrites the original.
 - `AccessPolicy` (root) contains `Grant[]` with `Scope`, `Purpose`, and `Predicate` value objects. Deny undefined access. Attach row predicates before calling a query port. Evaluate identity, effective Managed Scope, hierarchy, resource, and operation under the [Access Policy](04-security-and-trust.md#access-policy).

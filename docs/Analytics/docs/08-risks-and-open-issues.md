@@ -59,11 +59,11 @@ Revisit these pending checks during integrated validation after the Backend and 
 | Additional KPI and detailed Unit and Team Dashboard visuals | Partially resolved. The delivered Unit and Team compositions and Team Workload have project-lead manual acceptance for the development-fixture scope. Additional KPI visuals and deferred visual refinements still require separate approval; production data integration remains open. | [Dashboard delivery and approval record](../../FRONTEND_DEVELOPMENT_STAGES.md#dashboard-delivery-and-approval-record-2026-12-03), [Dashboard design](../../FRONTEND_DEVELOPMENT_STAGES.md#md-d023--role-based-dashboard-content) |
 | Dynamic organizational levels and Dashboard Session contract | Open. Frontend and Backend must agree on the domain representation, exact Session fields, compatibility with existing consumers, and required Backend changes. The presentation mapping has approval. | [ADR-0030 amendment](../adrs/0030-configure-organization-kpis-and-management-access.md#amendment-2026-12-02), [Issue #30](https://github.com/orgpilot-team/OrgPilot/issues/30) |
 | Advanced Agentic Configuration and delegation | Final-stage consideration. The MVP boundary for advanced Agentic KPI and Organization Configuration remains open. Advanced delegation and revocation are post-MVP. | [ADR-0030](../adrs/0030-configure-organization-kpis-and-management-access.md#decision) |
-| Model-call fallback | Resolved: validate and publish the persisted deterministic report without new model causes or cards; same official schema | [ADR-0009](../adrs/0009-publish-manager-reports-independently.md), [ADR-0022](../adrs/0022-llm-provider-and-configuration.md) |
+| Model-call fallback | Resolved: preserve accepted authorized analysis and canonical facts; use deterministic rendering when Writer fails, under IB-39; same official schema | [ADR-0009](../adrs/0009-publish-manager-reports-independently.md), [ADR-0022](../adrs/0022-llm-provider-and-configuration.md) |
 | Semantic and computational determinism | Approved 2026-12-03; exact full JSON equality no longer required. Semantic comparator implementation remains open. | [ADR-0026](../adrs/0026-deterministic-double-run-contract.md) |
 | Rule-based cause analysis without LLM | Deferred; not required for Stage 6 | [Issue #39](https://github.com/orgpilot-team/OrgPilot/issues/39) |
-| Scoped Insight Brief architecture, persistence, Analyzer/Writer contracts, evidence tool and hybrid validation (IB-01–IB-31, IB-33, IB-35) | Accepted 2026-12-03; executable schemas, migrations and verification pending; IB-32, IB-34 and IB-36–IB-39 remain open | [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md) |
-| LangGraph node boundaries | Analyzer and Writer responsibilities accepted for report work; exact graph, state and dependency wiring remain open | [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md) |
+| Scoped Insight Brief architecture, contracts, persistence, hybrid validation, durable graph and partial failure (IB-01–IB-31, IB-33, IB-35, IB-36, IB-39) | Accepted through 2026-12-04; implementation/verification pending; IB-32, IB-34, IB-37 and IB-38 remain open | [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md) |
+| LangGraph node boundaries | Report graph, internal review/correction and durable dependency design accepted (IB-36); detailed non-report graphs remain open | [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md) |
 | Retention and backup frequency | Open | ADR-0011 |
 | RPO and RTO | Open | ADR-0011 |
 | Frontend authentication product and protocol | Resolved for the local prototype. The Backend uses Keycloak with OpenID Connect Authorization Code and PKCE. The Web Application route loader reads `/api/account/session` and the product routes use Backend-provided page capabilities. Production provider deployment remains open. | [Prototype login](../../verification/prototype-login.md), [Account session client](../../../src/WebApp/src/shared/session/account-session.ts), [Route loader and page access](../../../src/WebApp/src/app/AppRouter.tsx), [Backend login](../../../src/BackendApi/Modules/IdentityAccess/Endpoints/ProductLogin.cs) |
@@ -166,16 +166,14 @@ Measure deployment capacity before setting numerical concurrency limits.
 
 ### Insight Brief open design decisions
 
-The accepted architecture, Analyzer/Writer contracts, persistence, supplementary evidence and hybrid validation (IB-01–IB-31, IB-33, IB-35) are recorded in [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md). Executable schemas, migrations, tool/review integration and verification remain implementation work. The remaining decisions below are open.
+Accepted report decisions (IB-01–IB-31, IB-33, IB-35, IB-36, IB-39) are recorded in [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md), [ADR-0019](../adrs/0019-use-postgresql-durable-agent-jobs-and-limited-runtime-access.md) (durable lifecycle) and [ADR-0009](../adrs/0009-publish-manager-reports-independently.md) (partial failure). Executable schemas, migrations, graph integration and verification remain implementation work. The four remaining decisions have tracked issues; initial required security/coverage/budget/prompt baselines are not deferred.
 
-| ID | Open decision |
-|---|---|
-| IB-32 | Exact analysis reuse matching and invalidation algorithm |
-| IB-34 | Selection and prioritization of signals for the single deep-analysis mode; reconcile required probable-cause coverage for report items and decision-card obligations with daily cost/time limits |
-| IB-36 | LangGraph execution graph and durable Job dependencies |
-| IB-37 | Internal budget allocation between Analyzer and Writer |
-| IB-38 | Prompt engineering, versioning and management |
-| IB-39 | Partial analysis and writing failure policy |
+| ID | Open decision | Tracking |
+|---|---|---|
+| IB-32 | Exact analysis reuse matching and invalidation algorithm; conservative exact-match baseline required | [#44](https://github.com/orgpilot-team/OrgPilot/issues/44) (P3) |
+| IB-34 | Selection and prioritization of signals for the single deep-analysis mode; reconcile required probable-cause coverage for report items and decision-card obligations with daily cost/time limits | [#41](https://github.com/orgpilot-team/OrgPilot/issues/41) (P2) |
+| IB-37 | Internal budget allocation between Analyzer and Writer | [#42](https://github.com/orgpilot-team/OrgPilot/issues/42) (P2) |
+| IB-38 | Prompt engineering, versioning and management | [#43](https://github.com/orgpilot-team/OrgPilot/issues/43) (P2) |
 
 ## Decision rules
 

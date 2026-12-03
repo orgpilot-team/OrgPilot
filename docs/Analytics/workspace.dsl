@@ -92,13 +92,13 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                     decisionTracker = component "Decision and Follow-Up" "Stores validated decision cards, handles human confirm/edit/reject review, records authorized signal close or referral dispositions, and records decisions and follow-up contracts. Absorbs the former Decision Confirmation Service. It does not execute decisions." "Deterministic decision control" "Decision" {
                         url "{workspace}/documentation/OrgPilot#decision-and-follow-up"
                     }
-                    runCoordinatorV2 = component "Run Coordinator" "Creates pinned run plans, monitors terminal jobs, and closes each run." "Deterministic run control" "Governance" {
+                    runCoordinatorV2 = component "Run Coordinator" "Creates pinned run plans, seals applicable Agent Job dependencies, reconciles deterministic success and artifact coverage, and closes each run." "Deterministic run control" "Governance" {
                         url "{workspace}/documentation/OrgPilot#run-coordinator"
                     }
                 }
 
                 group "03 Bounded Analysis" {
-                    agentGateway = component "Agent Runtime Gateway" "Enqueues interactive jobs and sends best-effort job-ID wake-ups. PostgreSQL stays authoritative." "Deterministic job gateway" "AI" {
+                    agentGateway = component "Agent Runtime Gateway" "Commits scoped report and interactive jobs and dependencies; sends best-effort job-ID wake-ups. PostgreSQL stays authoritative." "Deterministic job gateway" "AI" {
                         url "{workspace}/documentation/OrgPilot#agent-runtime-gateway"
                     }
                     evidenceService = component "Evidence Service" "Builds traceable scoped evidence, handles bounded Analyzer registered reads or validated scoped SQL through Query Gateway, and projects reauthorized Insight Brief blocks for Writer." "Deterministic module" "Evidence" {
@@ -211,12 +211,12 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                     "model.timeout_seconds" "30"
                     "model.max_retries" "2 (bounded exponential backoff)"
                     "model.temperature" "0"
-                    "model.fallback" "Report with correct numbers and no LLM narrative on provider failure"
+                    "model.fallback" "ADR-0009: preserve canonical facts and accepted authorized analysis; deterministic text if writing fails"
                 }
                 agentOrchestrator = component "Bounded Agent Orchestrator" "Coordinates bounded report analysis (including scoped supplementary SQL requests), narrative-only writing, and the internal Semantic Review Node with isolated authorized contexts; Writer and reviewer have no evidence tools. Also coordinates interactive and document decision-card work. Produces structured candidates and may propose a ChartIntent with chart type, measure, period, and grouping for interactive answers. Authoritative chart values come from approved deterministic data. Writes checkpoints through ICheckpointRepository." "LangGraph runtime" "AI" {
                     url "{workspace}/documentation/OrgPilot#bounded-agent-orchestrator"
                 }
-                agentJobRunner = component "Agent Job Runner" "Claims leased jobs, runs the bounded graph, and persists a candidate or terminal failure." "PostgreSQL-backed unified agent job runner" "AI" {
+                agentJobRunner = component "Agent Job Runner" "Claims leased jobs, runs bounded graphs, persists checkpoints/candidates and settles validated results or failures under ADR-0019." "PostgreSQL-backed unified agent job runner" "AI" {
                     url "{workspace}/documentation/OrgPilot#agent-job-runner"
                 }
                 conversationService = component "Conversation Service" "Stores manager-scoped conversation sessions and validated turns, returns bounded history window." "Deterministic conversation module" "AI" {
@@ -245,7 +245,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         reportScenarioEvidenceBuilder = element "Report Evidence Builder" "Background Worker" "Stores a pinned evidence package, canonical report, and deterministic ChartSpec records without a model call." "ScenarioStep,ScenarioWorker"
         reportScenarioAgentRunner = element "Agent Job Runner" "Agent Runtime" "Claims leased jobs and persists a candidate or failure before validation." "ScenarioStep,ScenarioAgent"
         reportScenarioAuthorization = element "Authorization Service" "Backend API" "Revalidates the pinned manager scope for the agent job." "ScenarioStep,ScenarioBackend"
-        reportScenarioAgent = element "Bounded Agent Orchestrator" "Agent Runtime" "Runs scoped report analysis or writing and returns a candidate only; writing consumes validated authorized analysis." "ScenarioStep,ScenarioAgent"
+        reportScenarioAgent = element "Bounded Agent Orchestrator" "Agent Runtime" "Runs AnalyzeSignal or WriteManagerReport graph with bounded internal review/correction; writing consumes only authorized accepted blocks." "ScenarioStep,ScenarioAgent"
         reportScenarioModel = element "Model Gateway" "Agent Runtime" "Applies shared budget and model limits and returns a completion or explicit failure." "ScenarioStep,ScenarioAgent"
         reportScenarioValidator = element "Output Validator" "Backend API" "Runs deterministic gates and obtains required bounded semantic review through the Agent Runner; owns acceptance of persisted report candidates." "ScenarioStep,ScenarioBackend"
         reportScenarioPublisher = element "Publisher" "Backend API" "Publishes a validated report or authorized fallback, links chart records to the report version, and records a receipt." "ScenarioStep,ScenarioBackend"
@@ -262,7 +262,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         reportScenarioRunStage -> reportScenarioWorkflow "08. Rebuild workflows" "In-process function call"
         reportScenarioRunStage -> reportScenarioSignal "09. Detect and rank signals" "In-process function call"
         reportScenarioRunStage -> reportScenarioEvidenceBuilder "10. Build manager evidence" "In-process function call"
-        reportScenarioEvidenceBuilder -> reportScenarioPostgres "11. Store evidence and ChartSpec; unlock agent job" "PostgreSQL protocol over TLS"
+        reportScenarioEvidenceBuilder -> reportScenarioPostgres "11. Store canonical evidence and ChartSpec; enable Backend report-job planning" "PostgreSQL protocol over TLS"
         reportScenarioAgentRunner -> reportScenarioPostgres "12. Claim agent job" "PostgreSQL protocol over TLS"
         reportScenarioAgentRunner -> reportScenarioAuthorization "13. Recheck manager scope" "Authenticated HTTPS/JSON"
         reportScenarioAgentRunner -> reportScenarioAgent "14. Run report graph" "In-process function call"
@@ -271,8 +271,8 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         reportScenarioAgent -> reportScenarioAgentRunner "17. Return candidate or failure" "In-process function call"
         reportScenarioAgentRunner -> reportScenarioPostgres "18. Persist agent outcome" "PostgreSQL protocol over TLS"
         reportScenarioAgentRunner -> reportScenarioValidator "19. Validate persisted outcome; bounded review/correction through existing Runner/Orchestrator" "Authenticated HTTPS/JSON"
-        reportScenarioValidator -> reportScenarioPublisher "20. Release validated final report or fallback" "In-process function call"
-        reportScenarioPublisher -> reportScenarioPostgres "21. Publish report version with chart links; unlock next job" "PostgreSQL protocol over TLS"
+        reportScenarioValidator -> reportScenarioPublisher "20. After applicable analysis completion and Writer outcome, release validated report or fallback" "In-process function call"
+        reportScenarioPublisher -> reportScenarioPostgres "21. Publish immutable report version with chart links and receipt" "PostgreSQL protocol over TLS"
         reportScenarioRunCoordinator -> reportScenarioPostgres "22. Close terminal run" "PostgreSQL protocol over TLS"
         reportScenarioWeb -> reportScenarioDelivery "23. Request published manager report" "HTTPS/JSON"
         reportScenarioDelivery -> reportScenarioPostgres "24. Read authorized report and exact-version ChartSpec" "PostgreSQL protocol over TLS"
@@ -514,7 +514,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         webApp -> agentGateway "Request durable agent job" "HTTPS/JSON" {
             tags "PrimaryFlow"
         }
-        agentGateway -> postgres "Commit interactive job" "PostgreSQL protocol over TLS" {
+        agentGateway -> postgres "Commit scoped agent jobs and dependencies" "PostgreSQL protocol over TLS" {
             tags "ControlFlow"
         }
         agentGateway -> agentJobRunner "Send optional job-ID wake-up" "Internal authenticated API" {

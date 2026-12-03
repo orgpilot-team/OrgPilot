@@ -62,7 +62,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **Idempotency:** Job attempt and checkpoint state control replay.
 - **Observability:** Record graph, node, job, attempt, model calls, and trace ID with redaction.
 - **Related ADRs:** ADR-0005, ADR-0008, ADR-0019, ADR-0020, ADR-0028.
-- **Open issues:** Analyzer, Writer, supplementary tool and hybrid validation contracts are accepted; executable schema realization, integration and verification are pending implementation. Reuse, selection, graph wiring, budget allocation, prompts and failure policies remain open (Doc 08, IB-32, IB-34 and IB-36–IB-39).
+- **Open issues:** Report graph, Analyzer/Writer, supplementary tool, hybrid validation and partial-failure design are accepted; implementation/verification remain pending. IB-32, IB-34, IB-37 and IB-38 remain open; detailed non-report graphs remain separate.
 
 <a id="agent-job-runner"></a>
 
@@ -71,7 +71,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **DSL identifier:** `agentJobRunner`;
 - **Display name:** Agent Job Runner.
 - **Purpose:** Claim leased jobs and persist a candidate or terminal failure.
-- **Responsibilities:** Poll or accept a hint, claim a job, invoke the graph, persist generation/review outcomes, submit them to Backend Output Validator, route bounded review/correction requests under IB-35, and settle the attempt. Exact durable wiring remains IB-36.
+- **Responsibilities:** Poll or accept a hint, claim a job, invoke the graph, persist generation/review outcomes, submit them to Backend Output Validator, route bounded review/correction requests under IB-35, and settle the attempt. Apply [ADR-0019](../adrs/0019-use-postgresql-durable-agent-jobs-and-limited-runtime-access.md) for durable state and [IB-36](../adrs/0031-scoped-insight-brief-and-report-generation.md#report-job-graph-ib-36) for report graph routing.
 - **Inputs:** PostgreSQL Ready job or authenticated job-ID wake-up.
 - **Outputs:** Persisted candidate, terminal failure, attempt, and validation request.
 - **Owned state:** Job lease, attempt, and candidate state in PostgreSQL.
@@ -82,7 +82,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **Idempotency:** Claim and lease rules prevent concurrent execution.
 - **Observability:** Record job, lease, attempt, outcome, and linked trace context.
 - **Related ADRs:** ADR-0008, ADR-0011, ADR-0019, ADR-0020.
-- **Open issues:** Deadline, retry count, dead-letter policy, and reconciliation cadence remain open.
+- **Open issues:** Shared evaluation job lifecycle is accepted (ADR-0019); workload deadline allocation and production dead-letter policy remain open.
 
 <a id="conversation-service"></a>
 
@@ -136,4 +136,4 @@ The following former component is intentionally absent from the implementation m
 
 ## Container-level Open Issues
 
-- Python PostgreSQL driver, Agent Job deadline, dead-letter policy, reconciliation cadence, and detailed LangGraph wiring remain open. The model/provider, model-call timeout, retry limit, and no-narrative fallback are fixed by ADR-0022.
+- Python PostgreSQL driver, workload deadline allocation, production dead-letter policy and detailed non-report LangGraph wiring remain open. ADR-0019 owns shared lifecycle, ADR-0031 owns report graph, ADR-0022 owns model-call controls and ADR-0009 owns fallback.

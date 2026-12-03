@@ -118,7 +118,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 
 - **DSL identifier:** `runCoordinatorV2`;
 - **Display name:** Run Coordinator.
-- **Purpose:** Create pinned run plans, monitor jobs, and close each run.
+- **Purpose:** Create pinned run plans, seal report job dependency plans and reconcile/close each run under ADR-0031 (IB-36) and ADR-0009 (IB-39).
 - **Responsibilities:** Validate control identity, pin versions, create stage jobs, and close terminal runs.
 - **Inputs:** Authenticated start or status request and business date.
 - **Outputs:** Run ID, plan, status, and terminal result.
@@ -139,7 +139,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `agentGateway`;
 - **Display name:** Agent Runtime Gateway.
 - **Purpose:** Create or wake durable Agent Jobs without graph execution.
-- **Responsibilities:** Commit the scoped job, return its ID, and send an optional job-ID wake-up.
+- **Responsibilities:** Commit scoped jobs and dependency references under ADR-0019, return their IDs, and send optional job-ID wake-ups. Coordinate the report plan with Run Coordinator under IB-36.
 - **Inputs:** Authorized context, scope, purpose, and workload references.
 - **Outputs:** Committed job ID and optional wake-up.
 - **Owned state:** Agent Job state in PostgreSQL.
@@ -150,7 +150,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Idempotency:** Job key prevents duplicate work.
 - **Observability:** Record job ID, type, status, wake-up result, and trace context.
 - **Related ADRs:** ADR-0008, ADR-0011, ADR-0019, ADR-0020.
-- **Open issues:** Deadline, retry count, and dead-letter policy remain open.
+- **Open issues:** Shared evaluation lifecycle is accepted in ADR-0019; workload deadline allocation and production dead-letter policy remain open.
 
 <a id="evidence-service"></a>
 
@@ -206,11 +206,11 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Dependencies:** Query Gateway, Authorization Service, Evidence Service, Audit Service, and PostgreSQL.
 - **Security boundary:** Unvalidated model output cannot become a product result.
 - **Forbidden responsibilities:** Repair claims, directly invoke the model, change schemas, bypass failed checks, or publish.
-- **Failure behavior:** Persist rejection or model degradation. When model content is unavailable, validate the preserved canonical fallback under [ADR-0009](../adrs/0009-publish-manager-reports-independently.md) before release; reject if final validation fails.
+- **Failure behavior:** Persist rejection or model degradation and apply [ADR-0009, IB-39](../adrs/0009-publish-manager-reports-independently.md#partial-failure-and-replay-continuation-ib-39) before release; reject if final validation fails.
 - **Idempotency:** Candidate hash and validator version make results stable.
 - **Observability:** Record receipt, hash, failed rule, status, and trace ID.
 - **Related ADRs:** ADR-0004, ADR-0005, ADR-0008, ADR-0010, ADR-0013, ADR-0022, ADR-0023.
-- **Open issues:** IB-35 hybrid validation and correction are accepted; exact job wiring and partial-failure policy remain IB-36/IB-39. For ad-hoc answers, check that every number maps to a `value` and `query_id` pair and apply the `refused_out_of_scope` and `data_unavailable` status rules (ADR-0023).
+- **Open issues:** IB-35, IB-36 and IB-39 are accepted; executable contracts, integration and verification remain implementation work. For ad-hoc answers, check that every number maps to a `value` and `query_id` pair and apply the `refused_out_of_scope` and `data_unavailable` status rules (ADR-0023).
 
 <a id="publisher"></a>
 
@@ -330,4 +330,4 @@ The following former components are intentionally absent from the implementation
 
 - Authentication product and method remain open.
 - OTLP/gRPC or OTLP/HTTP for Backend telemetry remains a configuration decision.
-- Agent Job deadline, Agent Job retry policy, dead-letter policy, and reconciliation cadence remain open. Model-call timeout, retry limit, and no-narrative fallback are fixed by ADR-0022.
+- Agent Job lifecycle and report graph are accepted in ADR-0019 and ADR-0031; workload allocation and production dead-letter operations remain open. ADR-0022 owns model-call controls; ADR-0009 owns fallback.
