@@ -59,7 +59,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `authorizationService`;
 - **Display name:** Authorization Service.
 - **Purpose:** Validate the session and apply [Access Policy](04-security-and-trust.md#access-policy) to each request.
-- **Responsibilities:** Validate identity, read grants, and check authority.
+- **Responsibilities:** Validate identity, read grants, and check authority. Enforce the one-time first-install eligibility and configuration authority boundary under the [ADR-0030 first-install amendment](../adrs/0030-configure-organization-kpis-and-management-access.md#first-install-bootstrap-amendment-2026-12-03).
 - **Inputs:** Authenticated request, identity-provider result, purpose, resource, and policy request.
 - **Outputs:** Authorized scope or denial. Identity validation (`identityBoundary` in the current DSL) is a function inside this component, not a separate box.
 - **Owned state:** Grants and policy in PostgreSQL.
@@ -79,13 +79,13 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `configurationService`;
 - **Display name:** Configuration Service.
 - **Purpose:** Manage configuration proposals, registration, and effective-date activation.
-- **Responsibilities:** Apply the shared [configuration lifecycle](05-runtime-flows.md#configuration-lifecycle) to manual requests, Assistant operations, and Replay. Validate organization revisions within Configuration Service. Coordinate applicable KPI previews and validation with the Semantic Registry. Own final revalidation, idempotent registration, audit, and active-version selection.
+- **Responsibilities:** Apply the shared [configuration lifecycle](05-runtime-flows.md#configuration-lifecycle) to manual requests, Assistant operations, and Replay. Validate organization revisions within Configuration Service. Coordinate applicable KPI previews and validation with the Semantic Registry. Own final revalidation, idempotent registration, audit, and active-version selection. Own initial organization registration under the [first-install bootstrap flow](05-runtime-flows.md#first-install-bootstrap).
 - **Inputs:** Authorized KPI, organization, target, threshold, or manager-priority candidate and version metadata.
 - **Outputs:** Proposal reference, applicable preview and validation result, registration and activation state, and active-version references for Snapshot Service. Organization revisions are a candidate class in this service under ADR-0014.
 - **Owned state:** Versioned configuration candidates, approval state, activation schedule, manager-priority settings, and active-version pointers in PostgreSQL.
 - **Dependencies:** Authorization Service, the Worker-owned Semantic Registry validation and registration boundary, and PostgreSQL.
 - **Security boundary:** Check each operation against [Configuration authority](../adrs/0030-configure-organization-kpis-and-management-access.md#centralized-management-and-scoped-operational-configuration) and [Access Policy](04-security-and-trust.md#access-policy). Apply the [Replay trust boundary](04-security-and-trust.md#evaluation-replay-identity) to scripted requests.
-- **Forbidden responsibilities:** Translate KPI SQL, issue a Parity Receipt, activate invalid candidates, perform same-day org activation, mutate history, or calculate KPIs.
+- **Forbidden responsibilities:** Translate KPI SQL, issue a Parity Receipt, activate invalid candidates, perform same-day org activation except the initial product revision under ADR-0030, mutate history, or calculate KPIs.
 - **Failure behavior:** Keep the active version and record failed validation.
 - **Idempotency:** Candidate version and key prevent duplicate activation.
 - **Observability:** Record version, job, receipt, status, and trace ID.

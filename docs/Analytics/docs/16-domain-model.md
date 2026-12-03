@@ -63,6 +63,8 @@ Keep one root and one parent for each non-root organizational entity. Preserve a
 
 The hierarchy supports new organizational entities and level types, including intermediate and terminal scopes, and can extend beyond three levels. An intermediate scope can have no active children. Keep organizational type and manager role independent of Dashboard presentation classification. The three compositions impose no limit on domain types or hierarchy depth. The representation of configurable types and classification remains open under [Issue #30](https://github.com/orgpilot-team/OrgPilot/issues/30). [ADR-0030 amendment](../adrs/0030-configure-organization-kpis-and-management-access.md#amendment-2026-12-02)
 
+The initial product revision contains a valid root and its assigned first Senior Manager and is effective immediately under the [ADR-0030 first-install amendment](../adrs/0030-configure-organization-kpis-and-management-access.md#first-install-bootstrap-amendment-2026-12-03). Bootstrap completion is a durable one-time installation invariant; an analytical reset does not re-open it.
+
 Use optimistic concurrency. Reject a stale interactive base revision and require applicable revalidation and confirmation on a current valid base. Preserve accepted future-dated changes when applying new interactive or deterministically ordered Replay commands. Do not silently overwrite another valid change. The applicable effective revision governs interpretation of historical data. Current Access Policy governs delivery. Preserve immutable published reports.
 
 ### Application use cases
