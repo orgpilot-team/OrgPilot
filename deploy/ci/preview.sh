@@ -184,7 +184,19 @@ from urllib.parse import urlparse, parse_qs
 headers = open(sys.argv[1]).read().splitlines()
 location = next(h.split(':',1)[1].strip() for h in headers if h.lower().startswith('location:'))
 assert location.startswith(sys.argv[2] + '/realms/orgpilot/protocol/openid-connect/auth?')
-assert parse_qs(urlparse(location).query)['redirect_uri'] == [sys.argv[2] + '/signin-oidc']
+query = parse_qs(urlparse(location).query)
+if 'request_uri' in query:
+    # ASP.NET Core uses Pushed Authorization Requests when Keycloak advertises PAR.
+    # The callback is validated at the provider's PAR endpoint, and the browser
+    # challenge carries an opaque request reference instead of redirect_uri.
+    assert len(query['request_uri']) == 1 and query['request_uri'][0].startswith('urn:')
+    assert query.get('client_id') == ['orgpilot-web']
+    if 'redirect_uri' in query:
+        assert query['redirect_uri'] == [sys.argv[2] + '/signin-oidc']
+    print('PASS OIDC pushed authorization challenge')
+else:
+    assert query.get('redirect_uri') == [sys.argv[2] + '/signin-oidc']
+    print('PASS OIDC authorization challenge callback')
 PY
 rm -f "$STATE/preview-login.headers"
 # Test the public-origin gateway itself, including denial of sensitive routes.
