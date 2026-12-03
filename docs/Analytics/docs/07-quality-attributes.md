@@ -110,5 +110,5 @@ The Acceptance Test Harness covers:
 - Fairness checks that prevent unsupported individual blame and restrict individual data to an approved direct-supervisor workload purpose.
 - Q03 checks for the `U_SAL` monthly target, net revenue through yesterday, and proportional target attainment.
 - Output-contract validation, path containment, atomic export, and trace correlation.
-- At most five minutes per processing day and at most five US dollars for the complete 30-day run.
+- Apply the per-day time and model-cost limits stated above.
 - Equal canonical numbers and discovered signals, and semantic consistency of valid model analysis, in two runs with the same inputs (ADR-0026).

@@ -159,7 +159,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `evidenceService`;
 - **Display name:** Evidence Service.
 - **Purpose:** Build a traceable Evidence Bundle inside authorized scope.
-- **Responsibilities:** Verify scope, run registered queries, and read approved bytes. Prepare scoped signal evidence and reauthorize the full input provenance of validated AnalysisBlocks before projecting them into each manager's Writer context ([ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md)).
+- **Responsibilities:** Verify scope, run registered queries, and read approved bytes. Prepare and deduplicate scoped signal evidence into a single reference-based Evidence Bundle under [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md#analyzer-contracts-ib-28-and-ib-29); reauthorize the full input provenance of validated AnalysisBlocks before projecting them into each manager's Writer context.
 - **Inputs:** Trusted actor, purpose, policy, scope, and evidence requests.
 - **Outputs:** Evidence Bundle with citations and lineage, authorized report-analysis projection, or failure.
 - **Owned state:** Evidence references and receipts in PostgreSQL.

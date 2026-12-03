@@ -20,7 +20,7 @@ The Backend API commits each Agent Job to PostgreSQL before it returns the `job_
 
 The Agent Runtime claims ready jobs from PostgreSQL. For each claim, it reloads the pinned actor, scope, context, policy, and evidence references. It records the candidate or an explicit failure in PostgreSQL. Business evidence is obtained through the Backend API Evidence Service and Query Gateway. The Agent Runtime does not run arbitrary SQL on business data.
 
-The system records token use, retry count, cache use, model, model version, and cost. Identical runs must produce identical numbers and signals. The accepted limits are at most five minutes for each processing day and at most five US dollars for the complete 30-day run.
+The system records token use, retry count, cache use, model, model version, and cost. Identical runs must produce identical numbers and signals. The accepted limits are at most five minutes for each processing day and at most five US dollars per evaluation day under the [accepted evaluation contract](../docs/15-implementation-contract.md#3-llm-provider-cost-and-secrets).
 
 ## Consequences
 

@@ -51,7 +51,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **DSL identifier:** `agentOrchestrator`;
 - **Display name:** Bounded Agent Orchestrator.
 - **Purpose:** Coordinate one bounded report, interactive, or decision-card graph.
-- **Responsibilities:** Load authorized evidence, manage bounded steps, use scoped conversation context where applicable, request model work, and return structured candidates. For reports, internal Analyzer and Writer responsibilities are distinct ([ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md)): Analyzer interprets permitted signal evidence and may request bounded supplementary evidence through Backend; Writer expresses only the authorized validated analysis and report context, uses numeric references in prose, and does not infer new causes. Use versioned JSON Schema and Pydantic for model contracts. An interactive candidate can contain an optional `ChartIntent` with an allowed measure, time range, grouping, and chart type.
+- **Responsibilities:** Load authorized evidence, manage bounded steps, use scoped conversation context where applicable, request model work, and return structured candidates. For reports, internal Analyzer and Writer responsibilities are distinct ([ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md)): Analyzer interprets permitted signal evidence and may request bounded supplementary evidence through Backend; Writer expresses only the authorized validated analysis and report context, uses numeric references in prose, and does not infer new causes. Use the accepted single deep-analysis mode and Analyzer contracts in [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md#analyzer-contracts-ib-28-and-ib-29). An interactive candidate can contain an optional `ChartIntent` with an allowed measure, time range, grouping, and chart type.
 - **Inputs:** Claimed job, scope, evidence references, and graph configuration.
 - **Outputs:** Structured candidate, optional untrusted `ChartIntent`, or terminal graph failure.
 - **Owned state:** Graph state through checkpoint records written via `ICheckpointRepository`.
@@ -62,7 +62,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **Idempotency:** Job attempt and checkpoint state control replay.
 - **Observability:** Record graph, node, job, attempt, model calls, and trace ID with redaction.
 - **Related ADRs:** ADR-0005, ADR-0008, ADR-0019, ADR-0020, ADR-0028.
-- **Open issues:** Analyzer and Writer responsibilities are accepted; exact schemas, tool contracts, graph wiring, limits and failure policies remain open (Doc 08, IB-28–IB-39).
+- **Open issues:** Analyzer and Writer responsibilities are accepted; Analyzer contract design is accepted; exact nested schemas, tool contracts, graph wiring, limits and failure policies remain open (Doc 08, IB-28–IB-39).
 
 <a id="agent-job-runner"></a>
 
