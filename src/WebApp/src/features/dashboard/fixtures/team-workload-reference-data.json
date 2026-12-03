@@ -1,0 +1,1313 @@
+{
+  "organizationVersions": [
+    "c1e9358f9b764991f556f266f40e852a07f139a2ae9e7074be7e384bcf9a3ea9",
+    "a192e01cc405bd79c051e3da514d48ef8a085087f3babf4f9676535e4ccc7a90"
+  ],
+  "supervisors": {
+    "T_CMP": "M10",
+    "T_DIG": "M06",
+    "T_ENT": "M05",
+    "T_MKT": "M11",
+    "T_RSP": "M09",
+    "T_SHP": "M08",
+    "T_WH": "M07"
+  },
+  "snapshots": [
+    {
+      "snapshotId": "arka-reference-001-001",
+      "referenceDate": "2026-07-23",
+      "dataCutoff": "2026-07-23",
+      "revisionMorning": "2026-07-24",
+      "workloads": {
+        "T_CMP": [
+          {
+            "member_id": "E22",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E23",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E24",
+            "open_tasks": 2
+          }
+        ],
+        "T_DIG": [
+          {
+            "member_id": "E05",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E06",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E07",
+            "open_tasks": 3
+          }
+        ],
+        "T_ENT": [
+          {
+            "member_id": "E01",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E02",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E03",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E04",
+            "open_tasks": 1
+          }
+        ],
+        "T_RSP": [
+          {
+            "member_id": "E17",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E18",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E19",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E20",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E21",
+            "open_tasks": 0
+          }
+        ],
+        "T_SHP": [
+          {
+            "member_id": "E13",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E14",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E15",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E16",
+            "open_tasks": 2
+          }
+        ],
+        "T_WH": [
+          {
+            "member_id": "E08",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E09",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E10",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E11",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E12",
+            "open_tasks": 3
+          }
+        ]
+      }
+    },
+    {
+      "snapshotId": "arka-reference-007-007",
+      "referenceDate": "2026-07-29",
+      "dataCutoff": "2026-07-29",
+      "revisionMorning": "2026-07-30",
+      "workloads": {
+        "T_CMP": [
+          {
+            "member_id": "E22",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E23",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E24",
+            "open_tasks": 0
+          }
+        ],
+        "T_DIG": [
+          {
+            "member_id": "E05",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E06",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E07",
+            "open_tasks": 1
+          }
+        ],
+        "T_ENT": [
+          {
+            "member_id": "E01",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E02",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E03",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E04",
+            "open_tasks": 0
+          }
+        ],
+        "T_RSP": [
+          {
+            "member_id": "E17",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E18",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E19",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E20",
+            "open_tasks": 4
+          },
+          {
+            "member_id": "E21",
+            "open_tasks": 1
+          }
+        ],
+        "T_SHP": [
+          {
+            "member_id": "E13",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E14",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E15",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E16",
+            "open_tasks": 2
+          }
+        ],
+        "T_WH": [
+          {
+            "member_id": "E08",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E09",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E10",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E11",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E12",
+            "open_tasks": 2
+          }
+        ]
+      }
+    },
+    {
+      "snapshotId": "arka-reference-045-045",
+      "referenceDate": "2026-09-05",
+      "dataCutoff": "2026-09-05",
+      "revisionMorning": "2026-09-06",
+      "workloads": {
+        "T_CMP": [
+          {
+            "member_id": "E22",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E23",
+            "open_tasks": 5
+          },
+          {
+            "member_id": "E24",
+            "open_tasks": 1
+          }
+        ],
+        "T_DIG": [
+          {
+            "member_id": "E05",
+            "open_tasks": 4
+          },
+          {
+            "member_id": "E06",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E07",
+            "open_tasks": 3
+          }
+        ],
+        "T_ENT": [
+          {
+            "member_id": "E01",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E02",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E03",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E04",
+            "open_tasks": 4
+          }
+        ],
+        "T_RSP": [
+          {
+            "member_id": "E17",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E18",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E19",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E20",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E21",
+            "open_tasks": 2
+          }
+        ],
+        "T_SHP": [
+          {
+            "member_id": "E13",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E14",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E15",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E16",
+            "open_tasks": 3
+          }
+        ],
+        "T_WH": [
+          {
+            "member_id": "E08",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E09",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E10",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E11",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E12",
+            "open_tasks": 0
+          }
+        ]
+      }
+    },
+    {
+      "snapshotId": "arka-reference-061-061",
+      "referenceDate": "2026-09-21",
+      "dataCutoff": "2026-09-21",
+      "revisionMorning": "2026-09-22",
+      "workloads": {
+        "T_CMP": [
+          {
+            "member_id": "E22",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E23",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E24",
+            "open_tasks": 0
+          }
+        ],
+        "T_DIG": [
+          {
+            "member_id": "E05",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E06",
+            "open_tasks": 5
+          },
+          {
+            "member_id": "E07",
+            "open_tasks": 2
+          }
+        ],
+        "T_ENT": [
+          {
+            "member_id": "E01",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E02",
+            "open_tasks": 4
+          },
+          {
+            "member_id": "E03",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E04",
+            "open_tasks": 2
+          }
+        ],
+        "T_RSP": [
+          {
+            "member_id": "E17",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E18",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E19",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E20",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E21",
+            "open_tasks": 1
+          }
+        ],
+        "T_SHP": [
+          {
+            "member_id": "E13",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E14",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E15",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E16",
+            "open_tasks": 7
+          }
+        ],
+        "T_WH": [
+          {
+            "member_id": "E08",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E09",
+            "open_tasks": 4
+          },
+          {
+            "member_id": "E10",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E11",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E12",
+            "open_tasks": 0
+          }
+        ]
+      }
+    },
+    {
+      "snapshotId": "arka-reference-065-065",
+      "referenceDate": "2026-09-25",
+      "dataCutoff": "2026-09-25",
+      "revisionMorning": "2026-09-26",
+      "workloads": {
+        "T_CMP": [
+          {
+            "member_id": "E22",
+            "open_tasks": 5
+          },
+          {
+            "member_id": "E23",
+            "open_tasks": 6
+          },
+          {
+            "member_id": "E24",
+            "open_tasks": 2
+          }
+        ],
+        "T_DIG": [
+          {
+            "member_id": "E05",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E06",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E07",
+            "open_tasks": 6
+          }
+        ],
+        "T_ENT": [
+          {
+            "member_id": "E01",
+            "open_tasks": 5
+          },
+          {
+            "member_id": "E02",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E03",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E04",
+            "open_tasks": 3
+          }
+        ],
+        "T_RSP": [
+          {
+            "member_id": "E17",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E18",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E19",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E20",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E21",
+            "open_tasks": 3
+          }
+        ],
+        "T_SHP": [
+          {
+            "member_id": "E13",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E14",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E15",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E16",
+            "open_tasks": 2
+          }
+        ],
+        "T_WH": [
+          {
+            "member_id": "E08",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E09",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E10",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E11",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E12",
+            "open_tasks": 3
+          }
+        ]
+      }
+    },
+    {
+      "snapshotId": "arka-reference-066-070",
+      "referenceDate": "2026-09-26",
+      "dataCutoff": "2026-09-30",
+      "revisionMorning": "2026-10-01",
+      "workloads": {
+        "T_CMP": [
+          {
+            "member_id": "E22",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E23",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E24",
+            "open_tasks": 4
+          }
+        ],
+        "T_DIG": [
+          {
+            "member_id": "E05",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E06",
+            "open_tasks": 6
+          },
+          {
+            "member_id": "E07",
+            "open_tasks": 3
+          }
+        ],
+        "T_ENT": [
+          {
+            "member_id": "E01",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E02",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E03",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E04",
+            "open_tasks": 3
+          }
+        ],
+        "T_RSP": [
+          {
+            "member_id": "E17",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E18",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E19",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E20",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E21",
+            "open_tasks": 3
+          }
+        ],
+        "T_SHP": [
+          {
+            "member_id": "E13",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E14",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E15",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E16",
+            "open_tasks": 4
+          }
+        ],
+        "T_WH": [
+          {
+            "member_id": "E08",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E09",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E10",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E11",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E12",
+            "open_tasks": 1
+          }
+        ]
+      }
+    },
+    {
+      "snapshotId": "arka-reference-067-067",
+      "referenceDate": "2026-09-27",
+      "dataCutoff": "2026-09-27",
+      "revisionMorning": "2026-09-28",
+      "workloads": {
+        "T_CMP": [
+          {
+            "member_id": "E22",
+            "open_tasks": 5
+          },
+          {
+            "member_id": "E23",
+            "open_tasks": 4
+          },
+          {
+            "member_id": "E24",
+            "open_tasks": 2
+          }
+        ],
+        "T_DIG": [
+          {
+            "member_id": "E05",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E06",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E07",
+            "open_tasks": 3
+          }
+        ],
+        "T_ENT": [
+          {
+            "member_id": "E01",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E02",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E03",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E04",
+            "open_tasks": 2
+          }
+        ],
+        "T_RSP": [
+          {
+            "member_id": "E17",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E18",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E19",
+            "open_tasks": 4
+          },
+          {
+            "member_id": "E20",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E21",
+            "open_tasks": 3
+          }
+        ],
+        "T_SHP": [
+          {
+            "member_id": "E13",
+            "open_tasks": 4
+          },
+          {
+            "member_id": "E14",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E15",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E16",
+            "open_tasks": 3
+          }
+        ],
+        "T_WH": [
+          {
+            "member_id": "E08",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E09",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E10",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E11",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E12",
+            "open_tasks": 1
+          }
+        ]
+      }
+    },
+    {
+      "snapshotId": "arka-reference-074-074",
+      "referenceDate": "2026-10-04",
+      "dataCutoff": "2026-10-04",
+      "revisionMorning": "2026-10-05",
+      "workloads": {
+        "T_CMP": [
+          {
+            "member_id": "E22",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E23",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E24",
+            "open_tasks": 4
+          }
+        ],
+        "T_DIG": [
+          {
+            "member_id": "E05",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E06",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E07",
+            "open_tasks": 3
+          }
+        ],
+        "T_ENT": [
+          {
+            "member_id": "E01",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E02",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E03",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E04",
+            "open_tasks": 1
+          }
+        ],
+        "T_RSP": [
+          {
+            "member_id": "E17",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E18",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E19",
+            "open_tasks": 5
+          },
+          {
+            "member_id": "E20",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E21",
+            "open_tasks": 2
+          }
+        ],
+        "T_SHP": [
+          {
+            "member_id": "E13",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E14",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E15",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E16",
+            "open_tasks": 2
+          }
+        ],
+        "T_WH": [
+          {
+            "member_id": "E08",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E09",
+            "open_tasks": 4
+          },
+          {
+            "member_id": "E10",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E11",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E12",
+            "open_tasks": 3
+          }
+        ]
+      }
+    },
+    {
+      "snapshotId": "arka-reference-075-075",
+      "referenceDate": "2026-10-05",
+      "dataCutoff": "2026-10-05",
+      "revisionMorning": "2026-10-06",
+      "workloads": {
+        "T_CMP": [
+          {
+            "member_id": "E22",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E23",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E24",
+            "open_tasks": 3
+          }
+        ],
+        "T_DIG": [
+          {
+            "member_id": "E05",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E06",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E07",
+            "open_tasks": 2
+          }
+        ],
+        "T_ENT": [
+          {
+            "member_id": "E01",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E02",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E03",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E04",
+            "open_tasks": 1
+          }
+        ],
+        "T_MKT": [
+          {
+            "member_id": "E25",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E26",
+            "open_tasks": 1
+          }
+        ],
+        "T_RSP": [
+          {
+            "member_id": "E17",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E18",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E19",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E20",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E21",
+            "open_tasks": 3
+          }
+        ],
+        "T_SHP": [
+          {
+            "member_id": "E13",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E14",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E15",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E16",
+            "open_tasks": 2
+          }
+        ],
+        "T_WH": [
+          {
+            "member_id": "E08",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E09",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E10",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E11",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E12",
+            "open_tasks": 3
+          }
+        ]
+      }
+    },
+    {
+      "snapshotId": "arka-reference-090-090",
+      "referenceDate": "2026-10-20",
+      "dataCutoff": "2026-10-20",
+      "revisionMorning": "2026-10-21",
+      "workloads": {
+        "T_CMP": [
+          {
+            "member_id": "E22",
+            "open_tasks": 5
+          },
+          {
+            "member_id": "E23",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E24",
+            "open_tasks": 0
+          }
+        ],
+        "T_DIG": [
+          {
+            "member_id": "E05",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E06",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E07",
+            "open_tasks": 14
+          }
+        ],
+        "T_ENT": [
+          {
+            "member_id": "E01",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E02",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E03",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E04",
+            "open_tasks": 2
+          }
+        ],
+        "T_MKT": [
+          {
+            "member_id": "E25",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E26",
+            "open_tasks": 2
+          }
+        ],
+        "T_RSP": [
+          {
+            "member_id": "E17",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E18",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E19",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E20",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E21",
+            "open_tasks": 1
+          }
+        ],
+        "T_SHP": [
+          {
+            "member_id": "E13",
+            "open_tasks": 4
+          },
+          {
+            "member_id": "E14",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E15",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E16",
+            "open_tasks": 1
+          }
+        ],
+        "T_WH": [
+          {
+            "member_id": "E08",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E09",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E10",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E11",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E12",
+            "open_tasks": 2
+          }
+        ]
+      }
+    },
+    {
+      "snapshotId": "arka-reference-066-066",
+      "referenceDate": "2026-09-26",
+      "dataCutoff": "2026-09-26",
+      "revisionMorning": "2026-09-27",
+      "workloads": {
+        "T_CMP": [
+          {
+            "member_id": "E22",
+            "open_tasks": 4
+          },
+          {
+            "member_id": "E23",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E24",
+            "open_tasks": 2
+          }
+        ],
+        "T_DIG": [
+          {
+            "member_id": "E05",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E06",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E07",
+            "open_tasks": 5
+          }
+        ],
+        "T_ENT": [
+          {
+            "member_id": "E01",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E02",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E03",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E04",
+            "open_tasks": 3
+          }
+        ],
+        "T_RSP": [
+          {
+            "member_id": "E17",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E18",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E19",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E20",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E21",
+            "open_tasks": 3
+          }
+        ],
+        "T_SHP": [
+          {
+            "member_id": "E13",
+            "open_tasks": 4
+          },
+          {
+            "member_id": "E14",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E15",
+            "open_tasks": 2
+          },
+          {
+            "member_id": "E16",
+            "open_tasks": 3
+          }
+        ],
+        "T_WH": [
+          {
+            "member_id": "E08",
+            "open_tasks": 3
+          },
+          {
+            "member_id": "E09",
+            "open_tasks": 0
+          },
+          {
+            "member_id": "E10",
+            "open_tasks": 1
+          },
+          {
+            "member_id": "E11",
+            "open_tasks": 4
+          },
+          {
+            "member_id": "E12",
+            "open_tasks": 1
+          }
+        ]
+      }
+    }
+  ]
+}

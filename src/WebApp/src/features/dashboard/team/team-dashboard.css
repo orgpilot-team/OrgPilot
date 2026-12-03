@@ -1,0 +1,4 @@
+.team-dashboard-performance .didrah-kpi-card-row {
+  /* Five cards need more than this width before gaps. */
+  max-inline-size: 68rem;
+}

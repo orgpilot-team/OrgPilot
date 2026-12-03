@@ -230,7 +230,7 @@ CA-01 through CA-07 are complete and visually approved by the project lead withi
 
 ### Management Dashboard MD-01
 
-**MD-D01 is approved.** Use one Dashboard feature at `/dashboard` with independent Senior, Unit, and Team compositions. Select the composition by trusted Managed Scope Type under Doc 09. Use authorized data and the effective hierarchy. The Backend owns authorization. Reuse components and develop new components directly in their owning modules. The Lab is optional. [Dashboard architecture](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui) · [Direct component workflow](../.agents/skills/didrah-component-workflow/SKILL.md#product-component-development)
+**MD-D01 is approved.** Use one Dashboard feature at `/dashboard` with Senior, Unit, and Team compositions. Select the composition from the trusted Backend classification under Doc 09. Reuse components and develop new components in their owning modules. The Lab is optional. [Dashboard architecture](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui) · [Direct component workflow](../.agents/skills/didrah-component-workflow/SKILL.md#product-component-development)
 
 **MD-01 discovery is complete.** MD-D02 records the information architecture. MD-D03 through MD-D07 record the remaining approved product decisions. The Senior concept and its current Dark Mode appearance have approval. Final Dashboard visual approval, full implementation, and Backend contract approval and integration remain open. [Dashboard migration checkpoint](#senior-dashboard-migration-checkpoint) · [Dashboard coordination](MANAGEMENT_DASHBOARD.md)
 
@@ -278,7 +278,7 @@ The table shows dataset-defined visibility after activation. Use these counts as
 
 #### MD-D02.2 — Information Hierarchy
 
-Use Progressive Disclosure. Give priority to the direct KPIs of the active scope. Follow the effective hierarchy recursively to show authorized subordinate KPIs as the manager opens each layer. Senior and Unit managers can explore authorized subordinate aggregates. Team supervisors stay within their team scope. Opening a layer keeps the session, permissions, and composition. The Backend authorizes each scope and result. Keep the opening view focused on direct performance. A generic Dashboard builder and a dynamic widget engine are outside scope. [Scope and retrieval](MANAGEMENT_DASHBOARD.md#1-scope-access-and-retrieval)
+Use Progressive Disclosure. Give priority to direct KPIs on entry. Follow the Explorer interaction rules for authorized subordinate layers and the empty state. [Explorer interaction](Analytics/docs/18-ux-and-design-system.md#information-and-visualization-design) · [Scope and retrieval](MANAGEMENT_DASHBOARD.md#1-scope-access-and-retrieval)
 
 #### MD-D02.3 — Role-Based Dashboard Content
 
@@ -294,13 +294,13 @@ Link to related information where it helps managers continue their work. Keep co
 
 **MD-D02.3-A — Senior Dashboard.** Use Financial and Commercial Performance, Operations and Customer Experience, KPI Trend Analysis, Additional KPIs when applicable, and Organizational Explorer, in that order. The six direct non-workflow organization KPIs are `K_ORG_NET_REV`, `K_ORG_REV_MTD_ATTAIN`, `K_ORG_ORDERS`, `K_ORG_ONTIME`, `K_ORG_CSAT`, and `K_ORG_FRT_MED`. The workflow KPIs `K_WF1_SLA`, `K_WF2_SLA`, and `K_WF3_SLA_7D` belong in Workflow Control Room and are outside the Dashboard opening view. Render authorized, active, directly applicable additional KPIs in their own section. Hide it when none apply. Distinguish unavailable data, disabled definitions, and denied access. Use progressive disclosure where needed. Keep new KPIs out of specialized groups and trend selectors unless a design decision approves the change. The approved section order controls placement. Additional KPI visuals and detailed Unit and Team visuals require separate approval. The discovery table shows 46 subordinate definitions after Marketplace activation. The Backend authorizes access to them. Keep incompatible measures distinct. Exclude a combined organizational health score.
 
-**MD-D02.3-B — Unit Dashboard.** Use Unit Performance, Performance Analysis, and Team Explorer. Sales, Operations, and Support use the same composition with their authorized data. See the discovery table for their direct and subordinate KPI coverage. Support the monthly revenue target, month-to-date net revenue, and prorated attainment for Sales under Q03. The Backend must provide this additional measure under an agreed delivery contract. Keep this measure separate from the registered KPI definitions. Unit managers require an approved authorization rule to see individual employee data. [Q03 delivery and data responsibilities](MANAGEMENT_DASHBOARD.md#2-data-and-responsibilities)
+**MD-D02.3-B — Unit Dashboard.** Use Unit Performance, Performance Analysis, and Organizational Explorer. The Explorer supports authorized child types, including Teams, and an empty intermediate scope. Sales, Operations, and Support use the same composition with their authorized data. See the discovery table for their direct and subordinate KPI coverage. Support the monthly revenue target, month-to-date net revenue, and prorated attainment for Sales under Q03. The Backend must provide this additional measure under an agreed delivery contract. Keep this measure separate from the registered KPI definitions. Unit managers require an approved authorization rule to see individual employee data. [Explorer interaction](Analytics/docs/18-ux-and-design-system.md#information-and-visualization-design) · [Q03 delivery and data responsibilities](MANAGEMENT_DASHBOARD.md#2-data-and-responsibilities)
 
 **MD-D02.3-C — Team Dashboard.** Use Team Performance and Performance Analysis. Cover all applicable direct team KPIs. Provide trends, comparisons, and registered breakdowns where available. Keep exploration within the team. Standalone task lists, decision-management panels, and workflow controls are outside this composition. Preserve the existing individual workload requirement subject to the approved Backend projection for the direct supervisor. Employee ranking and unrestricted individual data access are outside scope. [Individual workload boundary](MANAGEMENT_DASHBOARD.md#1-scope-access-and-retrieval)
 
 #### MD-D02.4 — KPI Selection and Organization
 
-During UI/UX design, the development team will set KPI prominence by business importance and organizational scope. Managers with the same Managed Scope Type use the same composition. Cover all applicable direct KPIs in the Dashboard structure. The approved specialized visuals can combine related KPIs. Render additional KPIs independently. A standalone card for each KPI is optional. AI prioritization, automatic layouts, and personalized widget ranking are outside scope.
+During UI/UX design, the development team will set KPI prominence by business importance and organizational scope. Managers who use the same composition can receive different authorized KPI sets. Cover all applicable direct KPIs in the Dashboard structure. The approved specialized visuals can combine related KPIs. Render additional KPIs independently. A standalone card for each KPI is optional. AI prioritization, automatic layouts, and personalized widget ranking are outside scope. [Data and responsibilities](MANAGEMENT_DASHBOARD.md#2-data-and-responsibilities)
 
 The current catalog has 42 target-based, 10 historical-baseline-based, and three informational definitions. Four definitions support breakdowns by sales channel, product category, city, or ticket category. A breakdown is independent of the KPI evaluation category. Review visualization choices and visual hierarchy in MD-D05 and UI/UX design. [KPI dictionary](arka_dataset/config/kpi_dictionary.csv)
 
@@ -394,6 +394,21 @@ Start the local Backend and Keycloak. Set `VITE_DIDRAH_MOCK_ANALYTICS=true` befo
 
 The temporary Vite endpoint `GET /__didrah-dev/senior-dashboard` returns the reference date, the two performance panels, six KPI trend series for the existing ranges, sample evidence, and visible sample units. It checks the real session for each request and limits the fixture to the organization scope it represents. It filters the listed units with the authorized child scopes. The endpoint supports one snapshot and local analytical interactions within the supplied history. Assistant handoff and deeper unit data are pending. The development endpoint and fixtures are excluded from the production application. Replace this transport after the Backend approves the Dashboard delivery contract. [Mock handler](../src/WebApp/src/features/dashboard/fixtures/mock-senior-dashboard.ts) · [Backend dependencies](MANAGEMENT_DASHBOARD.md#3-backend-readiness-and-dependencies)
 
+#### Senior-first development sequence
+
+The project lead approved this sequence. Step 01 completed the limited baseline regression on 2026-12-02 at `3b80ddd1`, after PRs #25 and #29. Typecheck, production build, Session contract drift, the three real manager scenarios, and the Senior mock smoke checks passed. Authenticated production CSP and the isolated Organization-without-`MonitorWorkflows` case remain unverified. [Current implementation](Analytics/docs/09-web-application-components.md#current-implementation)
+
+1. Audit the existing Senior Dashboard against MD-D01 through MD-D07. Keep the audit read-only.
+2. Complete the remaining Senior functionality and approved UI/UX. Preserve the approved visual design.
+3. Develop reusable components where actual requirements justify reuse. Use the existing component owners. Start with the simplest implementation. Measure before you optimize.
+4. Extend the existing development-only Analytical Mock API in steps to support the required scenarios. Use real authentication and session checks.
+5. Design and implement the Unit Dashboard with existing components.
+6. Design and implement the Team Dashboard with existing components.
+7. Validate all three compositions with varied organizational structures and KPI sets.
+8. Integrate the approved Backend analytical contracts when they are available.
+
+Agree on the exact implementation stages and component changes after the audit. Keep the existing design approval gates. Frontend visual development can continue while Issue #30 and the real Dashboard APIs are pending. [Component ownership](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui) · [Backend dependencies](MANAGEMENT_DASHBOARD.md#3-backend-readiness-and-dependencies)
+
 #### Project Lead-confirmed evaluation contract
 
 Carry the data semantics into later decisions. [Dashboard delivery requirements](MANAGEMENT_DASHBOARD.md#2-data-and-responsibilities)
@@ -407,7 +422,7 @@ Carry the data semantics into later decisions. [Dashboard delivery requirements]
 
 Add Organization Management and KPI Management behind the authorized Senior Manager capability. Deliver structured manual requests first. Show validation, explicit confirmation by the same manager, and activation state. Preserve mandatory scoped Assistant commands for targets, warning thresholds, and each manager's own report priorities. Review advanced Agentic Configuration in the final development stages. Its MVP delivery scope remains open. Delegation is post-MVP. Use the approved [configuration architecture](Analytics/adrs/0030-configure-organization-kpis-and-management-access.md#decision) for subsequent delivery planning.
 
-Reuse the three Dashboard compositions with selection by Managed Scope Type. Show newly registered, authorized KPIs in a dedicated section. Offer visualizations supported by the shared chart contract. [ADR-0030](Analytics/adrs/0030-configure-organization-kpis-and-management-access.md)
+Use the [approved Dashboard architecture](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui) for registered KPIs and the [Senior-first sequence](#senior-first-development-sequence) for delivery.
 
 ## Backend delivery dependencies
 

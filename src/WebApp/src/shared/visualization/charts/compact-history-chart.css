@@ -1,0 +1,14 @@
+.didrah-compact-history {
+  --didrah-chart-height: 1.5rem;
+  min-inline-size: 0;
+}
+
+.didrah-compact-history .didrah-chart-canvas {
+  border: 0;
+  background: transparent;
+}
+
+/* The accessible description remains available if this optional preview fails. */
+.didrah-compact-history .didrah-chart-error {
+  display: none;
+}

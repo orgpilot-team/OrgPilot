@@ -8,10 +8,12 @@ export type PresentationContextValue = Readonly<{
   managedScopeType: ManagedScopeType | null
   pageAccess: PageAccessState
   capabilities: readonly PresentationCapability[]
+  dashboardAccessKey: string | null
+  dashboardScopeId: string | null
 }>
 
 const PresentationContext = createContext<PresentationContextValue>({
-  managedScopeType: null, pageAccess: 'forbidden', capabilities: [],
+  managedScopeType: null, pageAccess: 'forbidden', capabilities: [], dashboardAccessKey: null, dashboardScopeId: null,
 })
 
 export function PresentationProvider({ value, children }: PropsWithChildren<{ value: PresentationContextValue }>) {

@@ -61,6 +61,8 @@ A component earns its own box only if it coordinates at least one invariant-bear
 
 Keep one root and one parent for each non-root organizational entity. Preserve an acyclic hierarchy with variable depth and effective-dated revisions. Support adding managers, units, teams, and intermediate levels, assigning or changing responsible managers, assigning staff to scopes, and moving entities. Use configuration data for these operations. Support recursive traversal and retrieval of the revision effective for a historical date. Matrix organizations, multiple parents, Event Sourcing, and separate graph infrastructure are outside this model.
 
+The hierarchy supports new organizational entities and level types, including intermediate and terminal scopes, and can extend beyond three levels. An intermediate scope can have no active children. Keep organizational type and manager role independent of Dashboard presentation classification. The three compositions impose no limit on domain types or hierarchy depth. The representation of configurable types and classification remains open under [Issue #30](https://github.com/orgpilot-team/OrgPilot/issues/30). [ADR-0030 amendment](../adrs/0030-configure-organization-kpis-and-management-access.md#amendment-2026-12-02)
+
 Use optimistic concurrency. Reject a stale interactive base revision and require applicable revalidation and confirmation on a current valid base. Preserve accepted future-dated changes when applying new interactive or deterministically ordered Replay commands. Do not silently overwrite another valid change. The applicable effective revision governs interpretation of historical data. Current Access Policy governs delivery. Preserve immutable published reports.
 
 ### Application use cases

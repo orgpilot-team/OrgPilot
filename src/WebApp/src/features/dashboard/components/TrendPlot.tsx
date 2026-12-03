@@ -1,0 +1,24 @@
+import { useInView } from 'motion/react'
+import { useRef } from 'react'
+import { PanelState } from '../../../shared/design-system/patterns/PanelState'
+import { KpiTrend } from './KpiTrend'
+import type { HistoryRow, TrendMetric } from '../senior/senior-dashboard-model'
+
+export function TrendPlot({ metric, rows, hasPrevious, senior = false }: {
+  metric: TrendMetric
+  rows: readonly HistoryRow[]
+  hasPrevious: boolean
+  senior?: boolean
+}) {
+  const chart = useRef<HTMLDivElement>(null)
+  const visible = useInView(chart, { once: true, margin: senior ? '40px' : '0px' })
+  const hasValues = rows.some((row) => row.current.status === 'available')
+
+  return (
+    <div className="dashboard-trend-plot" ref={chart}>
+      {visible && (hasValues
+        ? <KpiTrend key={senior ? metric.id : undefined} metric={metric} rows={rows} hasPrevious={hasPrevious} />
+        : <PanelState kind="empty" title="داده‌ای برای این بازه وجود ندارد" />)}
+    </div>
+  )
+}

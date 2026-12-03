@@ -4,7 +4,7 @@ Date: 2026-11-25
 
 ## Status
 
-The accepted three primary interfaces below remain. [ADR-0030](0030-configure-organization-kpis-and-management-access.md#decision) adds Management Center as an independent Web Application component and amends Dashboard selection to use trusted Backend Managed Scope Type.
+The accepted three primary interfaces below remain. [ADR-0030](0030-configure-organization-kpis-and-management-access.md#decision) adds Management Center as an independent Web Application component. Its [Dashboard amendment](0030-configure-organization-kpis-and-management-access.md#amendment-2026-12-02) defines composition selection.
 
 Accepted
 

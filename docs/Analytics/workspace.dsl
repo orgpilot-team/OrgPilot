@@ -60,7 +60,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                 chatUi = component "Conversational Assistant UI" "Feature UI that shows validated reports and answers with optional authorized charts. Accepts scoped questions, uploads, and manager operations. Owns temporary presentation state only." "React feature UI" "Web" {
                     url "{workspace}/documentation/OrgPilot#conversational-assistant-ui"
                 }
-                dashboardUi = component "Role-Based Dashboard UI" "Selects one of three compositions by trusted Backend Managed Scope Type. Shows authorized KPI results, including applicable additional KPIs, and renders compatible ChartSpec records." "React feature UI" "Web" {
+                dashboardUi = component "Role-Based Dashboard UI" "Selects one of three compositions by trusted Backend presentation classification. Shows authorized KPI results, including applicable additional KPIs, and renders compatible ChartSpec records." "React feature UI" "Web" {
                     url "{workspace}/documentation/OrgPilot#role-based-dashboard-ui"
                 }
                 managementCenterUi = component "Management Center UI" "Planned Organization Management and KPI Management for authorized Senior Managers. Supports structured manual proposals, applicable previews, explicit confirmation, and activation status." "React feature UI" "Web,ExecutiveOnly" {

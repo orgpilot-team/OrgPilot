@@ -1,8 +1,15 @@
 import type { Connect, Plugin } from 'vite'
-import { readAccountSession } from '../../../shared/session/account-session.ts'
-import { seniorDashboardMockPath } from '../senior/senior-dashboard-api.ts'
-import type { SeniorDashboardMockResponse } from '../senior/senior-dashboard-api.ts'
-import { fixtureScopeId, seniorDashboardFixture } from './senior-dashboard-data.ts'
+import { dashboardAccessKey, readAccountSession } from '../../../shared/session/account-session.ts'
+import { isBusinessDate } from '../dashboard-api-validation.ts'
+import type { AnalyticalSnapshot } from '../scoped-dashboard-model'
+import { seniorDashboardMockPath, seniorDashboardMockScopeId } from '../senior/senior-dashboard-api.ts'
+import { effectiveScopeLinks, permitsScope, readScopedDashboardFixture, readScopedFixtureScope } from './scoped-dashboard-data.ts'
+import { readSeniorDashboardFixture, selectReferenceSnapshot } from './senior-dashboard-data.ts'
+import { readTeamWorkloadFixture } from './team-workload-data.ts'
+
+function snapshotContext({ referenceDate, dataCutoff, revisionMorning, snapshotId }: AnalyticalSnapshot): AnalyticalSnapshot {
+  return { referenceDate, dataCutoff, revisionMorning, snapshotId }
+}
 
 export function mockSeniorDashboard(backendOrigin: string): Plugin {
   const accountSessionUrl = new URL('/api/account/session', backendOrigin)
@@ -15,7 +22,8 @@ export function mockSeniorDashboard(backendOrigin: string): Plugin {
       headers: { cookie?: string }
     }
     response.setHeader('Cache-Control', 'no-store')
-    if (request.url !== '/') {
+    const url = new URL(request.url ?? '/', 'http://localhost')
+    if (url.pathname !== '/') {
       response.writeHead(404).end()
       return
     }
@@ -41,18 +49,82 @@ export function mockSeniorDashboard(backendOrigin: string): Plugin {
         response.writeHead(503).end()
         return
       }
-      const dashboard = session.dashboard
-      if (!dashboard || dashboard.managedScopeType !== 'organization' || dashboard.scopeId !== fixtureScopeId ||
-        !session.capabilities.includes('dashboard') || !dashboard.visibleScopes.some(({ id }) => id === fixtureScopeId)) {
+      const { dashboard } = session
+      const authorizationKey = dashboardAccessKey(session)
+      const team = dashboard?.managedScopeType === 'team' && dashboard.role === 'teamSupervisor'
+      const scopedRoot = dashboard?.managedScopeType === 'unit' || team
+      const organization = dashboard?.managedScopeType === 'organization' && dashboard.scopeId === seniorDashboardMockScopeId
+      const visibleScopes = team
+        ? dashboard.visibleScopes.filter(({ id }) => id === dashboard.scopeId)
+        : organization
+          ? dashboard.visibleScopes.filter(({ id, parentId }) => id === dashboard.scopeId || parentId === dashboard.scopeId)
+          : dashboard?.visibleScopes
+      const requestedScope = url.searchParams.get('scope')
+      const scopeId = requestedScope ?? dashboard?.scopeId
+      if (!authorizationKey || !dashboard || (!scopedRoot && !organization) || !scopeId || !visibleScopes ||
+        !permitsScope(visibleScopes, dashboard.scopeId, scopeId)) {
         response.writeHead(403).end()
         return
       }
 
-      const visibleChildren = new Set(dashboard.visibleScopes.filter(({ parentId }) => parentId === fixtureScopeId).map(({ id }) => id))
-      const body: SeniorDashboardMockResponse = {
-        source: 'development-mock',
-        data: { ...seniorDashboardFixture, units: seniorDashboardFixture.units.filter(({ id }) => visibleChildren.has(id)) },
+      const date = url.searchParams.get('date')
+      const lateArrival = url.searchParams.get('lateArrival')
+      const expectedSnapshot = url.searchParams.get('snapshot')
+      if ((date !== null && !isBusinessDate(date)) || (lateArrival !== null && lateArrival !== 'before') ||
+        ['scope', 'date', 'lateArrival', 'snapshot'].some((key) => url.searchParams.getAll(key).length > 1) ||
+        (requestedScope !== null && (!date || !expectedSnapshot || scopeId === dashboard.scopeId)) ||
+        (requestedScope === null && expectedSnapshot !== null)) {
+        response.writeHead(400).end()
+        return
       }
+
+      const beforeArrival = lateArrival === 'before'
+      const snapshots = selectReferenceSnapshot(date, beforeArrival)
+      if (!snapshots) {
+        response.writeHead(404).end()
+        return
+      }
+      const snapshot = snapshotContext(snapshots.selected)
+      const { referenceDate, snapshotId } = snapshot
+      const rootScope = scopedRoot ? readScopedFixtureScope(dashboard.scopeId, referenceDate) : undefined
+      if (scopedRoot && !rootScope) {
+        response.writeHead(404).end()
+        return
+      }
+      if (team && rootScope?.acceptsChildren !== false) {
+        response.writeHead(403).end()
+        return
+      }
+      const links = effectiveScopeLinks(visibleScopes, dashboard.scopeId, referenceDate)
+      if (requestedScope !== null || rootScope) {
+        if (!permitsScope(links, dashboard.scopeId, scopeId)) {
+          response.writeHead(404).end()
+          return
+        }
+        if (expectedSnapshot !== null && snapshotId !== expectedSnapshot) {
+          response.writeHead(409).end()
+          return
+        }
+        const beforeArrivalId = selectReferenceSnapshot(null, true)!.selected.snapshotId
+        const data = readScopedDashboardFixture(scopeId, snapshot, links, beforeArrivalId)
+        const root = requestedScope === null && rootScope ? {
+          scope: rootScope,
+          dates: snapshots.available.filter(({ referenceDate }) => readScopedFixtureScope(scopeId, referenceDate)).map(snapshotContext),
+          correctionArrivalDate: data.correctedMetricIds.length > 0 ? snapshots.selected.correction?.arrivalDate ?? null : null,
+        } : undefined
+        const workload = team && root ? readTeamWorkloadFixture(session, snapshot) : undefined
+        const body = { source: 'development-mock', authorizationKey, scopeId, beforeArrival, snapshot, data, ...root, workload }
+        response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(body))
+        return
+      }
+
+      const visibleChildren = new Set(links.filter(({ parentId }) => parentId === scopeId).map(({ id }) => id))
+      const fixture = readSeniorDashboardFixture(date, beforeArrival, visibleChildren)
+      if (!fixture) {
+        response.writeHead(404).end()
+        return
+      }
+      const body = { source: 'development-mock', authorizationKey, scopeId, beforeArrival, ...fixture }
       response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(body))
     } catch {
       response.writeHead(503).end()

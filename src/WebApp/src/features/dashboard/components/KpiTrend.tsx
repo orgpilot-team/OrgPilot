@@ -7,8 +7,9 @@ import { LineChart } from '../../../shared/visualization/charts/LineChart'
 import { lineChartColors } from '../../../shared/visualization/charts/line-chart-option'
 import { axisRange, chartValue, tooltipContent } from '../../../shared/visualization/charts/SalesChartPresentation'
 import type { TooltipRow } from '../../../shared/visualization/charts/SalesChartPresentation'
-import { amount, shortDate } from './senior-dashboard-model'
-import type { HistoryRow, TrendMetric } from './senior-dashboard-model'
+import { amount, missingKpiLabel, shortDate } from '../senior/senior-dashboard-model'
+import type { HistoryRow, TrendMetric } from '../senior/senior-dashboard-model'
+import './dashboard-trend.css'
 
 export const currentLabel = 'دورهٔ انتخاب‌شده'
 export const previousLabel = 'دورهٔ قبل'
@@ -22,7 +23,7 @@ export function KpiTrend({ metric: { id, name, unit }, rows, hasPrevious }: Tren
     const colors = lineChartColors(theme)
     const observations = rows.map((row) => ({ ...row, id: row.date, day: shortDate(row.date) }))
     const accepted = {
-      current: rows.map((row) => chartValue(row.current)),
+      current: rows.map((row) => chartValue(row.current.value)),
       previous: rows.map((row) => chartValue(row.previous)),
     }
     const range = axisRange([...accepted.current, ...accepted.previous])
@@ -33,8 +34,9 @@ export function KpiTrend({ metric: { id, name, unit }, rows, hasPrevious }: Tren
 
       const values: TooltipRow[] = [{
         label: currentLabel + ' · ' + row.day,
-        value: row.current === null ? null : amount(row.current),
-        color: colors.current,
+        value: row.current.status === 'available' ? amount(row.current.value) : null,
+        missingLabel: row.current.status === 'available' ? undefined : missingKpiLabel(row.current.status),
+        color: row.current.status === 'available' ? colors.current : undefined,
       }]
       if (row.previousDate) {
         values.push({
@@ -75,13 +77,13 @@ export function KpiTrend({ metric: { id, name, unit }, rows, hasPrevious }: Tren
       option,
       accepted,
       identity: JSON.stringify(rows),
-      structure: JSON.stringify([id, range, hasPrevious, rows.map((row) => [row.date, row.current === null, row.previous === null])]),
+      structure: JSON.stringify([id, range, hasPrevious, rows.map((row) => [row.date, row.current.value === null, row.previous === null])]),
     }
   }, [id, name, unit, rows, hasPrevious, theme])
 
   return (
-    <LineChart className="senior-dashboard-trend" name={'روند ' + name + '، ' + unit} {...model}>
-      <div className="senior-dashboard-chart-unit">{unit}</div>
+    <LineChart className="dashboard-kpi-trend" name={'روند ' + name + '، ' + unit} {...model}>
+      <div className="dashboard-chart-unit">{unit}</div>
     </LineChart>
   )
 }
