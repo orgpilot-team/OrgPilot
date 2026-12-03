@@ -51,7 +51,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **DSL identifier:** `agentOrchestrator`;
 - **Display name:** Bounded Agent Orchestrator.
 - **Purpose:** Coordinate one bounded report, interactive, or decision-card graph.
-- **Responsibilities:** Load authorized evidence, manage bounded steps, use scoped conversation context where applicable, request model work, and return structured candidates. For reports, internal Analyzer and Writer responsibilities are distinct ([ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md)): Analyzer interprets permitted signal evidence and may request bounded supplementary evidence through Backend; Writer expresses only the authorized validated analysis and report context, uses numeric references in prose, and does not infer new causes. Use the accepted single deep-analysis mode and Analyzer contracts in [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md#analyzer-contracts-ib-28-and-ib-29). An interactive candidate can contain an optional `ChartIntent` with an allowed measure, time range, grouping, and chart type.
+- **Responsibilities:** Load authorized evidence, manage bounded steps, use scoped conversation context where applicable, request model work, and return structured candidates. For reports, internal Analyzer and Writer responsibilities are distinct ([ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md)): Analyzer interprets permitted signal evidence and may submit bounded supplementary requests, including generated scoped SQL, through the [IB-33 tool](../adrs/0031-scoped-insight-brief-and-report-generation.md#supplementary-evidence-tool-contract-ib-33); Writer consumes the authorized validated analysis and report context under [IB-31](../adrs/0031-scoped-insight-brief-and-report-generation.md#writer-contracts-ib-31), produces narrative only and has no evidence tool. Use the accepted single deep-analysis mode and Analyzer contracts in [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md#analyzer-contracts-ib-28-and-ib-29). An interactive candidate can contain an optional `ChartIntent` with an allowed measure, time range, grouping, and chart type.
 - **Inputs:** Claimed job, scope, evidence references, and graph configuration.
 - **Outputs:** Structured candidate, optional untrusted `ChartIntent`, or terminal graph failure.
 - **Owned state:** Graph state through checkpoint records written via `ICheckpointRepository`.
@@ -62,7 +62,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **Idempotency:** Job attempt and checkpoint state control replay.
 - **Observability:** Record graph, node, job, attempt, model calls, and trace ID with redaction.
 - **Related ADRs:** ADR-0005, ADR-0008, ADR-0019, ADR-0020, ADR-0028.
-- **Open issues:** Analyzer contract design is accepted; executable schema realization and verification are pending implementation. Tool contracts, Writer contract, graph wiring, budget allocation and failure policies remain open (Doc 08, IB-31–IB-39).
+- **Open issues:** Analyzer, Writer and supplementary tool contracts are accepted; executable schema realization, integration and verification are pending implementation. Reuse, selection, semantic validation, graph wiring, budget allocation, prompts and failure policies remain open (Doc 08, IB-32 and IB-34–IB-39).
 
 <a id="agent-job-runner"></a>
 

@@ -159,7 +159,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `evidenceService`;
 - **Display name:** Evidence Service.
 - **Purpose:** Build a traceable Evidence Bundle inside authorized scope.
-- **Responsibilities:** Verify scope, run registered queries, and read approved bytes. Prepare and deduplicate scoped signal evidence into a single reference-based Evidence Bundle under [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md#analyzer-contracts-ib-28-and-ib-29); reauthorize the full input provenance of validated AnalysisBlocks before projecting them into each manager's Writer context.
+- **Responsibilities:** Verify scope, run registered queries, and read approved bytes. Prepare and deduplicate scoped signal evidence into a single reference-based Evidence Bundle under [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md#analyzer-contracts-ib-28-and-ib-29); reauthorize the full input provenance of validated AnalysisBlocks before projecting them into each manager's Writer context under [IB-31](../adrs/0031-scoped-insight-brief-and-report-generation.md#writer-contracts-ib-31). Handle [IB-33](../adrs/0031-scoped-insight-brief-and-report-generation.md#supplementary-evidence-tool-contract-ib-33) requests through registered operations or validated scoped SQL via Query Gateway; deduplicate incremental results and preserve full input provenance.
 - **Inputs:** Trusted actor, purpose, policy, scope, and evidence requests.
 - **Outputs:** Evidence Bundle with citations and lineage, authorized report-analysis projection, or failure.
 - **Owned state:** Evidence references and receipts in PostgreSQL.
@@ -179,7 +179,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `queryGateway`;
 - **Display name:** Query Gateway.
 - **Purpose:** Run registered tools and scoped read-only SQL under limits and audit.
-- **Responsibilities:** Load allow-lists, validate SQL (AST validation is a module inside this component), apply scope, execute, and audit.
+- **Responsibilities:** Load allow-lists, validate SQL (AST validation is a module inside this component), apply scope, execute, and audit. Use the shared [ADR-0023](../adrs/0023-adhoc-text-to-sql-contract.md) lifecycle for interactive and Analyzer-generated SQL; retain real query/receipt lineage.
 - **Inputs:** Authorized Query Specification and trusted scope.
 - **Outputs:** Bounded result and lineage, or refusal. SQL AST Guard (`sqlGuard` in the current DSL) is demoted to a stateless validator module here, not a separate component.
 - **Owned state:** Query audit records in PostgreSQL.
@@ -199,7 +199,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `outputValidator`;
 - **Display name:** Output Validator.
 - **Purpose:** Validate agent output before delivery, publication, review, or export.
-- **Responsibilities:** Check schema, values, evidence, scope, recipient, alternatives, and response rules. Validate persisted analysis candidates before Writer use; persist accepted analysis blocks and validation receipts with trusted full-context provenance. Resolve and validate numeric references in report assembly against authoritative evidence before final validation ([ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md)).
+- **Responsibilities:** Check schema, values, evidence, scope, recipient, alternatives, and response rules. Validate persisted analysis candidates before Writer use; persist accepted analysis blocks and validation receipts with trusted full-context provenance. Resolve and validate numeric references and assemble the formal report from canonical data, validated analysis and Writer narrative under [IB-31](../adrs/0031-scoped-insight-brief-and-report-generation.md#writer-contracts-ib-31) before final validation.
 - **Inputs:** Persisted candidate or explicit model failure, pinned canonical report for report workloads, reference contract, scope, and evidence references.
 - **Outputs:** Validated analysis block, validated enriched or deterministic fallback report, validated non-report result, or rejection.
 - **Owned state:** Validation state and receipt in PostgreSQL.

@@ -34,6 +34,10 @@ Ad-hoc questions use a deterministic, scoped Text-to-SQL lifecycle. The language
 
 8. **Determinism.** Generation uses temperature zero, the pinned snapshot, and a versioned prompt template. Repeated runs of the same question must produce the same SQL and number.
 
+### Report Analyzer scope amendment (approved 2026-12-03)
+
+[ADR-0031, IB-33](0031-scoped-insight-brief-and-report-generation.md#supplementary-evidence-tool-contract-ib-33) extends this validated, scoped read-only SQL lifecycle to supplementary evidence requests within a claimed report-analysis job. The Analyzer may generate SQL against the authorized semantic layer; Backend, not Agent Runtime, validates, injects scope and executes it through the same Query Gateway, registers the query and returns authorized results/lineage. Use the trusted job context and job/request receipt linkage instead of a conversational question ID. Writer cannot invoke this tool. No change to the interactive question schema, repeatable-SQL requirement, SQL safety rules, or evaluation-day limits.
+
 ## Consequences
 
 Follow-up questions can be answered with execution-derived numbers while the zero-wrong-number and zero-leakage rules remain intact. Reference KPI queries and ad-hoc queries are distinct approval classes but share the Query Gateway, AST Guard, row-level security, and Output Validator.

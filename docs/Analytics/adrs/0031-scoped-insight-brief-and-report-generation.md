@@ -4,7 +4,7 @@ Date: 2026-12-03
 
 ## Status
 
-Accepted (IB-01–IB-30, including the detailed internal Analyzer contracts and Insight Brief persistence design). Executable schemas, migrations and verification are pending implementation; IB-31–IB-39 remain open; see [Doc 08](../docs/08-risks-and-open-issues.md#insight-brief-open-design-decisions).
+Accepted (IB-01–IB-31 and IB-33, including Analyzer/Writer contracts, Insight Brief persistence and supplementary evidence). Executable schemas, migrations and verification remain pending; IB-32 and IB-34–IB-39 remain open; see [Doc 08](../docs/08-risks-and-open-issues.md#insight-brief-open-design-decisions).
 
 ## Context
 
@@ -29,11 +29,11 @@ This decision extends [ADR-0008](0008-use-one-bounded-agent.md) without adding a
 | IB-11 | Backend selects only analysis blocks whose full input context, subject, purpose and provenance are authorized for the recipient. Recheck access before Writer input and delivery; do not strip a few citations from restricted free text and forward it. |
 | IB-12 | Use one Writer implementation with authorized manager-specific context, report content, presentation level and preferences. Presentation classification does not grant access. |
 | IB-13 | Use versioned JSON Schema and Pydantic for structured model inputs and outputs. The accepted detailed Analyzer contract design is specified below; executable schema realization and verification remain implementation work. |
-| IB-14 | Permit bounded requests for further evidence via Evidence Service and Query Gateway using trusted job context and approved scoped read-only operations. No arbitrary business SQL or direct database access from the model. |
-| IB-15 | Bound evidence requests, steps, time and model costs under existing controls. Specific limits and internal allocation remain open. |
+| IB-14 | Permit bounded requests for further evidence through the IB-33 tool, including agent-generated read-only SQL validated and executed by Backend under ADR-0023. No unrestricted SQL or direct business database access from the model. |
+| IB-15 | Bound evidence requests, steps, time and model costs under existing controls. Initial supplementary-request bounds are defined by IB-33; token/result-size budgets and internal allocation remain open under IB-37. |
 | IB-16 | Persist and validate analysis candidates through Backend Output Validator before allowing any Writer to consume them as analytical content. |
 | IB-17 | Include relevant pinned data-quality issues (data_issues, including late arrivals and missing data) in the analysis context and Insight Brief, without reclassifying them as business signals or altering the formal schema. |
-| IB-18 | Use references/placeholders for authoritative numeric values in model-produced prose; resolve them deterministically in Backend from approved values and query lineage, then validate the resulting text and formal output. Exact placeholder grammar and mapping are open. |
+| IB-18 | Use references/placeholders for authoritative numeric values in model-produced prose; resolve them deterministically in Backend from approved values and query lineage, then validate the resulting text and formal output. Use the shared numeric placeholder grammar and trusted mapping defined by IB-31 below. |
 | IB-19 | Use one analysis mode in the MVP: deep analysis of each selected authorized signal context in its initial bounded analysis process. Do not implement normal analysis, a later deep-analysis upgrade, or an analysis-depth selector. Collect supplemental evidence in that same process when needed. Control cost through signal selection, bounded evidence volume, bounded calls, and reuse; selection and budget policies remain open. This does not cancel the brief's required probable causes for reported items or its full-card obligations. IB-34 must reconcile report coverage and selection under the existing limits; incompatible scopes, new pinned data and permitted failure recovery still follow IB-23–IB-25. |
 | IB-20 | The model proposes decision options/cards, Backend validates them, and a manager explicitly confirms decisions under ADR-0010. |
 | IB-21 | Writer does not rediscover causes or independently analyze evidence. It expresses already validated, authorized conclusions and does not add unsupported claims, numbers or decision proposals. |
@@ -183,7 +183,7 @@ A candidate may contain an incomplete option, including null proposal fields or 
 
 | Parameter | Accepted initial configurable default or invariant |
 |---|---|
-| Unique evidence records across one analysis context (including supplemental results) | max 128, initial configurable bound |
+| Total analysis context (including supplemental results) | bounded by tokens, result size, time and budget under IB-33/IB-37; no fixed record-count cap |
 | Probable causes | max 5, initial configurable bound |
 | Alternative causes | max 5, initial configurable bound |
 | Decision options | max 3, initial configurable bound |
@@ -195,7 +195,7 @@ A candidate may contain an incomplete option, including null proposal fields or 
 
 Initial limits require workload and token-budget measurement; they are not demonstrated performance results. Do not silently drop mandatory evidence to satisfy a bound. Evidence volume/token limits, call count and time budgets remain subject to IB-33/IB-37 and the existing evaluation limits. A configurable bound is applied by the shared contract/validator configuration, not independently hardcoded in each consumer.
 
-Validate authorized Analysis Input before model use, persist structured output before Backend validation, validate shared schema, then domain constraints (including reference integrity, full-context authorization, independent witnesses, canonical values and decision proposal rules). Semantic validation/correction details remain IB-35; only validated content becomes an AnalysisBlock. The accepted IB-30 persistence contract is specified below; IB-31 defines Writer input/output and exact numeric placeholder grammar. The implementation must generate/consume the canonical schemas without altering the protected Submission schema.
+Validate authorized Analysis Input before model use, persist structured output before Backend validation, validate shared schema, then domain constraints (including reference integrity, full-context authorization, independent witnesses, canonical values and decision proposal rules). Semantic validation/correction details remain IB-35; only validated content becomes an AnalysisBlock. The accepted IB-30 persistence and IB-31 Writer contracts (including shared numeric placeholder grammar) are specified below. The implementation must generate/consume the canonical schemas without altering the protected Submission schema.
 
 ### Insight Brief persistence (IB-30)
 
@@ -249,6 +249,90 @@ Backend Evidence Service reauthorizes the full context before reuse or Writer de
 **Implementation checks:** verify cross-schema foreign keys, composite occurrence identity, unique scope/revision keys, append-only validated versions, idempotent retries, receipt/result consistency, complete context reconstruction, authorized reuse, and negative Agent Runtime access. Apply new migrations through the owning module's migration path, not by modifying historical migrations. No migration or database execution is claimed here.
 
 **Reviewed code anchors:** [DailyAnalyticsDbContext](../../../src/BackgroundWorker/Persistence/DailyAnalytics/DailyAnalyticsDbContext.cs), [DailyAnalyticsEvidence migration](../../../src/BackgroundWorker/Persistence/DailyAnalytics/Migrations/20261128150511_DailyAnalyticsEvidence.cs), [DailyAnalyticsProcessor](../../../src/BackgroundWorker/Modules/Reporting/Application/DailyAnalyticsProcessor.cs), [SnapshotKpiDbContext](../../../src/BackgroundWorker/Persistence/IntakeSnapshotsKpis/SnapshotKpiDbContext.cs), [ReportEvidenceAssembler](../../../src/BackgroundWorker/Modules/Reporting/Domain/ReportEvidenceAssembler.cs), [ScopedEvidenceReads migration](../../../src/BackendApi/Modules/IdentityAccess/Persistence/Migrations/20261130130000_ScopedEvidenceReads.cs), [DurableReplay migration](../../../src/BackendApi/Modules/RunControl/Persistence/Migrations/20261129090000_DurableReplay.cs), [Agent Runtime role](../../../deploy/postgresql/agent-runtime-role.sql).
+
+### Writer contracts (IB-31)
+
+Accepted 2026-12-03. Writer produces manager-specific Persian narrative only, from the authorized canonical report and validated analytical results. It does not construct the formal Submission JSON, execute queries, request new evidence, discover causes, change confidence, generate new decision options, calculate KPI values or create chart specifications. Use the same versioned schema and closed-object conventions as IB-28/IB-29. Evidence Service prepares the authorized Writer projection; Backend selects and orders report items, preserves canonical data, and resolves numeric placeholders before final validation. Agent Job Runner persists the Writer candidate before Backend validation.
+
+#### Writer Input
+
+| Field | Type |
+|---|---|
+| `schema_version` | supported contract version |
+| `manager_context` | ManagerContext |
+| `report_context` | ReportContext |
+| `validated_insights` | InsightProjection[] |
+| `approved_numbers` | NumberReference[] |
+
+ManagerContext: `manager_id: Id`, `management_level: Text` (effective presentation role, not a hardcoded hierarchy or authorization grant), `scope_name_fa: Text`, `report_length: short or standard or detailed`, `preferred_kpi_ids: Id[]`, `priority_kpi_ids: Id[]`. Project from effective authorized configuration; default preferences follow existing product configuration. No model-selected permissions.
+
+ReportContext: `report_day: positive integer`, `data_through: date`, `items: ReportItemContext[]` (max five, in canonical ranked order), `health_summary` (authorized deterministic health projection or null), `open_items`, `decision_followups`, `data_issues` (arrays of authorized projections of existing records; no separate domain models). ReportItemContext carries canonical `item_id`, episode/occurrence references, status, permitted owner and display labels, KPI/entity/dimension and observation date, authorized value/target/comparison references where available, escalation/history references and visibility eligibility. Preserve grouped executive items and canonical IDs; Writer cannot split, merge, select, reorder, change status/owner or introduce items. For unchanged ongoing items retain the required JSON record without re-announcing it as a new warning. All projections reference existing records and approved values rather than duplicating authoritative numeric facts.
+
+InsightProjection: `analysis_block_id: Id`, `analysis_output: AnalysisOutput` (the validated IB-29 shape, with authorized numeric references rebound as needed to the Writer context), `related_item_ids: Id[]`. Include each eligible block once and associate it with canonical report items. Retain the block's evidence-reference namespace and trusted full-input provenance; identical local EvidenceRef/cause/option IDs in different blocks are not interchangeable. Every actual block input must be authorized for the recipient before its content enters the Writer context; citation filtering is not sufficient. Never include a restricted block's free text. Backend retains the binding of each local reference to its authorized source; no independent copy of the cause or decision schema.
+
+NumberReference: `id: Id` (unique within the Writer context), `value: decimal or null`, `unit: Text`, `label_fa: Text`. Backend retains the immutable mapping to approved evidence, KPI/entity/dimension, observation period, exact value, registered query/source lineage and dictionary precision as applicable. Deduplicate identical authoritative values by identity/lineage, not merely by numerical equality. Include only authorized values relevant to the selected report. Model-visible labels provide enough context to distinguish measures and periods without exposing SQL or credentials. Null remains unavailable, never zero.
+
+#### Shared numeric placeholder contract
+
+Use the single grammar `{{number:<id>}}`, where the ID is a system-issued case-sensitive reference containing ASCII letters, digits, underscore or hyphen (e.g. `{{number:N01}}`). This is the shared convention for Analyzer and Writer prose under IB-18. In Analyzer prose, the ID resolves to an approved numeric EvidenceRef in that analysis context; in Writer prose, it resolves to an approved NumberReference in that manager's Writer context. Rebind validated Analyzer placeholders by trusted mapping when assembling Writer Input or report content; do not resolve references by unqualified local ID across blocks. Do not copy observed business numbers directly into model-generated prose or let the model calculate, convert, round or format authoritative values.
+
+Backend resolves each reference deterministically using canonical decimal value, approved unit and dictionary precision, renders Persian text consistently, and validates every numerical business claim against the formal `value`/registered `query_id` lineage rule. Unknown, unauthorized, malformed, ambiguous or unresolved placeholders fail validation. Do not substitute null as a number; render an approved unavailable-data phrase instead. Configuration-derived targets/thresholds retain their real source lineage; use a genuine registered read when numeric publication requires it, never fabricate a query ID. If an authoritative value cannot be mapped into the required formal number/item/evidence representation, do not emit it as a numeric claim in the exported narrative. Confidence remains in the structured cause field; prefer qualitative expression in Persian prose. Proposed decision parameters, dates and identifiers are not observed KPI facts; distinguish them from business values and do not invent a query receipt for them. The final numeric-export rules still apply; use deterministic rendering or omit unsupported numeric prose where required. No extra formal Submission fields.
+
+#### Writer Output
+
+| Field | Type |
+|---|---|
+| `schema_version` | supported contract version |
+| `summary_fa` | Text |
+| `item_narratives` | ItemNarrative[] |
+| `followup_narratives` | FollowUpNarrative[] |
+| `health_summary_fa` | Text or null |
+
+ItemNarrative: `item_id: Id`, `title_fa: Text`, `narrative_fa: Text`, `suggested_question_fa: Text or null`, `cause_refs: CauseRef[]`, `decision_option_refs: OptionRef[]`. CauseRef contains `analysis_block_id: Id` and `cause_id: Id`; OptionRef contains `analysis_block_id: Id` and `option_id: Id`. FollowUpNarrative contains `decision_id: Id` and `detail_fa: Text`, bound to the corresponding approved canonical follow-up (if multiple follow-up records share a decision ID, Backend supplies an unambiguous canonical follow-up reference). All output arrays required, possibly empty. Reject duplicate item/follow-up references, unknown or mismatched IDs, unsupported claims or changes to approved meanings. Each narrative item must reference a canonical visible item; validate required narrative coverage according to report rules, including unchanged ongoing suppression. A suggested question is a question, not a claim or a new analysis request. No separate decision schema in Writer Output; use accepted options from IB-29. Only the authorized validated analysis can supply causes, confidence and decision proposals; Writer can rephrase without changing meaning, not select away required content or alter the approved candidate. Missing analysis or writing failure follows ADR-0009 and IB-39.
+
+Backend assembles formal JSON from canonical report, approved analysis and Writer prose; copies causes/confidence and eligible decision cards from validated analysis, not new Writer claims. Compose `text_fa` with deterministic formatting, scope-aware dashboard links and existing open/follow-up/data-issue content. Use the read-only brief schema and Doc 15 for export, and existing product presentation contracts for internal suggested questions, dashboard links and charts. ChartSpec ownership remains Report Evidence Builder under ADR-0028; neither Writer nor Analyzer builds authoritative chart values. Validate before publication/export, with semantic policy in IB-35.
+
+### Supplementary evidence tool contract (IB-33)
+
+Accepted 2026-12-03. The Analyzer may request additional evidence within the same bounded deep-analysis job. Expose one model-facing tool, `request_evidence`, with a discriminated request shape `{operation_id, parameters}`. Reuse existing Backend Evidence Service, Authorization Service and Query Gateway; no new component, direct database access, independent SQL executor or unrestricted SQL. Writer has no evidence tool. In addition to registered parameterized operations, Analyzer may generate read-only SQL over the approved semantic layer and submit it for validation/execution by the system, using the same scoped Text-to-SQL lifecycle as ADR-0023. Generated SQL is an untrusted request, not an authorized statement. This extends that lifecycle to report analysis; the interactive QA contract and repeatable-SQL requirement remain unchanged.
+
+#### Request operations
+
+Evidence Service exposes only operations and semantic definitions permitted for the claimed job. A registered operation has a closed parameter schema selected by operation_id; validate referenced identifiers, required filters, date range and result bounds against the effective registered definition, pinned context and policy. Do not advertise operations lacking authorized source support.
+
+| operation_id | Parameter intent (typed, registered for that operation) |
+|---|---|
+| metric_history | KPI/measure, authorized entity, optional dimension/value, bounded observation interval |
+| metric_breakdown | KPI/measure, authorized entity, registered dimension, bounded observation interval and optional result limit |
+| related_metrics | authorized related KPI identifiers/entity, bounded interval |
+| related_events | bounded interval, permitted event filters and scope |
+| workload_capacity | authorized entity and bounded interval; only approved aggregate or specifically permitted direct-report workload fields |
+| workflow_observations | authorized workflow/stage references, bounded interval |
+| signal_history | authorized signal/episode reference, bounded interval |
+| decision_history | authorized decision/signal/entity references, bounded interval; use stored effect assessments, not LLM calculations |
+| scoped_sql | `sql: Text` (one candidate SELECT against the approved semantic layer), with any supported typed bound parameters defined by the shared Query Gateway contract |
+
+For registered operations use existing KPI identifiers, entity IDs, registered dimension names, ISO calendar dates, and positive bounded limits where applicable. These are allowed request selectors, not grants; derive permitted selections server-side. The scope, authenticated actor, purpose, snapshot, policy/version, lease/attempt and evidence context are loaded from the claimed durable Agent Job and trusted Backend context, not model parameters. Reject unsupported fields, invalid intervals and operations outside the allowlist. For `scoped_sql`, pin scope before generation, provide only allowed semantic definitions, validate AST, relation/column and function allowlists, inject trusted predicates, reject side effects/scope escapes, enforce RLS and restricted DB role, execute on the pinned snapshot under row/byte/time/cost limits, and register the validated SQL with real query ID, result hash and scoped lineage. Reuse the existing ADR-0023 implementation path; do not route report SQL through an interactive question impersonation or invent a QA question ID. Link receipts to the actual job/request (physical key integration IB-36). Return execution-derived results and reference IDs, never unrestricted source records or database credentials. SQL stays in the restricted audit path; do not reveal internal SQL in product narrative.
+
+#### Tool result
+
+| Field | Type |
+|---|---|
+| `schema_version` | supported contract version |
+| `request_id` | system-issued Id |
+| `status` | available, data_unavailable, refused_out_of_scope, invalid_request, limit_reached, execution_failed |
+| `evidence` | Evidence[] (reuse IB-28 discriminated union; newly required payloads only) |
+| `evidence_refs` | EvidenceRef[] (all authorized returned witnesses, including existing references) |
+| `truncated` | boolean |
+| `message_fa` | Text or null (safe, bounded explanation) |
+
+A successful read may return no new payload if all results are already present in the model's actual retained context. Evidence Service deduplicates by source identity/provenance, reuses stable context-local IDs and returns new payloads plus existing references; resend a required payload if its earlier content is no longer available to the model. A repeated equivalent authorized request may reuse the recorded result within the same pinned context after reauthorization. Record truncation/limitations, never imply an incomplete result is exhaustive. For denied, invalid or failed requests do not return unauthorized data, confidential SQL/errors or distinguish existence of a forbidden record beyond the approved safe refusal policy. Internal tool statuses do not extend formal report/QA status enums. Persist trusted provenance for every delivered input (initial, supplemental, prior context and results), including the exact reconstructable input mapping and read/SQL receipts, through existing evidence/job ownership as required by IB-30. A result hash or model-declared citations alone are insufficient.
+
+#### Initial bounds and execution
+
+Initial configurable defaults: up to three supplementary requests per analysis; up to twenty new evidence records per registered-operation response as an initial response-size guard (not a total analysis limit; additionally bound rows and bytes, including nested series). Count requests, including denied/invalid/repeated calls, against the bounded workflow; no unlimited retry loop. Use a query timeout no greater than the existing ten-second statement timeout and the remaining job/day deadline, plus applicable SQL row/cost limits. The total context is bounded by token budget, result size, actual model input/output limits, remaining time and remaining monetary budget, not a fixed total count of evidence records. No 128-record cap. A single record can contain many values; count-based bounds alone do not ensure resource safety. Do not silently drop mandatory evidence; return a bounded limitation or apply the approved failure policy when analysis cannot obtain sufficient evidence. Tune defaults after measurement; IB-37 owns model budget allocation and precise token/result-size configuration. Preserve existing per-call model timeout/retries and evaluation-day ceiling.
+
+Flow: Analyzer -> Bounded Agent Orchestrator -> authenticated Backend Evidence Service -> Authorization Service -> Query Gateway (registered read or validated scoped SQL) -> approved pinned sources -> Evidence Service deduplication and receipt/context persistence -> Analyzer. Non-query authorized stored evidence is projected through its existing owning Backend path. No new graph topology is fixed here; IB-36 owns tool-loop/dependency/checkpoint wiring. Existing ScopedEvidenceService, ReportEvidenceService, AccessPolicy, PostgreSqlScopedQuery and AdHocEvidenceService are implementation anchors; extend their contracts/semantic views where required rather than assume every operation or job-specific SQL path already exists.
 
 ### Security and reuse
 

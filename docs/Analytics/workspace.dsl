@@ -101,7 +101,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                     agentGateway = component "Agent Runtime Gateway" "Enqueues interactive jobs and sends best-effort job-ID wake-ups. PostgreSQL stays authoritative." "Deterministic job gateway" "AI" {
                         url "{workspace}/documentation/OrgPilot#agent-runtime-gateway"
                     }
-                    evidenceService = component "Evidence Service" "Builds traceable scoped evidence and projects reauthorized validated Insight Brief blocks for manager report writing." "Deterministic module" "Evidence" {
+                    evidenceService = component "Evidence Service" "Builds traceable scoped evidence, handles bounded Analyzer registered reads or validated scoped SQL through Query Gateway, and projects reauthorized Insight Brief blocks for Writer." "Deterministic module" "Evidence" {
                         url "{workspace}/documentation/OrgPilot#evidence-service"
                     }
                     queryGateway = component "Query Gateway" "Runs registered tools and scoped read-only SQL with limits and audit. SQL AST validation is an in-process module." "Deterministic query execution" "Query" {
@@ -213,7 +213,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                     "model.temperature" "0"
                     "model.fallback" "Report with correct numbers and no LLM narrative on provider failure"
                 }
-                agentOrchestrator = component "Bounded Agent Orchestrator" "Coordinates bounded report analysis and writing (internal Analyzer and Writer responsibilities), interactive, or document decision-card work with isolated authorized contexts. Produces structured candidates and may propose a ChartIntent with chart type, measure, period, and grouping for interactive answers. Authoritative chart values come from approved deterministic data. Writes checkpoints through ICheckpointRepository." "LangGraph runtime" "AI" {
+                agentOrchestrator = component "Bounded Agent Orchestrator" "Coordinates bounded report analysis (including scoped supplementary SQL requests) and narrative-only writing without evidence tools, interactive, or document decision-card work with isolated authorized contexts. Produces structured candidates and may propose a ChartIntent with chart type, measure, period, and grouping for interactive answers. Authoritative chart values come from approved deterministic data. Writes checkpoints through ICheckpointRepository." "LangGraph runtime" "AI" {
                     url "{workspace}/documentation/OrgPilot#bounded-agent-orchestrator"
                 }
                 agentJobRunner = component "Agent Job Runner" "Claims leased jobs, runs the bounded graph, and persists a candidate or terminal failure." "PostgreSQL-backed unified agent job runner" "AI" {
@@ -555,7 +555,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         }
 
         // Bounded analysis. Tool and model responses are implicit unless a failure path needs a separate edge.
-        agentOrchestrator -> evidenceService "Request authorized evidence or validated insight projection" "Internal authenticated API" {
+        agentOrchestrator -> evidenceService "Request authorized evidence, including validated scoped SQL for Analyzer, or validated insight projection" "Internal authenticated API" {
             tags "DataFlow"
         }
         agentOrchestrator -> conversationService "Store turn; load history" "Internal authenticated API" {
@@ -567,7 +567,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         evidenceService -> authorizationService "Check evidence scope" "In-process function call" {
             tags "PolicyCheck"
         }
-        evidenceService -> queryGateway "Run registered evidence query" "In-process function call" {
+        evidenceService -> queryGateway "Run registered evidence query or validate and execute scoped SQL" "In-process function call" {
             tags "DataFlow"
         }
         evidenceService -> fileArchive "Read approved evidence bytes" "Restricted file system I/O" {
