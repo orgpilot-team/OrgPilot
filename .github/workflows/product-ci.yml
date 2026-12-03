@@ -1,0 +1,33 @@
+name: Product integration
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: product-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            src
+            deploy
+            .github
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Validate CI shell scripts
+        run: bash -n deploy/ci/common.sh deploy/ci/integration.sh
+      - name: Build, deploy and verify disposable product stack
+        run: bash deploy/ci/integration.sh

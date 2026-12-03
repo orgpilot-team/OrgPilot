@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source deploy/ci/common.sh
+prepare_env
+load_env
+trap cleanup EXIT
+
+product config --quiet
+identity config --quiet
+product build backend-api database-migrate background-worker worker-database-migrate web-app scheduler-replay analytics-acceptance
+product up -d --wait --wait-timeout 240 backend-api background-worker web-app scheduler-replay
+wait_http http://127.0.0.1:5080/health/ready
+wait_http http://127.0.0.1:5081/dashboard
+# Only intended Web-facing routes may reach the API.
+[[ "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:5081/health/ready)" == 404 ]]
+product run --rm --no-deps scheduler-replay --check
+
+acceptance() {
+  product run --rm --no-deps analytics-acceptance "$@"
+}
+acceptance --check-migrations
+acceptance --check-manager-identity
+acceptance --check-command-authorization
+acceptance --check-account-provisioning
+acceptance --check-first-install-storage --isolated-empty-database
+
+# The existing supported login topology is host Backend + separate Keycloak.
+# Do not assume the Compose Backend can reach a host-loopback issuer.
+product stop backend-api scheduler-replay
+identity up -d --wait --wait-timeout 240
+wait_http http://localhost:8081/realms/orgpilot/.well-known/openid-configuration
+
+export ASPNETCORE_ENVIRONMENT=Development
+export ASPNETCORE_URLS=http://127.0.0.1:5080
+export ConnectionStrings__Product="Host=127.0.0.1;Database=orgpilot;Username=orgpilot_api;Password=$ORGPILOT_API_PASSWORD;Timeout=5;GSS Encryption Mode=Disable"
+export Archive__RootPath="$STATE/archive"
+export ProductLogin__Enabled=true
+export ProductLogin__Issuer=http://localhost:8081/realms/orgpilot
+export ProductLogin__ClientId=orgpilot-web
+export ProductLogin__ClientSecret="$ORGPILOT_OIDC_CLIENT_SECRET"
+export ProductLogin__ProvisioningClientId=orgpilot-provision
+export ProductLogin__ProvisioningClientSecret="$ORGPILOT_OIDC_PROVISION_SECRET"
+export Replay__ControlKey=
+mkdir -p "$Archive__RootPath"
+dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$STATE/host-api"
+dotnet "$STATE/host-api/OrgPilot.BackendApi.dll" > "$STATE/host-api.log" 2>&1 &
+echo "$!" > "$STATE/host-api.pid"
+wait_http http://localhost:5080/health/ready
+[[ "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:5080/api/account/session)" == 401 ]]
+curl -fsS -o /dev/null -D "$STATE/login.headers" http://localhost:5080/api/account/login
+grep -qi '^location: http://localhost:8081/realms/orgpilot/protocol/openid-connect/auth?' "$STATE/login.headers"
+# These headers contain protocol state; never print or upload them.
+rm -f "$STATE/login.headers"
+echo "PASS fresh Compose deployment, migration reconciliation, authorization, provisioning, bootstrap storage and OIDC challenge"
+{
+  echo '## Product integration'
+  echo '- Fresh isolated PostgreSQL and separate Keycloak; no Replay/dataset mounts.'
+  echo '- API, Worker, Scheduler and Web images built; readiness and Web route checked.'
+  echo '- Migration, identity, authorization, provisioning and first-install storage checks passed.'
+  echo '- Actual host Backend OIDC challenge and anonymous session denial checked.'
+  echo '- Browser sign-in and the new Bootstrap HTTP flow are not yet certified.'
+} >> "$GITHUB_STEP_SUMMARY"

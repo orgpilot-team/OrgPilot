@@ -1,0 +1,20 @@
+# Disposable CI override: remove evaluation-only mounts and disable Replay.
+services:
+  backend-api:
+    environment:
+      DATA_DIR: ""
+      Replay__ControlKey: ""
+      Replay__CommandProfile: ""
+    volumes: !override
+      - protected-archive:/archive
+  background-worker:
+    environment:
+      DATA_DIR: ""
+    volumes: !override
+      - protected-archive:/archive
+  analytics-acceptance:
+    environment:
+      DATA_DIR: ""
+      Replay__CommandProfile: ""
+    volumes: !override
+      - protected-archive:/archive
