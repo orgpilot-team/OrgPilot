@@ -58,7 +58,10 @@ wait_http() {
     if curl --noproxy '*' -fsS --max-time 3 "$url" -o /dev/null 2>/dev/null; then return 0; fi
     sleep 2
   done
-  echo "Readiness timed out for $url" >&2
+  # Report transport outcome without response bodies, headers or credentials.
+  local status exit_code=0
+  status="$(curl --noproxy '*' -sS --max-time 3 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null)" || exit_code=$?
+  printf 'Readiness timed out for %s (HTTP %s, curl exit %s)\n' "$url" "$status" "$exit_code" >&2
   return 1
 }
 cleanup() {

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackendApi.Persistence;
@@ -33,11 +34,18 @@ internal static class FirstInstallRecoveryChecks
         Check(ConfigurationVersionReader.References(await new ConfigurationVersionReader(db)
             .ResolveAsync(1, ct)).OrganizationRevisionId is null,
             "Organization remains inactive after an ambiguous enable");
-        var account = await provider.ReadFirstInstallAsync(bound!.ProviderSubject!, plan.Username, marker, ct);
+        await using var dataSource = NpgsqlDataSource.Create(db.Database.GetConnectionString()!);
+        var identities = new ManagerIdentityStore(dataSource);
+        var login = new VerifiedLogin(plan.Issuer, bound!.ProviderSubject!);
+        Check(await identities.ResolveAsync(login, ct) is null,
+            "Incomplete first-install binding does not confer manager identity");
+        var account = await provider.ReadFirstInstallAsync(login.Subject, plan.Username, marker, ct);
         Check(account is { Enabled: true }, "The provider actually enabled the bound account");
 
         Check(await service.ResumeAsync(plan, password, ct), "Retry recovers the enabled account and completes");
         Check(await service.ResumeAsync(plan, password, ct), "Completed operation is safely repeatable");
+        Check((await identities.ResolveAsync(login, ct))?.Id == plan.ManagerId,
+            "Completed first-install binding resolves the assigned manager");
         Check(handler.Creates == 1 && handler.Enables == 1,
             "Recovery performs exactly one account creation and one enable");
 

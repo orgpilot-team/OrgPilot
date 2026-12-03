@@ -12,7 +12,14 @@ internal sealed class ManagerIdentityStore(NpgsqlDataSource dataSource) : IManag
         }
 
         await using var command = dataSource.CreateCommand("""
-            SELECT manager_id FROM identity_access.manager_bindings WHERE issuer = @issuer AND subject = @subject
+            SELECT binding.manager_id
+            FROM identity_access.manager_bindings AS binding
+            WHERE binding.issuer = @issuer AND binding.subject = @subject
+              AND NOT EXISTS (
+                  SELECT 1 FROM configuration.first_install AS install
+                  WHERE install.issuer = binding.issuer
+                    AND install.provider_subject = binding.subject
+                    AND install.completed_at IS NULL)
             """);
         command.Parameters.AddWithValue("issuer", login.Issuer);
         command.Parameters.AddWithValue("subject", login.Subject);

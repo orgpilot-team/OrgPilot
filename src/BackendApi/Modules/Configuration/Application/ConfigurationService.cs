@@ -43,6 +43,11 @@ public sealed class ConfigurationService(IConfigurationStore store, IConfigurati
         CancellationToken cancellationToken = default)
     {
         var candidate = await store.ReadCandidateAsync(candidateId, cancellationToken);
+        if (candidate.CommandId == FirstInstallPlan.CommandId || businessDay < 1)
+        {
+            throw new InvalidOperationException("The initial organization can only be activated by completed first-install provisioning.");
+        }
+
         await authority.DemandAsync(actorId, candidate.Kind, candidate.Key, cancellationToken);
         if (businessDay != candidate.SubmittedDay)
         {
