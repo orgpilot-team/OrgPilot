@@ -4,7 +4,7 @@ Date: 2026-12-03
 
 ## Status
 
-Accepted (IB-01–IB-29, including the detailed internal Analyzer contract design). Executable schema realization and verification are pending implementation; IB-30–IB-39 remain open; see [Doc 08](../docs/08-risks-and-open-issues.md#insight-brief-open-design-decisions).
+Accepted (IB-01–IB-30, including the detailed internal Analyzer contracts and Insight Brief persistence design). Executable schemas, migrations and verification are pending implementation; IB-31–IB-39 remain open; see [Doc 08](../docs/08-risks-and-open-issues.md#insight-brief-open-design-decisions).
 
 ## Context
 
@@ -195,7 +195,60 @@ A candidate may contain an incomplete option, including null proposal fields or 
 
 Initial limits require workload and token-budget measurement; they are not demonstrated performance results. Do not silently drop mandatory evidence to satisfy a bound. Evidence volume/token limits, call count and time budgets remain subject to IB-33/IB-37 and the existing evaluation limits. A configurable bound is applied by the shared contract/validator configuration, not independently hardcoded in each consumer.
 
-Validate authorized Analysis Input before model use, persist structured output before Backend validation, validate shared schema, then domain constraints (including reference integrity, full-context authorization, independent witnesses, canonical values and decision proposal rules). Semantic validation/correction details remain IB-35; only validated content becomes an AnalysisBlock. IB-30 defines persistence and IB-31 defines Writer input/output and exact numeric placeholder grammar. The implementation must generate/consume the canonical schemas without altering the protected Submission schema.
+Validate authorized Analysis Input before model use, persist structured output before Backend validation, validate shared schema, then domain constraints (including reference integrity, full-context authorization, independent witnesses, canonical values and decision proposal rules). Semantic validation/correction details remain IB-35; only validated content becomes an AnalysisBlock. The accepted IB-30 persistence contract is specified below; IB-31 defines Writer input/output and exact numeric placeholder grammar. The implementation must generate/consume the canonical schemas without altering the protected Submission schema.
+
+### Insight Brief persistence (IB-30)
+
+Accepted 2026-12-03. Use two new logical relational tables, InsightBrief and AnalysisBlock, in the existing PostgreSQL database, with JSONB for the validated Analysis Output. This is a Backend-owned persistence contract for validated analytical results, not a new aggregate, component, service, database, or duplicate Worker evidence store. Physical schema/table naming, migration implementation and executable verification remain implementation work.
+
+#### Existing storage to reuse
+
+The following design is grounded in the existing migration and model definitions:
+
+- `signals.occurrences` and `signals.episodes` identify a persisted signal by the composite key `(ResultId, EpisodeId)`; recipient state remains in `signals.recipients`.
+- `report_evidence.daily_results.Id` identifies the deterministic result and already references `snapshots.snapshots.Id` through SnapshotId. Its identity also depends on predecessor, analytical policy and approved follow-ups. A snapshot ID alone does not identify a unique signal occurrence.
+- `report_evidence.internal_reports` stores a manager-specific canonical report and evidence package. It remains unchanged; its EvidenceId is not a sufficient representation of a shared Analyzer's entire actual input context.
+- Reuse the existing `kpi.definitions`, `kpi.query_runs`, `kpi.query_points`, `workflow.workflow_observations`, scoped evidence projections and `scoped_evidence.read_receipts` for their respective authoritative data and lineage. A read receipt is not an output validation receipt.
+- `run_control.jobs` and `run_control.attempts` implement deterministic replay stage execution, not a complete Agent Job or Analyzer candidate schema. Reuse shared durable lifecycle and idempotency semantics under ADR-0019; avoid an independent scheduling system. Exact Agent Job keys, dependencies and result/receipt integration remain IB-36.
+
+#### InsightBrief
+
+| Field | Type and constraints |
+|---|---|
+| `Id` | non-null unique text identifier, primary key |
+| `ResultId` | non-null text, existing deterministic result key |
+| `EpisodeId` | non-null text, existing episode key |
+| `CreatedAt` | non-null timestamptz, system-generated |
+
+Unique (ResultId, EpisodeId), with composite foreign key to `signals.occurrences (ResultId, EpisodeId)`. Resolve SnapshotId through daily_results; do not copy it into InsightBrief. One logical brief per persisted occurrence; one brief can have many blocks, including independent authorized contexts and immutable revisions. Use the existing occurrence and episode as the source of signal facts, owner, severity and history.
+
+#### AnalysisBlock
+
+| Field | Type and constraints |
+|---|---|
+| `Id` | non-null unique text identifier, primary key |
+| `InsightBriefId` | non-null foreign key to InsightBrief.Id |
+| `ScopeFingerprint` | non-null text; system-established access/context fingerprint, not a manager level or access grant |
+| `PolicyVersion` | non-null text; pinned authorization policy version, not the daily_results analytical engine policy hash |
+| `InputContextRef` | non-null immutable reference to complete actual Analyzer input provenance (initial and supplemental evidence, pinned versions, prior context and applicable source lineage) |
+| `ContractVersion` | non-null supported Analysis Output contract version |
+| `AnalysisOutput` | non-null jsonb; validated analytical output under IB-29, not raw candidate or final managerial report |
+| `AgentJobRef` | non-null immutable reference to the producing Agent Job/result or attempt as resolved by the durable job contract |
+| `ValidationReceiptRef` | non-null immutable reference to the successful Backend validation receipt for this exact output and context |
+| `Version` | positive integer revision within the brief and scope fingerprint |
+| `CreatedAt` | non-null timestamptz, system-generated |
+
+Use a unique constraint on (InsightBriefId, ScopeFingerprint, Version), with atomic idempotent creation and non-destructive revision allocation. Do not overwrite validated revisions; a new incompatible scope, pinned occurrence or required reanalysis yields a distinct record as appropriate. Reuse eligibility is not decided by the uniqueness constraint or fingerprint alone; IB-32 specifies matching/invalidation and requires reauthorization. The exact fingerprint format, version compatibility and reference target key types are coordinated with IB-32/IB-36, not invented as foreign keys to nonexistent tables.
+
+InputContextRef must resolve to immutable, reconstructable full input provenance, including all actual model-visible evidence and supplemental results, not just cited evidence or a manager's existing report package. Use existing source records and query/lineage references rather than copying the business data. Where an actual input cannot be reconstructed from current records alone, preserve the necessary immutable context artifact through existing job/evidence ownership; a hash alone is insufficient. The physical context/receipt/job persistence contract and scoped access path must be integrated with IB-33/IB-36 before implementing dependent references.
+
+Backend Output Validator owns acceptance and persistence of validated analysis blocks and validation receipts. Persist the raw candidate or failure through the Agent Job path before validation; do not store raw candidates again as validated blocks. Persist the validated output and its successful receipt consistently, including idempotent retry handling. The JSONB output contains the approved structured analytical fields; do not create parallel tables for causes, options or confidence, or copy canonical KPI values, signal state, snapshots, workflow facts, report payloads or raw evidence as separately authoritative columns/records.
+
+Backend Evidence Service reauthorizes the full context before reuse or Writer delivery. No unrestricted Agent Runtime access to these tables or business tables; preserve ADR-0019's job-scoped boundary. Existing Worker tables and role grants remain unchanged by this design; new migration permissions must follow the Backend ownership boundary. No direct model-authored writes to validated records.
+
+**Implementation checks:** verify cross-schema foreign keys, composite occurrence identity, unique scope/revision keys, append-only validated versions, idempotent retries, receipt/result consistency, complete context reconstruction, authorized reuse, and negative Agent Runtime access. Apply new migrations through the owning module's migration path, not by modifying historical migrations. No migration or database execution is claimed here.
+
+**Reviewed code anchors:** [DailyAnalyticsDbContext](../../../src/BackgroundWorker/Persistence/DailyAnalytics/DailyAnalyticsDbContext.cs), [DailyAnalyticsEvidence migration](../../../src/BackgroundWorker/Persistence/DailyAnalytics/Migrations/20261128150511_DailyAnalyticsEvidence.cs), [DailyAnalyticsProcessor](../../../src/BackgroundWorker/Modules/Reporting/Application/DailyAnalyticsProcessor.cs), [SnapshotKpiDbContext](../../../src/BackgroundWorker/Persistence/IntakeSnapshotsKpis/SnapshotKpiDbContext.cs), [ReportEvidenceAssembler](../../../src/BackgroundWorker/Modules/Reporting/Domain/ReportEvidenceAssembler.cs), [ScopedEvidenceReads migration](../../../src/BackendApi/Modules/IdentityAccess/Persistence/Migrations/20261130130000_ScopedEvidenceReads.cs), [DurableReplay migration](../../../src/BackendApi/Modules/RunControl/Persistence/Migrations/20261129090000_DurableReplay.cs), [Agent Runtime role](../../../deploy/postgresql/agent-runtime-role.sql).
 
 ### Security and reuse
 
@@ -212,7 +265,7 @@ Each reported probable cause must have at least two independent authorized suppo
 5. Evidence Service projects authorized validated analysis for each recipient. Writer receives only the corresponding authorized report context and validated blocks, not unrestricted analysis or raw restricted history.
 6. Backend resolves approved numeric placeholders and validates the final report; Publisher and Submission Exporter consume only the validated result. The existing fallback remains independent.
 
-This sequence establishes responsibilities and ordering, not exact Agent Job types, dependency state machines, graph edges, physical storage schema, or API wire fields.
+This sequence establishes responsibilities and ordering. The Insight Brief persistence contract is specified above; exact Agent Job types, dependency state machines, graph edges and product API wire fields remain separate decisions.
 
 ## Consequences
 

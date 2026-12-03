@@ -62,7 +62,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **Idempotency:** Job attempt and checkpoint state control replay.
 - **Observability:** Record graph, node, job, attempt, model calls, and trace ID with redaction.
 - **Related ADRs:** ADR-0005, ADR-0008, ADR-0019, ADR-0020, ADR-0028.
-- **Open issues:** Analyzer contract design is accepted; executable schema realization and verification are pending implementation. Tool contracts, Writer contract, graph wiring, budget allocation and failure policies remain open (Doc 08, IB-30–IB-39).
+- **Open issues:** Analyzer contract design is accepted; executable schema realization and verification are pending implementation. Tool contracts, Writer contract, graph wiring, budget allocation and failure policies remain open (Doc 08, IB-31–IB-39).
 
 <a id="agent-job-runner"></a>
 
