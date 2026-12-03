@@ -31,10 +31,15 @@ if [[ "${1:-}" == hold ]]; then
   exit 0
 fi
 
-[[ "${1:-}" == start ]] || exit 2
+mode="${1:-}"
+[[ "$mode" == start || "$mode" == local-check ]] || exit 2
 trap 'preview_cleanup' ERR
+if [[ "$mode" == local-check ]]; then
+  trap preview_cleanup EXIT
+fi
 umask 077
 # The protected tunnel is an explicit opt-in. No unauthenticated fallback.
+if [[ "$mode" == start ]]; then
 [[ "${PREVIEW_MINUTES:-60}" =~ ^(15|30|60)$ ]] || {
   echo "::error::Preview duration must be 15, 30 or 60 minutes."; exit 1;
 }
@@ -53,11 +58,14 @@ for email in "${emails[@]}"; do
 done
 [[ "$PREVIEW_ALLOWED_EMAILS" != *, ]] || exit 1
 echo "::add-mask::$PREVIEW_ADMIN_PASSWORD"
+fi
 
 prepare_env
 # Replace the generated temporary account password privately; preserve all other generated credentials.
-sed -i '/^ORGPILOT_FIRST_ADMIN_PASSWORD=/d' "$ENV_FILE"
-write_secret ORGPILOT_FIRST_ADMIN_PASSWORD "$PREVIEW_ADMIN_PASSWORD"
+if [[ "$mode" == start ]]; then
+  sed -i '/^ORGPILOT_FIRST_ADMIN_PASSWORD=/d' "$ENV_FILE"
+  write_secret ORGPILOT_FIRST_ADMIN_PASSWORD "$PREVIEW_ADMIN_PASSWORD"
+fi
 load_env
 
 product config --quiet
@@ -67,6 +75,7 @@ wait_http http://127.0.0.1:5081/dashboard
 product stop backend-api scheduler-replay
 
 # Cloudflare protected Quick Tunnel: verified feature, version-pinned; fail if unavailable.
+if [[ "$mode" == start ]]; then
 image=cloudflare/cloudflared:2026.11.2
 docker pull "$image"
 docker run --rm "$image" tunnel --help > "$STATE/tunnel-help" 2>&1
@@ -94,6 +103,10 @@ for ((i=0; i<30; i++)); do
   sleep 2
 done
 [[ "$edge_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+else
+  host=preview.orgpilot.invalid
+  origin="https://$host"
+fi
 printf '%s\n' "$host" > "$STATE/host"
 
 # A local CA exists only for this disposable runner. The browser uses Cloudflare's public TLS.
@@ -177,6 +190,27 @@ rm -f "$STATE/preview-login.headers"
 for route in /admin/realms/orgpilot/users /internal /openapi /health/ready; do
   [[ "$(curl -sS -H "Host: $host" -o /dev/null -w '%{http_code}' "http://127.0.0.1:8085$route")" == 404 ]]
 done
+if [[ "$mode" == local-check ]]; then
+  # The local-check mode never starts cloudflared or reads preview secrets.
+  # Chromium uses the runner's temporary CA, with no global certificate bypass.
+  mkdir -p "$HOME/.pki/nssdb"
+  if [[ ! -f "$HOME/.pki/nssdb/cert9.db" ]]; then
+    certutil -N --empty-password -d "sql:$HOME/.pki/nssdb"
+  fi
+  certutil -A -d "sql:$HOME/.pki/nssdb" -t 'C,,' -n orgpilot-ci-preview -i "$STATE/gateway/ca.crt"
+  export PREVIEW_ORIGIN="$origin"
+  export PREVIEW_NEW_PASSWORD="$(password)"
+  echo "::add-mask::$PREVIEW_NEW_PASSWORD"
+  python deploy/ci/preview-browser-check.py
+  certutil -D -d "sql:$HOME/.pki/nssdb" -n orgpilot-ci-preview
+  {
+    echo '## Local HTTPS preview validation'
+    echo '- Gateway allowlist, trusted TLS, Keycloak discovery and exact callback checked.'
+    echo '- Real Chromium administrator login, first password change, session and antiforgery checked.'
+    echo '- No Cloudflare tunnel opened. The external protected preview remains an opt-in check.'
+  } >> "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
 # Probe Cloudflare from outside the runner's split DNS, without authentication.
 # Do not publish a link unless the unauthenticated client is stopped before reaching the origin.
 protected=false
