@@ -215,22 +215,40 @@ fi
 # Do not publish a link unless the unauthenticated client is stopped before reaching the origin.
 protected=false
 for ((i=0; i<20; i++)); do
+  : > "$STATE/edge-response"
+  : > "$STATE/edge-headers"
   status="$(curl --noproxy '*' --resolve "$host:443:$edge_ip" -sS --max-time 10 \
-    -o "$STATE/edge-response" -w '%{http_code}' "$origin/_preview_probe" 2>/dev/null || true)"
-  if [[ "$status" =~ ^(200|302|303|307|401|403)$ ]] &&
-      [[ -s "$STATE/edge-response" || "$status" != 200 ]] &&
-      ! grep -q 'orgpilot-preview-origin' "$STATE/edge-response"; then
+    -D "$STATE/edge-headers" -o "$STATE/edge-response" -w '%{http_code}' \
+    "$origin/_preview_probe" 2>/dev/null || true)"
+  if grep -q 'orgpilot-preview-origin' "$STATE/edge-response"; then
+    echo "::error::Unauthenticated public probe reached the origin."; exit 1
+  fi
+  # Require an explicit Access authentication redirect, not an arbitrary 200/403/503
+  # response that might be a broken edge or an unrelated intermediary.
+  if [[ "$status" =~ ^(302|303|307|308)$ ]] && python - "$STATE/edge-headers" "$host" <<'PY'
+import sys
+from urllib.parse import urlparse
+headers = open(sys.argv[1]).read().splitlines()
+locations = [h.split(':', 1)[1].strip() for h in headers if h.lower().startswith('location:')]
+if len(locations) != 1:
+    raise SystemExit(1)
+target = urlparse(locations[0])
+allowed = (target.scheme == 'https' and target.hostname is not None
+           and target.hostname.endswith('.cloudflareaccess.com'))
+local = ((not target.netloc or target.hostname == sys.argv[2])
+         and target.path.startswith('/cdn-cgi/access/login'))
+raise SystemExit(0 if allowed or local else 1)
+PY
+  then
     protected=true
     break
-  fi
-  if grep -q 'orgpilot-preview-origin' "$STATE/edge-response" 2>/dev/null; then
-    echo "::error::Unauthenticated public probe reached the origin."; exit 1
   fi
   sleep 3
 done
 [[ "$protected" == true ]] || {
-  echo "::error::Could not verify protected tunnel access."; exit 1;
+  echo "::error::Could not verify the explicit Cloudflare Access authentication challenge."; exit 1;
 }
+rm -f "$STATE/edge-headers" "$STATE/edge-response"
 minutes="${PREVIEW_MINUTES:-60}"
 {
   echo '## Protected interactive preview'
