@@ -10,7 +10,7 @@ namespace OrgPilot.Acceptance;
 // The fixture deliberately completes the installation; never run it against a real product database.
 internal static class FirstInstallChecks
 {
-    internal static async Task RunAsync(string connection)
+    internal static async Task RunAsync(string connection, ProductLoginOptions? settings = null)
     {
         var options = new DbContextOptionsBuilder<ConfigurationDbContext>();
         ConfigurationDbContext.Configure(options, connection);
@@ -20,7 +20,7 @@ internal static class FirstInstallChecks
         var ct = CancellationToken.None;
 
         Check(await store.ReadAsync(ct) is null, "Dedicated database has no bootstrap reservation");
-        var plan = new FirstInstallPlan(Guid.NewGuid(), "https://bootstrap-test.invalid/realms/product",
+        var plan = new FirstInstallPlan(Guid.NewGuid(), settings?.Issuer ?? "https://bootstrap-test.invalid/realms/product",
             "administrator-test", "Acceptance organization", "First manager", "first-manager");
         var candidate = plan.BuildCandidate();
         Check(candidate.SubmittedDay == 0 && candidate.EffectiveDay == 1 && candidate.Id == plan.BuildCandidate().Id,
@@ -47,14 +47,28 @@ internal static class FirstInstallChecks
             "Administrator cannot be bound as the first manager");
         Check(!await store.BindAsync(plan, new("https://wrong.invalid", login.Subject), ct),
             "Provider issuer must match");
-        Check(await store.BindAsync(plan, login, ct), "Initial revision and separate identity binding recorded together");
+        if (settings is not null)
+        {
+            await FirstInstallRecoveryChecks.RunAsync(store, db, plan, reserved.ProviderMarker, settings);
+            var recovered = await store.ReadAsync(ct);
+            Check(recovered is { Completed: true, ProviderSubject: not null },
+                "Real provider recovery completed the stored operation");
+            login = new VerifiedLogin(plan.Issuer, recovered!.ProviderSubject!);
+        }
+        else
+        {
+            Check(await store.BindAsync(plan, login, ct), "Initial revision and separate identity binding recorded together");
+        }
         Check(await otherStore.BindAsync(plan, login, ct), "Binding retry is idempotent");
         Check(!await store.BindAsync(plan, login with { Subject = "different-account" }, ct),
             "Cannot replace the bound identity");
 
         var versions = new ConfigurationVersionReader(db);
-        Check(ConfigurationVersionReader.References(await versions.ResolveAsync(1, ct)).OrganizationRevisionId is null,
-            "Incomplete bootstrap has no effective organization");
+        if (settings is null)
+        {
+            Check(ConfigurationVersionReader.References(await versions.ResolveAsync(1, ct)).OrganizationRevisionId is null,
+                "Incomplete bootstrap has no effective organization");
+        }
         Check(await otherStore.CompleteAsync(plan, login, ct), "Bound operation completes");
         Check(await store.CompleteAsync(plan, login, ct), "Completion retry is idempotent");
         foreach (var day in new[] { 1, 2, 91 })

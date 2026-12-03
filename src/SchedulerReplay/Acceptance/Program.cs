@@ -3,9 +3,11 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OrgPilot.Acceptance;
 using OrgPilot.BackendApi.Modules.Configuration;
+using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
@@ -80,6 +82,14 @@ if (args is ["--check-first-install-storage", "--isolated-empty-database"])
     return 0;
 }
 
+if (args is ["--check-first-install-recovery", "--isolated-empty-database"])
+{
+    var settings = ProductLoginOptions.Read(new ConfigurationBuilder().AddEnvironmentVariables().Build()
+        .GetSection("ProductLogin"), development: true);
+    await FirstInstallChecks.RunAsync(Required("ConnectionStrings__Product"), settings);
+    return 0;
+}
+
 if (args is ["--check-account-provisioning"])
 {
     await AccountProvisioningChecks.RunAsync();
@@ -106,6 +116,7 @@ if (args is not ["--report-day", var reportDayText, "--cutoff", var cutoffText] 
         + "--check-daily-analytics-rules | --check-manager-report-persistence | --check-kpi-sql | "
         + "--check-manager-identity | --check-account-provisioning | --check-extended-evidence | "
         + "--check-first-install-storage --isolated-empty-database | "
+        + "--check-first-install-recovery --isolated-empty-database | "
         + "--check-migrations | --check-command-authorization | --check-audit-trail | "
         + "--check-scoped-evidence SALES_SNAPSHOT WORKLOAD_SNAPSHOT LATEST_SNAPSHOT | "
         + "--check-performance SNAPSHOT_ID");

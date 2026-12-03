@@ -22,7 +22,6 @@ acceptance --check-migrations
 acceptance --check-manager-identity
 acceptance --check-command-authorization
 acceptance --check-account-provisioning
-acceptance --check-first-install-storage --isolated-empty-database
 
 # The existing supported login topology is host Backend + separate Keycloak.
 # Do not assume the Compose Backend can reach a host-loopback issuer.
@@ -42,6 +41,9 @@ export ProductLogin__ProvisioningClientId=orgpilot-provision
 export ProductLogin__ProvisioningClientSecret="$ORGPILOT_OIDC_PROVISION_SECRET"
 export Replay__ControlKey=
 mkdir -p "$Archive__RootPath"
+# Run storage and interrupted-provider recovery together against the same disposable empty installation.
+dotnet run --project src/SchedulerReplay/Acceptance/OrgPilot.Acceptance.csproj -c Release -- \
+  --check-first-install-recovery --isolated-empty-database
 dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$STATE/host-api"
 dotnet "$STATE/host-api/OrgPilot.BackendApi.dll" > "$STATE/host-api.log" 2>&1 &
 echo "$!" > "$STATE/host-api.pid"
@@ -56,7 +58,7 @@ echo "PASS fresh Compose deployment, migration reconciliation, authorization, pr
   echo '## Product integration'
   echo '- Fresh isolated PostgreSQL and separate Keycloak; no Replay/dataset mounts.'
   echo '- API, Worker, Scheduler and Web images built; readiness and Web route checked.'
-  echo '- Migration, identity, authorization, provisioning and first-install storage checks passed.'
+  echo '- Migration, identity, authorization, provisioning, first-install storage and interrupted-provider recovery checks passed.'
   echo '- Actual host Backend OIDC challenge and anonymous session denial checked.'
   echo '- Browser sign-in and the new Bootstrap HTTP flow are not yet certified.'
 } >> "$GITHUB_STEP_SUMMARY"
