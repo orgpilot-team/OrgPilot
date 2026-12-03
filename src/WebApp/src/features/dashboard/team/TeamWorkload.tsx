@@ -8,7 +8,7 @@ import type { ThemeName } from '../../../shared/design-system/tokens/theme-contr
 import { ChartHost } from '../../../shared/visualization/charts/ChartHost'
 import { chartThemes } from '../../../shared/visualization/charts/chart-theme'
 import type { ChartOption } from '../../../shared/visualization/charts/echarts-runtime'
-import type { TeamWorkload as Workload, TeamWorkloadRow } from '../scoped-dashboard-model'
+import type { TeamWorkload as Workload, TeamWorkloadRow } from '../analytics/scoped-dashboard-model'
 import './team-workload.css'
 
 const count = new Intl.NumberFormat('fa-IR')

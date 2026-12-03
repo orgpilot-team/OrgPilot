@@ -3,7 +3,7 @@ import { Button, Dropdown } from 'antd'
 import { useReducedMotion } from 'motion/react'
 import { useRef, useState } from 'react'
 import type { ComponentRef } from 'react'
-import { fullDate } from '../senior/senior-dashboard-model'
+import { fullDate } from '../analytics/dashboard-format'
 
 export function ReferenceDateControl({ dates, date, onChange }: {
   dates: readonly string[]

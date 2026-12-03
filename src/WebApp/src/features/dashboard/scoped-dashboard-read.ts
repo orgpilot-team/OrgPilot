@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { fetchScopedDashboardRoot } from './scoped-dashboard-api'
-import type { ScopedDashboardRootResult } from './scoped-dashboard-model'
+import type { fetchScopedDashboardRoot } from './analytics/scoped-dashboard-api'
+import type { ScopedDashboardRootResult } from './analytics/scoped-dashboard-model'
 
 type DateSelection = { date?: string }
 type AccessLost = 'unauthenticated' | 'forbidden'

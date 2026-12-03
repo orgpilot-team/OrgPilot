@@ -1,7 +1,7 @@
 import { ApartmentOutlined } from '@ant-design/icons'
 import { Alert } from '../../../shared/design-system/patterns/Alert'
-import type { ScopedDashboardRootResult } from '../scoped-dashboard-model'
-import { fullDate } from '../senior/senior-dashboard-model'
+import type { ScopedDashboardRootResult } from '../analytics/scoped-dashboard-model'
+import { fullDate } from '../analytics/dashboard-format'
 import { ReferenceDateControl } from './ReferenceDateControl'
 import './scoped-dashboard.css'
 

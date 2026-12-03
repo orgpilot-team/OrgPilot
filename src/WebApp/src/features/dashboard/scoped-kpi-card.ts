@@ -1,6 +1,6 @@
 import type { KpiCardProps } from '../../shared/design-system/patterns/kpi/KpiCard'
-import type { ScopedMetric } from './scoped-dashboard-model'
-import { amount } from './senior/senior-dashboard-model.ts'
+import type { ScopedMetric } from './analytics/scoped-dashboard-model'
+import { amount } from './analytics/dashboard-format.ts'
 
 const windowLabels = {
   day: 'روزانه', history: 'تا تاریخ مرجع', rolling7: '۷ روزه', rolling30: '۳۰ روزه', 'month-to-date': 'از ابتدای ماه',

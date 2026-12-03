@@ -8,8 +8,8 @@ import { MemoryRouter } from 'react-router'
 import { createServer } from 'vite'
 import reference from '../../src/features/dashboard/fixtures/scoped-reference-data.json' with { type: 'json' }
 import workloadFixture from '../../src/features/dashboard/fixtures/team-workload-reference-data.json' with { type: 'json' }
-import { fetchScopedDashboardRoot } from '../../src/features/dashboard/scoped-dashboard-api.ts'
-import { amount } from '../../src/features/dashboard/senior/senior-dashboard-model.ts'
+import { fetchScopedDashboardRoot } from '../../src/features/dashboard/analytics/scoped-dashboard-api.ts'
+import { amount } from '../../src/features/dashboard/analytics/dashboard-format.ts'
 import { mockEndpoint, rootRequest } from './dashboard-root-test-support.mjs'
 
 let server

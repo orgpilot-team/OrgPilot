@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mockSeniorDashboard } from '../../src/features/dashboard/fixtures/mock-senior-dashboard.ts'
+import { mockDashboardAnalytics } from '../../src/features/dashboard/fixtures/mock-dashboard-analytics.ts'
 import { effectiveScopeLinks, permitsScope, readScopedDashboardFixture } from '../../src/features/dashboard/fixtures/scoped-dashboard-data.ts'
 import { selectReferenceSnapshot } from '../../src/features/dashboard/fixtures/senior-dashboard-data.ts'
 import { closeBranch, selectBranch, selectedChild } from '../../src/features/dashboard/organization-branch.ts'
-import { currentScopedResult, fetchScopedDashboard } from '../../src/features/dashboard/scoped-dashboard-api.ts'
+import { currentScopedResult, fetchScopedDashboard } from '../../src/features/dashboard/analytics/scoped-dashboard-api.ts'
 import { toScopedKpiCard } from '../../src/features/dashboard/scoped-kpi-card.ts'
 import { dashboardAccessKey } from '../../src/shared/session/account-session.ts'
 
@@ -161,7 +161,7 @@ test('scope reads require a live session, pin data to the root snapshot, and wit
       ? Response.json(account(visibleScopes)) : new Response(null, { status: 401 })
   })
   let handler
-  mockSeniorDashboard('http://localhost:5080').configureServer({ middlewares: { use(_path, middleware) { handler = middleware } } })
+  mockDashboardAnalytics('http://localhost:5080').configureServer({ middlewares: { use(_path, middleware) { handler = middleware } } })
 
   async function get(scopeId, date, snapshot, cookie = 'test-session=valid') {
     const result = {}

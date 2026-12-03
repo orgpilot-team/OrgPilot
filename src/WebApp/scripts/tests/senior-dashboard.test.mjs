@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mockSeniorDashboard } from '../../src/features/dashboard/fixtures/mock-senior-dashboard.ts'
+import { mockDashboardAnalytics } from '../../src/features/dashboard/fixtures/mock-dashboard-analytics.ts'
 import reference from '../../src/features/dashboard/fixtures/reference-data.json' with { type: 'json' }
 import { readSeniorDashboardFixture } from '../../src/features/dashboard/fixtures/senior-dashboard-data.ts'
-import { fetchSeniorDashboardMock, seniorDashboardMockPath } from '../../src/features/dashboard/senior/senior-dashboard-api.ts'
-import { amount, fullDate, missingKpiLabel, shortDate } from '../../src/features/dashboard/senior/senior-dashboard-model.ts'
+import { fetchSeniorDashboardMock } from '../../src/features/dashboard/senior/senior-dashboard-api.ts'
+import { dashboardMockPath } from '../../src/features/dashboard/analytics/dashboard-mock-contract.ts'
+import { amount, fullDate, missingKpiLabel, shortDate } from '../../src/features/dashboard/analytics/dashboard-format.ts'
 import { dashboardAccessKey } from '../../src/shared/session/account-session.ts'
 
 const firstDate = '2026-07-23'
@@ -196,10 +197,10 @@ test('client refuses analytical data for a different authorization context', asy
 })
 
 test('middleware rechecks the account session and limits units to authorized direct children', async (t) => {
-  const plugin = mockSeniorDashboard('http://localhost:5080')
+  const plugin = mockDashboardAnalytics('http://localhost:5080')
   let handler
   plugin.configureServer({ middlewares: { use(path, middleware) {
-    assert.equal(path, seniorDashboardMockPath)
+    assert.equal(path, dashboardMockPath)
     handler = middleware
   } } })
   const limitedSession = structuredClone(session)

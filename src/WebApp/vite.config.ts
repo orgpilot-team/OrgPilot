@@ -6,8 +6,8 @@ const backendOrigin = 'http://localhost:5080'
 export default defineConfig(async ({ command, mode, isPreview }) => {
   const mockEnabled = command === 'serve' && !isPreview && mode === 'development' &&
     loadEnv(mode, process.cwd(), 'VITE_DIDRAH_MOCK_ANALYTICS').VITE_DIDRAH_MOCK_ANALYTICS === 'true'
-  const mock = mockEnabled && (await import('./src/features/dashboard/fixtures/mock-senior-dashboard.ts'))
-    .mockSeniorDashboard(backendOrigin)
+  const mock = mockEnabled && (await import('./src/features/dashboard/fixtures/mock-dashboard-analytics.ts'))
+    .mockDashboardAnalytics(backendOrigin)
 
   return {
     plugins: [react(), mock],

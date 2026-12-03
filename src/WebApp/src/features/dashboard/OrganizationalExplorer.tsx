@@ -4,9 +4,9 @@ import { ExpandedScopeSection } from './components/ExpandedScopeSection'
 import { childTriggerId, OrganizationalChildNavigation, scopeSectionId } from './components/OrganizationalChildNavigation'
 import type { TrendSelection } from './components/ScopedTrendAnalysis'
 import { closeBranch, selectBranch, selectedChild } from './organization-branch'
-import { currentScopedResult } from './scoped-dashboard-api'
-import type { ScopedDashboardRead, ScopedDashboardReader, ScopedDashboardRequest } from './scoped-dashboard-api'
-import type { AnalyticalSnapshot, ScopeEntry } from './scoped-dashboard-model'
+import { currentScopedResult } from './analytics/scoped-dashboard-api'
+import type { ScopedDashboardRead, ScopedDashboardReader, ScopedDashboardRequest } from './analytics/scoped-dashboard-api'
+import type { AnalyticalSnapshot, ScopeEntry } from './analytics/dashboard-analytics-model'
 
 type AccessLost = 'unauthenticated' | 'forbidden'
 type ExplorerContext = {

@@ -1,6 +1,7 @@
 import type { AccountSession } from '../../../shared/session/account-session'
-import { sameSnapshot } from '../dashboard-api-validation.ts'
-import type { AnalyticalSnapshot, TeamWorkload, TeamWorkloadRow } from '../scoped-dashboard-model'
+import { sameSnapshot } from '../analytics/dashboard-api-validation.ts'
+import type { AnalyticalSnapshot } from '../analytics/dashboard-analytics-model'
+import type { TeamWorkload, TeamWorkloadRow } from '../analytics/scoped-dashboard-model'
 import reference from './team-workload-reference-data.json' with { type: 'json' }
 
 type WorkloadSnapshot = AnalyticalSnapshot & {

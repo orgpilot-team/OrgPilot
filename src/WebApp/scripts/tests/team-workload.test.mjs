@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import fixture from '../../src/features/dashboard/fixtures/team-workload-reference-data.json' with { type: 'json' }
-import { fetchScopedDashboard, fetchScopedDashboardRoot } from '../../src/features/dashboard/scoped-dashboard-api.ts'
+import { fetchScopedDashboard, fetchScopedDashboardRoot } from '../../src/features/dashboard/analytics/scoped-dashboard-api.ts'
 import { mockEndpoint, rootRequest } from './dashboard-root-test-support.mjs'
 
 const teamCounts = { T_ENT: 4, T_DIG: 3, T_WH: 5, T_SHP: 4, T_RSP: 5, T_CMP: 3, T_MKT: 2 }
