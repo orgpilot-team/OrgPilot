@@ -37,6 +37,8 @@ Accepted 2026-12-04. Keep valid independent work at the smallest already accepte
 | Security violation | Hard reject and quarantine affected output/context under IB-35; reauthorize all surviving content and never use tainted evidence or leak failure details. Use only independently safe canonical facts/accepted blocks; reject report if safety cannot be established. |
 | Final validation, publication or export fails | Attempt only allowed bounded recovery; retain explicit missing/failed coverage, preserve immutable successful results for other managers. Do not overwrite or report success for missing required artifacts. |
 
+The Submission Exporter writes the validated report to the formal submission path. A transient file write failure can be retried within the original processing-day deadline and the approved recovery limits. Retry the export of the same validated version. Preserve the report and record missing export coverage if the file still cannot be written.
+
 All enriched, partially enriched and fallback reports must pass the same official read-only brief schema, authorization, evidence, exact numeric-lineage and final output checks before publication/export. Deterministic rendering must preserve the approved meaning and approved number mapping; distinguish unavailable analysis from an actual zero or absence of business problems. Preserve item selection/order/status/owner, chart isolation, existing decisions and follow-ups. For unchanged ongoing items preserve required JSON without a new warning. A valid published/exported fallback satisfies report coverage, not the graded cause-discovery requirement. Record model degradation internally, not as new formal Submission fields or signal statuses.
 
 #### Day outcome and replay
