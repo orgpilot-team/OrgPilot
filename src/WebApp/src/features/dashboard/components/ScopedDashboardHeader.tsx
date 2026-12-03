@@ -3,7 +3,7 @@ import { Alert } from '../../../shared/design-system/patterns/Alert'
 import type { ScopedDashboardRootResult } from '../analytics/scoped-dashboard-model'
 import { fullDate } from '../analytics/dashboard-format'
 import { ReferenceDateControl } from './ReferenceDateControl'
-import './scoped-dashboard.css'
+import './scoped-dashboard-header.css'
 
 export function ScopedDashboardHeader({ titleId, scope, date, onDateChange, root }: {
   titleId: string

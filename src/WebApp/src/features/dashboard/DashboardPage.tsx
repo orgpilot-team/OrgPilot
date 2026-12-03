@@ -4,6 +4,7 @@ import { usePresentationContext } from '../../shared/session/PresentationContext
 import { fetchScopedDashboard, fetchScopedDashboardRoot } from './analytics/scoped-dashboard-api'
 import { OrganizationDashboard } from './senior/OrganizationDashboard'
 import { fetchSeniorDashboardMock } from './senior/senior-dashboard-api'
+import './dashboard.css'
 import { TeamDashboard } from './team/TeamDashboard'
 import { UnitDashboard } from './unit/UnitDashboard'
 
