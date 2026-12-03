@@ -43,8 +43,11 @@ if [[ "$mode" == start ]]; then
 [[ "${PREVIEW_MINUTES:-60}" =~ ^(15|30|60)$ ]] || {
   echo "::error::Preview duration must be 15, 30 or 60 minutes."; exit 1;
 }
-[[ "${PREVIEW_ADMIN_PASSWORD:-}" =~ ^[A-Za-z0-9]{20,128}$ ]] || {
-  echo "::error::Set PREVIEW_ADMIN_PASSWORD (20–128 ASCII letters/digits) in the protected environment."; exit 1;
+preview_password="${PREVIEW_ADMIN_PASSWORD:-}"
+[[ "${#preview_password}" -ge 12 && "${#preview_password}" -le 128 &&
+   ! "$preview_password" =~ [[:cntrl:]] &&
+   "$preview_password" =~ [^[:space:]] ]] || {
+  echo "::error::Set PREVIEW_ADMIN_PASSWORD (12–128 characters, no control characters) in the protected environment."; exit 1;
 }
 [[ -n "${PREVIEW_ALLOWED_EMAILS:-}" ]] || {
   echo "::error::Set PREVIEW_ALLOWED_EMAILS in the protected environment."; exit 1;
@@ -57,15 +60,11 @@ for email in "${emails[@]}"; do
   echo "::add-mask::$email"
 done
 [[ "$PREVIEW_ALLOWED_EMAILS" != *, ]] || exit 1
-echo "::add-mask::$PREVIEW_ADMIN_PASSWORD"
 fi
 
 prepare_env
-# Replace the generated temporary account password privately; preserve all other generated credentials.
-if [[ "$mode" == start ]]; then
-  sed -i '/^ORGPILOT_FIRST_ADMIN_PASSWORD=/d' "$ENV_FILE"
-  write_secret ORGPILOT_FIRST_ADMIN_PASSWORD "$PREVIEW_ADMIN_PASSWORD"
-fi
+# Keep the environment file limited to generated, shell-safe values.
+# Never write or source the user-supplied password as shell syntax.
 load_env
 
 product config --quiet
@@ -136,6 +135,9 @@ docker run -d --name orgpilot-ci-preview-gateway --network host \
 # Host environment overrides compose interpolation; the saved file supports cleanup.
 sed -i "s|^ORGPILOT_API_ORIGIN=.*|ORGPILOT_API_ORIGIN=$origin|" "$ENV_FILE"
 load_env
+if [[ "$mode" == start ]]; then
+  export ORGPILOT_FIRST_ADMIN_PASSWORD="$PREVIEW_ADMIN_PASSWORD"
+fi
 docker compose -p orgpilot-ci-identity --env-file "$ENV_FILE" -f deploy/compose.product-login.yaml \
   -f deploy/ci/identity.override.yaml up -d --wait --wait-timeout 240
 wait_http "$origin/realms/orgpilot/.well-known/openid-configuration"
