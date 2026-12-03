@@ -16,7 +16,7 @@ One PostgreSQL-backed Agent Job Runner in Agent Runtime claims and leases every 
 
 Backend producers commit an idempotent job before optionally sending an authenticated wake-up containing only the job ID. The wake-up is a latency hint, not a payload or source of truth. Runtime polling and lease recovery find jobs even when a wake-up is lost. The Web Application receives the job ID and polls the authorized Backend status API; queued/running work remains pending, and only a persisted validated result is presented as ready for review or delivery.
 
-The Output Validator checks schema, evidence, scope, report rules, and model failure state. The Publisher publishes valid manager reports independently. A required manager failure makes the day `incomplete`, but it does not remove valid reports for other managers.
+The Output Validator checks schema, evidence, scope, report rules, and model failure state. If model generation fails or the budget is exhausted, use the persisted canonical manager report and render deterministic Persian text without new causes or decision proposals under [ADR-0009](../adrs/0009-publish-manager-reports-independently.md). Both enriched and fallback reports must pass the same final validation before publication. The Publisher publishes valid manager reports independently; a valid fallback counts toward report coverage, with model degradation recorded internally. A required manager report or export failure makes the day `incomplete`, but it does not remove valid reports for other managers.
 
 ## Validation and submission export flow
 
