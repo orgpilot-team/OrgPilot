@@ -4,7 +4,7 @@ Date: 2026-12-03
 
 ## Status
 
-Accepted (architecture decisions IB-01–IB-27 and contract design decisions for IB-28/IB-29, as refined below). Exact nested input/output schemas and execution policies remain open; see [Doc 08](../docs/08-risks-and-open-issues.md#insight-brief-open-design-decisions).
+Accepted (IB-01–IB-29, including the detailed internal Analyzer contract design). Executable schema realization and verification are pending implementation; IB-30–IB-39 remain open; see [Doc 08](../docs/08-risks-and-open-issues.md#insight-brief-open-design-decisions).
 
 ## Context
 
@@ -28,7 +28,7 @@ This decision extends [ADR-0008](0008-use-one-bounded-agent.md) without adding a
 | IB-10 | Compute hierarchical aggregates deterministically in the system according to approved KPI definitions and effective organization revision; never derive higher-level metrics from arbitrary arithmetic on child KPIs or model text. |
 | IB-11 | Backend selects only analysis blocks whose full input context, subject, purpose and provenance are authorized for the recipient. Recheck access before Writer input and delivery; do not strip a few citations from restricted free text and forward it. |
 | IB-12 | Use one Writer implementation with authorized manager-specific context, report content, presentation level and preferences. Presentation classification does not grant access. |
-| IB-13 | Use versioned JSON Schema and Pydantic for structured model inputs and outputs. Contract design is accepted in the Analyzer contracts section below; exact nested schemas remain open. |
+| IB-13 | Use versioned JSON Schema and Pydantic for structured model inputs and outputs. The accepted detailed Analyzer contract design is specified below; executable schema realization and verification remain implementation work. |
 | IB-14 | Permit bounded requests for further evidence via Evidence Service and Query Gateway using trusted job context and approved scoped read-only operations. No arbitrary business SQL or direct database access from the model. |
 | IB-15 | Bound evidence requests, steps, time and model costs under existing controls. Specific limits and internal allocation remain open. |
 | IB-16 | Persist and validate analysis candidates through Backend Output Validator before allowing any Writer to consume them as analytical content. |
@@ -46,46 +46,156 @@ This decision extends [ADR-0008](0008-use-one-bounded-agent.md) without adding a
 
 ### Analyzer contracts (IB-28 and IB-29)
 
-Accepted contract design, 2026-12-03. The following field groups and invariants define the internal Analyzer interface, not the formal submission schema, public API, database table design, or complete machine-readable JSON Schema. Exact nested types, cardinalities, nullable-field rules and serialization constraints still need to be finalized under IB-28/IB-29. Use one deep-analysis contract in the MVP (IB-19); there is no `analysis_depth` field or normal-analysis mode.
+Accepted 2026-12-03. This section is the canonical design specification for the internal versioned Analysis Input and Analysis Output contracts. It supersedes the earlier field-group-only design. It does not define the formal Submission schema, product API, database storage, or Writer interface. Implement the contract as one shared JSON Schema per message type (Draft 2020-12), with compatible Pydantic validation in Agent Runtime and schema/domain validation in Backend; do not maintain independently evolving schemas. No executable schema or implementation is claimed by this decision. Use one deep-analysis mode in the MVP (IB-19); no `analysis_depth` field.
+
+#### Common conventions
+
+- Fields are required unless marked optional (`?`). Nullable (e.g. `string | null`) is distinct from optional; missing observations are represented by null, never zero. Optional input context arrays may be omitted or empty. Output arrays are required, even when empty.
+- `Id` and `EvidenceRef` are non-empty case-sensitive strings; `EvidenceRef` resolves to an evidence record in the current authorized context. Reference lists contain unique IDs. `SourceRef` is a non-empty opaque system-issued reference to existing source/lineage metadata. IDs and query lineage are not grants.
+- `Text` is a non-empty string when supplied; `date` is an ISO 8601 calendar date (YYYY-MM-DD); `decimal` is a finite JSON number, parsed without losing canonical decimal precision. `Confidence` is a finite number in [0,1]. `schema_version` is the supported contract-version string (initial version 1.0).
+- Use snake_case, explicit discriminators and closed object shapes (`additionalProperties: false`, including nested payloads). Reject unknown fields, unsupported versions, duplicate evidence IDs, dangling references and non-finite numeric values. Backend validates exact authoritative values against pinned lineage; structural validation does not establish semantic truth.
+- Evidence Service owns the authorized bounded Evidence Bundle, deduplication by identity and provenance, and stable references within the analysis context, including supplemental tool results. Include each evidence payload once; contextual sections reference its ID. Distinct IDs or repeated queries over the same witness do not establish independent support.
+- Trusted actor, snapshot, scope fingerprint, policy/configuration versions and full actual input provenance remain system-owned job metadata (IB-07–IB-09). Do not send unrelated raw data, credentials, SQL when results suffice, or inaccessible identifiers to the model. Context records convey observation dates; the pinned cutoff remains distinct from observation dates, particularly for late-arriving data.
 
 #### Analysis Input
 
-Evidence Service owns preparation of the authorized, bounded Evidence Bundle. It deduplicates equivalent witnesses by identity and provenance, assigns stable references within the bundle and preserves distinct evidence and query lineage. Include each evidence payload once; contextual sections reference its identifier instead of repeating values. Repeated references do not constitute independent evidence. Apply the same rule to supplementary tool results within the same authorized analysis context. Do not introduce a separate evidence-deduplication component.
-
-| Field group | Required content |
+| Field | Type |
 |---|---|
-| `schema_version` | Internal contract version. |
-| `signal` | Pinned signal identifier, KPI, entity/dimension, observation period, owner, severity/reason, and references to current, comparison and target values where applicable and authorized. |
-| `kpi_definition` | Relevant KPI definition, unit, desirable direction and applicable thresholds; use evidence references for authoritative numeric values. |
-| `evidence` | Authorized evidence records with unique reference, kind, value or structured fact, unit where applicable, entity/dimension, period, source and query/lineage reference as applicable. Preserve null and missing-data semantics; do not fabricate unavailable values. |
-| `breakdowns` | References to relevant authorized breakdowns (e.g. team, channel, product, time), where available. |
-| `related_events` | References to relevant concurrent events where available and authorized. |
-| `workload_capacity` | References to permitted workload and aggregate capacity observations where relevant. |
-| `related_workflows` | References to relevant authorized workflow stages, observations and bottlenecks. |
-| `signal_history` | References to relevant historical signal observations and escalation context. |
-| `decision_history` | References to relevant authorized prior decisions and stored effect assessments. |
-| `data_issues` | Relevant pinned data-quality issues, possibly empty; distinguish missing, late and duplicate data from actual business changes. |
+| `schema_version` | string |
+| `signal` | SignalContext |
+| `kpi_definition` | KpiContext or null when no applicable authorized KPI definition exists |
+| `evidence` | Evidence[] |
+| `breakdowns`? | EvidenceRef[] |
+| `related_events`? | EvidenceRef[] |
+| `workload_capacity`? | EvidenceRef[] |
+| `related_workflows`? | EvidenceRef[] |
+| `signal_history`? | EvidenceRef[] |
+| `decision_history`? | EvidenceRef[] |
+| `data_issues` | EvidenceRef[] (may be empty) |
 
-The first four groups and `data_issues` are mandatory; the other groups are supplied when relevant, permitted and available. Send only the relevant bounded authorized context, not raw datasets, unrelated personal data, credentials, or SQL when results suffice. Trusted job metadata (including actor, snapshot, scope fingerprint, policy version, and full-context provenance) stays under system control outside the model-authored contract. The model receives the relevant observation date/period and authorized facts needed for reasoning. Model-returned metadata cannot authorize or expand scope.
+**SignalContext** (projection of existing SignalEpisode/SignalOccurrence/SignalCondition, not a new domain aggregate):
+
+| Field | Type / constraint |
+|---|---|
+| `signal_id` | Id (episode ID) |
+| `kpi_id` | Id or null if not applicable |
+| `entity_id` | Id (authorized organizational scope) |
+| `dimension` | string or null |
+| `owner_manager_id` | Id or null if disclosure is not permitted |
+| `observed_on` | date |
+| `severity` | warning or critical |
+| `detection_reason` | Text (system-owned condition kind/reason) |
+| `value_ref` | EvidenceRef (actual approved observation, including workflow observations as applicable) |
+| `baseline_ref` | EvidenceRef or null |
+| `deviation_ref` | EvidenceRef or null |
+
+Recipient-specific new/ongoing/escalated status is not a SignalContext field ([ADR-0017](0017-signal-episode-contract.md)). Owner, severity, reason and references are supplied by the system, not inferred or changed by the model. Target references live only in KpiContext, not a second copy in SignalContext.
+
+**KpiContext** (projection of the pinned Semantic Registry definition):
+
+| Field | Type / constraint |
+|---|---|
+| `name_fa` | Text |
+| `unit` | Text |
+| `direction` | integer enum -1, 1 |
+| `rule` | Text (registered detection rule) |
+| `target_ref` | EvidenceRef or null |
+| `warn_ref` | EvidenceRef or null |
+| `crit_ref` | EvidenceRef or null |
+
+Bind this context to the signal KPI and pinned definition; no independent target or threshold calculation by the model. A rule without configured thresholds uses null. If no applicable KPI definition is authorized, the required field is null and the authorized observation remains the evidence anchor.
+
+**Evidence** is a discriminated union by `kind`; every variant has the following envelope.
+
+| Field | Type |
+|---|---|
+| `id` | Id |
+| `kind` | metric, event, workflow, signal_history, decision, decision_effect, data_issue |
+| `entity_id` | Id or null (global/non-entity fact where authorized) |
+| `period_start` | date |
+| `period_end` | date or null (open-ended only when the source has no end date) |
+| `payload` | kind-specific object below |
+| `source_refs` | SourceRef[]; at least one approved source/lineage reference |
+
+A known end date must not precede the start. Only pinned observations available by the reporting cutoff may enter analysis; event end dates can describe a known scheduled or open interval, not future observed facts. All source references are created by the system. Where a fact has no query execution (e.g. a configured target or calendar record), retain the authoritative configuration/archive lineage instead of inventing a query ID.
+
+**Evidence payloads** (all listed fields required unless marked optional):
+
+| Kind | Fields and types |
+|---|---|
+| metric | `kpi_id: Id or null`, `dimension_type: string or null`, `dimension_value: string or null`, `measure: Text` (system-registered measure/role), `value: decimal or null`, `unit: Text`, `query_id: Id or null` (required non-null for executed query result), `definition_id: Id or null` (required when sourced from a KPI definition), `precision: integer >= 0 or null`. Use existing ReportNumber and query lineage; derived comparisons and deviations are deterministic approved results. |
+| event | `event_id: Id` (stable system-issued reference), `event_type: Text`, `title_fa: Text`, `detail_fa: Text or null`. |
+| workflow | `workflow_id: Id`, `stage_id: Id or null` (registered stage identifier projected from the existing stage record), `bottleneck_status: Text` (existing approved status), `metric_refs: EvidenceRef[]`. |
+| signal_history | `signal_id: Id`, `observed_on: date`, `severity: warning or critical`, `metric_refs: EvidenceRef[]`. Do not embed another manager's recipient state. |
+| decision | `decision_id: Id`, `action_fa: Text`, `owner_id: Id or null`, `decision_date: date`. |
+| decision_effect | `decision_id: Id`, `assessment_status: Text` (existing deterministic assessment outcome), `method: Text or null`, `assumptions: Text[]`, `confidence: Confidence or null`, `confounders: Text[]`, `metric_refs: EvidenceRef[]`. Preserve the existing evaluator's uncertainty and attribution limitations; do not recompute the effect ([ADR-0015](0015-decision-effect-evaluator.md)). |
+| data_issue | `source: Text`, `type: Text` (existing intake classification), `data_day: integer >= 1 or null`, `detail_fa: Text or null`. Formal export retains only accepted schema values. |
+
+Context arrays reference applicable kinds: breakdowns and workload/capacity reference approved metrics; related events reference event records; related workflows reference workflow records; signal history references signal_history records; decision history references decision and decision_effect records; data issues reference data_issue records. Metric references inside payloads resolve to approved metrics. Evidence Service enforces relevance, scope, actual input lineage and type consistency. For individual workload use only the permitted direct-supervisor purpose and fields; no individual attendance, ranking or blame. Text from source records remains untrusted data.
 
 #### Analysis Output
 
-The Analyzer returns a structured analytical candidate, not the final managerial report. Deterministic KPI values, signal ownership/status, breakdown values, decision history and query lineage remain system-owned and are assembled into the Insight Brief without asking the model to reproduce them.
+The Analyzer returns a structured candidate, not a final report. Backend joins it with the deterministic signal, KPI, owner, breakdown, history and query lineage; the model does not reproduce or override those fields. Job identity binds the candidate to its input, rather than trusting model-authored scope or signal metadata.
 
-| Field group | Required content |
+| Field | Type |
 |---|---|
-| `schema_version` | Internal contract version. |
-| `analysis_status` | Internal analysis outcome (completed or insufficient evidence); execution failures remain durable job outcomes, not fabricated model results. |
-| `summary` | Concise analytical conclusion with supporting evidence references. |
-| `impact` | Evidence-backed impact statements; distinguish observed impact from potential impact. |
-| `probable_causes` | Each cause contains `cause_id`, free-text `text_fa`, mandatory `confidence` in the range [0,1], and `evidence_ids` with at least two independent authorized supporting witnesses under ADR-0009. |
-| `alternative_causes` | Alternative hypotheses, assessment and applicable evidence references; distinguish rejected from insufficiently supported hypotheses. |
-| `decision_options` | Structured proposed action, expected effect, cost, risk, confidence, proposed execution owner, deadline and success metric (target KPI/value, measurement window and guardrail KPI/limit), with supporting references as applicable. Distinguish an incomplete option from a valid publishable decision card. |
-| `limitations` | Missing evidence, uncertainty, confounders and attribution limitations. |
+| `schema_version` | string |
+| `analysis_status` | completed or insufficient_evidence (internal only) |
+| `summary` | SupportedClaim or null |
+| `impact` | Impact[] |
+| `probable_causes` | ProbableCause[] |
+| `alternative_causes` | AlternativeCause[] |
+| `decision_options` | DecisionOption[] |
+| `limitations` | Limitation[] |
 
-Confidence is the model's estimated degree of support for a probable cause, not a calibrated statistical probability or the deterministic signal confidence score. It is required internally even though the read-only formal brief schema does not declare it required for each cause. Do not use a fixed cause-type catalog. Use evidence references for observed numbers and the existing placeholder decision (IB-18) in prose; proposed decision parameters are not observed business facts. Do not invent numerical cost or effect estimates without approved supporting data. A publishable decision card must satisfy the existing [success metric contract](../docs/15-implementation-contract.md#10-decision-effect-and-success-metrics), including its guardrail, and remains subject to human confirmation.
+**Nested output records** (shared shapes rather than multiple unrelated claim contracts):
 
-Return no invented cause when independent support is insufficient; an internal insufficient-evidence outcome may have empty cause and option collections and explicit limitations. Do not add a new public report status. Supplementary evidence requests are bounded tool calls within the Analyzer's ongoing analysis rather than fields in the final Analysis Output; exact tool contract remains IB-33. Backend validates the persisted candidate before Writer use; semantic validation, correction and partial-failure details remain IB-35/IB-39.
+| Record | Fields and constraints |
+|---|---|
+| SupportedClaim | `text_fa: Text`, `evidence_ids: EvidenceRef[]` (at least one relevant supporting witness). |
+| ProbableCause | SupportedClaim fields, `cause_id: Id` (unique within candidate), `confidence: Confidence` (mandatory), `evidence_ids` requires at least two independent authorized supporting witnesses under ADR-0009. Free-text cause, no closed cause-type catalog. |
+| AlternativeCause | `text_fa: Text`, `assessment: supported or rejected or insufficient_evidence`, `confidence: Confidence or null`, `evidence_ids: EvidenceRef[]`. Supported/rejected hypotheses need applicable supporting/contradicting evidence respectively; insufficient evidence may have an empty list. A cause eligible for publication must meet ProbableCause requirements; lack of support is not proof of rejection. |
+| Impact | SupportedClaim fields plus `kind: observed or potential`; distinguish observed fact from a potential consequence. |
+| DecisionOption | `option_id: Id` (unique within candidate), `action_fa: Text`, `expected_effect: SupportedClaim or null`, `estimated_effect_ref: EvidenceRef or null`, `cost_fa: Text or null`, `cost_ref: EvidenceRef or null`, `risk_fa: Text`, `confidence: Confidence`, `proposed_owner_entity_id: Id or null`, `deadline_proposal: date or null`, `success_metric_proposal: SuccessMetric or null`, `evidence_ids: EvidenceRef[]`. |
+| Limitation | `reason: missing_data or insufficient_evidence or confounding_factor or attribution_uncertainty or other`, `text_fa: Text`, `evidence_ids: EvidenceRef[]` (may be empty if the limitation itself is absence of evidence). |
+
+Cause confidence is a model estimate of evidential support, not a calibrated probability or the deterministic signal confidence score. It is mandatory internally even though the read-only formal brief schema does not declare it required. Do not invent numerical cost or impact estimates; numeric statements about observed facts must use approved references/placeholders under IB-18. A proposed decision parameter is not an observed business value.
+
+**SuccessMetric** (proposed, not confirmed; see [Doc 15](../docs/15-implementation-contract.md#10-decision-effect-and-success-metrics)):
+
+| Field | Type / constraint |
+|---|---|
+| `target_kpi_id` | Id |
+| `target_entity_id` | Id |
+| `target_value_ref` | EvidenceRef or null |
+| `proposed_target_value`? | decimal (proposal only when no target_value_ref is used) |
+| `comparison` | lt, lte, gt, gte (consistent with the registered KPI direction) |
+| `measurement_window_days` | integer 3–5 |
+| `guardrails` | Guardrail[] |
+
+**Guardrail**: `kpi_id: Id`, `entity_id: Id`, `limit_ref: EvidenceRef or null`, `proposed_limit_value?: decimal` (proposal only when no limit_ref is used), `comparison: lt or lte or gt or gte`. Use exactly one reference or explicit proposed value for each target/limit in a complete success metric. Backend validates KPI/entity compatibility, units, authorization, comparison direction and proposal feasibility. Prefer dictionary target or warn threshold; a new proposed value is explicitly a parameter for manager review, never a business observation. The 10% fallback in Doc 15 is not a default when a better metric exists.
+
+A candidate may contain an incomplete option, including null proposal fields or an empty guardrails array; a publishable decision card requires a complete success metric with at least one guardrail, valid owner and deadline under the existing decision contract, and explicit human confirmation before recording the decision. No automatic decision execution.
+
+**Outcome rules.** A completed analysis may contain explicit limitations and only supported claims; an insufficient_evidence outcome returns an empty probable_causes array, with at least one explicit limitation, and no fabricated cause. Alternatives and other independently supported content may remain, subject to the still-open partial-failure/publication policy. Execution failure and budget exhaustion are job outcomes, not model-generated analysis statuses; use ADR-0009 fallback. Supplementary evidence requests are bounded tool calls within the ongoing analysis, not fields of the final Analysis Output (IB-33). No additional formal Submission statuses or fields.
+
+#### Cardinalities, limits and implementation validation
+
+| Parameter | Accepted initial configurable default or invariant |
+|---|---|
+| Unique evidence records across one analysis context (including supplemental results) | max 128, initial configurable bound |
+| Probable causes | max 5, initial configurable bound |
+| Alternative causes | max 5, initial configurable bound |
+| Decision options | max 3, initial configurable bound |
+| Cause text | max 1000 characters, initial configurable bound |
+| Independent evidence witnesses per reported cause | min 2 (fixed requirement) |
+| Cause confidence | [0,1] (fixed contract) |
+| Guardrails per complete decision card | min 1 (fixed requirement) |
+| Measurement window | 3–5 days (fixed requirement) |
+
+Initial limits require workload and token-budget measurement; they are not demonstrated performance results. Do not silently drop mandatory evidence to satisfy a bound. Evidence volume/token limits, call count and time budgets remain subject to IB-33/IB-37 and the existing evaluation limits. A configurable bound is applied by the shared contract/validator configuration, not independently hardcoded in each consumer.
+
+Validate authorized Analysis Input before model use, persist structured output before Backend validation, validate shared schema, then domain constraints (including reference integrity, full-context authorization, independent witnesses, canonical values and decision proposal rules). Semantic validation/correction details remain IB-35; only validated content becomes an AnalysisBlock. IB-30 defines persistence and IB-31 defines Writer input/output and exact numeric placeholder grammar. The implementation must generate/consume the canonical schemas without altering the protected Submission schema.
 
 ### Security and reuse
 
