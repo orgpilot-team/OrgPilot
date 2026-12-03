@@ -1,0 +1,17 @@
+# syntax=docker/dockerfile:1
+FROM node:22.20.0-bookworm-slim AS build
+WORKDIR /web
+COPY src/WebApp/package.json src/WebApp/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY src/WebApp/ ./
+RUN npm run build
+
+FROM ghcr.io/nginx/nginx-unprivileged:1.30.8-alpine-slim AS runtime
+LABEL org.opencontainers.image.source="https://github.com/orgpilot-team/OrgPilot"
+ENV NGINX_ENVSUBST_FILTER="^ORGPILOT_WEB_(API_UPSTREAM|OIDC_ORIGIN)$" \
+    ORGPILOT_WEB_API_UPSTREAM=backend-api:8080 \
+    ORGPILOT_WEB_OIDC_ORIGIN=""
+WORKDIR /usr/share/nginx/html
+COPY --link deploy/web-app.conf.template /etc/nginx/templates/default.conf.template
+COPY --link --from=build /web/dist/ ./
+EXPOSE 8080

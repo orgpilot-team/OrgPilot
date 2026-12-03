@@ -1,0 +1,9 @@
+**
+!deploy/web-app.conf.template
+!src/WebApp/
+src/WebApp/node_modules/
+src/WebApp/dist/
+src/WebApp/**/.env
+src/WebApp/**/.env.*
+src/WebApp/**/.npmrc
+src/WebApp/**/*.log

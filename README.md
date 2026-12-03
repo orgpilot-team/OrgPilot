@@ -18,6 +18,8 @@
 
 Follow the repository's [Coding conventions](docs/CODING_CONVENTIONS.md) for project structure, naming, and general implementation rules.
 
+For the implemented local account prototype and the current gaps in initializing a new product from an empty database, see [Product Setup](docs/PRODUCT_SETUP.md).
+
 ## نقشه مخزن
 
 | مسیر | محتوا و کاربرد |
@@ -25,7 +27,7 @@ Follow the repository's [Coding conventions](docs/CODING_CONVENTIONS.md) for pro
 | [`docs/Analytics/`](docs/Analytics/) | منابع فعال معماری: مدل C4، مستندات فنی و ADRها |
 | [`docs/arka_dataset/`](docs/arka_dataset/) | دیتاست ساختگی آرکا، تنظیمات KPI و Workflow، ورودی‌های مدیران و schema خروجی ارزیابی |
 | [`src/`](src/) | Backend Walking Skeleton, frontend scaffold and Design System Lab, and future product modules |
-| [`deploy/`](deploy/) | Development container build and PostgreSQL bootstrap configuration |
+| [`deploy/`](deploy/) | Separate Backend and Web Application container builds, and PostgreSQL bootstrap configuration |
 | [`.agents/skills/`](.agents/skills/) | دستورها و راهنماهای کمکی برای عامل‌های توسعه؛ بخشی از runtime محصول نیست |
 | [`tmp/`](tmp/) | بریف‌ها، برنامه‌ها، exportها و فایل‌های کاری/تاریخی؛ **منبع معتبر تحلیل، توسعه یا استقرار نیست** |
 
@@ -38,7 +40,7 @@ From the repository root in PowerShell:
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 dotnet build OrgPilot.slnx
-docker compose up -d --build --wait
+docker compose up -d --build --wait backend-api background-worker scheduler-replay
 ```
 
 Copy `.env.example` only if you do not already have a `.env`. Its values are local development credentials; use separate credentials for other environments. PostgreSQL initializes roles and passwords on the first start of an empty database volume. Changing `.env` alone does not rotate passwords in an existing database.
@@ -68,9 +70,9 @@ Both health endpoints return `Healthy`. The Worker check stores and reads synthe
 
 To inspect the local development database from a terminal, run `docker compose exec postgresql psql -U orgpilot_admin -d orgpilot`, then use `\dt foundation.*` to list the current foundation tables. For a graphical database client, such as the PostgreSQL extension for VS Code, connect to `127.0.0.1` on port `5432` (or `ORGPILOT_POSTGRES_PORT`), database `orgpilot`, username `orgpilot_admin`, and the password in `ORGPILOT_POSTGRES_PASSWORD` in `.env`. This host access is local development only; the database is not published on external interfaces.
 
-After pulling or switching to code with new migrations, rerun `docker compose up -d --build --wait` and check both migration jobs in `docker compose ps -a`. Refresh the schema list in the database client. Open the [PostgreSQL ERD](docs/Analytics/ERD.pgerd) in the pgAdmin ERD Tool to inspect table relationships.
+After pulling or switching to code with new migrations, rerun the Backend Compose command above and check both migration jobs in `docker compose ps -a`. Refresh the schema list in the database client. Open the [PostgreSQL ERD](docs/Analytics/ERD.pgerd) in the pgAdmin ERD Tool to inspect table relationships.
 
-Use `docker compose down` to stop the development stack while preserving its named volumes. OpenTelemetry tracing and structured JSON logging are initialized; external export is disabled by default. To use an optional development collector, configure `ORGPILOT_OTLP_EXPORT_ENABLED=true` and `ORGPILOT_OTLP_ENDPOINT` to a reachable collector endpoint before starting the stack. The collector and Langfuse deployment are not required for Stage 1. The future evaluation image is a separate packaging task under ADR-0021.
+Use `docker compose down` to stop the development stack while preserving its named volumes. OpenTelemetry tracing and structured JSON logging are initialized; external export is disabled by default. To use an optional development collector, configure `ORGPILOT_OTLP_EXPORT_ENABLED=true` and `ORGPILOT_OTLP_ENDPOINT` to a reachable collector endpoint before starting the stack. The collector and Langfuse deployment are not required for Stage 1. The graded run requires the separate [Backend Stage 8 single-image entrypoint](docs/BACKEND_DEVELOPMENT_STAGES.md#8-full-replay-acceptance-and-evaluation-deployment).
 
 Persistence conventions for later stages: each business module owns its EF Core models and explicit migrations; runtime credentials receive only the necessary permissions. Store source hashes as SHA-256, immutable version references as explicit keys, and idempotency keys with uniqueness constraints in the owning module. Persist receipts as append-only records with `trace_id`; query lineage must preserve query, snapshot and result references. The walking skeleton does not introduce business tables or speculative domain DTOs. The clock contract receives a pinned business date and cutoff from the future replay process.
 
@@ -96,7 +98,7 @@ The optional local login stack creates the first account administrator and suppl
 Set `ORGPILOT_REPLAY_CONTROL_KEY` in your local `.env` to a privately generated base64 key of at least 32 random bytes. To exercise the provisional manager commands on the checked-in dataset, also set `ORGPILOT_REPLAY_COMMAND_PROFILE=/profiles/replay-command-grants.json`. Start the rebuilt development stack and establish passing receipts for the dataset's KPI queries and configured warning revision before running replay.
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build backend-api background-worker scheduler-replay
 docker compose --profile acceptance run --rm --build analytics-acceptance --report-day 91 --cutoff 2026-10-20
 docker compose run --rm scheduler-replay --replay 0 90
 ```
@@ -107,7 +109,7 @@ The two range arguments are inclusive drop days. A later starting day requires a
 
 The Web Application is in `src/WebApp`. The verified environment uses Node.js `24.15.0` and npm `11.12.1`. The frontend supports the Node.js versions declared in `package.json`: Node.js `20.19.0` or later in the 20.x line, or Node.js `22.12.0` or later. Use npm `11.12.1` to match the recorded package-manager version.
 
-The current frontend includes the application entry point, shared providers, reusable components, and a development-only Design System Lab with mock data. The product shell, Assistant, Dashboard, Workflow Control Room, and authenticated Backend integration are planned.
+The frontend includes the product shell, Backend session integration, shared components, and a development-only Design System Lab with mock data.
 
 See the [Web Application architecture (Doc 09)](docs/Analytics/docs/09-web-application-components.md), [chart presentation contract (Doc 17)](docs/Analytics/docs/17-chart-presentation-contract.md), [UX and Design System (Doc 18)](docs/Analytics/docs/18-ux-and-design-system.md), and [frontend development stages](docs/FRONTEND_DEVELOPMENT_STAGES.md).
 
@@ -125,6 +127,12 @@ npm run dev
 - `npm run preview` serves the production build locally for verification. Run `npm run build` first.
 
 All frontend dependencies are local to `src/WebApp`. The `node_modules` and `dist` directories are generated locally and must not be committed. The `package.json` and `package-lock.json` files must remain tracked. Three.js and Modern Mode dependencies are intentionally deferred.
+
+### Web Application in Compose
+
+From the repository root, run `docker compose up -d --build --wait web-app` and open `http://localhost:5081` (`ORGPILOT_WEB_PORT` in `.env`). Compose starts the Backend API and its migration dependency if needed. Run `docker compose build web-app` to build the Web Application image by itself. Running `docker compose up -d --build --wait` starts the complete default development stack.
+
+The Web Application serves browser routes and proxies same-origin `/api/` requests and the exact OIDC callback paths to the Backend API. Product login is optional in local development. The default stack can serve and verify the bundle before a login provider is configured. [Deployment boundaries](docs/Analytics/docs/06-deployment-and-operations.md#network-and-security-boundaries) · [Prototype login](docs/verification/prototype-login.md#web-application-in-compose)
 
 ## مستندات و تحلیل معماری
 

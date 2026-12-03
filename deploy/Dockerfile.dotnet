@@ -1,11 +1,4 @@
 # syntax=docker/dockerfile:1
-FROM node:22.20.0-bookworm-slim AS web-build
-WORKDIR /web
-COPY src/WebApp/package.json src/WebApp/package-lock.json ./
-RUN npm ci
-COPY src/WebApp/ ./
-RUN npm run build
-
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props NuGet.Config OrgPilot.slnx ./
@@ -49,9 +42,6 @@ ENTRYPOINT ["dotnet", "OrgPilot.BackendApi.dll"]
 FROM runtime AS background-worker
 COPY --from=worker-publish /publish/ ./
 ENTRYPOINT ["dotnet", "OrgPilot.BackgroundWorker.dll"]
-
-FROM backend-api AS product-web
-COPY --from=web-build /web/dist/ ./wwwroot/
 
 FROM runtime AS scheduler-replay
 COPY --from=scheduler-publish /publish/ ./

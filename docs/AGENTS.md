@@ -30,6 +30,7 @@ The Backend developer maintains the [PostgreSQL ERD](Analytics/ERD.pgerd). Open 
 | Document or collection | Owns | Does not own |
 |---|---|---|
 | [Root README](../README.md) | Project entry points, repository navigation, and setup. | New requirements, detailed contracts, or test evidence. |
+| [Product setup](PRODUCT_SETUP.md) | Chronological initial product setup, operational steps, implementation status, and identified setup gaps. | Architecture decisions, new authorization rules, or evaluation replay procedures. |
 | [Repository instructions](../AGENTS.md) | Repository work rules and links to scoped instructions. | Detailed architecture or feature rules. |
 | [WebApp instructions](../src/WebApp/AGENTS.md) | Frontend work rules, component workflow referral, and approval gates. | Backend permissions, wire contracts, or project-wide policy. |
 | [Coding conventions](CODING_CONVENTIONS.md) | Development standards and completion checks. | Business rules or stage results. |
