@@ -28,6 +28,61 @@ public sealed class ConfigurationVersionReader(ConfigurationDbContext db)
         return Select(businessDay, rows.Select(row => row.ToCandidate()));
     }
 
+    // The initial revision is effective before any analytical publication. With no trusted
+    // product business ordinal yet, only the uniquely completed genesis may be selected.
+    // Once later product revisions exist, a trusted calendar is required; never pick a
+    // future approved revision or use an analytical snapshot as a configuration clock.
+    internal async Task<ConfigurationCandidate?> ReadCurrentOrganizationAsync(int? trustedBusinessDay,
+        CancellationToken cancellationToken)
+    {
+        if (trustedBusinessDay is < 1)
+        {
+            return null;
+        }
+
+        var incomplete = await db.Database.SqlQueryRaw<bool>("""
+            SELECT EXISTS (SELECT 1 FROM configuration.first_install WHERE completed_at IS NULL) AS "Value"
+            """).SingleAsync(cancellationToken);
+        if (incomplete)
+        {
+            return null;
+        }
+
+        var approved = from c in db.Candidates.AsNoTracking()
+                       join a in db.Approvals.AsNoTracking() on c.Id equals a.CandidateId
+                       where c.Kind == CandidateKind.Organization && c.Key == "ORG" &&
+                           !c.CommandId.StartsWith("replay:")
+                       select c;
+        string? candidateId;
+        if (trustedBusinessDay is { } day)
+        {
+            var active = await ResolveAsync(day, cancellationToken);
+            candidateId = References(active).OrganizationRevisionId;
+        }
+        else
+        {
+            var rows = await approved.Take(2).ToListAsync(cancellationToken);
+            candidateId = rows is [{ CommandId: FirstInstallPlan.CommandId }] ? rows[0].Id : null;
+        }
+
+        if (candidateId is null)
+        {
+            return null;
+        }
+
+        var candidate = await new ConfigurationStore(db).ReadCandidateAsync(candidateId, cancellationToken);
+        if (candidate.CommandId == FirstInstallPlan.CommandId &&
+            !await db.Database.SqlQuery<bool>($"""
+                SELECT EXISTS (SELECT 1 FROM configuration.first_install
+                    WHERE completed_at IS NOT NULL AND candidate_id = {candidateId}) AS "Value"
+                """).SingleAsync(cancellationToken))
+        {
+            return null;
+        }
+
+        return candidate;
+    }
+
     // Only approved candidates enter this selection. Keeping it pure also enables deterministic
     // regression checks without constructing an authorization provider or a product database.
     public static ActiveConfiguration Select(int businessDay, IEnumerable<ConfigurationCandidate> approvedCandidates)

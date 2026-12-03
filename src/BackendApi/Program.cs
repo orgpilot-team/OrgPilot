@@ -117,7 +117,6 @@ if (app.Environment.IsProduction())
         context.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
         await next(context);
     });
-    app.UseStaticFiles();
 }
 app.UseExceptionHandler();
 if (productLogin || !string.IsNullOrWhiteSpace(replayKey))
@@ -144,11 +143,6 @@ if (app.Environment.IsDevelopment())
 
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
-if (app.Environment.IsProduction() && app.Environment.WebRootFileProvider.GetFileInfo("index.html").Exists)
-{
-    app.MapFallback("/api/{**path}", () => Results.NotFound());
-    app.MapFallbackToFile("index.html");
-}
 
 await app.RunAsync();
 return 0;

@@ -17,7 +17,8 @@ public sealed class ConfigurationService(IConfigurationStore store, IConfigurati
     public async Task<ConfigurationCandidate> SubmitAsync<T>(CandidateKind kind, string key, int businessDay,
         string actorId, string commandId, T payload, CancellationToken cancellationToken = default)
     {
-        if (businessDay < 1 || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(commandId))
+        if (businessDay < 1 || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(commandId) ||
+            commandId == FirstInstallPlan.CommandId)
         {
             throw new ArgumentException("An explicit command identity, key and business day are required.");
         }
@@ -42,6 +43,11 @@ public sealed class ConfigurationService(IConfigurationStore store, IConfigurati
         CancellationToken cancellationToken = default)
     {
         var candidate = await store.ReadCandidateAsync(candidateId, cancellationToken);
+        if (candidate.CommandId == FirstInstallPlan.CommandId || businessDay < 1)
+        {
+            throw new InvalidOperationException("The initial organization can only be activated by completed first-install provisioning.");
+        }
+
         await authority.DemandAsync(actorId, candidate.Kind, candidate.Key, cancellationToken);
         if (businessDay != candidate.SubmittedDay)
         {

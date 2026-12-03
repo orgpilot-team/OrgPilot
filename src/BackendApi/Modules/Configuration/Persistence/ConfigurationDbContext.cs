@@ -13,7 +13,7 @@ public sealed class ConfigurationDbContext(DbContextOptions<ConfigurationDbConte
         model.Entity<ConfigurationRow>(e =>
         {
             e.ToTable("candidates", table => table.HasCheckConstraint("CK_candidates_EffectiveDay",
-                "\"SubmittedDay\" >= 1 AND \"EffectiveDay\" = \"SubmittedDay\" + 1"));
+                "(\"SubmittedDay\" >= 1 AND \"EffectiveDay\" = \"SubmittedDay\" + 1 AND \"CommandId\" <> 'bootstrap:initial-organization') OR (\"SubmittedDay\" = 0 AND \"EffectiveDay\" = 1 AND \"Kind\" = 1 AND \"Key\" = 'ORG' AND \"CommandId\" = 'bootstrap:initial-organization')"));
             e.HasKey(x => x.Id).HasName("candidates_pkey");
             e.Property(x => x.Id).HasMaxLength(64);
             e.Property(x => x.CommandId).IsRequired();

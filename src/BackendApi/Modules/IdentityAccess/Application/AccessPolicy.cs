@@ -169,14 +169,20 @@ internal sealed class AccessPolicy
         return allows ? new(actor.Id, projection.Snapshot, request) : null;
     }
 
-    private static ManagementAssignment? ResolveAssignment(AuthenticatedManager actor, EvidenceProjection projection)
+    internal bool CanManageConfiguration(AuthenticatedManager actor, OrganizationRevision organization) =>
+        ResolveAssignment(actor, organization) is { Role: ManagementRole.SeniorManager };
+
+    private static ManagementAssignment? ResolveAssignment(AuthenticatedManager actor, EvidenceProjection projection) =>
+        projection.Snapshot.PolicyVersion == EvidenceProjectionVersion.Current
+            ? ResolveAssignment(actor, projection.Organization)
+            : null;
+
+    private static ManagementAssignment? ResolveAssignment(AuthenticatedManager actor, OrganizationRevision org)
     {
-        if (string.IsNullOrWhiteSpace(actor.Id) || projection.Snapshot.PolicyVersion != EvidenceProjectionVersion.Current)
+        if (string.IsNullOrWhiteSpace(actor.Id))
         {
             return null;
         }
-
-        var org = projection.Organization;
         var manager = org.Managers.SingleOrDefault(m => m.Id == actor.Id);
         if (manager is null || string.IsNullOrWhiteSpace(manager.ScopeId))
         {

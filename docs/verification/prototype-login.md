@@ -33,6 +33,12 @@ The identity database has no published host port. To inspect account names and s
 docker --context desktop-linux compose --env-file .env -f deploy/compose.product-login.yaml exec identity-database psql -U orgpilot_identity -d orgpilot_identity -c "SELECT username, enabled FROM public.user_entity ORDER BY username;"
 ```
 
+## Web Application in Compose
+
+The default `web-app` service serves the Web Application on `http://localhost:5081` and forwards the account requests and OIDC callbacks on that origin. The default Compose Backend starts with product login disabled. The host-based prototype above continues to use its existing API origin and the standalone identity stack.
+
+An authenticated Compose setup needs an issuer reachable by the Backend process and by the browser. The prototype issuer on the host's loopback is not reachable at that same address from the Backend container. Before enabling login behind the Web proxy, register the browser-facing Web origin for the identity provider's sign-in and sign-out callbacks and set `ProductLogin__FrontendOrigin` to that origin. For a fresh prototype realm, `ORGPILOT_API_ORIGIN` controls the registered callback origin. The Web host's local form-action policy allows the Keycloak origin configured by `ORGPILOT_IDENTITY_PORT`. [Deployment boundaries](../Analytics/docs/06-deployment-and-operations.md#network-and-security-boundaries)
+
 ## Exercise the HTTP contract
 
 | Request | Result |

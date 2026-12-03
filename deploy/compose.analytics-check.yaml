@@ -30,7 +30,7 @@ services:
     image: orgpilot-analytics-acceptance:local
     build:
       context: ..
-      dockerfile: deploy/Dockerfile
+      dockerfile: deploy/Dockerfile.dotnet
       target: acceptance
     cpuset: "0-3"
     mem_limit: 12g

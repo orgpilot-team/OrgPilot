@@ -6,7 +6,7 @@ OrgPilot has two deployment profiles over the same logical containers and proces
 
 The approved runtime has separate processes and containers:
 
-1. **web** serves the React 19, TypeScript, Vite, Ant Design, Motion, Apache ECharts, React Flow, CSS, and SVG application.
+1. **web-app** serves the React 19, TypeScript, Vite, Ant Design, Motion, Apache ECharts, React Flow, CSS, and SVG application from its own image.
 2. **backend-api** runs ASP.NET Core on .NET 10 LTS.
 3. **background-worker** runs the .NET 10 Worker Service.
 4. **scheduler-replay** runs a .NET 10 console or Worker Service process.
@@ -16,6 +16,8 @@ The approved runtime has separate processes and containers:
 The Scheduler implementation remains open between a console process and a Worker Service. The selected implementation must keep a separate Scheduler process and container.
 
 Docker Compose does not add a message broker, distributed cache, service mesh, or new microservice. Kubernetes is outside the approved scope.
+
+The development and demonstration profile builds the Web Application with `deploy/Dockerfile.web` and builds the Backend API, Background Worker, Scheduler Replay, and Acceptance Test Harness from shared .NET stages in `deploy/Dockerfile.dotnet`. Compose creates independent runtime images and containers from their respective targets. The Backend API runs its HTTP endpoints, and the Web Application host serves the static build and the SPA entry for browser history routes. Reserve `deploy/Dockerfile.agent` for the Python Agent Runtime. [Local setup](../../../README.md#web-application-in-compose)
 
 ## Evaluation profile: one image, one command
 
@@ -50,6 +52,8 @@ The evaluation profile uses `deepseek/deepseek-v4.1-flash-1017` (ADR-0022). The 
 ## Network and security boundaries
 
 Web can call only the Backend API. Web has no direct database connection. PostgreSQL and Protected File Archive are not public services. The local development Compose profile permits PostgreSQL client connections through a loopback-only host port. API, Worker, Scheduler, and Agent Runtime use only their required PostgreSQL permissions. Agent Runtime permissions follow ADR-0019.
+
+Compose binds `web-app` to the host loopback and attaches it only to the network it shares with `backend-api`. The Web host forwards `/api/`, `/signin-oidc`, and `/signout-callback-oidc` on the browser origin. The image defaults to the `backend-api:8080` upstream. A separate Docker deployment can set `ORGPILOT_WEB_API_UPSTREAM` to its Backend DNS name and port. Authentication, session cookies, antiforgery, and request authorization stay with the Backend API. Replay control, Backend health, and development OpenAPI stay off the Web proxy. The Web service has no database credentials or protected mounts. Production TLS ingress, origin and proxy trust, session deployment, and browser security header settings remain open. [Same-origin session rules](04-security-and-trust.md#browser-session-and-scope-isolation) · [Prototype login](../../verification/prototype-login.md#web-application-in-compose)
 
 ## Volumes and filesystem boundaries
 

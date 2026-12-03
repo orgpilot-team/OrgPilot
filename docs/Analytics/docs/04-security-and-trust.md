@@ -83,6 +83,10 @@ The local prototype uses Keycloak, OpenID Connect with PKCE, and a Backend-issue
 
 The frontend uses the Backend session and same-origin account endpoints. Production session and deployment settings require approval before production integration.
 
+### First-install bootstrap authority
+
+The deployment-provisioned Account Administrator has the one-time setup authority defined by the [accepted first-install amendment](../adrs/0030-configure-organization-kpis-and-management-access.md#first-install-bootstrap-amendment-2026-12-03). This authority is separate from ongoing account administration, organization management, and evidence access. Enforce eligibility and completion in persistent Backend state, not in the browser or a client-supplied role. Resolve configuration authority against the effective product organization independently of analytical projection availability; do not weaken the existing pinned evidence and current-policy checks. A partially completed bootstrap cannot grant management authority. The exact Session representation and production read policy remain open.
+
 Scope-sensitive browser state follows these rules:
 
 - Cache identity includes the authenticated principal, authorized scope reference, purpose, policy version, resource, and immutable source version when applicable.

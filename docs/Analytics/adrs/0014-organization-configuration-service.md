@@ -4,7 +4,7 @@ Date: 2026-11-17
 
 ## Status
 
-The shared Configuration Service, interactive confirmation, and organizational concurrency rules are amended by [ADR-0030](0030-configure-organization-kpis-and-management-access.md#decision). The Agent restriction for organization changes remains in force until an explicit future amendment.
+The shared Configuration Service, interactive confirmation, and organizational concurrency rules are amended by [ADR-0030](0030-configure-organization-kpis-and-management-access.md#decision). The Agent restriction for organization changes remains in force until an explicit future amendment. The [first-install amendment to ADR-0030](0030-configure-organization-kpis-and-management-access.md#first-install-bootstrap-amendment-2026-12-03) permits immediate activation only for the initial product organization.
 
 Accepted
 

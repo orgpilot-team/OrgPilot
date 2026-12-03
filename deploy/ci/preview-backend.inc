@@ -1,0 +1,11 @@
+proxy_pass https://127.0.0.1:5080;
+proxy_ssl_server_name on;
+proxy_ssl_name __HOST__;
+proxy_ssl_verify on;
+proxy_ssl_trusted_certificate /preview/ca.crt;
+proxy_set_header Host __HOST__;
+proxy_set_header X-Forwarded-Proto "";
+proxy_set_header X-Forwarded-Host "";
+proxy_set_header X-Forwarded-For "";
+proxy_set_header Forwarded "";
+proxy_redirect off;

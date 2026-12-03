@@ -1,0 +1,88 @@
+name: Product integration
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: product-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            src
+            deploy
+            .github
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Validate CI shell scripts
+        run: |
+          bash -n deploy/ci/common.sh
+          bash -n deploy/ci/integration.sh
+          bash -n deploy/ci/preview.sh
+      - name: Build, deploy and verify disposable product stack
+        run: bash deploy/ci/integration.sh
+
+  bootstrap-http:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            src
+            deploy
+            .github
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install local HTTP acceptance client
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+      - name: Verify authenticated first-install API on disposable loopback installation
+        run: bash deploy/ci/bootstrap-http.sh
+
+  preview-gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            src
+            deploy
+            .github
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated browser test tools
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y libnss3-tools
+      - name: Check authenticated HTTPS gateway in a fresh installation
+        run: bash deploy/ci/preview.sh local-check
+      - name: Remove disposable gateway and volumes
+        if: always()
+        run: bash deploy/ci/preview.sh cleanup

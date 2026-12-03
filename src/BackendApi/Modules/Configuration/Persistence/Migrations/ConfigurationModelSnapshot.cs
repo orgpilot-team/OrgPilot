@@ -96,7 +96,7 @@ namespace OrgPilot.BackendApi.Modules.Configuration.Migrations
 
                     b.ToTable("candidates", "configuration", t =>
                         {
-                            t.HasCheckConstraint("CK_candidates_EffectiveDay", "\"SubmittedDay\" >= 1 AND \"EffectiveDay\" = \"SubmittedDay\" + 1");
+                            t.HasCheckConstraint("CK_candidates_EffectiveDay", "(\"SubmittedDay\" >= 1 AND \"EffectiveDay\" = \"SubmittedDay\" + 1 AND \"CommandId\" <> 'bootstrap:initial-organization') OR (\"SubmittedDay\" = 0 AND \"EffectiveDay\" = 1 AND \"Kind\" = 1 AND \"Key\" = 'ORG' AND \"CommandId\" = 'bootstrap:initial-organization')");
                         });
                 });
 
