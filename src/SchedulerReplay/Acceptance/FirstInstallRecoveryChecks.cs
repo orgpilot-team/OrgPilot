@@ -79,6 +79,10 @@ internal static class FirstInstallRecoveryChecks
         var login = new VerifiedLogin(plan.Issuer, bound!.ProviderSubject!);
         Check(await identities.ResolveAsync(login, ct) is null,
             "Incomplete first-install binding does not confer manager identity");
+        var current = new CurrentConfigurationAuthorization(identities, new ConfigurationVersionReader(db),
+            new AccessPolicy(), new AuditService(new PostgreSqlAuditStore(dataSource)));
+        Check(!await current.CanManageAsync(login, null, ct),
+            "Incomplete bootstrap cannot grant current configuration authority");
         var account = await provider.ReadFirstInstallAsync(login.Subject, plan.Username, marker, ct);
         Check(account is { Enabled: true }, "The provider actually enabled the bound account");
 
@@ -99,6 +103,12 @@ internal static class FirstInstallRecoveryChecks
         Check(await grants.ExecuteScalarAsync(ct) is true, "Runtime audit storage is append-only");
         Check((await identities.ResolveAsync(login, ct))?.Id == plan.ManagerId,
             "Completed first-install binding resolves the assigned manager");
+        Check(await current.CanManageAsync(login, null, ct),
+            "Completed Senior Manager can configure without a snapshot or calendar");
+        Check(!await current.CanManageAsync(administrator, null, ct) &&
+            !await current.CanManageAsync(new(plan.Issuer, "unrelated-subject"), null, ct) &&
+            !await current.CanManageAsync(null, null, ct),
+            "Account administrator, unrelated and anonymous logins lack configuration authority");
         Check(handler.Creates == 1 && handler.Enables == 1,
             "Recovery performs exactly one account creation and one enable");
 

@@ -43,6 +43,7 @@ internal static class ProductLogin
         builder.Services.AddScoped(services => new FirstInstallAudit(
             services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
         builder.Services.AddScoped<FirstInstallApplication>();
+        builder.Services.AddScoped<CurrentConfigurationAuthorization>();
         builder.Services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-OrgPilot-Antiforgery";
@@ -148,6 +149,15 @@ internal static class ProductLogin
         if (string.IsNullOrWhiteSpace(app.Configuration["Replay:ControlKey"]))
         {
             accounts.MapPost("/first-install", ConfirmFirstInstallAsync).RequireAuthorization(AccountAdmin);
+            accounts.MapGet("/configuration-access", async (HttpContext context,
+                CurrentConfigurationAuthorization authorization, CancellationToken cancellationToken) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return await authorization.CanManageAsync(ReadLogin(context.User), null, cancellationToken)
+                    ? Results.NoContent()
+                    : Results.StatusCode(StatusCodes.Status403Forbidden);
+            }).RequireAuthorization(policy =>
+                policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
         }
         accounts.MapGet("/evidence", ReadEvidenceAsync).RequireAuthorization(policy =>
             policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
