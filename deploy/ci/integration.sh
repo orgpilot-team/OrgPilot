@@ -49,6 +49,8 @@ mkdir -p "$Archive__RootPath"
 # Run storage and interrupted-provider recovery together against the same disposable empty installation.
 dotnet run --project src/SchedulerReplay/Acceptance/OrgPilot.Acceptance.csproj -c Release -- \
   --check-first-install-recovery --isolated-empty-database
+# Run fixture-writing evidence tests only after the isolated first-install checks.
+acceptance --check-extended-evidence
 dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$STATE/host-api"
 dotnet "$STATE/host-api/OrgPilot.BackendApi.dll" > "$STATE/host-api.log" 2>&1 &
 echo "$!" > "$STATE/host-api.pid"

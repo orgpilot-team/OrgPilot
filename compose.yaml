@@ -162,6 +162,7 @@ services:
       ConnectionStrings__Configuration: "Host=postgresql;Database=orgpilot;Username=orgpilot_api;Password=${ORGPILOT_API_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
       ConnectionStrings__Parity: "Host=postgresql;Database=orgpilot;Username=orgpilot_migrator;Password=${ORGPILOT_MIGRATOR_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
       ConnectionStrings__AgentRuntime: "Host=postgresql;Database=orgpilot;Username=orgpilot_agent_login;Password=${ORGPILOT_AGENT_RUNTIME_PASSWORD:-};Timeout=5;GSS Encryption Mode=Disable"
+      ConnectionStrings__EvidenceFixture: "Host=postgresql;Database=orgpilot;Username=orgpilot_migrator;Password=${ORGPILOT_MIGRATOR_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
     volumes:
       - protected-archive:/archive
       - ./docs/arka_dataset:/data:ro
