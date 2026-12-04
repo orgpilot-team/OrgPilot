@@ -11,6 +11,7 @@ The active risk and decision record is this document together with the ADR Statu
 | Agent Runtime reads unrestricted business data | Backend API and PostgreSQL boundary | Restricted role and Evidence Service path |
 | Source content or an upload injects instructions | Document and agent boundary | Enforce the [untrusted-content boundary](04-security-and-trust.md#prompt-injection-protection) in the Backend |
 | A lost wake-up loses accepted work | Backend API and Agent Runtime | PostgreSQL durable job and reconciliation |
+| Compromised internal service impersonates another | Trusted internal deployment | Accepted residual MVP risk; separate service authentication deferred; preserve private network and existing data/operation boundaries ([Doc 04](04-security-and-trust.md#internal-service-trust-mvp)) |
 | Model latency or cost exceeds the evaluation limit | Agent Runtime and Model Gateway | Bounded calls, 30-second timeout, 2 retries, cost receipt, and two-run acceptance tests |
 | A data-quality issue becomes a business signal | Background Worker | Separate issue and signal contracts |
 | Output is schema-valid but semantically incomplete | Backend API | Output Validator and evidence checks |

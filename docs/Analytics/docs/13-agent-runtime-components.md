@@ -72,7 +72,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **Display name:** Agent Job Runner.
 - **Purpose:** Claim leased jobs and persist a candidate or terminal failure.
 - **Responsibilities:** Poll or accept a hint, claim a job, invoke the graph, persist generation/review outcomes, submit them to Backend Output Validator, route bounded review/correction requests under IB-35, and settle the attempt. Apply [ADR-0019](../adrs/0019-use-postgresql-durable-agent-jobs-and-limited-runtime-access.md) for durable state and [IB-36](../adrs/0031-scoped-insight-brief-and-report-generation.md#report-job-graph-ib-36) for report graph routing.
-- **Inputs:** PostgreSQL Ready job or authenticated job-ID wake-up.
+- **Inputs:** PostgreSQL Ready job or optional internal job-ID wake-up under [Doc 04](04-security-and-trust.md#internal-service-trust-mvp).
 - **Outputs:** Persisted candidate, terminal failure, attempt, and validation request.
 - **Owned state:** Job lease, attempt, and candidate state in PostgreSQL.
 - **Dependencies:** PostgreSQL, Bounded Agent Orchestrator, and Backend Output Validator.

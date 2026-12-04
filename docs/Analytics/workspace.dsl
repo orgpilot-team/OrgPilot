@@ -304,7 +304,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         chatDecisionAuthorization -> chatDecisionRouter "A04. Pass authorized scope" "In-process function call"
         chatDecisionRouter -> chatDecisionGateway "A05. Route durable enqueue" "In-process function call"
         chatDecisionGateway -> chatDecisionPostgres "A06. Commit job; return job ID" "PostgreSQL protocol over TLS"
-        chatDecisionGateway -> chatDecisionAgentRunner "A07. Send optional job-ID wake-up" "Authenticated HTTPS wake-up with job_id"
+        chatDecisionGateway -> chatDecisionAgentRunner "A07. Send optional job-ID wake-up" "Internal job-ID wake-up (optional)"
         chatDecisionGateway -> chatDecisionRouter "A08. Return committed job ID" "In-process function call"
         chatDecisionRouter -> chatDecisionUi "A09. Return accepted job ID" "HTTPS/JSON"
         chatDecisionUi -> chatDecisionManager "A10. Show pending job" "Human interaction"
@@ -339,7 +339,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         chatDecisionRouter -> chatDecisionConfirmation "A39. Route review command" "In-process function call"
         chatDecisionConfirmation -> chatDecisionGateway "A40. Request revision job" "In-process function call"
         chatDecisionGateway -> chatDecisionPostgres "A41. Commit revision job" "PostgreSQL protocol over TLS"
-        chatDecisionGateway -> chatDecisionAgentRunner "A42. Send optional revision wake-up" "Authenticated HTTPS wake-up with job_id"
+        chatDecisionGateway -> chatDecisionAgentRunner "A42. Send optional revision wake-up" "Internal job-ID wake-up (optional)"
         chatDecisionConfirmation -> chatDecisionPostgres "A43. Store rejection" "PostgreSQL protocol over TLS"
         chatDecisionConfirmation -> chatDecisionTracker "A44. Forward confirmed card" "In-process function call"
         chatDecisionTracker -> chatDecisionAuthorization "A45. Recheck decision authority" "In-process function call"
@@ -376,7 +376,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         minutesUploadProcessing -> minutesUploadPostgres "B11. Commit document job" "PostgreSQL protocol over TLS"
         minutesUploadProcessing -> minutesUploadRouter "B12a. Return parse failure" "In-process function call"
         minutesUploadProcessing -> minutesUploadGateway "B12b. Request optional wake-up" "In-process function call"
-        minutesUploadGateway -> minutesUploadAgentRunner "B13. Send job-ID wake-up" "Authenticated HTTPS wake-up with job_id"
+        minutesUploadGateway -> minutesUploadAgentRunner "B13. Send job-ID wake-up" "Internal job-ID wake-up (optional)"
         minutesUploadProcessing -> minutesUploadRouter "B14. Return committed job ID" "In-process function call"
         minutesUploadRouter -> minutesUploadUi "B15. Return accepted job ID" "HTTPS/JSON"
         minutesUploadAgentRunner -> minutesUploadPostgres "B16. Claim document job" "PostgreSQL protocol over TLS"
@@ -404,7 +404,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         minutesUploadConfirmation -> minutesUploadProcessing "B38a. Request fragment-based revision" "In-process function call"
         minutesUploadProcessing -> minutesUploadPostgres "B38b. Commit revision job" "PostgreSQL protocol over TLS"
         minutesUploadProcessing -> minutesUploadGateway "B38c. Request optional wake-up" "In-process function call"
-        minutesUploadGateway -> minutesUploadAgentRunner "B38d. Send revision job-ID wake-up" "Authenticated HTTPS wake-up with job_id"
+        minutesUploadGateway -> minutesUploadAgentRunner "B38d. Send revision job-ID wake-up" "Internal job-ID wake-up (optional)"
         minutesUploadConfirmation -> minutesUploadPostgres "B39. Store rejection" "PostgreSQL protocol over TLS"
         minutesUploadConfirmation -> minutesUploadTracker "B40. Forward confirmed card" "In-process function call"
         minutesUploadTracker -> minutesUploadAuthorization "B41. Recheck decision authority" "In-process function call"
@@ -465,7 +465,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         webApp -> backendApi "Product API and authorized presentation reads" "HTTPS, REST/JSON, W3C traceparent"
         schedulerReplay -> backendApi "Run control" "HTTPS, REST/JSON"
         schedulerReplay -> postgres "Replay state" "PostgreSQL protocol over TLS"
-        backendApi -> agentRuntime "Optional job-ID wake-up" "Authenticated HTTPS wake-up with job_id"
+        backendApi -> agentRuntime "Optional job-ID wake-up" "Internal job-ID wake-up (optional)"
         backendApi -> postgres "Product state" "PostgreSQL protocol over TLS, EF Core/Npgsql"
         worker -> postgres "Deterministic jobs and results" "PostgreSQL protocol over TLS, EF Core/Npgsql"
         worker -> fileArchive "Source archive" "Controlled filesystem I/O"
@@ -517,7 +517,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         agentGateway -> postgres "Commit scoped agent jobs and dependencies" "PostgreSQL protocol over TLS" {
             tags "ControlFlow"
         }
-        agentGateway -> agentJobRunner "Send optional job-ID wake-up" "Internal authenticated API" {
+        agentGateway -> agentJobRunner "Send optional job-ID wake-up" "Internal API (Doc 04 trust boundary)" {
             tags "PrimaryFlow"
         }
         webApp -> reportApi "Request agent job status read" "HTTPS/JSON" {
@@ -555,10 +555,10 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         }
 
         // Bounded analysis. Tool and model responses are implicit unless a failure path needs a separate edge.
-        agentOrchestrator -> evidenceService "Request authorized evidence, including validated scoped SQL for Analyzer, or validated insight projection" "Internal authenticated API" {
+        agentOrchestrator -> evidenceService "Request authorized evidence, including validated scoped SQL for Analyzer, or validated insight projection" "Internal API (Doc 04 trust boundary)" {
             tags "DataFlow"
         }
-        agentOrchestrator -> conversationService "Store turn; load history" "Internal authenticated API" {
+        agentOrchestrator -> conversationService "Store turn; load history" "Internal API (Doc 04 trust boundary)" {
             tags "DataFlow"
         }
         conversationService -> postgres "Read and write conversation" "PostgreSQL protocol over TLS" {
@@ -588,7 +588,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         agentJobRunner -> agentOrchestrator "Run bounded job graph" "In-process function call" {
             tags "PrimaryFlow"
         }
-        agentJobRunner -> outputValidator "Submit persisted candidate or review; receive validation or bounded review/correction request" "Internal authenticated API" {
+        agentJobRunner -> outputValidator "Submit persisted candidate or review; receive validation or bounded review/correction request" "Internal API (Doc 04 trust boundary)" {
             tags "PrimaryFlow"
         }
         agentOrchestrator -> agentModelGateway "Request bounded model work" "In-process function call" {
@@ -620,7 +620,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         outputValidator -> auditService "Record validation evidence" "In-process function call" {
             tags "ControlFlow"
         }
-        outputValidator -> conversationService "Store validated answer or failure" "Internal authenticated API" {
+        outputValidator -> conversationService "Store validated answer or failure" "Internal API (Doc 04 trust boundary)" {
             tags "ControlFlow"
         }
         outputValidator -> decisionTracker "Release valid card; store review state; forward confirmed decision" "In-process function call" {
