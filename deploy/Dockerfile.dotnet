@@ -47,3 +47,10 @@ ENTRYPOINT ["dotnet", "OrgPilot.BackgroundWorker.dll"]
 FROM runtime AS scheduler-replay
 COPY --from=scheduler-publish /publish/ ./
 ENTRYPOINT ["dotnet", "OrgPilot.SchedulerReplay.dll"]
+
+# Reuse the existing second migration service; report analysis has a real FK
+# to the Worker occurrence schema and must run after both Worker contexts.
+FROM runtime AS worker-and-report-migrations
+COPY --from=worker-publish /publish/ /worker/
+COPY --from=api-publish /publish/ /backend/
+ENTRYPOINT ["/bin/sh", "-c", "dotnet /worker/OrgPilot.BackgroundWorker.dll --migrate && exec dotnet /backend/OrgPilot.BackendApi.dll --migrate-report-analysis"]

@@ -38,6 +38,7 @@ internal static class MigrationReconciliationChecks
             .AddDbContext<ReplayDbContext>(options => ReplayDbContext.Configure(options, Connection(connection)))
             .AddDbContext<AccessDbContext>(options => AccessDbContext.Configure(options, Connection(connection)))
             .AddDbContext<AgentJobDbContext>(options => AgentJobDbContext.Configure(options, Connection(connection)))
+            .AddDbContext<InsightBriefDbContext>(options => InsightBriefDbContext.Configure(options, Connection(connection)))
             .BuildServiceProvider();
         await using var scope = services.CreateAsyncScope();
 
@@ -49,7 +50,8 @@ internal static class MigrationReconciliationChecks
             ("ConfigurationDbContext", scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>()),
             ("ReplayDbContext", scope.ServiceProvider.GetRequiredService<ReplayDbContext>()),
             ("AccessDbContext", scope.ServiceProvider.GetRequiredService<AccessDbContext>()),
-            ("AgentJobDbContext", scope.ServiceProvider.GetRequiredService<AgentJobDbContext>())
+            ("AgentJobDbContext", scope.ServiceProvider.GetRequiredService<AgentJobDbContext>()),
+            ("InsightBriefDbContext", scope.ServiceProvider.GetRequiredService<InsightBriefDbContext>())
         };
 
         var total = 0;
@@ -76,6 +78,7 @@ internal static class MigrationReconciliationChecks
         passed += await AgentJobLifecycleChecks.RunAsync(connection);
         passed += await AgentJobArtifactChecks.RunAsync(connection);
         passed += await ModelCallLedgerChecks.RunAsync(connection);
+        passed += await InsightBriefStorageChecks.RunAsync(connection);
         ReportMessageSchemaChecks.Run();
         passed++;
 

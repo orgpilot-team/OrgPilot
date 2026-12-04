@@ -49,7 +49,7 @@ Copy `.env.example` only if you do not already have a `.env`. Its values are loc
 |---|---|
 | `postgresql` | PostgreSQL 18, private network, loopback-only development access, persistent volume |
 | `database-migrate` | One-shot EF Core migration using a dedicated migration role |
-| `worker-database-migrate` | One-shot Worker migrations after the API migrations complete |
+| `worker-database-migrate` | One-shot Worker migrations, then Backend-owned report analysis migrations after the occurrence schema exists |
 | `backend-api` | ASP.NET Core host, database readiness and development OpenAPI document |
 | `background-worker` | Worker host with database and protected archive startup checks |
 | `scheduler-replay` | Generic Host console shell, checks the Backend API over HTTP |
@@ -98,11 +98,12 @@ This deployment uses one PostgreSQL database (`orgpilot`) with independently mig
 | `foundation.__ConfigurationMigrationsHistory` | `ConfigurationDbContext` | Records migrations for configuration candidates and approvals |
 | `foundation.__ReplayMigrationsHistory` | `ReplayDbContext` | Records migrations for run plans, dependencies, and durable job attempts |
 | `foundation.__AgentJobMigrationsHistory` | `AgentJobDbContext` | Records Backend-owned Agent Job storage, lifecycle and artifact migrations |
+| `foundation.__InsightBriefMigrationsHistory` | `InsightBriefDbContext` | Records Backend-owned analysis context, receipt and Insight Brief migrations; applied after Worker migrations |
 | `foundation.__AccessMigrationsHistory` | `AccessDbContext` | Records migrations for scoped evidence projections, request grants, and read receipts |
 | `foundation.__SnapshotKpiMigrationsHistory` | `SnapshotKpiDbContext` | Records migrations for intake, snapshots, and KPI persistence |
 | `foundation.__DailyAnalyticsMigrationsHistory` | `DailyAnalyticsDbContext` | Records migrations for workflow observations, signal state, and report evidence |
 
-These tables prevent each migrator from treating an already applied schema migration as pending. The initial Foundation migration establishes the schema for the history tables. On existing databases, the Foundation upgrade renames the Worker history tables and carries their recorded IDs forward. Run the API migration job before applying Worker migrations or scripts so EF uses the upgraded history tables. A migration's `.Designer.cs` file supplies metadata and its target model. `ModelSnapshot` describes the model for generating the next migration. Changes to KPI SQL create a new immutable KPI definition and parity receipt through the existing schema.
+These tables prevent each migrator from treating an already applied schema migration as pending. The initial Foundation migration establishes the schema for the history tables. On existing databases, the Foundation upgrade renames the Worker history tables and carries their recorded IDs forward. Run the API migration job before applying Worker migrations or scripts so EF uses the upgraded history tables. The existing second migration service runs Worker migrations followed by Backend's `--migrate-report-analysis` command, which needs the Worker occurrence foreign key. Application containers wait for the applicable migrations. A migration's `.Designer.cs` file supplies metadata and its target model. `ModelSnapshot` describes the model for generating the next migration. Changes to KPI SQL create a new immutable KPI definition and parity receipt through the existing schema.
 
 Scoped-evidence evaluation also requires the dedicated reader role. [Provisioning and evaluation workflow](docs/verification/scoped-evidence-evaluation.md#reproduction)
 

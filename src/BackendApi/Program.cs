@@ -36,9 +36,10 @@ if (args is ["--health-check"])
 }
 
 var migrate = args is ["--migrate"];
-var builder = WebApplication.CreateBuilder(migrate ? [] : args);
+var migrateReportAnalysis = args is ["--migrate-report-analysis"];
+var builder = WebApplication.CreateBuilder(migrate || migrateReportAnalysis ? [] : args);
 builder.Services.AddFoundationObservability(builder.Logging, builder.Configuration,
-    migrate ? "orgpilot-database-migrate" : "orgpilot-backend-api", tracing => tracing.AddAspNetCoreInstrumentation());
+    migrate || migrateReportAnalysis ? "orgpilot-database-migrate" : "orgpilot-backend-api", tracing => tracing.AddAspNetCoreInstrumentation());
 builder.Services.AddFoundationPersistence(builder.Configuration);
 var productConnection = builder.Configuration.GetConnectionString("Product")!;
 builder.Services.AddDbContext<ConfigurationDbContext>(options => ConfigurationDbContext.Configure(options, productConnection));
@@ -46,6 +47,16 @@ builder.Services.AddSingleton<IKpiVersionCatalog>(new PostgreSqlKpiCatalog(produ
 builder.Services.AddScoped<ConfigurationValidator>();
 builder.Services.AddScoped<IConfigurationStore, ConfigurationStore>();
 builder.Services.AddScoped<ConfigurationVersionReader>();
+
+if (migrateReportAnalysis)
+{
+    builder.Services.AddDbContext<InsightBriefDbContext>(options => InsightBriefDbContext.Configure(options, productConnection));
+    await using var migrationApp = builder.Build();
+    await using var scope = migrationApp.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<InsightBriefDbContext>().Database.MigrateAsync();
+    migrationApp.Logger.LogInformation("Report analysis migrations are applied.");
+    return 0;
+}
 
 if (migrate)
 {
