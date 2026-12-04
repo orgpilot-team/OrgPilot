@@ -19,6 +19,7 @@ acceptance() {
   product run --rm --no-deps analytics-acceptance "$@"
 }
 acceptance --check-migrations
+acceptance --check-agent-job-gateway --isolated-empty-database
 acceptance --check-manager-identity
 acceptance --check-command-authorization
 acceptance --check-account-provisioning

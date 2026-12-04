@@ -76,6 +76,13 @@ if (args is ["--check-migrations"])
     return 0;
 }
 
+if (args is ["--check-agent-job-gateway", "--isolated-empty-database"])
+{
+    await AgentJobGatewayChecks.RunAsync(Required("ConnectionStrings__Configuration"),
+        Required("ConnectionStrings__Parity"));
+    return 0;
+}
+
 if (args is ["--check-first-install-storage", "--isolated-empty-database"])
 {
     await FirstInstallChecks.RunAsync(Required("ConnectionStrings__Configuration"));
