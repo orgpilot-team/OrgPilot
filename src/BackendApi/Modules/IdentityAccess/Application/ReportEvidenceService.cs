@@ -20,6 +20,10 @@ internal sealed record ReportEvidenceNumber(string ScopeId, string Measure, Date
 internal sealed record ScopedReportEvidence(string ReportId, string EvidenceId, EvidenceSnapshot Snapshot,
     IReadOnlyList<ReportEvidenceNumber> Numbers, IReadOnlyList<ReportWorkflowEvidence> Workflows);
 
+internal sealed record ScopedReportDefinition(string DefinitionId, string KpiId, string ScopeId,
+    string Name, string Unit, int Direction, string Rule, decimal? Target, decimal? Warn, decimal? Crit,
+    int? Precision, IReadOnlyList<string> Dependencies);
+
 internal sealed record StoredCanonicalReport(string ResultId, int ReportDay, DateOnly Cutoff,
     JsonElement Candidate, JsonElement Evidence);
 
@@ -35,6 +39,8 @@ internal sealed record ReportEvidenceRead(Guid QueryId, string Outcome, ScopedRe
 internal interface IReportEvidencePort : IScopedQueryPort
 {
     Task<StoredReportEvidence?> ReadReportAsync(EvidenceGrant grant, string reportId, CancellationToken cancellationToken);
+    Task<ScopedReportDefinition?> ReadReportDefinitionAsync(EvidenceGrant grant, string queryId,
+        CancellationToken cancellationToken);
     Task<StoredCanonicalReport?> ReadCanonicalAsync(EvidenceGrant grant, string reportId, CancellationToken cancellationToken);
     Task<IReadOnlyList<JsonElement>> ReadReportDrillsAsync(EvidenceGrant grant, DateOnly cutoff,
         CancellationToken cancellationToken);
@@ -133,6 +139,25 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
             snapshot.OrganizationVersion, snapshot.PolicyVersion, "report-package", "monitor-performance", scopeId,
             outcome, hash, null, null, null, audit.TraceId.ToHexString(), null), cancellationToken);
         return new(id, outcome, evidence) { Canonical = canonical };
+    }
+
+    internal async Task<ScopedReportDefinition?> ReadDefinitionForActorAsync(AuthenticatedManager actor,
+        EvidenceSnapshot snapshot, AuthorizedReportMetric metric, CancellationToken cancellationToken)
+    {
+        if (snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
+            await query.ReadProjectionAsync(snapshot.Id, cancellationToken) is not { } projection ||
+            projection.Snapshot != snapshot ||
+            policy.Authorize(actor, projection, new(EvidenceResource.Metrics,
+                EvidencePurpose.MonitorPerformance, metric.ScopeId)) is not { } grant)
+        {
+            return null;
+        }
+
+        var definition = await query.ReadReportDefinitionAsync(grant, metric.QueryId, cancellationToken);
+        return definition is not null && definition.DefinitionId == metric.DefinitionId &&
+            definition.KpiId == metric.KpiId && definition.ScopeId == metric.ScopeId &&
+            definition.Name == metric.Label && definition.Unit == metric.Unit &&
+            definition.Precision == metric.Precision ? definition : null;
     }
 
     private static HashSet<(string Measure, string QueryId, string? Dimension, decimal Value)> ReadCandidateNumbers(

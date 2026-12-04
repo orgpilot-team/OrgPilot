@@ -163,6 +163,36 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return evidence;
     }
 
+    public async Task<ScopedReportDefinition?> ReadReportDefinitionAsync(EvidenceGrant grant, string queryId,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+        ScopedReportDefinition? result = null;
+        await using (var command = new NpgsqlCommand("""
+            SELECT definition_id, kpi_id, scope_id, name_fa, unit, direction, rule,
+                target, warn, crit, precision, dependencies
+            FROM kpi.read_scoped_report_definition(@query)
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("query", queryId);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                result = new(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                    reader.GetString(3), reader.GetString(4), reader.GetInt32(5), reader.GetString(6),
+                    reader.IsDBNull(7) ? null : reader.GetDecimal(7),
+                    reader.IsDBNull(8) ? null : reader.GetDecimal(8),
+                    reader.IsDBNull(9) ? null : reader.GetDecimal(9),
+                    reader.IsDBNull(10) ? null : reader.GetInt32(10), reader.GetFieldValue<string[]>(11));
+            }
+        }
+
+        await transaction.RollbackAsync(cancellationToken);
+        return result;
+    }
+
     public async Task<StoredCanonicalReport?> ReadCanonicalAsync(EvidenceGrant grant, string reportId,
         CancellationToken cancellationToken)
     {
