@@ -4,7 +4,9 @@ namespace OrgPilot.BackendApi.Modules.AnalysisCoordination;
 internal sealed record TrustedAgentJobContext(string ActorId, string Resource, string Purpose,
     string ScopeId, string ScopeFingerprint, string? SnapshotId, string OrganizationVersion,
     string PolicyVersion, string ConfigurationVersion, string ContractVersion, string PromptVersion,
-    IReadOnlyList<string> EvidenceRefs);
+    IReadOnlyList<string> EvidenceRefs,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? SubjectRef = null);
 
 internal enum AgentDependencyKind
 {

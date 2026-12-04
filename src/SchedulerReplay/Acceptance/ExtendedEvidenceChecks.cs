@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NpgsqlTypes;
 using OrgPilot.BackendApi.Modules.Configuration;
+using OrgPilot.BackendApi.Modules.AnalysisCoordination;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackendApi.Modules.RunControl;
 using OrgPilot.Foundation.Archive;
@@ -124,6 +126,46 @@ internal static class ExtendedEvidenceChecks
             Check(await noDefinitionGrant.ExecuteScalarAsync() is 0L,
                 "Definition reads require a transaction-bound metric grant");
         }
+
+        var trustedContext = new TrustedAgentJobContext("M1", "report-package", "monitor-performance", "ORG",
+            ReportAnalysisProjection.ScopeFingerprint(snapshot, "ORG", internalRead.Canonical!.VisibleScopeIds),
+            snapshot.Id, snapshot.OrganizationVersion, snapshot.PolicyVersion, "fixture-config", "1.0",
+            "report-v1", [reportId], "fixture-episode");
+        var leased = new LeasedAgentContext("fixture-job", "AnalyzeSignal", "fixture-context", trustedContext,
+            new string('1', 32));
+        var prepared = ReportAnalysisProjection.Build(leased, internalRead, definition!);
+        Check(prepared is not null && ReportMessageSchema.IsValid("AnalysisInput", prepared.InputJson),
+            "Selected canonical signal produces the versioned Analyzer input");
+        using (var input = JsonDocument.Parse(prepared!.InputJson))
+        using (var provenance = JsonDocument.Parse(prepared.ProvenanceJson))
+        {
+            var signal = input.RootElement.GetProperty("signal");
+            var entries = input.RootElement.GetProperty("evidence").EnumerateArray().ToArray();
+            var valueRef = signal.GetProperty("value_ref").GetString();
+            Check(entries.Single(e => e.GetProperty("id").GetString() == valueRef)
+                .GetProperty("payload").GetProperty("value").GetDecimal() == 17m &&
+                signal.GetProperty("owner_manager_id").GetString() == "M1" &&
+                signal.GetProperty("severity").GetString() == "warning",
+                "Analyzer's observation, owner and severity come from the selected occurrence");
+            Check(entries.Length == 5 && entries.All(e => e.GetProperty("entity_id").GetString() == "ORG") &&
+                entries.All(e => e.GetProperty("kind").GetString() == "data_issue" ||
+                    e.GetProperty("payload").GetProperty("value").ValueKind == JsonValueKind.Number) &&
+                !prepared.InputJson.Contains("query-team", StringComparison.Ordinal) &&
+                !prepared.InputJson.Contains("query-channel", StringComparison.Ordinal),
+                "Analyzer receives only the proven query, pinned thresholds and related data issue");
+            var sourceIds = provenance.RootElement.GetProperty("witness_identities");
+            Check(sourceIds.GetProperty(valueRef!).EnumerateArray().Any(v => v.GetString() == "source:fixture-source") &&
+                entries.Where(e => e.GetProperty("kind").GetString() == "metric").All(e =>
+                    sourceIds.GetProperty(e.GetProperty("id").GetString()!).EnumerateArray()
+                        .Any(v => v.GetString() == "query:query-org")),
+                "Derived thresholds cannot count as independent evidence of the same query");
+        }
+        Check(ReportAnalysisProjection.Build(leased with { Context = trustedContext with
+            { SubjectRef = "unselected" } }, internalRead, definition!) is null &&
+            ReportAnalysisProjection.Build(leased with { Context = trustedContext with
+            { ScopeFingerprint = "wrong" } }, internalRead, definition!) is null &&
+            ReportAnalysisProjection.Build(leased, internalRead, definition! with { Direction = -1 }) is null,
+            "Unselected episode, changed scope and incompatible definition fail closed");
 
         var policy = new AccessPolicy();
         var archiveGrant = policy.AuthorizeArchive(new("M1"), projection)
@@ -292,6 +334,14 @@ internal static class ExtendedEvidenceChecks
             Id = reportId,
             EvidenceId = evidenceId,
             Scope = scope,
+            Items = new[] { new { Id = "fixture-item", Status = "new", EpisodeIds = new[] { "fixture-episode" } } },
+            DataIssues = new[]
+            {
+                new { Source = "fixture-source", Type = "late_arrival", DropDay = 1,
+                    EffectiveDate = new DateOnly(2026, 11, 30), Code = "fixture-late" },
+                new { Source = "unrelated-source", Type = "missing", DropDay = 1,
+                    EffectiveDate = new DateOnly(2026, 11, 30), Code = "fixture-private" }
+            },
             Numbers = new[]
             {
                 new { KpiId = "KPI", QueryId = "query-org", Value = 17m, Status = "available", Dimension = (string?)null, DefinitionId = "fixture-def", Unit = "count", Name = "آزمون", Precision = 0 },
@@ -304,9 +354,18 @@ internal static class ExtendedEvidenceChecks
             Id = evidenceId,
             SnapshotId = snapshot.Id,
             Scope = scope,
-            Versions = new { Organization = snapshot.OrganizationVersion },
+            Versions = new { Organization = snapshot.OrganizationVersion, Configuration = "fixture-config" },
             QueryIds = new[] { "query-org", "query-team", "query-channel" },
-            WorkflowObservationIds = new[] { "fixture-observation" }
+            WorkflowObservationIds = new[] { "fixture-observation" },
+            Signals = new[]
+            {
+                new { EpisodeId = "fixture-episode", Condition = new
+                {
+                    KpiId = "KPI", Dimension = (string?)null, Kind = "threshold", ScopeId = "ORG",
+                    OwnerId = "M1", Direction = 1, Value = 17m, Deviation = 15m, Severity = 1,
+                    Evidence = new { QueryId = "query-org", ObservedOn = new DateOnly(2026, 11, 30) }
+                } }
+            }
         };
         await using var seed = database.CreateCommand("""
             INSERT INTO snapshots.snapshots ("Id", "ReportDay", "Payload", "TraceId")

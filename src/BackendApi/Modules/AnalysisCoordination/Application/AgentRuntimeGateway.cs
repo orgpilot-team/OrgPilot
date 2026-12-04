@@ -54,6 +54,7 @@ internal sealed class AgentRuntimeGateway(IAgentJobRepository repository, ILogge
             }.Any(string.IsNullOrWhiteSpace)
             || (request.RunId is not null && string.IsNullOrWhiteSpace(request.RunId))
             || (context.SnapshotId is not null && string.IsNullOrWhiteSpace(context.SnapshotId))
+            || (context.SubjectRef is not null && string.IsNullOrWhiteSpace(context.SubjectRef))
             || context.EvidenceRefs.Any(string.IsNullOrWhiteSpace)
             || context.EvidenceRefs.Distinct(StringComparer.Ordinal).Count() != context.EvidenceRefs.Count
             || (request.JobType is "AnalyzeSignal" or "WriteManagerReport" && context.SnapshotId is null))
