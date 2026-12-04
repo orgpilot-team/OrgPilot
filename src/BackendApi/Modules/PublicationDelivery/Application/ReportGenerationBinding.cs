@@ -1,0 +1,78 @@
+using System.Text.Json;
+
+namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
+
+internal sealed record StoredGenerationBinding(string JobType, string InputContextRef, string InputJson,
+    string ContextHash, string ProvenanceJson, string CandidateRef, string CandidateHash, string CandidatePayload,
+    Guid CallId, string RequestHash, string Model, int OutputBound, string Completion);
+
+internal sealed record BoundGeneration(string InputHash, IReadOnlyList<ReportRuleIssue> Issues);
+
+internal static class ReportGenerationBinding
+{
+    private static readonly Lazy<string> AnalyzerPrompt = new(() => ReportModelRequestBinding.LoadPrompt("analyzer-v1.txt"));
+    private static readonly Lazy<string> WriterPrompt = new(() => ReportModelRequestBinding.LoadPrompt("writer-v1.txt"));
+
+    // This first generation gate does not grant acceptance. The calling service
+    // must reauthorize the context and perform authoritative decision checks.
+    internal static BoundGeneration? Verify(StoredGenerationBinding binding, string reauthorizedInput,
+        string reauthorizedContextHash, string actualRequestJson)
+    {
+        var analyzer = binding.JobType == "AnalyzeSignal";
+        if (!analyzer && binding.JobType != "WriteManagerReport")
+        {
+            return null;
+        }
+
+        var inputType = analyzer ? "AnalysisInput" : "WriterInput";
+        var outputType = analyzer ? "AnalysisOutput" : "WriterOutput";
+        if (binding.ContextHash != reauthorizedContextHash ||
+            !ReportMessageSchema.IsValid(inputType, binding.InputJson) ||
+            !ReportMessageSchema.IsValid(inputType, reauthorizedInput) ||
+            !ReportMessageSchema.IsValid(outputType, binding.CandidatePayload) ||
+            !ReportMessageSchema.IsValid(outputType, binding.Completion) ||
+            ReportModelRequestBinding.Hash(binding.CandidatePayload) != binding.CandidateHash)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var input = JsonDocument.Parse(reauthorizedInput);
+            using var stored = JsonDocument.Parse(binding.InputJson);
+            using var candidate = JsonDocument.Parse(binding.CandidatePayload);
+            using var completion = JsonDocument.Parse(binding.Completion);
+            if (!JsonElement.DeepEquals(input.RootElement, stored.RootElement) ||
+                !JsonElement.DeepEquals(candidate.RootElement, completion.RootElement))
+            {
+                return null;
+            }
+
+            var inputHash = ReportModelRequestBinding.Verify(actualRequestJson, binding.RequestHash,
+                binding.Model, binding.OutputBound, analyzer ? AnalyzerPrompt.Value : WriterPrompt.Value,
+                inputType, binding.InputJson);
+            if (inputHash is null)
+            {
+                return null;
+            }
+
+            if (!analyzer)
+            {
+                return new(inputHash, ReportLocalRules.CheckWriter(binding.InputJson, binding.CandidatePayload));
+            }
+
+            using var provenance = JsonDocument.Parse(binding.ProvenanceJson);
+            var identities = provenance.RootElement.GetProperty("witness_identities").EnumerateObject()
+                .ToDictionary(entry => entry.Name,
+                    entry => (IReadOnlySet<string>)entry.Value.EnumerateArray().Select(value => value.GetString()!)
+                        .ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+            return new(inputHash, ReportLocalRules.CheckAnalysis(binding.InputJson, binding.CandidatePayload,
+                identities, new AnalysisBounds()));
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException
+            or KeyNotFoundException or ArgumentException)
+        {
+            return null;
+        }
+    }
+}

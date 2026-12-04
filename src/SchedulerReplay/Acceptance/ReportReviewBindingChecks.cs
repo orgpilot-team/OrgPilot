@@ -62,7 +62,25 @@ internal static class ReportReviewBindingChecks
         Check(ReportReviewBinding.Verify(binding with { ReviewPayload = nonpass, ReviewHash = Hash(nonpass),
             Completion = nonpass }, input, request) is { Verdict: "reject" },
             "A bound non-pass remains a rejection assessment, not an acceptance");
-        Console.WriteLine("PASS Report review binding checks exact request, candidate, context, prompt and completion");
+        var generationPrompt = ReportModelRequestBinding.LoadPrompt("writer-v1.txt");
+        var generationRequest = JsonSerializer.Serialize(new
+        {
+            model = "fixture-model", temperature = 0, max_tokens = 512, stream = false,
+            messages = new[] { new { role = "system", content = generationPrompt },
+                new { role = "user", content = input } }
+        });
+        var generation = new StoredGenerationBinding("WriteManagerReport", "context", input, "context-hash",
+            "{}", "candidate", Hash(candidate), candidate, Guid.NewGuid(), Hash(generationRequest),
+            "fixture-model", 512, candidate);
+        Check(ReportGenerationBinding.Verify(generation, input, "context-hash", generationRequest)
+            is { Issues.Count: 0 }, "Generation binds authorized Writer input and persisted output");
+        Check(ReportGenerationBinding.Verify(generation, differentInput.ToJsonString(), "context-hash",
+            generationRequest) is null, "Generation cannot change authorized manager");
+        Check(ReportGenerationBinding.Verify(generation, input, "different-hash", generationRequest) is null,
+            "Generation requires current authorized context hash");
+        Check(ReportGenerationBinding.Verify(generation with { Completion = "{}" }, input, "context-hash",
+            generationRequest) is null, "Generation requires matching actual model completion");
+        Console.WriteLine("PASS Report review and generation binding checks exact request, candidate, context, prompt and completion");
     }
 
     private static string Hash(string value) =>

@@ -107,6 +107,8 @@ builder.Services.AddScoped<AgentReportEvidenceService>();
 builder.Services.AddScoped(services => new PostgreSqlAnalysisInputStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
 builder.Services.AddScoped<ReportAnalysisContextService>();
+builder.Services.AddScoped(services => new PostgreSqlReportGenerationStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
 var productLogin = builder.AddProductLogin();
 if (!productLogin)
 {
