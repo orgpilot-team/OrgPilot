@@ -73,6 +73,7 @@ internal static class MigrationReconciliationChecks
         Check(total > 0, "The reconciliation covered the compiled migrations");
         passed += await CheckHistoryTablesAsync(connection, contexts.Select(c => c.Context).ToArray());
         passed += await AgentJobStorageChecks.RunAsync(connection);
+        passed += await AgentJobLifecycleChecks.RunAsync(connection);
 
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
         return;

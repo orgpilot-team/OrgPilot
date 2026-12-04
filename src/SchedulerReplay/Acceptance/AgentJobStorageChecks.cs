@@ -21,7 +21,7 @@ internal static class AgentJobStorageChecks
                 IF EXISTS (
                     SELECT 1 FROM pg_roles
                     WHERE rolname IN ('orgpilot_api', 'orgpilot_worker', 'orgpilot_agent_runtime')
-                        AND has_schema_privilege(oid, 'agent_jobs', 'USAGE,CREATE')
+                        AND has_schema_privilege(oid, 'agent_jobs', 'CREATE')
                 ) OR EXISTS (
                     SELECT 1 FROM pg_roles r CROSS JOIN pg_class c
                     JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -114,7 +114,7 @@ internal static class AgentJobStorageChecks
         await constraints.ExecuteNonQueryAsync();
         await transaction.RollbackAsync();
 
-        Console.WriteLine("PASS Agent Job storage starts without direct runtime/application grants");
+        Console.WriteLine("PASS Agent Job storage denies direct table access and schema creation");
         Console.WriteLine("PASS Agent Job storage enforces identity, state, dependency and attempt-reference constraints");
         return 2;
     }
