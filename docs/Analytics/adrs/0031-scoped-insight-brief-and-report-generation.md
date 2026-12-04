@@ -18,7 +18,7 @@ This decision extends [ADR-0008](0008-use-one-bounded-agent.md) without adding a
 |---|---|
 | IB-01 | The logical unit of analysis is a signal, not a manager's entire report. The execution/reuse unit also includes its authorized context and pinned snapshot. |
 | IB-02 | Separate Analyzer (evidence interpretation and proposed causes/options) from Writer (manager-specific expression). |
-| IB-03 | Analyzer and Writer are internal nodes/responsibilities of the existing Bounded Agent Orchestrator, not independent components or containers. Detailed graph wiring remains open. |
+| IB-03 | Analyzer and Writer are internal nodes/responsibilities of the existing Bounded Agent Orchestrator, not independent components or containers. [IB-36](#report-job-graph-ib-36) defines the approved report graph. Detailed graphs for non-report workloads remain open. |
 | IB-04 | Persist validated, versioned Insight Brief data in PostgreSQL. The canonical manager report remains independently persisted. |
 | IB-05 | Use the logical Insight Brief as the common analytical source for managerial writers; reuse only authorized, compatible content. |
 | IB-06 | Partition the logical Insight Brief into independently authorized analysis blocks (AnalysisBlock). Produce each block only from its own permitted context. |
