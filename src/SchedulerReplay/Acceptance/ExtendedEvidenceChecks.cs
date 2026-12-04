@@ -82,6 +82,28 @@ internal static class ExtendedEvidenceChecks
         Check((long?)await unbound.ExecuteScalarAsync() == 0, "The database report function requires a transaction-bound grant");
         var projection = await gateway.ReadProjectionAsync(snapshot.Id, default)
             ?? throw new InvalidOperationException("The fixture projection is missing.");
+        var reportGrant = new AccessPolicy().AuthorizeReport(new AuthenticatedManager("M1"), projection, "ORG")!;
+        var source = await gateway.ReadCanonicalAsync(reportGrant, reportId, default);
+        Check(source is { ReportDay: 1, Cutoff: var cutoff } && cutoff == new DateOnly(2026, 11, 30),
+            "Backend reads the immutable canonical source under the same report grant");
+        Check(await gateway.ReadCanonicalAsync(reportGrant with { ManagerId = "M2" }, reportId, default) is null,
+            "The database rejects a canonical report read with another recipient");
+        await using (var noGrant = api.CreateCommand("SELECT count(*) FROM report_evidence.read_scoped_canonical(@report)"))
+        {
+            noGrant.Parameters.AddWithValue("report", reportId);
+            Check(await noGrant.ExecuteScalarAsync() is 0L, "Canonical source requires a transaction-bound grant");
+        }
+        var internalRead = report with { Canonical = new(source!, new HashSet<string>(["ORG", "U1"])) };
+        var metrics = ReportMetricProjection.Build(internalRead);
+        Check(metrics.Count == 2 && metrics.Select(metric => metric.Value).Order().SequenceEqual([11m, 17m])
+            && metrics.All(metric => metric.ScopeId == "ORG" && metric.Unit == "count"
+                && metric.DefinitionId == "fixture-def")
+            && metrics.Select(metric => metric.Id).Distinct().Count() == 2,
+            "Model metric projection intersects canonical metadata with proven scoped query values");
+        Check(!JsonSerializer.Serialize(internalRead).Contains("Canonical", StringComparison.Ordinal),
+            "Raw canonical source is not serialized on the evidence response");
+        Check(ReportMetricProjection.Build(internalRead with { Canonical = null }).Count == 0,
+            "Proven metric projection requires the canonical source metadata");
         var policy = new AccessPolicy();
         var archiveGrant = policy.AuthorizeArchive(new("M1"), projection)
             ?? throw new InvalidOperationException("The fixture archive grant is missing.");
@@ -253,9 +275,9 @@ internal static class ExtendedEvidenceChecks
             Scope = scope,
             Numbers = new[]
             {
-                new { KpiId = "KPI", QueryId = "query-org", Value = 17m, Status = "available", Dimension = (string?)null },
-                new { KpiId = "KPI", QueryId = "query-team", Value = 99m, Status = "available", Dimension = (string?)null },
-                new { KpiId = "KPI", QueryId = "query-channel", Value = 11m, Status = "available", Dimension = (string?)"web" }
+                new { KpiId = "KPI", QueryId = "query-org", Value = 17m, Status = "available", Dimension = (string?)null, DefinitionId = "fixture-def", Unit = "count", Name = "آزمون", Precision = 0 },
+                new { KpiId = "KPI", QueryId = "query-team", Value = 99m, Status = "available", Dimension = (string?)null, DefinitionId = "fixture-def", Unit = "count", Name = "آزمون", Precision = 0 },
+                new { KpiId = "KPI", QueryId = "query-channel", Value = 11m, Status = "available", Dimension = (string?)"web", DefinitionId = "fixture-def", Unit = "count", Name = "آزمون", Precision = 0 }
             }
         };
         var evidence = new

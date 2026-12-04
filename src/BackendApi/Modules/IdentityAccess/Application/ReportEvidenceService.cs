@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using OrgPilot.Foundation.Configuration;
 using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 
@@ -19,11 +20,22 @@ internal sealed record ReportEvidenceNumber(string ScopeId, string Measure, Date
 internal sealed record ScopedReportEvidence(string ReportId, string EvidenceId, EvidenceSnapshot Snapshot,
     IReadOnlyList<ReportEvidenceNumber> Numbers, IReadOnlyList<ReportWorkflowEvidence> Workflows);
 
-internal sealed record ReportEvidenceRead(Guid QueryId, string Outcome, ScopedReportEvidence? Evidence);
+internal sealed record StoredCanonicalReport(string ResultId, int ReportDay, DateOnly Cutoff,
+    JsonElement Candidate, JsonElement Evidence);
+
+internal sealed record AgentCanonicalSource(StoredCanonicalReport Report, IReadOnlySet<string> VisibleScopeIds);
+
+internal sealed record ReportEvidenceRead(Guid QueryId, string Outcome, ScopedReportEvidence? Evidence)
+{
+    // Backend-only source for assembling the model projection. Never serialize the raw internal report.
+    [JsonIgnore]
+    internal AgentCanonicalSource? Canonical { get; init; }
+}
 
 internal interface IReportEvidencePort : IScopedQueryPort
 {
     Task<StoredReportEvidence?> ReadReportAsync(EvidenceGrant grant, string reportId, CancellationToken cancellationToken);
+    Task<StoredCanonicalReport?> ReadCanonicalAsync(EvidenceGrant grant, string reportId, CancellationToken cancellationToken);
     Task<IReadOnlyList<JsonElement>> ReadReportDrillsAsync(EvidenceGrant grant, DateOnly cutoff,
         CancellationToken cancellationToken);
     Task<IReadOnlyList<ReportWorkflowReference>> ReadWorkflowReferencesAsync(EvidenceGrant grant, string reportId,
@@ -67,6 +79,7 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
 
         var stored = await query.ReadReportAsync(grant, reportId, cancellationToken);
         ScopedReportEvidence? evidence = null;
+        AgentCanonicalSource? canonical = null;
         if (stored is not null)
         {
             var reportNumbers = ReadCandidateNumbers(stored);
@@ -99,6 +112,11 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
                 }
             }
             evidence = new(reportId, stored.EvidenceId, snapshot, numbers, workflows);
+            if (fence is not null && await query.ReadCanonicalAsync(grant, reportId, cancellationToken) is { } source)
+            {
+                canonical = new(source, access.VisibleScopes.Select(scope => scope.Id)
+                    .ToHashSet(StringComparer.Ordinal));
+            }
         }
 
         // A missing and an inaccessible report share the same response, so callers cannot probe report identifiers.
@@ -114,7 +132,7 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
         await auditService.RecordAsync(new(AuditEventKind.EvidenceDelivery, actor.Id, snapshot.Id,
             snapshot.OrganizationVersion, snapshot.PolicyVersion, "report-package", "monitor-performance", scopeId,
             outcome, hash, null, null, null, audit.TraceId.ToHexString(), null), cancellationToken);
-        return new(id, outcome, evidence);
+        return new(id, outcome, evidence) { Canonical = canonical };
     }
 
     private static HashSet<(string Measure, string QueryId, string? Dimension, decimal Value)> ReadCandidateNumbers(

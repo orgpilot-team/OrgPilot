@@ -163,6 +163,36 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return evidence;
     }
 
+    public async Task<StoredCanonicalReport?> ReadCanonicalAsync(EvidenceGrant grant, string reportId,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+        StoredCanonicalReport? result = null;
+        await using (var command = new NpgsqlCommand("""
+            SELECT result_id, report_day, cutoff, candidate::text, evidence::text
+            FROM report_evidence.read_scoped_canonical(@report)
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("report", reportId);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                result = new(reader.GetString(0), reader.GetInt32(1), reader.GetFieldValue<DateOnly>(2),
+                    JsonSerializer.Deserialize<JsonElement>(reader.GetString(3)),
+                    JsonSerializer.Deserialize<JsonElement>(reader.GetString(4)));
+                if (await reader.ReadAsync(cancellationToken))
+                {
+                    throw new InvalidDataException("A scoped report identity resolved to multiple canonical sources.");
+                }
+            }
+        }
+
+        await transaction.RollbackAsync(cancellationToken);
+        return result;
+    }
+
     public async Task<IReadOnlyList<ReportWorkflowReference>> ReadWorkflowReferencesAsync(EvidenceGrant grant,
         string reportId, CancellationToken cancellationToken)
     {
