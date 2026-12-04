@@ -30,7 +30,7 @@ internal static class ReportMessageSchema
                 return false;
             }
 
-            return schema.Evaluate(JsonNode.Parse(payload),
+            return schema.Evaluate(document.RootElement,
                 new EvaluationOptions { RequireFormatValidation = true }).IsValid;
         }
         catch (JsonException)
