@@ -12,6 +12,8 @@ product build backend-api database-migrate background-worker worker-database-mig
 docker build -f deploy/Dockerfile.agent --target tests -t orgpilot-agent-tests:ci .
 docker run --rm orgpilot-agent-tests:ci
 product up -d --wait --wait-timeout 240 backend-api background-worker web-app scheduler-replay agent-runtime
+# Existing administrator provisioning, after the owning migrations have created the views.
+product exec -T postgresql psql -U orgpilot_admin -d orgpilot < deploy/postgresql/scoped-evidence-reader.sql
 product run --rm --no-deps agent-runtime --check
 wait_http http://127.0.0.1:5080/health/ready
 wait_http http://127.0.0.1:5081/dashboard
