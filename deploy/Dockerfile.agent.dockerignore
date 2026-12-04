@@ -1,0 +1,12 @@
+**
+!src/
+!src/AgentRuntime/
+!src/AgentRuntime/requirements.txt
+!src/AgentRuntime/jobs/
+!src/AgentRuntime/jobs/**
+!src/AgentRuntime/tests/
+!src/AgentRuntime/tests/**
+**/__pycache__/
+**/*.pyc
+**/.env
+**/.env.*

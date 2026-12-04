@@ -48,6 +48,9 @@ class JobRunner:
                 pass
 
     async def _run_claim(self, claim: Claim, stop: asyncio.Event) -> None:
+        if stop.is_set():
+            return
+
         async def execute() -> None:
             workload = self._workloads[claim.job_type]
             if not await workload.authorize(claim):

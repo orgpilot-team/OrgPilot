@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim AS dependencies
+WORKDIR /app
+COPY src/AgentRuntime/requirements.txt ./
+RUN python -m venv /opt/venv \
+    && /opt/venv/bin/python -m pip install --no-cache-dir -r requirements.txt
+
+FROM python:3.12-slim AS runtime-base
+ENV PATH="/opt/venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+RUN groupadd --system --gid 10001 agent \
+    && useradd --system --uid 10001 --gid agent --no-create-home agent
+COPY --from=dependencies /opt/venv /opt/venv
+COPY src/AgentRuntime/jobs/ jobs/
+USER agent
+
+FROM runtime-base AS tests
+COPY src/AgentRuntime/tests/ tests/
+ENTRYPOINT ["python", "-m", "unittest", "discover", "-s", "tests", "-v"]
+
+FROM runtime-base AS agent-runtime
+ENTRYPOINT ["python", "-m", "jobs"]
