@@ -41,6 +41,7 @@ internal interface IReportEvidencePort : IScopedQueryPort
     Task<StoredReportEvidence?> ReadReportAsync(EvidenceGrant grant, string reportId, CancellationToken cancellationToken);
     Task<ScopedReportDefinition?> ReadReportDefinitionAsync(EvidenceGrant grant, string queryId,
         CancellationToken cancellationToken);
+    Task<bool> HasReportQueryCheckAsync(EvidenceGrant grant, string queryId, CancellationToken cancellationToken);
     Task<StoredCanonicalReport?> ReadCanonicalAsync(EvidenceGrant grant, string reportId, CancellationToken cancellationToken);
     Task<IReadOnlyList<JsonElement>> ReadReportDrillsAsync(EvidenceGrant grant, DateOnly cutoff,
         CancellationToken cancellationToken);
@@ -158,6 +159,31 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
             definition.KpiId == metric.KpiId && definition.ScopeId == metric.ScopeId &&
             definition.Name == metric.Label && definition.Unit == metric.Unit &&
             definition.Precision == metric.Precision ? definition : null;
+    }
+
+    internal async Task<bool> VerifyReportQueriesForActorAsync(AuthenticatedManager actor,
+        EvidenceSnapshot snapshot, IReadOnlyCollection<(string ScopeId, string QueryId)> references,
+        CancellationToken cancellationToken)
+    {
+        if (references.Count == 0 || snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
+            await query.ReadProjectionAsync(snapshot.Id, cancellationToken) is not { } projection ||
+            projection.Snapshot != snapshot)
+        {
+            return false;
+        }
+
+        foreach (var (scopeId, queryId) in references.Distinct())
+        {
+            if (string.IsNullOrWhiteSpace(queryId) ||
+                policy.Authorize(actor, projection, new(EvidenceResource.Metrics,
+                    EvidencePurpose.MonitorPerformance, scopeId)) is not { } grant ||
+                !await query.HasReportQueryCheckAsync(grant, queryId, cancellationToken))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static HashSet<(string Measure, string QueryId, string? Dimension, decimal Value)> ReadCandidateNumbers(

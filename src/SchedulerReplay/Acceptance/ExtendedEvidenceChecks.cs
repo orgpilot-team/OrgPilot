@@ -185,29 +185,13 @@ internal static class ExtendedEvidenceChecks
         var agentEvidence = new AgentReportEvidenceService(jobRepository, reports);
         var inputStore = new PostgreSqlAnalysisInputStore(api);
         var contextService = new ReportAnalysisContextService(jobRepository, agentEvidence, reports, inputStore);
-        var stored = await contextService.PrepareAsync(fence, reportId, default);
-        Check(stored is not null && ReportMessageSchema.IsValid("AnalysisInput", stored.InputJson) &&
-            stored.ContextHash.Length == 64, "Backend persists the authorized input against the actual query point");
-        Check(await contextService.PrepareAsync(fence, reportId, default) == stored,
-            "Repeated reauthorization returns the same immutable input and original provenance hash");
-        Check(await contextService.PrepareAsync(fence with { LeaseToken = Guid.NewGuid() }, reportId, default) is null &&
-            await contextService.PrepareAsync(fence, "unrelated-report", default) is null,
-            "Changed lease or unbound report cannot access the persisted input");
-        var authorizedRead = await agentEvidence.ReadAsync(fence, reportId, default);
-        Check(await inputStore.StoreAsync(fence, prepared!, Guid.NewGuid(), default) is null,
-            "An invented authorization receipt cannot persist input");
-        var modified = System.Text.Json.Nodes.JsonNode.Parse(prepared!.InputJson)!;
-        var modifiedSignal = modified["signal"]!["value_ref"]!.GetValue<string>();
-        var modifiedMetric = modified["evidence"]!.AsArray().Single(
-            entry => entry!["id"]!.GetValue<string>() == modifiedSignal)!;
-        modifiedMetric["payload"]!["value"] = 999m;
-        Check(await inputStore.StoreAsync(fence, prepared with { InputJson = modified.ToJsonString() },
-            authorizedRead.QueryId, default) is null, "A changed observed value cannot replace persisted input");
-        await using (var verify = fixture.CreateCommand(
+        Check(await contextService.PrepareAsync(fence, reportId, default) is null,
+            "Analyzer input is withheld until the Worker has verified its query");
+        await using (var missing = fixture.CreateCommand(
             "SELECT count(*) FROM report_analysis.input_contexts WHERE job_id = @job"))
         {
-            verify.Parameters.AddWithValue("job", jobId);
-            Check(await verify.ExecuteScalarAsync() is 1L, "Only one input revision exists for the initial projection");
+            missing.Parameters.AddWithValue("job", jobId);
+            Check(await missing.ExecuteScalarAsync() is 0L, "Missing verification leaves no model input revision");
         }
 
         // SQL receipt tests verify the boundary and exact row comparison. The
@@ -243,6 +227,39 @@ internal static class ExtendedEvidenceChecks
         await using (var noGrant = api.CreateCommand("SELECT kpi.has_scoped_report_query_check('query-org')"))
         {
             Check(await noGrant.ExecuteScalarAsync() is false, "Report query verification cannot be read without scoped grant");
+        }
+
+        Check(await reports.VerifyReportQueriesForActorAsync(new("M1"), snapshot,
+            [("ORG", "query-org")], default), "The pinned recipient may verify the exact recomputed query");
+        Check(!await reports.VerifyReportQueriesForActorAsync(new("M2"), snapshot,
+            [("ORG", "query-org")], default) &&
+            !await reports.VerifyReportQueriesForActorAsync(new("M1"), snapshot,
+                [("ORG", "nonexistent-query")], default),
+            "Verification refuses another manager or missing query receipt");
+
+        var stored = await contextService.PrepareAsync(fence, reportId, default);
+        Check(stored is not null && ReportMessageSchema.IsValid("AnalysisInput", stored.InputJson) &&
+            stored.ContextHash.Length == 64, "Backend persists the authorized input against the actual query point");
+        Check(await contextService.PrepareAsync(fence, reportId, default) == stored,
+            "Repeated reauthorization returns the same immutable input and original provenance hash");
+        Check(await contextService.PrepareAsync(fence with { LeaseToken = Guid.NewGuid() }, reportId, default) is null &&
+            await contextService.PrepareAsync(fence, "unrelated-report", default) is null,
+            "Changed lease or unbound report cannot access the persisted input");
+        var authorizedRead = await agentEvidence.ReadAsync(fence, reportId, default);
+        Check(await inputStore.StoreAsync(fence, prepared!, Guid.NewGuid(), default) is null,
+            "An invented authorization receipt cannot persist input");
+        var modified = System.Text.Json.Nodes.JsonNode.Parse(prepared!.InputJson)!;
+        var modifiedSignal = modified["signal"]!["value_ref"]!.GetValue<string>();
+        var modifiedMetric = modified["evidence"]!.AsArray().Single(
+            entry => entry!["id"]!.GetValue<string>() == modifiedSignal)!;
+        modifiedMetric["payload"]!["value"] = 999m;
+        Check(await inputStore.StoreAsync(fence, prepared with { InputJson = modified.ToJsonString() },
+            authorizedRead.QueryId, default) is null, "A changed observed value cannot replace persisted input");
+        await using (var verify = fixture.CreateCommand(
+            "SELECT count(*) FROM report_analysis.input_contexts WHERE job_id = @job"))
+        {
+            verify.Parameters.AddWithValue("job", jobId);
+            Check(await verify.ExecuteScalarAsync() is 1L, "Only one input revision exists for the initial projection");
         }
 
         var policy = new AccessPolicy();

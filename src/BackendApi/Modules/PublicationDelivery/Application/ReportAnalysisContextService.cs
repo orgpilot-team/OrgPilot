@@ -1,3 +1,4 @@
+using System.Text.Json;
 using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 
@@ -20,6 +21,21 @@ internal sealed class ReportAnalysisContextService(IAgentJobRepository jobs, Age
             await definitions.ReadDefinitionForActorAsync(new(job.Context.ActorId), read.Evidence!.Snapshot,
                 anchor.Metric, cancellationToken) is not { } definition ||
             ReportAnalysisProjection.Build(job, read, definition) is not { } input)
+        {
+            return null;
+        }
+
+        // Every observed metric in the exact model projection needs a Worker
+        // recomputation receipt under the current recipient's pinned grant.
+        using var document = JsonDocument.Parse(input.InputJson);
+        var references = document.RootElement.GetProperty("evidence").EnumerateArray()
+            .Where(item => item.GetProperty("kind").GetString() == "metric" &&
+                item.GetProperty("payload").GetProperty("query_id").ValueKind == JsonValueKind.String)
+            .Select(item => (ScopeId: item.GetProperty("entity_id").GetString()!,
+                QueryId: item.GetProperty("payload").GetProperty("query_id").GetString()!))
+            .Distinct().ToArray();
+        if (!await definitions.VerifyReportQueriesForActorAsync(new(job.Context.ActorId),
+                read.Evidence!.Snapshot, references, cancellationToken))
         {
             return null;
         }

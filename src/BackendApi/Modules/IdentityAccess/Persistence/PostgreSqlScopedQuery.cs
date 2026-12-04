@@ -193,6 +193,20 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return result;
     }
 
+    public async Task<bool> HasReportQueryCheckAsync(EvidenceGrant grant, string queryId,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT kpi.has_scoped_report_query_check(@query)", connection, transaction);
+        command.Parameters.AddWithValue("query", queryId);
+        var verified = await command.ExecuteScalarAsync(cancellationToken) is true;
+        await transaction.RollbackAsync(cancellationToken);
+        return verified;
+    }
+
     public async Task<StoredCanonicalReport?> ReadCanonicalAsync(EvidenceGrant grant, string reportId,
         CancellationToken cancellationToken)
     {
