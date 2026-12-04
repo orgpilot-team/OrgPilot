@@ -1,0 +1,460 @@
+[
+  {
+    "message_type": "AnalysisOutput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_status": "completed",
+      "summary": null,
+      "impact": [],
+      "probable_causes": [
+        {
+          "text_fa": "کاهش فروش با شواهد همسو است",
+          "evidence_ids": [
+            "a",
+            "b"
+          ],
+          "cause_id": "c1",
+          "confidence": 0.6
+        }
+      ],
+      "alternative_causes": [],
+      "decision_options": [],
+      "limitations": []
+    }
+  },
+  {
+    "message_type": "AnalysisOutput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_status": "completed",
+      "summary": null,
+      "impact": [],
+      "probable_causes": [
+        {
+          "text_fa": "کاهش فروش با شواهد همسو است",
+          "evidence_ids": [
+            "a",
+            "a"
+          ],
+          "cause_id": "c1",
+          "confidence": 0.6
+        }
+      ],
+      "alternative_causes": [],
+      "decision_options": [],
+      "limitations": []
+    }
+  },
+  {
+    "message_type": "AnalysisOutput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_status": "insufficient_evidence",
+      "summary": null,
+      "impact": [],
+      "probable_causes": [],
+      "alternative_causes": [],
+      "decision_options": [],
+      "limitations": [
+        {
+          "reason": "missing_data",
+          "text_fa": "شواهد کافی نیست",
+          "evidence_ids": []
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "AnalysisOutput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_status": "insufficient_evidence",
+      "summary": null,
+      "impact": [],
+      "probable_causes": [],
+      "alternative_causes": [],
+      "decision_options": [],
+      "limitations": []
+    }
+  },
+  {
+    "message_type": "AnalysisOutput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_status": "completed",
+      "summary": null,
+      "impact": [],
+      "probable_causes": [
+        {
+          "text_fa": "کاهش فروش با شواهد همسو است",
+          "evidence_ids": [
+            "a",
+            "b"
+          ],
+          "cause_id": "c1",
+          "confidence": 0.6
+        }
+      ],
+      "alternative_causes": [],
+      "decision_options": [],
+      "limitations": [],
+      "analysis_depth": "shallow"
+    }
+  },
+  {
+    "message_type": "AnalysisInput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "signal": {
+        "signal_id": "sig",
+        "kpi_id": "kpi",
+        "entity_id": "scope",
+        "dimension": null,
+        "owner_manager_id": null,
+        "observed_on": "2026-10-20",
+        "severity": "warning",
+        "detection_reason": "fixture",
+        "value_ref": "N1",
+        "baseline_ref": null,
+        "deviation_ref": null
+      },
+      "kpi_definition": null,
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "data_issues": []
+    }
+  },
+  {
+    "message_type": "AnalysisInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "signal": {
+        "signal_id": "sig",
+        "kpi_id": "kpi",
+        "entity_id": "scope",
+        "dimension": null,
+        "owner_manager_id": null,
+        "observed_on": "2026-02-31",
+        "severity": "warning",
+        "detection_reason": "fixture",
+        "value_ref": "N1",
+        "baseline_ref": null,
+        "deviation_ref": null
+      },
+      "kpi_definition": null,
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "data_issues": []
+    }
+  },
+  {
+    "message_type": "AnalysisInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "signal": {
+        "signal_id": "sig",
+        "kpi_id": "kpi",
+        "entity_id": "scope",
+        "dimension": null,
+        "owner_manager_id": null,
+        "observed_on": "2026-10-20",
+        "severity": "warning",
+        "detection_reason": "fixture",
+        "value_ref": "N1",
+        "baseline_ref": null,
+        "deviation_ref": null
+      },
+      "kpi_definition": null,
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "event",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "data_issues": []
+    }
+  },
+  {
+    "message_type": "WriterInput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "manager_context": {
+        "manager_id": "m",
+        "management_level": "unit",
+        "scope_name_fa": "واحد",
+        "report_length": "standard",
+        "preferred_kpi_ids": [],
+        "priority_kpi_ids": []
+      },
+      "report_context": {
+        "report_day": 62,
+        "data_through": "2026-10-20",
+        "items": [],
+        "health_summary": null,
+        "open_items": [],
+        "decision_followups": [],
+        "data_issues": []
+      },
+      "validated_insights": [],
+      "approved_numbers": []
+    }
+  },
+  {
+    "message_type": "WriterInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "manager_context": {
+        "manager_id": "m",
+        "management_level": "unit",
+        "scope_name_fa": "واحد",
+        "report_length": "standard",
+        "preferred_kpi_ids": [],
+        "priority_kpi_ids": []
+      },
+      "report_context": {
+        "report_day": 62,
+        "data_through": "2026-10-20",
+        "items": [],
+        "health_summary": null,
+        "open_items": [],
+        "decision_followups": [],
+        "data_issues": []
+      },
+      "validated_insights": [],
+      "approved_numbers": [
+        {
+          "id": "a",
+          "value": "1",
+          "unit": "count",
+          "label_fa": "عدد"
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "WriterOutput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "summary_fa": "وضعیت بررسی شد",
+      "item_narratives": [],
+      "followup_narratives": [],
+      "health_summary_fa": null
+    }
+  },
+  {
+    "message_type": "WriterOutput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "summary_fa": "وضعیت بررسی شد",
+      "item_narratives": [],
+      "followup_narratives": [],
+      "health_summary_fa": null,
+      "probable_causes": []
+    }
+  },
+  {
+    "message_type": "SemanticReviewInput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "candidate_type": "analyzer",
+      "candidate_ref": "candidate",
+      "claims": [
+        {
+          "claim_ref": "c",
+          "field_path": "/summary",
+          "text_fa": "شواهد",
+          "evidence_ids": [
+            "N1"
+          ],
+          "uncertainty_fa": null
+        }
+      ],
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "validation_rules": [
+        {
+          "rule_id": "SV-01",
+          "rubric": "Support",
+          "version": "1"
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "SemanticReviewInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "candidate_type": "writer",
+      "candidate_ref": "candidate",
+      "claims": [
+        {
+          "claim_ref": "c",
+          "field_path": "/summary",
+          "text_fa": "شواهد",
+          "evidence_ids": [
+            "N1"
+          ],
+          "uncertainty_fa": null
+        }
+      ],
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "validation_rules": [
+        {
+          "rule_id": "SV-01",
+          "rubric": "Support",
+          "version": "1"
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "SemanticReviewOutput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "verdict": "pass",
+      "findings": []
+    }
+  },
+  {
+    "message_type": "SemanticReviewOutput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "verdict": "reject",
+      "findings": []
+    }
+  },
+  {
+    "message_type": "SemanticReviewOutput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "verdict": "pass",
+      "findings": [
+        {
+          "rule_id": "SV-01",
+          "claim_ref": "c",
+          "reason_fa": "علت",
+          "evidence_ids": []
+        }
+      ]
+    }
+  }
+]

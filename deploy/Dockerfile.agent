@@ -13,6 +13,9 @@ RUN groupadd --system --gid 10001 agent \
 COPY --from=dependencies /opt/venv /opt/venv
 COPY src/AgentRuntime/jobs/ jobs/
 COPY src/AgentRuntime/model_gateway/ model_gateway/
+COPY src/AgentRuntime/graphs/ graphs/
+COPY src/contracts/agent-report-v1.schema.json contracts/
+COPY src/contracts/agent-report-v1.fixtures.json contracts/
 USER agent
 
 FROM runtime-base AS tests

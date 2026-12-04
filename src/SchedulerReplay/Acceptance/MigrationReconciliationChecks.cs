@@ -76,6 +76,8 @@ internal static class MigrationReconciliationChecks
         passed += await AgentJobLifecycleChecks.RunAsync(connection);
         passed += await AgentJobArtifactChecks.RunAsync(connection);
         passed += await ModelCallLedgerChecks.RunAsync(connection);
+        ReportMessageSchemaChecks.Run();
+        passed++;
 
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
         return;

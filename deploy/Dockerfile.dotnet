@@ -12,6 +12,7 @@ COPY src/BackendApi/ src/BackendApi/
 COPY src/BackgroundWorker/ src/BackgroundWorker/
 COPY src/SchedulerReplay/ src/SchedulerReplay/
 COPY src/Foundation/ src/Foundation/
+COPY src/contracts/ src/contracts/
 
 FROM build AS api-publish
 RUN dotnet publish src/BackendApi/OrgPilot.BackendApi.csproj -c Release --no-restore -o /publish
