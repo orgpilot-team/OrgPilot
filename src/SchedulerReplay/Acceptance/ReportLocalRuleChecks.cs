@@ -60,6 +60,25 @@ internal static class ReportLocalRuleChecks
             """));
         Check(ReportLocalRules.CheckReview(reviewInput.ToJsonString(), reviewOutput.ToJsonString())
             .Any(issue => issue.HardRejection), "review cannot invent claim identity");
+        output["probable_causes"]![0]!["text_fa"] = "مقدار {{number:a}}";
+        var analysisReview = JsonNode.Parse(ReportSemanticReviewBuilder.ForAnalysis("candidate-a",
+            input.ToJsonString(), output.ToJsonString())!)!;
+        Check(analysisReview["candidate_ref"]!.GetValue<string>() == "candidate-a"
+            && analysisReview["evidence"]!.AsArray().Count == input["evidence"]!.AsArray().Count
+            && analysisReview["claims"]!.AsArray().Any(claim => claim!["field_path"]!.GetValue<string>()
+                == "/probable_causes/0/text_fa")
+            && analysisReview["validation_rules"]!.AsArray().Count == 6,
+            "analysis review retains exact candidate identity, all evidence and applicable rules");
+        writerOutput = Fixture("WriterOutput");
+        var writerReview = JsonNode.Parse(ReportSemanticReviewBuilder.ForWriter("candidate-w",
+            writerInput.ToJsonString(), writerOutput.ToJsonString()))!;
+        Check(writerReview["validation_rules"]!.AsArray().Count == 8
+            && writerReview["claims"]!.AsArray().Any(claim =>
+                claim!["field_path"]!.GetValue<string>() == "/summary_fa")
+            && writerReview["evidence"]!.AsArray().All(fact => fact!["kind"]!.GetValue<string>()
+                is "canonical_fact" or "accepted_claim" or "limitation"),
+            "writer review receives approved facts rather than raw evidence");
+        Console.WriteLine("PASS Semantic review projections retain claims and applicable authorized context");
         Console.WriteLine("PASS Local report deterministic gates; authorization and semantic acceptance remain separate");
     }
 
