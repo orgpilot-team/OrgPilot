@@ -65,6 +65,12 @@ if (migrate)
     return 0;
 }
 
+builder.Services.AddKeyedSingleton("agent-jobs", (_, _) => NpgsqlDataSource.Create(productConnection));
+builder.Services.AddSingleton<IAgentJobRepository>(services =>
+    new PostgreSqlAgentJobRepository(services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<AgentRuntimeGateway>();
+builder.Services.AddHostedService<AgentJobReconciler>();
+
 builder.Services.AddProtectedArchive(builder.Configuration);
 builder.Services.AddSingleton<AccessPolicy>();
 builder.Services.AddKeyedSingleton("scoped-evidence", (_, _) => NpgsqlDataSource.Create(productConnection));

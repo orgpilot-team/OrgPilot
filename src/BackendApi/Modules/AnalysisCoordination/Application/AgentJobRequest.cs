@@ -1,0 +1,23 @@
+namespace OrgPilot.BackendApi.Modules.AnalysisCoordination;
+
+// Internal, Backend-established references only. This is not a client request DTO or an access grant.
+internal sealed record TrustedAgentJobContext(string ActorId, string Resource, string Purpose,
+    string ScopeId, string ScopeFingerprint, string? SnapshotId, string OrganizationVersion,
+    string PolicyVersion, string ConfigurationVersion, string ContractVersion, string PromptVersion,
+    IReadOnlyList<string> EvidenceRefs);
+
+internal enum AgentDependencyKind
+{
+    RequiresSuccess,
+    RequiresCompletion
+}
+
+internal sealed record AgentJobDependency(string JobId, AgentDependencyKind Kind);
+
+internal sealed record AgentJobRequest(string JobType, string WorkloadRef, string? RunId,
+    string InputContextRef, TrustedAgentJobContext Context, DateTimeOffset DeadlineAt,
+    IReadOnlyList<AgentJobDependency> Dependencies);
+
+internal sealed record PreparedAgentJob(string JobId, string LogicalKey, string JobType, string? RunId,
+    string InputContextRef, string TrustedContextJson, DateTimeOffset DeadlineAt, string TraceId,
+    string DependenciesJson);
