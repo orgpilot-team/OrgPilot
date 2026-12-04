@@ -74,6 +74,7 @@ internal static class MigrationReconciliationChecks
         passed += await CheckHistoryTablesAsync(connection, contexts.Select(c => c.Context).ToArray());
         passed += await AgentJobStorageChecks.RunAsync(connection);
         passed += await AgentJobLifecycleChecks.RunAsync(connection);
+        passed += await AgentJobArtifactChecks.RunAsync(connection);
 
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
         return;
