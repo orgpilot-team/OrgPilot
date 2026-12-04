@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Localization;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using OpenTelemetry.Trace;
+using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackendApi.Modules.RunControl;
@@ -51,6 +52,7 @@ if (migrate)
     // Only the dedicated migration process receives schema-owner credentials.
     builder.Services.AddDbContext<ReplayDbContext>(options => ReplayDbContext.Configure(options, productConnection));
     builder.Services.AddDbContext<AccessDbContext>(options => AccessDbContext.Configure(options, productConnection));
+    builder.Services.AddDbContext<AgentJobDbContext>(options => AgentJobDbContext.Configure(options, productConnection));
     await using var migrationApp = builder.Build();
     await using var scope = migrationApp.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<FoundationDbContext>();
@@ -58,6 +60,7 @@ if (migrate)
     await scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<ReplayDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<AccessDbContext>().Database.MigrateAsync();
+    await scope.ServiceProvider.GetRequiredService<AgentJobDbContext>().Database.MigrateAsync();
     migrationApp.Logger.LogInformation("Foundation migrations are applied.");
     return 0;
 }

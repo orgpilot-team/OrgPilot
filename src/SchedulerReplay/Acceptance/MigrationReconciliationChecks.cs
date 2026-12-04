@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackendApi.Modules.RunControl;
@@ -36,6 +37,7 @@ internal static class MigrationReconciliationChecks
             .AddDbContext<ConfigurationDbContext>(options => ConfigurationDbContext.Configure(options, Connection(connection)))
             .AddDbContext<ReplayDbContext>(options => ReplayDbContext.Configure(options, Connection(connection)))
             .AddDbContext<AccessDbContext>(options => AccessDbContext.Configure(options, Connection(connection)))
+            .AddDbContext<AgentJobDbContext>(options => AgentJobDbContext.Configure(options, Connection(connection)))
             .BuildServiceProvider();
         await using var scope = services.CreateAsyncScope();
 
@@ -46,7 +48,8 @@ internal static class MigrationReconciliationChecks
             ("DailyAnalyticsDbContext", scope.ServiceProvider.GetRequiredService<DailyAnalyticsDbContext>()),
             ("ConfigurationDbContext", scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>()),
             ("ReplayDbContext", scope.ServiceProvider.GetRequiredService<ReplayDbContext>()),
-            ("AccessDbContext", scope.ServiceProvider.GetRequiredService<AccessDbContext>())
+            ("AccessDbContext", scope.ServiceProvider.GetRequiredService<AccessDbContext>()),
+            ("AgentJobDbContext", scope.ServiceProvider.GetRequiredService<AgentJobDbContext>())
         };
 
         var total = 0;
@@ -69,6 +72,7 @@ internal static class MigrationReconciliationChecks
 
         Check(total > 0, "The reconciliation covered the compiled migrations");
         passed += await CheckHistoryTablesAsync(connection, contexts.Select(c => c.Context).ToArray());
+        passed += await AgentJobStorageChecks.RunAsync(connection);
 
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
         return;
