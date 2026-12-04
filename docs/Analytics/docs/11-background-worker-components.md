@@ -197,12 +197,12 @@ The Worker reads the OrgPilot Input Dataset, writes original bytes to the Protec
 - **Purpose:** Build one pinned evidence package and canonical report per manager job.
 - **Responsibilities:** Collect approved facts, signals, stored follow-up assessments, citations, and scope references. Apply the versioned report chart policy. Use the Shared Chart Presentation Library to build each deterministic `ChartSpec` from pinned values and query lineage. A specification contains its chart type, KPI, ordered points, unit, time range, breakdown, optional target line, source references, snapshot, report candidate version, and manager scope reference.
 - **Inputs:** Pinned run results, stored Decision Effect records, authorized manager scope, and chart-policy version.
-- **Outputs:** Evidence package, canonical report, zero or more internal versioned `ChartSpec` records, and unlocked Agent Job.
+- **Outputs:** Evidence package, canonical report, zero or more internal versioned `ChartSpec` records, and released applicable agent-work dependencies. The canonical report remains independent of Insight Brief analysis; Backend owns the report job plan under [IB-36](../adrs/0031-scoped-insight-brief-and-report-generation.md#report-job-graph-ib-36).
 - **Owned state:** Evidence package, report candidate, and report-linked `ChartSpec` records in PostgreSQL.
 - **Dependencies:** PostgreSQL, stored Decision Effect records, and Shared Chart Presentation Library.
 - **Security boundary:** Package and chart content cannot exceed manager scope. Every chart series must map to pinned approved values and query lineage.
 - **Forbidden responsibilities:** Call a model, publish, merge managers, or add a chart field to the formal submission contract.
-- **Failure behavior:** Record an incomplete package or explicit chart failure under policy. A chart failure does not change canonical report numbers. If model narrative is unavailable later, the deterministic canonical report remains valid without narrative.
+- **Failure behavior:** Record an incomplete package or explicit chart failure under policy. A chart failure does not change canonical report numbers. Persist the canonical report independently of model execution; if model narrative is unavailable later, Backend uses the pinned report as the basis of the validated fallback under [ADR-0009](../adrs/0009-publish-manager-reports-independently.md). The Worker does not generate substitute causes or decision cards.
 - **Idempotency:** Run, manager, package version, chart-policy version, and chart-contract version identify one result.
 - **Observability:** Record package, chart identifier, chart-contract version, manager scope reference, source versions, status, and trace ID.
 - **Related ADRs:** ADR-0004, ADR-0008, ADR-0009, ADR-0011, ADR-0022, ADR-0028.

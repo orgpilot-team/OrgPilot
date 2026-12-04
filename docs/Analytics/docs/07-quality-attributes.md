@@ -18,13 +18,13 @@ Chart tests must prove that `ChartSpec` contains no cross-scope series, unrestri
 
 ## Reproducibility
 
-Each run uses pinned inputs and an injected business clock. An identical run must produce identical numbers and signals. Published reports are immutable.
+Each run uses pinned inputs and an injected business clock. An identical run must produce identical canonical numbers and signals and preserve semantic consistency of validated model claims under [ADR-0026](../adrs/0026-deterministic-double-run-contract.md); exact full JSON equality is not required. Published reports are immutable.
 
 Replay must preserve source hashes, schema versions, snapshots, configuration, query identifiers, receipts, and published report versions.
 
 ## Resilience
 
-A missing source can reduce data completeness without stopping all publication. A model-provider failure must not stop deterministic calculation or valid canonical JSON. A manager-specific failure must not remove other valid manager reports.
+A missing source can reduce data completeness without stopping all publication. A model-provider failure or budget exhaustion must not stop deterministic calculation or validated deterministic report publication ([ADR-0009](../adrs/0009-publish-manager-reports-independently.md)). A manager-specific failure must not remove other valid manager reports.
 
 A chart-construction or ECharts-rendering failure must not change validated content or block formal Submission export. The UI shows an explicit chart-unavailable state.
 
@@ -110,5 +110,5 @@ The Acceptance Test Harness covers:
 - Fairness checks that prevent unsupported individual blame and restrict individual data to an approved direct-supervisor workload purpose.
 - Q03 checks for the `U_SAL` monthly target, net revenue through yesterday, and proportional target attainment.
 - Output-contract validation, path containment, atomic export, and trace correlation.
-- At most five minutes per processing day and at most five US dollars for the complete 30-day run.
-- Equal numbers and discovered signals in two runs with the same inputs.
+- Apply the per-day time and model-cost limits stated above.
+- Equal canonical numbers and discovered signals, and semantic consistency of valid model analysis, in two runs with the same inputs (ADR-0026).

@@ -51,18 +51,18 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **DSL identifier:** `agentOrchestrator`;
 - **Display name:** Bounded Agent Orchestrator.
 - **Purpose:** Coordinate one bounded report, interactive, or decision-card graph.
-- **Responsibilities:** Load authorized evidence, manage bounded steps, use conversation context, request model work, and return structured candidates. An interactive candidate can contain an optional `ChartIntent` with an allowed measure, time range, grouping, and chart type.
+- **Responsibilities:** Load authorized evidence, manage bounded steps, use scoped conversation context where applicable, request model work, and return structured candidates. For reports, internal Analyzer and Writer responsibilities are distinct ([ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md)): Analyzer interprets permitted signal evidence and may submit bounded supplementary requests, including generated scoped SQL, through the [IB-33 tool](../adrs/0031-scoped-insight-brief-and-report-generation.md#supplementary-evidence-tool-contract-ib-33); Writer consumes the authorized validated analysis and report context under [IB-31](../adrs/0031-scoped-insight-brief-and-report-generation.md#writer-contracts-ib-31), produces narrative only and has no evidence tool. The internal Semantic Review Node assesses the required Analyzer/Writer claims after Backend deterministic checks using the existing Model Gateway and isolated review context under [IB-35](../adrs/0031-scoped-insight-brief-and-report-generation.md#hybrid-output-validation-and-correction-ib-35); it has no evidence tool or acceptance authority. Route safe correction requests to the original producer within the approved bound. Use the accepted single deep-analysis mode and Analyzer contracts in [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md#analyzer-contracts-ib-28-and-ib-29). An interactive candidate can contain an optional `ChartIntent` with an allowed measure, time range, grouping, and chart type.
 - **Inputs:** Claimed job, scope, evidence references, and graph configuration.
 - **Outputs:** Structured candidate, optional untrusted `ChartIntent`, or terminal graph failure.
 - **Owned state:** Graph state through checkpoint records written via `ICheckpointRepository`.
 - **Dependencies:** Evidence Service, Conversation Service, Model Gateway, and the checkpoint repository adapter.
-- **Security boundary:** Job scope and evidence references bound every graph.
+- **Security boundary:** Job scope and evidence references bound every graph. Keep independently authorized analysis contexts, memory and checkpoints isolated, including all supplementary evidence; do not carry restricted history into another scope.
 - **Forbidden responsibilities:** Direct business SQL, KPI or chart-data calculation, `ChartSpec` construction, ECharts option construction, publication, or decision confirmation.
 - **Failure behavior:** Persist a bounded failure and resumable checkpoint where allowed.
 - **Idempotency:** Job attempt and checkpoint state control replay.
 - **Observability:** Record graph, node, job, attempt, model calls, and trace ID with redaction.
 - **Related ADRs:** ADR-0005, ADR-0008, ADR-0019, ADR-0020, ADR-0028.
-- **Open issues:** LangGraph node boundaries remain open.
+- **Open issues:** Report graph, Analyzer/Writer, supplementary tool, hybrid validation and partial-failure design are accepted; implementation/verification remain pending. IB-32, IB-34, IB-37 and IB-38 remain open; detailed non-report graphs remain separate.
 
 <a id="agent-job-runner"></a>
 
@@ -71,7 +71,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **DSL identifier:** `agentJobRunner`;
 - **Display name:** Agent Job Runner.
 - **Purpose:** Claim leased jobs and persist a candidate or terminal failure.
-- **Responsibilities:** Poll or accept a hint, claim a job, invoke the graph, validate the persisted outcome through Backend, and settle the attempt.
+- **Responsibilities:** Poll or accept a hint, claim a job, invoke the graph, persist generation/review outcomes, submit them to Backend Output Validator, route bounded review/correction requests under IB-35, and settle the attempt. Apply [ADR-0019](../adrs/0019-use-postgresql-durable-agent-jobs-and-limited-runtime-access.md) for durable state and [IB-36](../adrs/0031-scoped-insight-brief-and-report-generation.md#report-job-graph-ib-36) for report graph routing.
 - **Inputs:** PostgreSQL Ready job or authenticated job-ID wake-up.
 - **Outputs:** Persisted candidate, terminal failure, attempt, and validation request.
 - **Owned state:** Job lease, attempt, and candidate state in PostgreSQL.
@@ -82,7 +82,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **Idempotency:** Claim and lease rules prevent concurrent execution.
 - **Observability:** Record job, lease, attempt, outcome, and linked trace context.
 - **Related ADRs:** ADR-0008, ADR-0011, ADR-0019, ADR-0020.
-- **Open issues:** Deadline, retry count, dead-letter policy, and reconciliation cadence remain open.
+- **Open issues:** Shared evaluation job lifecycle is accepted (ADR-0019); workload deadline allocation and production dead-letter policy remain open.
 
 <a id="conversation-service"></a>
 
@@ -118,7 +118,7 @@ The Runtime claims from PostgreSQL, gets evidence and validation from the Backen
 - **Dependencies:** PostgreSQL and Language Model Provider.
 - **Security boundary:** Do not send secrets, full documents, or unauthorized business context.
 - **Forbidden responsibilities:** Select unapproved scope, bypass limits, or treat a completion as validated product output.
-- **Failure behavior:** Enforce the 30-second timeout and at most two bounded-backoff retries, then return an explicit no-narrative failure result while deterministic output remains valid.
+- **Failure behavior:** Enforce the 30-second timeout and at most two bounded-backoff retries. Return an explicit failure or budget-exhausted result for durable outcome persistence; for report workloads Backend validates the preserved deterministic report under [ADR-0009](../adrs/0009-publish-manager-reports-independently.md). The Runtime does not invent substitute causes or decision cards.
 - **Idempotency:** Call ID and reservation state prevent duplicate settlement.
 - **Observability:** Record model metadata, tokens, cost, latency, status, and trace ID with redaction.
 - **Related ADRs:** ADR-0008, ADR-0019, ADR-0020, ADR-0022.
@@ -136,4 +136,4 @@ The following former component is intentionally absent from the implementation m
 
 ## Container-level Open Issues
 
-- Python PostgreSQL driver, Agent Job deadline, dead-letter policy, reconciliation cadence, and LangGraph node boundaries remain open. The model/provider, model-call timeout, retry limit, and no-narrative fallback are fixed by ADR-0022.
+- Python PostgreSQL driver, workload deadline allocation, production dead-letter policy and detailed non-report LangGraph wiring remain open. ADR-0019 owns shared lifecycle, ADR-0031 owns report graph, ADR-0022 owns model-call controls and ADR-0009 owns fallback.

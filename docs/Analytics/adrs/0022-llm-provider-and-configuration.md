@@ -27,7 +27,7 @@ The evaluation profile uses the following model configuration:
 | Other generation parameters | Provider and client defaults | Explicitly provisional |
 | Model call timeout | 30 seconds hard per-call limit | Accepted evaluation default (ADR-0026) |
 | Retry count | At most 2 retries with bounded exponential backoff | Accepted evaluation default (ADR-0026) |
-| Fallback content | No LLM narrative; deterministic canonical JSON remains valid | Required by ADR-0009 |
+| Fallback content | Deterministic rendering from canonical facts and already accepted authorized analysis; no new causes/cards or unaccepted Writer prose | [ADR-0009, IB-39](0009-publish-manager-reports-independently.md#partial-failure-and-replay-continuation-ib-39) |
 
 The three environment variable names are declared in `.env.example` with no secret values. The provider, model identifier, and version are declared in this ADR and in the deployment documentation.
 
@@ -37,9 +37,9 @@ All other generation parameters are defaults for now. They are not accepted arch
 
 ## Consequences
 
-The professor can run the image with the documented environment variables and no repository secret. The declared model and version satisfy the TA documentation requirement. Temperature zero and a pinned snapshot make repeated runs produce stable text where the model is used.
+The professor can run the image with the documented environment variables and no repository secret. The declared model and version satisfy the TA documentation requirement. Temperature zero and a pinned snapshot reduce text variation but do not guarantee identical wording or meaning. ADR-0026 defines semantic and computational determinism.
 
-A provider or API failure produces reports with correct deterministic numbers and without LLM narrative. It does not stop publication or export.
+A provider or API failure or exhausted model budget follows the partial-failure and deterministic fallback policy in ADR-0009 (IB-39). The Runtime records the failure; Backend validates the report before publication and export.
 
 The provisional values must not be reported as final tuned decisions. Any change to the model identity or the environment-variable names requires a new ADR.
 

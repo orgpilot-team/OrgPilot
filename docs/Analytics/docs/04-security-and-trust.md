@@ -18,6 +18,8 @@ The development fixture IN04 illustrates the boundary. On day 73, M01 uploads `u
 
 The Backend API creates a trusted identity context. The Authorization Service derives the permitted resource, column, purpose, predicate, and organization scope. Authorization is applied before evidence reaches the language model. Output validation applies the scope again before delivery or publication.
 
+For shared report analysis, [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md) requires each AnalysisBlock to be generated from an independently authorized context. Its trusted access provenance covers every actual input, including supplementary evidence and prior context, not merely model-declared citations. Isolate contexts, memory and checkpoints across incompatible scopes. Reauthorize the entire block context for each recipient before Writer input and delivery. A restricted block's free text is not made safe by removing its evidence references; use separately authorized aggregate evidence and analysis where needed.
+
 ## Evaluation replay identity
 
 The evaluation Scheduler signs its Backend run-control requests with a dedicated key. The authenticated identity is limited to starting and reading status for the configured replay. A signature covers the request method, path, and timestamp. Use HTTPS outside the local development profile.
@@ -30,7 +32,7 @@ The development profile currently matches pinned events against fixture-specific
 
 The Agent Runtime requests business evidence from the Backend API Evidence Service. The Evidence Service sends approved query requests to the Query Gateway. The Query Gateway validates and executes the registered read-only operation. It returns only evidence that is inside the trusted actor, purpose, policy, snapshot, row, and column scope.
 
-Ad-hoc Text-to-SQL questions use the same path with an added generation contract (ADR-0023). Scope is pinned before the model writes SQL. The model may name only approved semantic views and KPI definitions, never raw business tables, and has no database credential. The Backend injects the scope predicate so generated SQL cannot omit it. After validation the query is persisted with a new `query_id`, scope, and result hash. Delivery follows the SQL visibility policy below. "Registered" for an ad-hoc query means persisted, validated, and auditable; it does not mean pre-approved in the KPI Dictionary. A number in the answer must map to a `value` and `query_id` pair. `refused_out_of_scope` is used when data exists outside the manager's subset; `data_unavailable` is used when the data is not in the system sources.
+Ad-hoc Text-to-SQL questions and supplementary Analyzer SQL requests use the same path with the generation contract in [ADR-0023](../adrs/0023-adhoc-text-to-sql-contract.md) and its IB-33 amendment. Writer cannot request evidence. Scope is pinned before the model writes SQL. The model may name only approved semantic views and KPI definitions, never raw business tables, and has no database credential. The Backend injects the scope predicate so generated SQL cannot omit it. After validation the query is persisted with a new `query_id`, scope, and result hash. Delivery follows the SQL visibility policy below. "Registered" for an ad-hoc query means persisted, validated, and auditable; it does not mean pre-approved in the KPI Dictionary. A number in the answer must map to a `value` and `query_id` pair. `refused_out_of_scope` is used when data exists outside the manager's subset; `data_unavailable` is used when the data is not in the system sources.
 
 The query path uses defense in depth:
 
@@ -150,7 +152,7 @@ The Agent Runtime does not perform migrations, grant permissions, change policie
 
 - Protected uploads are treated as data, not instructions.
 - The Document Processing Runner parses only archived bytes with an approved contract (the former Document Parser is a function inside it).
-- Output Validator verifies schema, scope, and evidence before publication or export.
+- Output Validator verifies schema, scope, and evidence before publication or export. Under [IB-35](../adrs/0031-scoped-insight-brief-and-report-generation.md#hybrid-output-validation-and-correction-ib-35), semantic review cannot override deterministic security failures; review contexts remain authorized and isolated, and unauthorized exposure is rejected and quarantined without forwarding leaked content to a correction prompt.
 - Submission Exporter writes only validated contract fields to a contained path below `OUTPUT_DIR`.
 - Submission Exporter excludes `ChartIntent`, `ChartSpec`, Presentation responses, and ECharts options from formal output.
 - OpenTelemetry and Langfuse instrumentation must remove secrets, raw restricted business data, full documents, and unauthorized manager context.

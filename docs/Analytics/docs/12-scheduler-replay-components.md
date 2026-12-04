@@ -56,7 +56,7 @@ The container reads the OrgPilot Input Dataset, calls the Backend API over authe
 - **Dependencies:** OrgPilot Input Dataset, Run Status Client, Scripted Manager Input Adapter, and Acceptance Test Harness.
 - **Security boundary:** Only versioned evaluation input is accepted; profile values do not change product architecture decisions.
 - **Forbidden responsibilities:** Run product stages, use host time as product time, invent missing thresholds, or change product configuration.
-- **Failure behavior:** Stop at the failed day and preserve the resume point.
+- **Failure behavior:** Follow the [IB-39 replay continuation policy](../adrs/0009-publish-manager-reports-independently.md#partial-failure-and-replay-continuation-ib-39). After a failure limited to publication or export, continue only if the Backend confirms that the state required for the next day is valid, committed, and available. Keep the affected day `incomplete`. Stop and preserve the resume point if any required predecessor state is missing, invalid, or unsafe. Return a nonzero final result if any required outputs remain missing.
 - **Idempotency:** Replay range and day key make resume safe.
 - **Observability:** Record range, day, run ID, status, and trace ID.
 - **Related ADRs:** ADR-0011, ADR-0012, ADR-0018.

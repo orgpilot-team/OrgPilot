@@ -118,7 +118,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 
 - **DSL identifier:** `runCoordinatorV2`;
 - **Display name:** Run Coordinator.
-- **Purpose:** Create pinned run plans, monitor jobs, and close each run.
+- **Purpose:** Create pinned run plans, seal report job dependency plans and reconcile/close each run under ADR-0031 (IB-36) and ADR-0009 (IB-39).
 - **Responsibilities:** Validate control identity, pin versions, create stage jobs, and close terminal runs.
 - **Inputs:** Authenticated start or status request and business date.
 - **Outputs:** Run ID, plan, status, and terminal result.
@@ -139,7 +139,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `agentGateway`;
 - **Display name:** Agent Runtime Gateway.
 - **Purpose:** Create or wake durable Agent Jobs without graph execution.
-- **Responsibilities:** Commit the scoped job, return its ID, and send an optional job-ID wake-up.
+- **Responsibilities:** Commit scoped jobs and dependency references under ADR-0019, return their IDs, and send optional job-ID wake-ups. Coordinate the report plan with Run Coordinator under IB-36.
 - **Inputs:** Authorized context, scope, purpose, and workload references.
 - **Outputs:** Committed job ID and optional wake-up.
 - **Owned state:** Agent Job state in PostgreSQL.
@@ -150,7 +150,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Idempotency:** Job key prevents duplicate work.
 - **Observability:** Record job ID, type, status, wake-up result, and trace context.
 - **Related ADRs:** ADR-0008, ADR-0011, ADR-0019, ADR-0020.
-- **Open issues:** Deadline, retry count, and dead-letter policy remain open.
+- **Open issues:** Shared evaluation lifecycle is accepted in ADR-0019; workload deadline allocation and production dead-letter policy remain open.
 
 <a id="evidence-service"></a>
 
@@ -159,9 +159,9 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `evidenceService`;
 - **Display name:** Evidence Service.
 - **Purpose:** Build a traceable Evidence Bundle inside authorized scope.
-- **Responsibilities:** Verify scope, run registered queries, and read approved bytes.
+- **Responsibilities:** Verify scope, run registered queries, and read approved bytes. Prepare and deduplicate scoped signal evidence into a single reference-based Evidence Bundle under [ADR-0031](../adrs/0031-scoped-insight-brief-and-report-generation.md#analyzer-contracts-ib-28-and-ib-29); reauthorize the full input provenance of validated AnalysisBlocks before projecting them into each manager's Writer context under [IB-31](../adrs/0031-scoped-insight-brief-and-report-generation.md#writer-contracts-ib-31). Handle [IB-33](../adrs/0031-scoped-insight-brief-and-report-generation.md#supplementary-evidence-tool-contract-ib-33) requests through registered operations or validated scoped SQL via Query Gateway; deduplicate incremental results and preserve full input provenance.
 - **Inputs:** Trusted actor, purpose, policy, scope, and evidence requests.
-- **Outputs:** Evidence Bundle with citations and lineage, or failure.
+- **Outputs:** Evidence Bundle with citations and lineage, authorized report-analysis projection, or failure.
 - **Owned state:** Evidence references and receipts in PostgreSQL.
 - **Dependencies:** Authorization Service, Query Gateway, and Protected File Archive.
 - **Security boundary:** Evidence cannot exceed trusted scope.
@@ -179,7 +179,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `queryGateway`;
 - **Display name:** Query Gateway.
 - **Purpose:** Run registered tools and scoped read-only SQL under limits and audit.
-- **Responsibilities:** Load allow-lists, validate SQL (AST validation is a module inside this component), apply scope, execute, and audit.
+- **Responsibilities:** Load allow-lists, validate SQL (AST validation is a module inside this component), apply scope, execute, and audit. Use the shared [ADR-0023](../adrs/0023-adhoc-text-to-sql-contract.md) lifecycle for interactive and Analyzer-generated SQL; retain real query/receipt lineage.
 - **Inputs:** Authorized Query Specification and trusted scope.
 - **Outputs:** Bounded result and lineage, or refusal. SQL AST Guard (`sqlGuard` in the current DSL) is demoted to a stateless validator module here, not a separate component.
 - **Owned state:** Query audit records in PostgreSQL.
@@ -199,18 +199,18 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `outputValidator`;
 - **Display name:** Output Validator.
 - **Purpose:** Validate agent output before delivery, publication, review, or export.
-- **Responsibilities:** Check schema, values, evidence, scope, recipient, alternatives, and response rules.
-- **Inputs:** Persisted candidate, reference contract, scope, and evidence references.
-- **Outputs:** Validated result, fallback instruction, or rejection.
+- **Responsibilities:** Check schema, values, evidence, scope, recipient, alternatives, and response rules. Validate persisted analysis candidates before Writer use; perform deterministic gates, request bounded semantic review through the existing Runner/Orchestrator interaction when required, and decide acceptance or rejection under [IB-35](../adrs/0031-scoped-insight-brief-and-report-generation.md#hybrid-output-validation-and-correction-ib-35). Persist accepted analysis blocks and validation receipts with trusted full-context provenance. Resolve and validate numeric references and assemble the formal report from canonical data, validated analysis and Writer narrative under [IB-31](../adrs/0031-scoped-insight-brief-and-report-generation.md#writer-contracts-ib-31) before final validation.
+- **Inputs:** Persisted candidate or explicit model failure, pinned canonical report for report workloads, reference contract, scope, and evidence references.
+- **Outputs:** Validated analysis block, validated enriched or deterministic fallback report, validated non-report result, or structured review/correction request or rejection.
 - **Owned state:** Validation state and receipt in PostgreSQL.
 - **Dependencies:** Query Gateway, Authorization Service, Evidence Service, Audit Service, and PostgreSQL.
 - **Security boundary:** Unvalidated model output cannot become a product result.
-- **Forbidden responsibilities:** Repair claims, change schemas, or publish.
-- **Failure behavior:** Persist rejection and release the deterministic no-narrative fallback required by ADR-0022 when model content is unavailable.
+- **Forbidden responsibilities:** Repair claims, directly invoke the model, change schemas, bypass failed checks, or publish.
+- **Failure behavior:** Persist rejection or model degradation and apply [ADR-0009, IB-39](../adrs/0009-publish-manager-reports-independently.md#partial-failure-and-replay-continuation-ib-39) before release; reject if final validation fails.
 - **Idempotency:** Candidate hash and validator version make results stable.
 - **Observability:** Record receipt, hash, failed rule, status, and trace ID.
 - **Related ADRs:** ADR-0004, ADR-0005, ADR-0008, ADR-0010, ADR-0013, ADR-0022, ADR-0023.
-- **Open issues:** None. For ad-hoc answers, check that every number maps to a `value` and `query_id` pair and apply the `refused_out_of_scope` and `data_unavailable` status rules (ADR-0023). For a reported cause, require at least two independent evidence references before validation.
+- **Open issues:** IB-35, IB-36 and IB-39 are accepted; executable contracts, integration and verification remain implementation work. For ad-hoc answers, check that every number maps to a `value` and `query_id` pair and apply the `refused_out_of_scope` and `data_unavailable` status rules (ADR-0023).
 
 <a id="publisher"></a>
 
@@ -220,7 +220,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Display name:** Publisher.
 - **Purpose:** Atomically publish validated canonical JSON or deterministic fallback text.
 - **Responsibilities:** Publish a new version, unlock the next job, audit, and forward valid reports for export.
-- **Inputs:** Validated report package or approved fallback.
+- **Inputs:** Validated report package, enriched or deterministic fallback, with a successful validation receipt.
 - **Outputs:** Published version and publication receipt.
 - **Owned state:** Published report versions in PostgreSQL.
 - **Dependencies:** PostgreSQL, Audit Service, and Submission Exporter.
@@ -330,4 +330,4 @@ The following former components are intentionally absent from the implementation
 
 - Authentication product and method remain open.
 - OTLP/gRPC or OTLP/HTTP for Backend telemetry remains a configuration decision.
-- Agent Job deadline, Agent Job retry policy, dead-letter policy, and reconciliation cadence remain open. Model-call timeout, retry limit, and no-narrative fallback are fixed by ADR-0022.
+- Agent Job lifecycle and report graph are accepted in ADR-0019 and ADR-0031; workload allocation and production dead-letter operations remain open. ADR-0022 owns model-call controls; ADR-0009 owns fallback.

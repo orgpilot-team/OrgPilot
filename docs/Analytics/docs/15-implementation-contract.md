@@ -30,7 +30,7 @@ Status: **Accepted for implementation**. Every rule below is testable by the Acc
 | Temperature | `0` for stable text |
 | Repeated runs | The container is executed **twice**; numbers and discovered signals must be identical across runs |
 
-Determinism rules: no host clock in product time, no unordered iteration affecting output, no random sampling, pinned input hashes and configuration, stable sort keys, and LLM text never used as a source of numbers or signal status.
+Determinism rules: no host clock in product time, no unordered iteration affecting output, no random sampling, pinned input hashes and configuration, stable sort keys, and LLM text never used as a source of numbers or signal status. Apply semantic and computational determinism as amended in [ADR-0026](../adrs/0026-deterministic-double-run-contract.md); exact equality of complete JSON is not required.
 
 ## 3. LLM provider, cost, and secrets
 
@@ -120,7 +120,7 @@ A stage bottleneck goes first to the stage owner. If the whole-workflow KPI (`K_
 
 ## 11. Output contract
 
-The read-only `docs/arka_dataset/output_contract/brief_schema.json` file is the field-level source of truth. Do not redefine or extend that schema in architecture documents. Each manager-day JSON requires `report_day`, `manager_id`, `items`, `numbers`, `data_issues`, and `text_fa`. Optional fields, including `open_items`, `decision_followups`, and `mentioned_staff_ids`, are used only as the schema permits. Item statuses are exactly `new`, `escalated`, and `ongoing`. Reports and UI are Persian and RTL. Internal chart specifications and narrative-generation state are not new submission fields.
+The read-only `docs/arka_dataset/output_contract/brief_schema.json` file is the field-level source of truth. Do not redefine or extend that schema in architecture documents. Each manager-day JSON requires `report_day`, `manager_id`, `items`, `numbers`, `data_issues`, and `text_fa`. Optional fields, including `open_items`, `decision_followups`, and `mentioned_staff_ids`, are used only as the schema permits. Item statuses are exactly `new`, `escalated`, and `ongoing`. Reports and UI are Persian and RTL. Internal chart specifications and narrative-generation state are not new submission fields. Each reported probable cause requires at least two independent authorized evidence references. Apply [ADR-0009, IB-39](../adrs/0009-publish-manager-reports-independently.md#partial-failure-and-replay-continuation-ib-39) for partial failure and deterministic fallback using the same official schema, preserving canonical facts and already accepted authorized analysis. Validate before publication/export; incomplete required artifact coverage is not waived.
 
 ## 12. Design quality bar
 

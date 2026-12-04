@@ -20,13 +20,13 @@ The Backend API commits each Agent Job to PostgreSQL before it returns the `job_
 
 The Agent Runtime claims ready jobs from PostgreSQL. For each claim, it reloads the pinned actor, scope, context, policy, and evidence references. It records the candidate or an explicit failure in PostgreSQL. Business evidence is obtained through the Backend API Evidence Service and Query Gateway. The Agent Runtime does not run arbitrary SQL on business data.
 
-The system records token use, retry count, cache use, model, model version, and cost. Identical runs must produce identical numbers and signals. The accepted limits are at most five minutes for each processing day and at most five US dollars for the complete 30-day run.
+The system records token use, retry count, cache use, model, model version, and cost. Identical runs must produce identical numbers and signals. The accepted limits are at most five minutes for each processing day and at most five US dollars per evaluation day under the [accepted evaluation contract](../docs/15-implementation-contract.md#3-llm-provider-cost-and-secrets).
 
 ## Consequences
 
 Model variation cannot change the deterministic management record. PostgreSQL is the durable source of truth for Agent Job, Lease, Attempt, Dependency, Checkpoint, Candidate, and Failure state. The Model Gateway and Output Validator are mandatory boundaries. A failed wake-up does not lose a committed job. A model failure can remove optional narrative text, but it cannot invalidate deterministic canonical JSON.
 
-ADR-0022 selects the evaluation model and fixes the model-call timeout, retry limit, and no-narrative fallback. Internal budget allocation remains open in `ISSUE-V3-07`. Detailed LangGraph nodes, state, checkpoints, and interrupts remain open in `ISSUE-V3-08`.
+ADR-0022 owns model-call controls; ADR-0009 owns report fallback and IB-39 partial failure. Internal budget allocation remains open in `ISSUE-V3-07` (IB-37). Report analysis, writing and report graph wiring are accepted in [ADR-0031](0031-scoped-insight-brief-and-report-generation.md#report-job-graph-ib-36); ADR-0019 owns the common durable lifecycle and checkpoint contract. Detailed non-report workload graphs remain open in `ISSUE-V3-08`.
 
 ## Related requirements
 
