@@ -104,6 +104,27 @@ internal static class ExtendedEvidenceChecks
             "Raw canonical source is not serialized on the evidence response");
         Check(ReportMetricProjection.Build(internalRead with { Canonical = null }).Count == 0,
             "Proven metric projection requires the canonical source metadata");
+        var definition = await reports.ReadDefinitionForActorAsync(new("M1"), snapshot,
+            metrics.Single(metric => metric.QueryId == "query-org"), default);
+        Check(definition is { DefinitionId: "fixture-def", KpiId: "KPI", ScopeId: "ORG",
+            Target: 20m, Warn: 18m, Crit: 15m, Direction: 1, Precision: 0 } &&
+            definition.Dependencies.SequenceEqual(["fixture-source"]),
+            "Definition metadata and thresholds are pinned to the authorized query and snapshot");
+        Check(await reports.ReadDefinitionForActorAsync(new("M2"), snapshot,
+            metrics.Single(metric => metric.QueryId == "query-org"), default) is null,
+            "KPI definition cannot cross the manager's metric scope");
+        Check(await reports.ReadDefinitionForActorAsync(new("M1"), snapshot,
+            metrics.Single(metric => metric.QueryId == "query-org") with { DefinitionId = "wrong" }, default) is null,
+            "Mismatched canonical definition reference is refused");
+        Check(await gateway.ReadReportDefinitionAsync(reportGrant, "query-org", default) is null,
+            "A report grant does not authorize definition reads");
+        await using (var noDefinitionGrant = api.CreateCommand(
+            "SELECT count(*) FROM kpi.read_scoped_report_definition('query-org')"))
+        {
+            Check(await noDefinitionGrant.ExecuteScalarAsync() is 0L,
+                "Definition reads require a transaction-bound metric grant");
+        }
+
         var policy = new AccessPolicy();
         var archiveGrant = policy.AuthorizeArchive(new("M1"), projection)
             ?? throw new InvalidOperationException("The fixture archive grant is missing.");
@@ -290,6 +311,21 @@ internal static class ExtendedEvidenceChecks
         await using var seed = database.CreateCommand("""
             INSERT INTO snapshots.snapshots ("Id", "ReportDay", "Payload", "TraceId")
             VALUES (@snapshot, 1, @snapshot_payload, repeat('1', 32));
+            INSERT INTO kpi.definitions
+                ("Id", "KpiId", "EntityId", "Name", "Unit", "Direction", "Rule", "Target", "Warn", "Crit",
+                 "EscalateAfterDays", "Owner", "ReferenceSql", "PostgreSql", "Dependencies", "Window", "DictionaryHash", "Precision")
+            VALUES ('fixture-def', 'KPI', 'ORG', 'آزمون', 'count', 1, 'threshold', 20, 18, 15, 0,
+                    'M1', 'SELECT 1', 'SELECT 1', ARRAY['fixture-source'], 0, @dictionary, 0);
+            INSERT INTO kpi.parity_receipts
+                ("Id", "DefinitionId", "TraceId", "SnapshotId", "ProjectionHash", "ReferenceSqlHash",
+                 "PostgreSqlHash", "ReferenceCount", "ProductCount", "Passed", "Differences", "ReferenceResultHash",
+                 "ProductResultHash")
+            VALUES ('fixture-def-receipt', 'fixture-def', repeat('1', 32), @snapshot, 'fixture', @sql_hash,
+                    @sql_hash, 1, 1, true, ARRAY[]::text[], 'fixture', 'fixture');
+            INSERT INTO kpi.query_runs
+                ("Id", "SnapshotId", "DefinitionId", "TraceId", "KpiId", "Unit", "Precision", "ProjectionHash", "Sql", "ResultHash")
+            VALUES ('query-org', @snapshot, 'fixture-def', repeat('1', 32), 'KPI', 'count', 0,
+                    'fixture', 'SELECT 1', 'fixture');
             INSERT INTO scoped_evidence.projections
                 (snapshot_id, policy_version, organization_version, cutoff, organization, content_hash)
             VALUES (@snapshot, @policy, @org, DATE '2026-11-30', @organization, 'fixture');
@@ -324,8 +360,14 @@ internal static class ExtendedEvidenceChecks
         seed.Parameters.AddWithValue("org", snapshot.OrganizationVersion);
         seed.Parameters.AddWithValue("report", reportId);
         seed.Parameters.AddWithValue("evidence_id", evidenceId);
+        seed.Parameters.AddWithValue("dictionary", reference.Sha256);
+        seed.Parameters.AddWithValue("sql_hash", ConfigurationFingerprint.Of("SELECT 1"));
         seed.Parameters.AddWithValue("snapshot_payload", NpgsqlDbType.Jsonb,
-            JsonSerializer.Serialize(new { Versions = new { Sources = new { KpiDictionary = reference, Staff = reference } } }));
+            JsonSerializer.Serialize(new { Versions = new
+            {
+                Sources = new { KpiDictionary = reference, Staff = reference },
+                KpiVersions = new[] { new { DefinitionId = "fixture-def", KpiId = "KPI" } }
+            } }));
         seed.Parameters.AddWithValue("organization", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(organization));
         seed.Parameters.AddWithValue("candidate", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(candidate));
         seed.Parameters.AddWithValue("evidence", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(evidence));

@@ -172,7 +172,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         ScopedReportDefinition? result = null;
         await using (var command = new NpgsqlCommand("""
             SELECT definition_id, kpi_id, scope_id, name_fa, unit, direction, rule,
-                target, warn, crit, precision, dependencies
+                target, warn, crit, display_precision, dependencies
             FROM kpi.read_scoped_report_definition(@query)
             """, connection, transaction))
         {

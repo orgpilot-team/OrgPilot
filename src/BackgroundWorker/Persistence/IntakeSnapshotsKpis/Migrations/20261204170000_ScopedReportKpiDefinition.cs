@@ -11,7 +11,7 @@ public sealed class ScopedReportKpiDefinition : Migration
         CREATE FUNCTION kpi.read_scoped_report_definition(requested_query text)
         RETURNS TABLE (definition_id text, kpi_id text, scope_id text, name_fa text, unit text,
             direction integer, rule text, target numeric, warn numeric, crit numeric,
-            precision integer, dependencies text[])
+            display_precision integer, dependencies text[])
         LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
         AS $body$
             SELECT d."Id"::text, d."KpiId"::text, d."EntityId"::text, d."Name"::text,
