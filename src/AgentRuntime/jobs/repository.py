@@ -74,7 +74,11 @@ class JobRepository:
         return Checkpoint.model_validate(rows[0]) if rows else None
 
     async def load_candidates(self, claim: Claim) -> list[Candidate]:
-        rows = await self._rows("SELECT * FROM agent_jobs.load_candidates(%s, %s, %s)", claim.fence)
+        rows = await self._rows(
+            """SELECT candidate_ref, attempt_number, candidate_kind, revision, predecessor_ref,
+                input_context_ref, payload::text AS payload_json, payload_hash
+                FROM agent_jobs.load_candidates(%s, %s, %s)""", claim.fence,
+        )
         return [Candidate.model_validate(row) for row in rows]
 
     async def save_checkpoint(self, claim: Claim, sequence: int, graph_version: str,
@@ -89,10 +93,11 @@ class JobRepository:
 
     async def save_candidate(self, claim: Claim, revision: int,
                              kind: Literal["generation", "review", "correction"],
-                             predecessor_ref: str | None, payload: Any) -> str:
+                             predecessor_ref: str | None, payload_json: str) -> str:
+        # Pass JSON text to PostgreSQL without a Python float round trip.
         ref = await self._scalar(
-            "SELECT agent_jobs.save_candidate(%s, %s, %s, %s, %s, %s, %s)",
-            (*claim.fence, revision, kind, predecessor_ref, Jsonb(payload)),
+            "SELECT agent_jobs.save_candidate(%s, %s, %s, %s, %s, %s, %s::jsonb)",
+            (*claim.fence, revision, kind, predecessor_ref, payload_json),
         )
         if ref is None:
             raise LeaseLost()

@@ -81,5 +81,6 @@ class Candidate(StoredContract):
     revision: Positive
     predecessor_ref: NonEmpty | None
     input_context_ref: NonEmpty
-    payload: Any
+    # Preserve the PostgreSQL JSON text; decoding as float can round approved decimals.
+    payload_json: NonEmpty
     payload_hash: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]

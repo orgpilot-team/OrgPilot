@@ -8,7 +8,8 @@ namespace OrgPilot.Acceptance;
 // Deliberately commits plans using the real Backend role. Only run on a disposable migrated database.
 internal static class AgentJobGatewayChecks
 {
-    internal static async Task RunAsync(string apiConnection, string migrationConnection)
+    internal static async Task RunAsync(string apiConnection, string migrationConnection,
+        string runtimeConnection)
     {
         await using var admin = NpgsqlDataSource.Create(migrationConnection);
         await using var api = NpgsqlDataSource.Create(apiConnection);
@@ -96,18 +97,24 @@ internal static class AgentJobGatewayChecks
             Check(rejected, "Backend role cannot bypass the scoped job operations with raw table reads");
         }
 
+        await AgentJobRuntimeChecks.RunAsync(runtimeConnection, admin, api,
+            analysisId, analysis.JobType, writerId, writer.JobType);
+
         // This is test-only cleanup using the migration owner, not a production cancellation operation.
         await using var db = await admin.OpenConnectionAsync();
         await using var transaction = await db.BeginTransactionAsync();
         await using var cleanup = new NpgsqlCommand("""
+            DELETE FROM agent_jobs.checkpoints WHERE job_id = ANY(@ids);
+            DELETE FROM agent_jobs.candidates WHERE job_id = ANY(@ids);
             DELETE FROM agent_jobs.dependencies WHERE job_id = ANY(@ids);
+            DELETE FROM agent_jobs.attempts WHERE job_id = ANY(@ids);
             DELETE FROM agent_jobs.jobs WHERE job_id = ANY(@ids)
             """, db, transaction);
         cleanup.Parameters.AddWithValue("ids", NpgsqlDbType.Array | NpgsqlDbType.Text,
             new[] { analysisId, writerId });
         await cleanup.ExecuteNonQueryAsync();
         await transaction.CommitAsync();
-        Console.WriteLine("Passed: 8, Failed: 0, Skipped: 0");
+        Console.WriteLine("PASS Agent Job Gateway and restricted Runtime integration");
     }
 
     private static void Check(bool success, string name)

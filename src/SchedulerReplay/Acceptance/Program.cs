@@ -79,7 +79,7 @@ if (args is ["--check-migrations"])
 if (args is ["--check-agent-job-gateway", "--isolated-empty-database"])
 {
     await AgentJobGatewayChecks.RunAsync(Required("ConnectionStrings__Configuration"),
-        Required("ConnectionStrings__Parity"));
+        Required("ConnectionStrings__Parity"), Required("ConnectionStrings__AgentRuntime"));
     return 0;
 }
 
