@@ -21,3 +21,8 @@ internal sealed record AgentJobRequest(string JobType, string WorkloadRef, strin
 internal sealed record PreparedAgentJob(string JobId, string LogicalKey, string JobType, string? RunId,
     string InputContextRef, string TrustedContextJson, DateTimeOffset DeadlineAt, string TraceId,
     string DependenciesJson);
+
+internal sealed record AgentJobFence(string JobId, int AttemptNumber, Guid LeaseToken);
+
+internal sealed record LeasedAgentContext(string JobId, string JobType, string InputContextRef,
+    TrustedAgentJobContext Context, string TraceId);

@@ -1,5 +1,6 @@
 using Npgsql;
 using NpgsqlTypes;
+using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 
 namespace OrgPilot.Acceptance;
 
@@ -28,6 +29,31 @@ internal static class AgentJobRuntimeChecks
         Check(concurrent.Count(claim => claim is not null) == 1, "Only one concurrent Runtime claim succeeds");
         var claim = concurrent.Single(value => value is not null)!;
         Check(claim.JobId == analysisId && claim.Attempt == 1, "Claim returns the expected sealed analysis job");
+
+        var backend = new PostgreSqlAgentJobRepository(api);
+        var fence = new AgentJobFence(claim.JobId, claim.Attempt, claim.Token);
+        var leased = await backend.ReadLeasedContextAsync(fence, CancellationToken.None);
+        Check(leased is not null && leased.Context.ActorId == "fixture-actor"
+            && leased.Context.EvidenceRefs.SequenceEqual(["fixture-evidence"]),
+            "Backend recovers only persisted actor and pinned evidence references");
+        Check(await backend.ReadLeasedContextAsync(fence with { JobId = writerId }, CancellationToken.None) is null,
+            "A fence cannot authorize another job");
+        await using (var forbidden = Command(first, claim, """
+            SELECT count(*) FROM agent_jobs.read_leased_context(@job,@attempt,@token)
+            """))
+        {
+            var rejected = false;
+            try
+            {
+                await forbidden.ExecuteScalarAsync();
+            }
+            catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+            {
+                rejected = true;
+            }
+
+            Check(rejected, "Only Backend can recover authorization context for evidence delivery");
+        }
 
         await using (var denied = new NpgsqlCommand("SELECT job_id FROM agent_jobs.jobs", first))
         {
@@ -80,6 +106,10 @@ internal static class AgentJobRuntimeChecks
         var recovered = await ClaimAsync(second, analysisType);
         Check(recovered is not null && recovered.JobId == analysisId && recovered.Attempt == 2
             && recovered.Token != claim.Token, "Recovered attempt has a new fence");
+        Check(await backend.ReadLeasedContextAsync(fence, CancellationToken.None) is null,
+            "Backend rejects a replaced attempt before evidence delivery");
+        Check(await backend.ReadLeasedContextAsync(new AgentJobFence(analysisId, recovered!.Attempt, recovered.Token),
+            CancellationToken.None) is not null, "Recovered lease can reauthorize its original context");
         Check(await ExecuteAsync(first, claim, """
             SELECT count(*) FROM agent_jobs.load_checkpoint(@job, @attempt, @token)
             """) is 0L, "Expired attempt cannot read checkpoint");

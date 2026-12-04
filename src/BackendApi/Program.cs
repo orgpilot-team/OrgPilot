@@ -101,6 +101,7 @@ builder.Services.AddScoped<ArchiveEvidenceService>();
 builder.Services.AddScoped<ScopedEvidenceService>();
 builder.Services.AddScoped<AdHocEvidenceService>();
 builder.Services.AddScoped<ReportEvidenceService>();
+builder.Services.AddScoped<AgentReportEvidenceService>();
 var productLogin = builder.AddProductLogin();
 if (!productLogin)
 {

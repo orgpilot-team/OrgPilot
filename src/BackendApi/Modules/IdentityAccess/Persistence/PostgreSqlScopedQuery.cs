@@ -114,9 +114,10 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
     {
         await using var command = dataSource.CreateCommand("""
             INSERT INTO scoped_evidence.read_receipts (query_id, manager_id, snapshot_id, organization_version,
-                policy_version, resource, purpose, scope_id, measure, outcome, result_hash, trace_id, question_id, validated_sql)
+                policy_version, resource, purpose, scope_id, measure, outcome, result_hash, trace_id, question_id, validated_sql,
+                agent_job_id, agent_attempt_number)
             VALUES (@id, @manager, @snapshot, @organization, @policy, @resource, @purpose, @scope, @measure,
-                @outcome, @hash, @trace, @question, @sql)
+                @outcome, @hash, @trace, @question, @sql, @job, @attempt)
             """);
         AddScope(command, receipt.ManagerId, receipt.Snapshot, receipt.Request);
         command.Parameters.AddWithValue("id", receipt.QueryId);
@@ -126,6 +127,8 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         command.Parameters.AddWithValue("trace", receipt.TraceId);
         command.Parameters.AddWithValue("question", NpgsqlDbType.Text, (object?)receipt.QuestionId ?? DBNull.Value);
         command.Parameters.AddWithValue("sql", NpgsqlDbType.Text, (object?)receipt.ValidatedSql ?? DBNull.Value);
+        command.Parameters.AddWithValue("job", NpgsqlDbType.Text, (object?)receipt.AgentJobId ?? DBNull.Value);
+        command.Parameters.AddWithValue("attempt", NpgsqlDbType.Integer, (object?)receipt.AgentAttemptNumber ?? DBNull.Value);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 

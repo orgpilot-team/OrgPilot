@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using OrgPilot.Foundation.Configuration;
+using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
@@ -35,9 +36,17 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
     internal async Task<ReportEvidenceRead> ReadAsync(VerifiedLogin? login, EvidenceSnapshot snapshot,
         string scopeId, string reportId, CancellationToken cancellationToken)
     {
+        var actor = await identities.ResolveAsync(login, cancellationToken);
+        return await ReadForActorAsync(actor, snapshot, scopeId, reportId, null, cancellationToken);
+    }
+
+    // Only the internal job bridge uses this path. It obtains the actor from the sealed job,
+    // never from a Runtime-supplied identity or a fabricated interactive login.
+    internal async Task<ReportEvidenceRead> ReadForActorAsync(AuthenticatedManager? actor, EvidenceSnapshot snapshot,
+        string scopeId, string reportId, AgentJobFence? fence, CancellationToken cancellationToken)
+    {
         using var audit = new Activity("evidence.report-read").SetIdFormat(ActivityIdFormat.W3C).Start();
         var id = Guid.NewGuid();
-        var actor = await identities.ResolveAsync(login, cancellationToken);
         if (actor is null || snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
             string.IsNullOrWhiteSpace(reportId) || reportId.Length > 200)
         {
@@ -100,8 +109,8 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
             _ => "available"
         };
         var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(evidence)));
-        await query.RecordAsync(new(id, actor.Id, snapshot, grant.Request, outcome, hash, audit.TraceId.ToHexString()),
-            cancellationToken);
+        await query.RecordAsync(new(id, actor.Id, snapshot, grant.Request, outcome, hash, audit.TraceId.ToHexString(),
+            AgentJobId: fence?.JobId, AgentAttemptNumber: fence?.AttemptNumber), cancellationToken);
         await auditService.RecordAsync(new(AuditEventKind.EvidenceDelivery, actor.Id, snapshot.Id,
             snapshot.OrganizationVersion, snapshot.PolicyVersion, "report-package", "monitor-performance", scopeId,
             outcome, hash, null, null, null, audit.TraceId.ToHexString(), null), cancellationToken);
