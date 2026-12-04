@@ -187,11 +187,11 @@ internal static class ExtendedEvidenceChecks
         var contextService = new ReportAnalysisContextService(jobRepository, agentEvidence, reports, inputStore);
         Check(await contextService.PrepareAsync(fence, reportId, default) is null,
             "Analyzer input is withheld until the Worker has verified its query");
-        await using (var missing = fixture.CreateCommand(
+        await using (var missingInput = fixture.CreateCommand(
             "SELECT count(*) FROM report_analysis.input_contexts WHERE job_id = @job"))
         {
-            missing.Parameters.AddWithValue("job", jobId);
-            Check(await missing.ExecuteScalarAsync() is 0L, "Missing verification leaves no model input revision");
+            missingInput.Parameters.AddWithValue("job", jobId);
+            Check(await missingInput.ExecuteScalarAsync() is 0L, "Missing verification leaves no model input revision");
         }
 
         // SQL receipt tests verify the boundary and exact row comparison. The
