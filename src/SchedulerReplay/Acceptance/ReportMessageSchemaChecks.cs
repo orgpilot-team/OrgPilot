@@ -1,5 +1,5 @@
 using System.Text.Json;
-using OrgPilot.BackendApi.Modules.AnalysisCoordination;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
 
 namespace OrgPilot.Acceptance;
 

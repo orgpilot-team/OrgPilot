@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
-namespace OrgPilot.BackendApi.Modules.AnalysisCoordination;
+namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
 // Backend-owned report analysis state depends on Worker-owned occurrence keys.
 public sealed class InsightBriefDbContext(DbContextOptions<InsightBriefDbContext> options) : DbContext(options)

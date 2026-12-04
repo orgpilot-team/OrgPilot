@@ -7,6 +7,7 @@ using Npgsql;
 using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackendApi.Modules.RunControl;
 using OrgPilot.BackgroundWorker.Persistence;
 using OrgPilot.Foundation.Persistence;
@@ -80,7 +81,8 @@ internal static class MigrationReconciliationChecks
         passed += await ModelCallLedgerChecks.RunAsync(connection);
         passed += await InsightBriefStorageChecks.RunAsync(connection);
         ReportMessageSchemaChecks.Run();
-        passed++;
+        ReportLocalRuleChecks.Run();
+        passed += 2;
 
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
         return;

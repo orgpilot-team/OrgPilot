@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
-namespace OrgPilot.BackendApi.Modules.AnalysisCoordination.InsightBriefMigrations;
+namespace OrgPilot.BackendApi.Modules.PublicationDelivery.InsightBriefMigrations;
 
 [DbContext(typeof(InsightBriefDbContext))]
 internal sealed class InsightBriefModelSnapshot : ModelSnapshot

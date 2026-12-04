@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Json.Schema;
 
-namespace OrgPilot.BackendApi.Modules.AnalysisCoordination;
+namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
 // The same Draft 2020-12 definitions are consumed by Python. Schema success is not domain acceptance.
 internal static class ReportMessageSchema

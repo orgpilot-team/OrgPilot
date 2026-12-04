@@ -6,6 +6,7 @@ using OpenTelemetry.Trace;
 using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackendApi.Modules.RunControl;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;

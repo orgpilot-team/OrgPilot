@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
-namespace OrgPilot.BackendApi.Modules.AnalysisCoordination;
+namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
 public sealed class InsightBriefDesignTimeFactory : IDesignTimeDbContextFactory<InsightBriefDbContext>
 {

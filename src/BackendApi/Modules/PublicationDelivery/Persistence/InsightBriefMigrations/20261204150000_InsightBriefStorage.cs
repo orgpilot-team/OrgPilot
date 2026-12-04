@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
-namespace OrgPilot.BackendApi.Modules.AnalysisCoordination.InsightBriefMigrations;
+namespace OrgPilot.BackendApi.Modules.PublicationDelivery.InsightBriefMigrations;
 
 [DbContext(typeof(InsightBriefDbContext))]
 [Migration("20261204150000_InsightBriefStorage")]
