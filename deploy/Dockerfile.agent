@@ -12,6 +12,7 @@ RUN groupadd --system --gid 10001 agent \
     && useradd --system --uid 10001 --gid agent --no-create-home agent
 COPY --from=dependencies /opt/venv /opt/venv
 COPY src/AgentRuntime/jobs/ jobs/
+COPY src/AgentRuntime/model_gateway/ model_gateway/
 USER agent
 
 FROM runtime-base AS tests

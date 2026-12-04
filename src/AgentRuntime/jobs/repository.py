@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import datetime
+from decimal import Decimal
+from uuid import UUID
 from typing import Any, AsyncIterator, Literal
 
 from psycopg import AsyncConnection
@@ -102,3 +104,22 @@ class JobRepository:
         if ref is None:
             raise LeaseLost()
         return ref
+
+    async def reserve_model_call(self, claim: Claim, step: str, request_hash: str,
+                                 provider: str, model: str, input_bound: int, output_bound: int,
+                                 input_rate: Decimal, output_rate: Decimal) -> dict:
+        return await self._scalar(
+            "SELECT agent_jobs.reserve_model_call(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (*claim.fence, step, request_hash, provider, model, input_bound, output_bound,
+             input_rate, output_rate),
+        )
+
+    async def settle_model_call(self, claim: Claim, call_id: UUID, state: str,
+                                input_tokens: int | None, output_tokens: int | None,
+                                latency: int, content: str | None, failure: str | None,
+                                retryable: bool) -> bool:
+        return await self._scalar(
+            "SELECT agent_jobs.settle_model_call(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (*claim.fence, call_id, state, input_tokens, output_tokens, latency, content,
+             failure, retryable),
+        )

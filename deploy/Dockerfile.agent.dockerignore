@@ -4,6 +4,8 @@
 !src/AgentRuntime/requirements.txt
 !src/AgentRuntime/jobs/
 !src/AgentRuntime/jobs/**
+!src/AgentRuntime/model_gateway/
+!src/AgentRuntime/model_gateway/**
 !src/AgentRuntime/tests/
 !src/AgentRuntime/tests/**
 **/__pycache__/

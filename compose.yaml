@@ -131,6 +131,13 @@ services:
     environment:
       AGENT_DATABASE_DSN: "host=postgresql dbname=orgpilot user=orgpilot_agent_login"
       PGPASSWORD: ${ORGPILOT_AGENT_RUNTIME_PASSWORD:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-deepseek/deepseek-v4.1-flash-1017}
+      LLM_INPUT_TOKEN_LIMIT: ${LLM_INPUT_TOKEN_LIMIT:-}
+      LLM_OUTPUT_TOKEN_LIMIT: ${LLM_OUTPUT_TOKEN_LIMIT:-}
+      LLM_INPUT_USD_PER_MILLION: ${LLM_INPUT_USD_PER_MILLION:-}
+      LLM_OUTPUT_USD_PER_MILLION: ${LLM_OUTPUT_USD_PER_MILLION:-}
     depends_on:
       database-migrate:
         condition: service_completed_successfully
