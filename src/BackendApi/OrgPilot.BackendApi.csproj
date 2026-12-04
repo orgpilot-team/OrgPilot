@@ -3,6 +3,7 @@
     <ProjectReference Include="../Foundation/OrgPilot.Foundation.csproj" />
     <PackageReference Include="JsonSchema.Net" />
     <EmbeddedResource Include="../contracts/agent-report-v1.schema.json" LogicalName="agent-report-v1.schema.json" />
+    <EmbeddedResource Include="../contracts/semantic-review-v1.txt" LogicalName="semantic-review-v1.txt" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />

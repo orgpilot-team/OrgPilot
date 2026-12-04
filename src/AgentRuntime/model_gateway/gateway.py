@@ -54,6 +54,7 @@ class ModelOutcome:
     status: str
     call_id: UUID | None = None
     content: str | None = field(default=None, repr=False)
+    request_json: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -106,7 +107,8 @@ class ModelGateway:
             if state == "lease-lost":
                 raise LeaseLost()
             if state == "completed":
-                return ModelOutcome("completed", UUID(reservation["call_id"]), reservation["content"])
+                return ModelOutcome("completed", UUID(reservation["call_id"]),
+                                    reservation["content"], body.decode("utf-8"))
             if state != "reserved":
                 return ModelOutcome(state)
 
@@ -131,7 +133,7 @@ class ModelGateway:
             await self._settle(claim, call_id, outcome, latency)
 
             if outcome.state == "succeeded":
-                return ModelOutcome("completed", call_id, outcome.content)
+                return ModelOutcome("completed", call_id, outcome.content, body.decode("utf-8"))
             if not outcome.retryable or ordinal >= 3:
                 return ModelOutcome(outcome.failure or "model-failed", call_id)
             delay = 2 ** (ordinal - 1)

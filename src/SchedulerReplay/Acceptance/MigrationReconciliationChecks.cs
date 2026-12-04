@@ -82,7 +82,8 @@ internal static class MigrationReconciliationChecks
         passed += await InsightBriefStorageChecks.RunAsync(connection);
         ReportMessageSchemaChecks.Run();
         ReportLocalRuleChecks.Run();
-        passed += 2;
+        ReportReviewBindingChecks.Run();
+        passed += 3;
 
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
         return;

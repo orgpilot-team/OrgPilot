@@ -71,6 +71,8 @@ class SemanticReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status, "review-persisted")
         self.assertEqual(result.call_id, self.call_id)
         self.assertEqual(result.review_candidate_ref, self.review_ref)
+        self.assertEqual(hashlib.sha256(result.request_json.encode("utf-8")).hexdigest(),
+                         self.repository.reserve_model_call.await_args.args[2])
         self.assertEqual(result.input_hash, hashlib.sha256(
             json.dumps(self.projection, ensure_ascii=False).encode("utf-8")).hexdigest())
         self.repository.save_candidate.assert_awaited_once_with(

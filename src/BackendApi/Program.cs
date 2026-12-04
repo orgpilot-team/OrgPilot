@@ -81,6 +81,8 @@ builder.Services.AddKeyedSingleton("agent-jobs", (_, _) => NpgsqlDataSource.Crea
 builder.Services.AddSingleton<IAgentJobRepository>(services =>
     new PostgreSqlAgentJobRepository(services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
 builder.Services.AddScoped<AgentRuntimeGateway>();
+builder.Services.AddScoped(services => new PostgreSqlReportReviewStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
 builder.Services.AddHostedService<AgentJobReconciler>();
 
 builder.Services.AddProtectedArchive(builder.Configuration);
