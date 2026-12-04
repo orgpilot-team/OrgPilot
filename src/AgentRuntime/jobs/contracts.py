@@ -1,0 +1,85 @@
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+
+NonEmpty = Annotated[str, Field(min_length=1)]
+Positive = Annotated[int, Field(gt=0)]
+
+
+class StoredContract(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True, hide_input_in_errors=True)
+
+
+class LifecyclePolicy(StoredContract):
+    day_seconds: Positive
+    lease_seconds: Positive
+    heartbeat_seconds: Positive
+    poll_seconds: Positive
+    retry_seconds: Positive
+    maximum_attempts: Positive
+
+    @model_validator(mode="after")
+    def check_heartbeat(self) -> "LifecyclePolicy":
+        if self.heartbeat_seconds >= self.lease_seconds:
+            raise ValueError("Heartbeat must precede lease expiry")
+        return self
+
+
+class TrustedContext(StoredContract):
+    actor_id: NonEmpty
+    resource: NonEmpty
+    purpose: NonEmpty
+    scope_id: NonEmpty
+    scope_fingerprint: NonEmpty
+    snapshot_id: NonEmpty | None
+    organization_version: NonEmpty
+    policy_version: NonEmpty
+    configuration_version: NonEmpty
+    contract_version: NonEmpty
+    prompt_version: NonEmpty
+    evidence_refs: list[NonEmpty]
+
+
+class Claim(StoredContract):
+    job_id: NonEmpty
+    job_type: NonEmpty
+    run_id: NonEmpty | None
+    input_context_ref: NonEmpty
+    trusted_context: TrustedContext
+    deadline_at: AwareDatetime
+    lease_until: AwareDatetime
+    attempt_number: Positive
+    lease_token: UUID = Field(repr=False)
+    trace_id: NonEmpty
+
+    @model_validator(mode="after")
+    def check_lease(self) -> "Claim":
+        if self.lease_until > self.deadline_at:
+            raise ValueError("Lease exceeds deadline")
+        return self
+
+    @property
+    def fence(self) -> tuple[str, int, UUID]:
+        return self.job_id, self.attempt_number, self.lease_token
+
+
+class Checkpoint(StoredContract):
+    checkpoint_id: NonEmpty
+    attempt_number: Positive
+    sequence: Positive
+    graph_version: NonEmpty
+    schema_version: NonEmpty
+    input_context_ref: NonEmpty
+    state: dict[str, Any]
+
+
+class Candidate(StoredContract):
+    candidate_ref: NonEmpty
+    attempt_number: Positive
+    candidate_kind: Literal["generation", "review", "correction"]
+    revision: Positive
+    predecessor_ref: NonEmpty | None
+    input_context_ref: NonEmpty
+    payload: Any
+    payload_hash: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
