@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using NpgsqlTypes;
 using OrgPilot.BackendApi.Modules.Configuration;
@@ -166,6 +167,48 @@ internal static class ExtendedEvidenceChecks
             { ScopeFingerprint = "wrong" } }, internalRead, definition!) is null &&
             ReportAnalysisProjection.Build(leased, internalRead, definition! with { Direction = -1 }) is null,
             "Unselected episode, changed scope and incompatible definition fail closed");
+
+        var jobRepository = new PostgreSqlAgentJobRepository(api);
+        var jobGateway = new AgentRuntimeGateway(jobRepository, NullLogger<AgentRuntimeGateway>.Instance);
+        var requestJob = new AgentJobRequest("AnalyzeSignal", fixtureId + "-episode", null,
+            fixtureId + "-analysis-input", trustedContext, DateTimeOffset.UtcNow.AddMinutes(2), []);
+        var jobId = (await jobGateway.CommitAsync([requestJob], default)).Single();
+        AgentJobFence fence;
+        await using (var claim = fixture.CreateCommand(
+            "SELECT job_id, attempt_number, lease_token FROM agent_jobs.claim(ARRAY['AnalyzeSignal'])"))
+        await using (var claimed = await claim.ExecuteReaderAsync())
+        {
+            Check(await claimed.ReadAsync() && claimed.GetString(0) == jobId,
+                "The isolated test claims the actual sealed AnalyzeSignal job");
+            fence = new(claimed.GetString(0), claimed.GetInt32(1), claimed.GetGuid(2));
+        }
+        var agentEvidence = new AgentReportEvidenceService(jobRepository, reports);
+        var inputStore = new PostgreSqlAnalysisInputStore(api);
+        var contextService = new ReportAnalysisContextService(jobRepository, agentEvidence, reports, inputStore);
+        var stored = await contextService.PrepareAsync(fence, reportId, default);
+        Check(stored is not null && ReportMessageSchema.IsValid("AnalysisInput", stored.InputJson) &&
+            stored.ContextHash.Length == 64, "Backend persists the authorized input against the actual query point");
+        Check(await contextService.PrepareAsync(fence, reportId, default) == stored,
+            "Repeated reauthorization returns the same immutable input and original provenance hash");
+        Check(await contextService.PrepareAsync(fence with { LeaseToken = Guid.NewGuid() }, reportId, default) is null &&
+            await contextService.PrepareAsync(fence, "unrelated-report", default) is null,
+            "Changed lease or unbound report cannot access the persisted input");
+        var authorizedRead = await agentEvidence.ReadAsync(fence, reportId, default);
+        Check(await inputStore.StoreAsync(fence, prepared!, Guid.NewGuid(), default) is null,
+            "An invented authorization receipt cannot persist input");
+        var modified = System.Text.Json.Nodes.JsonNode.Parse(prepared!.InputJson)!;
+        var modifiedSignal = modified["signal"]!["value_ref"]!.GetValue<string>();
+        var modifiedMetric = modified["evidence"]!.AsArray().Single(
+            entry => entry!["id"]!.GetValue<string>() == modifiedSignal)!;
+        modifiedMetric["payload"]!["value"] = 999m;
+        Check(await inputStore.StoreAsync(fence, prepared with { InputJson = modified.ToJsonString() },
+            authorizedRead.QueryId, default) is null, "A changed observed value cannot replace persisted input");
+        await using (var verify = fixture.CreateCommand(
+            "SELECT count(*) FROM report_analysis.input_contexts WHERE job_id = @job"))
+        {
+            verify.Parameters.AddWithValue("job", jobId);
+            Check(await verify.ExecuteScalarAsync() is 1L, "Only one input revision exists for the initial projection");
+        }
 
         var policy = new AccessPolicy();
         var archiveGrant = policy.AuthorizeArchive(new("M1"), projection)
@@ -385,6 +428,8 @@ internal static class ExtendedEvidenceChecks
                 ("Id", "SnapshotId", "DefinitionId", "TraceId", "KpiId", "Unit", "Precision", "ProjectionHash", "Sql", "ResultHash")
             VALUES ('query-org', @snapshot, 'fixture-def', repeat('1', 32), 'KPI', 'count', 0,
                     'fixture', 'SELECT 1', 'fixture');
+            INSERT INTO kpi.query_points ("QueryId", "Ordinal", "Date", "Dimension", "Value", "Status")
+            VALUES ('query-org', 0, DATE '2026-11-30', NULL, 17, 'available');
             INSERT INTO scoped_evidence.projections
                 (snapshot_id, policy_version, organization_version, cutoff, organization, content_hash)
             VALUES (@snapshot, @policy, @org, DATE '2026-11-30', @organization, 'fixture');
@@ -402,6 +447,15 @@ internal static class ExtendedEvidenceChecks
             INSERT INTO report_evidence.daily_results
                 ("Id", "SnapshotId", "PolicyVersion", "ReportDay", "Cutoff", "ContentHash", "TraceId")
             VALUES (@snapshot, @snapshot, @policy, 1, DATE '2026-11-30', 'fixture', repeat('1', 32));
+            INSERT INTO signals.episodes
+                ("ResultId", "EpisodeId", "Key", "OwnerId", "ScopeId", "OpenedDay", "FirstValue", "LastValue",
+                 "Severity", "WarningDays", "EscalationHistory", "LastObservedDay")
+            VALUES (@snapshot, 'fixture-episode', 'fixture-key', 'M1', 'ORG', 1, 17, 17, 1, 1, 0, 1);
+            INSERT INTO signals.occurrences
+                ("ResultId", "EpisodeId", "Key", "KpiId", "Kind", "ScopeId", "OwnerId", "Direction",
+                 "Value", "Deviation", "Severity", "EscalateAfterDays", "ExecutiveWarning", "QueryId", "ObservedOn")
+            VALUES (@snapshot, 'fixture-episode', 'fixture-key', 'KPI', 'threshold', 'ORG', 'M1', 1,
+                    17, 15, 1, 0, false, 'query-org', DATE '2026-11-30');
             INSERT INTO report_evidence.internal_reports
                 ("ResultId", "ManagerId", "ScopeId", "OrganizationVersion", "ReportId", "EvidenceId",
                  "Candidate", "Evidence", "TraceId")

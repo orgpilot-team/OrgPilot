@@ -104,6 +104,9 @@ builder.Services.AddScoped<ScopedEvidenceService>();
 builder.Services.AddScoped<AdHocEvidenceService>();
 builder.Services.AddScoped<ReportEvidenceService>();
 builder.Services.AddScoped<AgentReportEvidenceService>();
+builder.Services.AddScoped(services => new PostgreSqlAnalysisInputStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<ReportAnalysisContextService>();
 var productLogin = builder.AddProductLogin();
 if (!productLogin)
 {
