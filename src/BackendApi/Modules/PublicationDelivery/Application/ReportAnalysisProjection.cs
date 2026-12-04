@@ -1,7 +1,7 @@
 using System.Text.Json;
 using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
-using OrgPilot.Foundation.Configuration;
+using OrgPilot.BackendApi.Modules.Configuration;
 
 namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
