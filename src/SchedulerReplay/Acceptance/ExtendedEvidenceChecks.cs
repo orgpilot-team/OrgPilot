@@ -125,8 +125,6 @@ internal static class ExtendedEvidenceChecks
         archiveAccess.Parameters.AddWithValue("snapshot", snapshot.Id);
         Check(await archiveAccess.ExecuteScalarAsync() is true,
             "The archive command grants no snapshot payload access and requires a bound request");
-        var reportGrant = new AccessPolicy().AuthorizeReport(new("M1"), projection, "ORG")
-            ?? throw new InvalidOperationException("The fixture report grant is missing.");
         Check((await gateway.ReadWorkflowReferencesAsync(reportGrant, reportId, default)).Count == 0,
             "The database rejects a report grant when workflow references require a workflow-purpose grant");
 
