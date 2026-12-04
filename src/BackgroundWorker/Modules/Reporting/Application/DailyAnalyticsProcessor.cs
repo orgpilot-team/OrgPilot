@@ -70,6 +70,13 @@ public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpi
         var result = new DailyAnalyticsResult(id, snapshot.Id, predecessorId, policy, snapshot.ReportDay,
             snapshot.Cutoff, workflows, signals, reports);
 
+        // Re-execute each report-bound registered query only once for this pinned
+        // projection, not once per manager or per model-authored reference.
+        var reportQueryIds = reports.SelectMany(report => report.Candidate.Numbers)
+            .Select(number => number.QueryId).ToHashSet(StringComparer.Ordinal);
+        await kpiProcessor.RecheckReportQueriesAsync(projection,
+            runs.Where(run => reportQueryIds.Contains(run.QueryId)), cancellationToken);
+
         await store.SaveAsync(result, cancellationToken);
         await evidence.SaveAsync(projection, definitions, runs, workflows, input.Organization.Revision, cancellationToken);
 

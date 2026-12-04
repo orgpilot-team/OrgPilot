@@ -90,6 +90,15 @@ public sealed class DailyKpiProcessor(IngestionCoordinator intake, IIngestionBat
         return results;
     }
 
+    public async Task RecheckReportQueriesAsync(ProjectionData projection, IEnumerable<KpiRun> runs,
+        CancellationToken cancellationToken)
+    {
+        foreach (var run in runs.DistinctBy(run => run.QueryId).OrderBy(run => run.QueryId, StringComparer.Ordinal))
+        {
+            await calculator.RecheckForReportAsync(projection, run, cancellationToken);
+        }
+    }
+
     private async Task<ProjectionData> ProjectAsync(DailySnapshot snapshot, CancellationToken cancellationToken)
     {
         if (snapshot.Versions.Sources is not null)

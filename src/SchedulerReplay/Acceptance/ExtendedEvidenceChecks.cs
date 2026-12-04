@@ -210,6 +210,41 @@ internal static class ExtendedEvidenceChecks
             Check(await verify.ExecuteScalarAsync() is 1L, "Only one input revision exists for the initial projection");
         }
 
+        // SQL receipt tests verify the boundary and exact row comparison. The
+        // Worker is the only caller that can record a re-executed query.
+        await using (var verification = await fixture.OpenConnectionAsync())
+        await using (var transaction = await verification.BeginTransactionAsync())
+        {
+            await using (var role = new NpgsqlCommand("SET LOCAL ROLE orgpilot_worker", verification, transaction))
+            {
+                await role.ExecuteNonQueryAsync();
+            }
+            await using var recheck = new NpgsqlCommand("""
+                SELECT kpi.record_report_query_check('query-org','fixture',CAST(@points AS jsonb),'fixture')
+                """, verification, transaction);
+            var point = new { Date = "2026-11-30", Dimension = (string?)null, Value = 17m, Status = "available" };
+            recheck.Parameters.AddWithValue("points", JsonSerializer.Serialize(new[] { point with { Value = 999m } }));
+            Check(await recheck.ExecuteScalarAsync() is false, "Report query verification refuses changed exact values");
+            recheck.Parameters["points"].Value = JsonSerializer.Serialize(new[] { point });
+            Check(await recheck.ExecuteScalarAsync() is true && await recheck.ExecuteScalarAsync() is true,
+                "Exact report query verification records an idempotent receipt");
+            await transaction.CommitAsync();
+        }
+
+        await using (var permissions = fixture.CreateCommand("""
+            SELECT NOT has_function_privilege('orgpilot_api','kpi.record_report_query_check(text,text,jsonb,text)','EXECUTE')
+                AND NOT has_function_privilege('orgpilot_agent_runtime','kpi.record_report_query_check(text,text,jsonb,text)','EXECUTE')
+                AND NOT has_table_privilege('orgpilot_api','kpi.report_query_checks','SELECT')
+                AND NOT has_table_privilege('orgpilot_agent_runtime','kpi.report_query_checks','SELECT')
+            """))
+        {
+            Check(await permissions.ExecuteScalarAsync() is true, "Only Worker can create report query verification receipts");
+        }
+        await using (var noGrant = api.CreateCommand("SELECT kpi.has_scoped_report_query_check('query-org')"))
+        {
+            Check(await noGrant.ExecuteScalarAsync() is false, "Report query verification cannot be read without scoped grant");
+        }
+
         var policy = new AccessPolicy();
         var archiveGrant = policy.AuthorizeArchive(new("M1"), projection)
             ?? throw new InvalidOperationException("The fixture archive grant is missing.");
