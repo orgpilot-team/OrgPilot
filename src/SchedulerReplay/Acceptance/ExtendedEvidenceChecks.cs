@@ -170,7 +170,16 @@ internal static class ExtendedEvidenceChecks
 
         var jobRepository = new PostgreSqlAgentJobRepository(api);
         var jobGateway = new AgentRuntimeGateway(jobRepository, NullLogger<AgentRuntimeGateway>.Instance);
-        var requestJob = new AgentJobRequest("AnalyzeSignal", fixtureId + "-episode", null,
+        var validationRun = fixtureId + "-validation-run";
+        await using (var run = fixture.CreateCommand("""
+            INSERT INTO run_control.runs(id,replay_id,drop_day,plan,due_at,trace_parent)
+            VALUES(@run,@run,0,'{}',clock_timestamp() + interval '2 minutes','fixture')
+            """))
+        {
+            run.Parameters.AddWithValue("run", validationRun);
+            await run.ExecuteNonQueryAsync();
+        }
+        var requestJob = new AgentJobRequest("AnalyzeSignal", fixtureId + "-episode", validationRun,
             fixtureId + "-analysis-input", trustedContext, DateTimeOffset.UtcNow.AddMinutes(2), []);
         var jobId = (await jobGateway.CommitAsync([requestJob], default)).Single();
         AgentJobFence fence;
@@ -261,6 +270,113 @@ internal static class ExtendedEvidenceChecks
             verify.Parameters.AddWithValue("job", jobId);
             Check(await verify.ExecuteScalarAsync() is 1L, "Only one input revision exists for the initial projection");
         }
+
+        var validation = new ReportAnalysisValidator(jobRepository, contextService, reports,
+            new PostgreSqlReportGenerationStore(api), new PostgreSqlReportReviewStore(api));
+        var owners = await reports.ReadDecisionOwnerScopesAsync(new("M1"), snapshot, default);
+        Check(owners is not null && owners.Contains("ORG") && !owners.Contains("T1"),
+            "Decision proposal owners are actual managed entities within the pinned recipient scope");
+        const string candidateJson = """
+            {"schema_version":"1.0","analysis_status":"insufficient_evidence","summary":null,"impact":[],
+             "probable_causes":[],"alternative_causes":[],"decision_options":[],
+             "limitations":[{"reason":"missing_data","text_fa":"شواهد کافی نیست","evidence_ids":[]}]}
+            """;
+        string RequestJson(string promptName, string inputJson) => JsonSerializer.Serialize(new
+        {
+            model = "fixture-model", temperature = 0, max_tokens = 512, stream = false,
+            messages = new[] { new { role = "system", content = ReportModelRequestBinding.LoadPrompt(promptName) },
+                new { role = "user", content = inputJson } }
+        });
+        var generationRequest = RequestJson("analyzer-v1.txt", stored!.InputJson);
+        async Task<Guid> CompleteFixtureCallAsync(string step, string requestJson, string completion)
+        {
+            await using var reserve = fixture.CreateCommand("""
+                SELECT (agent_jobs.reserve_model_call(@job,@attempt,@token,@step,@hash,
+                    'fixture','fixture-model',16384,512,1,2)->>'call_id')::uuid
+                """);
+            reserve.Parameters.AddWithValue("job", fence.JobId);
+            reserve.Parameters.AddWithValue("attempt", fence.AttemptNumber);
+            reserve.Parameters.AddWithValue("token", fence.LeaseToken);
+            reserve.Parameters.AddWithValue("step", step);
+            reserve.Parameters.AddWithValue("hash", ReportModelRequestBinding.Hash(requestJson));
+            var call = (Guid)(await reserve.ExecuteScalarAsync() ?? throw new InvalidDataException("Missing call"));
+            await using var settle = fixture.CreateCommand("""
+                SELECT agent_jobs.settle_model_call(@job,@attempt,@token,@call,'succeeded',25,10,10,@completion,NULL,false)
+                """);
+            settle.Parameters.AddWithValue("job", fence.JobId);
+            settle.Parameters.AddWithValue("attempt", fence.AttemptNumber);
+            settle.Parameters.AddWithValue("token", fence.LeaseToken);
+            settle.Parameters.AddWithValue("call", call);
+            settle.Parameters.AddWithValue("completion", completion);
+            if (await settle.ExecuteScalarAsync() is not true)
+            {
+                throw new InvalidDataException("Could not settle fixture model call.");
+            }
+
+            return call;
+        }
+
+        async Task<string> SaveFixtureCandidateAsync(int revision, string kind, string? predecessor, string payload)
+        {
+            await using var command = fixture.CreateCommand("""
+                SELECT agent_jobs.save_candidate(@job,@attempt,@token,@revision,@kind,@predecessor,@payload)
+                """);
+            command.Parameters.AddWithValue("job", fence.JobId);
+            command.Parameters.AddWithValue("attempt", fence.AttemptNumber);
+            command.Parameters.AddWithValue("token", fence.LeaseToken);
+            command.Parameters.AddWithValue("revision", revision);
+            command.Parameters.AddWithValue("kind", kind);
+            command.Parameters.AddWithValue("predecessor", NpgsqlDbType.Text, (object?)predecessor ?? DBNull.Value);
+            command.Parameters.AddWithValue("payload", NpgsqlDbType.Jsonb, payload);
+            return (string)(await command.ExecuteScalarAsync() ?? throw new InvalidDataException("Missing candidate"));
+        }
+
+        var generationCall = await CompleteFixtureCallAsync("report-v1/generation/1", generationRequest, candidateJson);
+        var candidateRef = await SaveFixtureCandidateAsync(1, "generation", null, candidateJson);
+        var reviewGate = await validation.PrepareReviewAsync(fence, reportId, candidateRef, generationCall,
+            generationRequest, default);
+        Check(reviewGate is { Status: "review-required", Issues.Count: 0, ReviewInput: not null } &&
+            ReportMessageSchema.IsValid("SemanticReviewInput", reviewGate.ReviewInput),
+            "Backend reauthorizes generation and builds its exact semantic-review projection");
+        Check((await validation.PrepareReviewAsync(fence, reportId, candidateRef, generationCall,
+            "{}", default)).Status == "rejected" &&
+            (await validation.PrepareReviewAsync(fence with { LeaseToken = Guid.NewGuid() }, reportId,
+                candidateRef, generationCall, generationRequest, default)).Status == "rejected",
+            "Invalid generation request or lease cannot reach semantic review");
+        const string reviewJson = """{"schema_version":"1.0","verdict":"pass","findings":[]}""";
+        var reviewRequest = RequestJson("semantic-review-v1.txt", reviewGate.ReviewInput!);
+        var reviewCall = await CompleteFixtureCallAsync("semantic-review-v1/candidate/1", reviewRequest, reviewJson);
+        var reviewRef = await SaveFixtureCandidateAsync(2, "review", candidateRef, reviewJson);
+        Check((await validation.VerifyReviewAsync(fence, reportId, candidateRef, generationCall,
+            generationRequest, reviewRef, reviewCall, reviewRequest, default)).Status == "review-passed",
+            "Backend binds the reviewed candidate to the real authorized generation");
+        Check((await validation.VerifyReviewAsync(fence, reportId, candidateRef, generationCall,
+            "{}", reviewRef, reviewCall, reviewRequest, default)).Status == "rejected" &&
+            (await validation.VerifyReviewAsync(fence, reportId, candidateRef, generationCall,
+                generationRequest, reviewRef, Guid.NewGuid(), reviewRequest, default)).Status == "rejected",
+            "A review pass cannot override invalid generation or unrelated model-call receipt");
+
+        var option = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"schema_version":"1.0","analysis_status":"completed","summary":null,"impact":[],
+             "probable_causes":[],"alternative_causes":[],"limitations":[],
+             "decision_options":[{"option_id":"o","action_fa":"بررسی وضعیت","expected_effect":null,
+             "estimated_effect_ref":null,"cost_fa":null,"cost_ref":null,"risk_fa":"عدم قطعیت",
+             "confidence":0.5,"proposed_owner_entity_id":"ORG","deadline_proposal":"2026-12-01",
+             "success_metric_proposal":{"target_kpi_id":"KPI","target_entity_id":"ORG",
+             "target_value_ref":null,"proposed_target_value":20,"comparison":"gte",
+             "measurement_window_days":3,"guardrails":[]},"evidence_ids":[]}]}
+            """)!;
+        Check(ReportMessageSchema.IsValid("AnalysisOutput", option.ToJsonString()) &&
+            ReportDecisionProposalRules.Check(stored.InputJson, option.ToJsonString(), owners!).Count == 0,
+            "Compatible but incomplete decision option is not mistaken for an approved decision card");
+        option["decision_options"]![0]!["proposed_owner_entity_id"] = "T1";
+        option["decision_options"]![0]!["success_metric_proposal"]!["comparison"] = "lte";
+        option["decision_options"]![0]!["deadline_proposal"] = "2026-11-29";
+        var proposalIssues = ReportDecisionProposalRules.Check(stored.InputJson, option.ToJsonString(), owners!);
+        Check(proposalIssues.Any(issue => issue.Code == "unbound-decision-owner" && issue.HardRejection) &&
+            proposalIssues.Any(issue => issue.Code == "incompatible-kpi-direction") &&
+            proposalIssues.Any(issue => issue.Code == "deadline-before-observation"),
+            "Wrong owner, comparison direction and stale deadline are rejected before review");
 
         var policy = new AccessPolicy();
         var archiveGrant = policy.AuthorizeArchive(new("M1"), projection)

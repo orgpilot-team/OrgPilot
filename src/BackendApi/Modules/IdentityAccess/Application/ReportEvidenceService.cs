@@ -186,6 +186,24 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
         return true;
     }
 
+    internal async Task<IReadOnlySet<string>?> ReadDecisionOwnerScopesAsync(AuthenticatedManager actor,
+        EvidenceSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        if (snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
+            await query.ReadProjectionAsync(snapshot.Id, cancellationToken) is not { } projection ||
+            projection.Snapshot != snapshot || policy.DescribeDashboardAccess(actor, projection) is not { } access)
+        {
+            return null;
+        }
+
+        // A proposed owner is an actual managed entity, not a staff ID or an
+        // invented entity. Proposal eligibility is not decision confirmation.
+        var visible = access.VisibleScopes.Select(scope => scope.Id).ToHashSet(StringComparer.Ordinal);
+        return projection.Organization.Managers.Where(manager => visible.Contains(manager.ScopeId) &&
+                policy.AuthorizeReport(new AuthenticatedManager(manager.Id), projection, manager.ScopeId) is not null)
+            .Select(manager => manager.ScopeId).ToHashSet(StringComparer.Ordinal);
+    }
+
     private static HashSet<(string Measure, string QueryId, string? Dimension, decimal Value)> ReadCandidateNumbers(
         StoredReportEvidence report)
     {
