@@ -6,6 +6,7 @@ using OpenTelemetry.Trace;
 using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
+using OrgPilot.BackendApi.Modules.ManagerInteraction;
 using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackendApi.Modules.RunControl;
 using OrgPilot.Foundation.Archive;
@@ -86,6 +87,7 @@ builder.Services.AddScoped(services => new PostgreSqlReportReviewStore(
 builder.Services.AddHostedService<AgentJobReconciler>();
 
 builder.Services.AddProtectedArchive(builder.Configuration);
+builder.Services.AddScoped<ArchivedDocumentParser>();
 builder.Services.AddSingleton<AccessPolicy>();
 builder.Services.AddKeyedSingleton("scoped-evidence", (_, _) => NpgsqlDataSource.Create(productConnection));
 builder.Services.AddScoped(services =>
