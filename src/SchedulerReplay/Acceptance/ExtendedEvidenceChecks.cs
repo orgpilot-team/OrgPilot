@@ -408,9 +408,9 @@ internal static class ExtendedEvidenceChecks
                 reviewReply.RootElement.GetProperty("status").GetString() == "review-required" &&
                 reviewReply.RootElement.GetProperty("review_input").GetString() == reviewGate.ReviewInput,
                 "Internal HTTP review projection matches Backend validation exactly");
-            using var denied = await backend.PostAsJsonAsync(analysisPath + "/accept",
+            using var deniedAcceptance = await backend.PostAsJsonAsync(analysisPath + "/accept",
                 new { fence, acceptance = acceptanceRequest with { ReviewRequest = "{}" } });
-            Check(denied.StatusCode == HttpStatusCode.Conflict,
+            Check(deniedAcceptance.StatusCode == HttpStatusCode.Conflict,
                 "Internal HTTP acceptance refuses a mismatched model review");
         }
         Check(await validation.AcceptAsync(fence, acceptanceRequest with { ReviewRef = null,
