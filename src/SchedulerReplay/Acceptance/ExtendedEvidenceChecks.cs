@@ -453,6 +453,47 @@ internal static class ExtendedEvidenceChecks
             JsonSerializer.Deserialize<JsonElement>(capped).GetProperty("status").GetString() == "limit_reached",
             "Exhausted admission returns an explicit safe limit result without running a query");
 
+        var expanded = await supplementaryService.RebuildRetainedAsync(fence, reportId, default);
+        Check(expanded is not null && ReportMessageSchema.IsValid("AnalysisInput", expanded.InputJson) &&
+            expanded.Requests.Count == 3,
+            "Full retained context is reconstructed only after every completed request is reauthorized");
+        using (var expandedJson = JsonDocument.Parse(expanded!.InputJson))
+        using (var expandedProvenance = JsonDocument.Parse(expanded.ProvenanceJson))
+        using (var initialJson = JsonDocument.Parse(stored.InputJson))
+        {
+            var items = expandedJson.RootElement.GetProperty("evidence").EnumerateArray().ToArray();
+            var historyId = metricHistory.Rows[1].Metric.Id;
+            var witnesses = expandedProvenance.RootElement.GetProperty("witness_identities");
+            Check(items.Length == initialJson.RootElement.GetProperty("evidence").GetArrayLength() + 1 &&
+                items.Single(item => item.GetProperty("id").GetString() == historyId)
+                    .GetProperty("payload").GetProperty("value").GetDecimal() == 13m &&
+                witnesses.GetProperty(historyId).EnumerateArray().Any(id => id.GetString() == "query:query-org") &&
+                witnesses.EnumerateObject().Count() == items.Length,
+                "Cumulative context preserves exact historical payload and independent-witness provenance once");
+            Check(expandedProvenance.RootElement.GetProperty("supplementary_request_ids").GetArrayLength() == 3 &&
+                expanded.Requests[1].RequestId == secondId &&
+                JsonSerializer.Deserialize<JsonElement>(expanded.Requests[1].ResultJson)
+                    .GetProperty("status").GetString() == "invalid_request",
+                "Reference-only and denied/invalid outcomes remain linked in the retained journal");
+        }
+        var rebuilt = await supplementaryService.RebuildRetainedAsync(fence, reportId, default);
+        Check(rebuilt is not null && JsonElement.DeepEquals(
+                JsonSerializer.Deserialize<JsonElement>(rebuilt.InputJson),
+                JsonSerializer.Deserialize<JsonElement>(expanded.InputJson)) &&
+            JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(rebuilt.ProvenanceJson),
+                JsonSerializer.Deserialize<JsonElement>(expanded.ProvenanceJson)) &&
+            await supplementaryService.RebuildRetainedAsync(fence with { LeaseToken = Guid.NewGuid() },
+                reportId, default) is null,
+            "Retained reconstruction is stable across reauthorization and refuses a stale fence");
+        var changedWitnesses = System.Text.Json.Nodes.JsonNode.Parse(expanded.Requests[2].ProvenanceJson)!;
+        changedWitnesses["witness_identities"]![metricHistory.Rows[0].Metric.Id] =
+            System.Text.Json.Nodes.JsonNode.Parse("[\"source:invented\"]");
+        var changedJournal = expanded.Requests.ToArray();
+        changedJournal[2] = changedJournal[2] with { ProvenanceJson = changedWitnesses.ToJsonString() };
+        Check(ReportSupplementaryMetricProjection.Expand(admissionContext, changedJournal) is null &&
+            ReportSupplementaryMetricProjection.Expand(admissionContext, [expanded.Requests[1]]) is null,
+            "Conflicting provenance and ordinal gaps cannot reconstruct a cumulative context");
+
         var validation = new ReportAnalysisValidator(jobRepository, contextService, reports,
             new PostgreSqlReportGenerationStore(api), new PostgreSqlReportReviewStore(api),
             new PostgreSqlAnalysisAcceptanceStore(api));

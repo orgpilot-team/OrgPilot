@@ -48,8 +48,60 @@ internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository job
             return null;
         }
 
+        var retainedResults = await ReplayAsync(earlier, context, actor, snapshot, fence, cancellationToken);
+        if (retainedResults is null)
+        {
+            return null;
+        }
+
+        var actualRetained = ReportSupplementaryMetricProjection.Retained(context.Input.InputJson, retainedResults);
+        if (actualRetained is null)
+        {
+            return null;
+        }
+
+        var result = await PrepareAsync(requestId, requestJson, actor, snapshot, context.Cutoff, fence,
+            actualRetained, cancellationToken);
+        return result is null ? null :
+            await store.CompleteAsync(fence, reportId, context, ordinal, requestId, result, cancellationToken);
+    }
+
+    // Reconstruct all completed evidence from the durable journal, not from
+    // Runtime-provided IDs or a checkpoint. This is not yet a sealed model
+    // input: the final dispatch must bind the complete journal atomically.
+    internal async Task<CumulativeAnalysisInput?> RebuildRetainedAsync(AgentJobFence fence, string reportId,
+        CancellationToken cancellationToken)
+    {
+        var job = await jobs.ReadLeasedContextAsync(fence, cancellationToken);
+        if (job?.JobType != "AnalyzeSignal" || job.Context.SnapshotId is not { } snapshotId ||
+            await contexts.PrepareForValidationAsync(fence, reportId, cancellationToken) is not { } context)
+        {
+            return null;
+        }
+
+        var completed = await store.ReadCompletedAsync(fence, reportId, context, cancellationToken);
+        var actor = new AuthenticatedManager(job.Context.ActorId);
+        var snapshot = new EvidenceSnapshot(snapshotId, job.Context.OrganizationVersion, job.Context.PolicyVersion);
+        if (await ReplayAsync(completed, context, actor, snapshot, fence, cancellationToken) is null ||
+            await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
+        {
+            return null;
+        }
+
+        return ReportSupplementaryMetricProjection.Expand(context, completed);
+    }
+
+    private async Task<List<string>?> ReplayAsync(IReadOnlyList<CompletedSupplementaryRequest> completed,
+        AuthorizedAnalysisInput context, AuthenticatedManager actor, EvidenceSnapshot snapshot, AgentJobFence fence,
+        CancellationToken cancellationToken)
+    {
+        if (!completed.Select(item => item.Ordinal).SequenceEqual(Enumerable.Range(1, completed.Count)))
+        {
+            return null;
+        }
+
         var retainedResults = new List<string>();
-        foreach (var previous in earlier)
+        foreach (var previous in completed)
         {
             var retained = ReportSupplementaryMetricProjection.Retained(context.Input.InputJson, retainedResults);
             if (retained is null)
@@ -68,16 +120,7 @@ internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository job
             retainedResults.Add(previous.ResultJson);
         }
 
-        var actualRetained = ReportSupplementaryMetricProjection.Retained(context.Input.InputJson, retainedResults);
-        if (actualRetained is null)
-        {
-            return null;
-        }
-
-        var result = await PrepareAsync(requestId, requestJson, actor, snapshot, context.Cutoff, fence,
-            actualRetained, cancellationToken);
-        return result is null ? null :
-            await store.CompleteAsync(fence, reportId, context, ordinal, requestId, result, cancellationToken);
+        return retainedResults;
     }
 
     private async Task<PreparedSupplementaryResult?> PrepareAsync(string requestId, string? requestJson,
