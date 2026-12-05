@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using OrgPilot.BackendApi.Modules.IdentityAccess;
 
 namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
@@ -20,11 +21,13 @@ internal sealed class SubmissionExporter(SubmissionSchemas schemas, SubmissionDi
 {
     // Only Publisher or the validated QA result handler may supply the immutable artifact reference and payload.
     internal Task<ExportReceipt> ExportBriefAsync(string artifactRef, int reportDay, string managerId,
-        string json, string traceId, CancellationToken token) => ExportAsync(artifactRef,
+        string json, string traceId, IReadOnlyList<ReportEvidenceNumber> evidence, CancellationToken token) => ExportAsync(
+        artifactRef,
         ["briefs", "day_" + reportDay.ToString("D3", CultureInfo.InvariantCulture), FileName(managerId)],
         "brief_schema.json", json, traceId, document => reportDay > 0 &&
             document.GetProperty("report_day").TryGetInt32(out var day) && day == reportDay &&
-            document.GetProperty("manager_id").GetString() == managerId, token);
+            document.GetProperty("manager_id").GetString() == managerId &&
+            FormalBriefNumbers.Matches(document, evidence), token);
 
     internal Task<ExportReceipt> ExportAnswerAsync(string artifactRef, string questionId, string json,
         string traceId, CancellationToken token) => ExportAsync(artifactRef, ["qa", FileName(questionId)],
@@ -32,15 +35,15 @@ internal sealed class SubmissionExporter(SubmissionSchemas schemas, SubmissionDi
         document => document.GetProperty("question_id").GetString() == questionId, token);
 
     private async Task<ExportReceipt> ExportAsync(string artifactRef, string[] path, string schema, string json,
-        string traceId, Func<JsonElement, bool> matchesIdentity, CancellationToken token)
+        string traceId, Func<JsonElement, bool> matchesContext, CancellationToken token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(artifactRef);
         ArgumentException.ThrowIfNullOrWhiteSpace(traceId);
         var contents = Encoding.UTF8.GetBytes(json);
         using var document = JsonDocument.Parse(contents);
-        if (!schemas.IsValid(schema, document.RootElement) || !matchesIdentity(document.RootElement))
+        if (!schemas.IsValid(schema, document.RootElement) || !matchesContext(document.RootElement))
         {
-            throw new InvalidDataException("The submission artifact violates its schema or export identity.");
+            throw new InvalidDataException("The submission artifact violates its schema, export identity or evidence binding.");
         }
 
         var relativePath = string.Join('/', path);
