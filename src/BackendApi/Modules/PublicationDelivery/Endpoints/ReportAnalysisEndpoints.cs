@@ -14,6 +14,7 @@ internal static class ReportAnalysisEndpoints
         group.MapPost("/input", ReadInputAsync);
         group.MapPost("/prepare-review", PrepareReviewAsync);
         group.MapPost("/accept", AcceptAsync);
+        group.MapPost("/prepare-correction", PrepareCorrectionAsync);
     }
 
     private static async Task<IResult> ReadInputAsync(AnalysisInputRequest request,
@@ -60,21 +61,39 @@ internal static class ReportAnalysisEndpoints
         ReportAnalysisValidator validator, HttpContext http, CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (request.Fence is not { } fence || request.Acceptance is not { } acceptance ||
-            !Valid(fence, acceptance.ReportId) || string.IsNullOrWhiteSpace(acceptance.CandidateRef) ||
-            acceptance.GenerationCall == Guid.Empty || string.IsNullOrWhiteSpace(acceptance.GenerationRequest) ||
-            (!acceptance.HasReview && !acceptance.HasNoReview) ||
-            acceptance.HasReview && (string.IsNullOrWhiteSpace(acceptance.ReviewRef) ||
-                acceptance.ReviewCall == Guid.Empty || string.IsNullOrWhiteSpace(acceptance.ReviewRequest)))
-        {
-            return Results.BadRequest();
-        }
+        if (!ValidAcceptance(request, out var fence, out var acceptance)) return Results.BadRequest();
 
         var accepted = await validator.AcceptAsync(fence, acceptance, cancellationToken);
         return accepted is null ? Results.Conflict() : Results.Ok(new
         {
             block_ref = accepted.BlockRef, validation_receipt_ref = accepted.ValidationReceiptRef
         });
+    }
+
+    private static async Task<IResult> PrepareCorrectionAsync(AnalysisAcceptRequest request,
+        ReportAnalysisValidator validator, HttpContext http, CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (!ValidAcceptance(request, out var fence, out var acceptance)) return Results.BadRequest();
+        var plan = await validator.PrepareCorrectionAsync(fence, acceptance, cancellationToken);
+        return plan is null ? Results.Conflict() : Results.Ok(new
+        {
+            receipt_ref = plan.ReceiptRef, revision = plan.Revision,
+            predecessor_ref = plan.PredecessorRef, prompt = plan.Prompt
+        });
+    }
+
+    private static bool ValidAcceptance(AnalysisAcceptRequest request, out AgentJobFence fence,
+        out AnalysisAcceptanceRequest acceptance)
+    {
+        fence = request.Fence!;
+        acceptance = request.Acceptance!;
+        return fence is not null && acceptance is not null && Valid(fence, acceptance.ReportId)
+            && !string.IsNullOrWhiteSpace(acceptance.CandidateRef) && acceptance.GenerationCall != Guid.Empty
+            && !string.IsNullOrWhiteSpace(acceptance.GenerationRequest)
+            && (acceptance.HasReview || acceptance.HasNoReview)
+            && (!acceptance.HasReview || (!string.IsNullOrWhiteSpace(acceptance.ReviewRef)
+                && acceptance.ReviewCall != Guid.Empty && !string.IsNullOrWhiteSpace(acceptance.ReviewRequest)));
     }
 
     private static bool Valid(AgentJobFence fence, string? reportId) =>

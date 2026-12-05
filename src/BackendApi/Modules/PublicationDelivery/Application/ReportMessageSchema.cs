@@ -54,7 +54,7 @@ internal static class ReportMessageSchema
         }, StringComparer.Ordinal);
     }
 
-    private static bool HasUniqueMembers(JsonElement value)
+    internal static bool HasUniqueMembers(JsonElement value)
     {
         if (value.ValueKind == JsonValueKind.Object)
         {

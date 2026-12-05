@@ -1,8 +1,11 @@
+using System.Text.Json;
 using Npgsql;
 using NpgsqlTypes;
 using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 
 namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
+
+internal sealed record AnalysisCorrectionPlan(string ReceiptRef, int Revision, string PredecessorRef, string Prompt);
 
 internal sealed record AcceptedAnalysis(string BlockRef, string ValidationReceiptRef);
 
@@ -37,6 +40,27 @@ internal sealed class PostgreSqlAnalysisAcceptanceStore(NpgsqlDataSource dataSou
         command.Parameters.AddWithValue("context_hash", input.Input.ContextHash);
         command.Parameters.AddWithValue("authorization", input.AuthorizationReceipt);
         return await ReadResultAsync(command, cancellationToken);
+    }
+
+    internal async Task<AnalysisCorrectionPlan?> PrepareCorrectionAsync(AgentJobFence fence,
+        AnalysisAcceptanceRequest request, AuthorizedAnalysisInput input, AnalysisValidationResult validation,
+        string prompt, CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand("""
+            SELECT * FROM report_analysis.prepare_analysis_correction(@job,@attempt,@token,@report,@candidate,
+                @generation_call,@generation_hash,@review,@review_call,@review_hash,@context_hash,@authorization,
+                @failed_rules,@prompt)
+            """);
+        Bind(command, fence, request);
+        command.Parameters.AddWithValue("context_hash", input.Input.ContextHash);
+        command.Parameters.AddWithValue("authorization", input.AuthorizationReceipt);
+        command.Parameters.AddWithValue("failed_rules", NpgsqlDbType.Jsonb,
+            JsonSerializer.Serialize(validation.Issues.Select(i => i.RuleId).Distinct(StringComparer.Ordinal)));
+        command.Parameters.AddWithValue("prompt", prompt);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new(reader.GetString(0), reader.GetInt32(1), reader.GetString(2), reader.GetString(3))
+            : null;
     }
 
     private static void Bind(NpgsqlCommand command, AgentJobFence fence, AnalysisAcceptanceRequest request)

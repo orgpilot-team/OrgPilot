@@ -12,7 +12,8 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
     ReportEvidenceService evidence, PostgreSqlReportGenerationStore generations, PostgreSqlReportReviewStore reviews,
     PostgreSqlAnalysisAcceptanceStore acceptance)
 {
-    private sealed record Gate(AnalysisValidationResult Result, AuthorizedAnalysisInput? Input = null);
+    private sealed record Gate(AnalysisValidationResult Result, AuthorizedAnalysisInput? Input = null,
+        StoredGenerationBinding? Generation = null);
 
     internal async Task<AnalysisValidationResult> PrepareReviewAsync(AgentJobFence fence, string reportId,
         string candidateRef, Guid generationCall, string generationRequest, CancellationToken cancellationToken) =>
@@ -53,6 +54,27 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
         return await acceptance.AcceptAsync(fence, request, input, cancellationToken);
     }
 
+    internal async Task<AnalysisCorrectionPlan?> PrepareCorrectionAsync(AgentJobFence fence,
+        AnalysisAcceptanceRequest request, CancellationToken cancellationToken)
+    {
+        if (!request.HasReview && !request.HasNoReview) return null;
+        var gate = request.HasReview
+            ? await CheckReviewAsync(fence, request, cancellationToken)
+            : await CheckGenerationAsync(fence, request.ReportId, request.CandidateRef,
+                request.GenerationCall, request.GenerationRequest, cancellationToken);
+        if (gate.Result.Status != "needs-correction" || gate.Input is not { } input ||
+            gate.Generation is not { Revision: 1, CorrectionReceipt: null } generation)
+        {
+            return null;
+        }
+
+        var projection = gate.Result.Review is null ? null : ReportSemanticReviewBuilder.ForAnalysis(
+            request.CandidateRef, input.Input.InputJson, generation.CandidatePayload);
+        var prompt = ReportCorrectionPrompt.ForAnalysis(gate.Result.Issues, gate.Result.Review, projection);
+        if (prompt is null) return null;
+        return await acceptance.PrepareCorrectionAsync(fence, request, input, gate.Result, prompt, cancellationToken);
+    }
+
     private async Task<Gate> CheckGenerationAsync(AgentJobFence fence, string reportId,
         string candidateRef, Guid generationCall, string generationRequest, CancellationToken cancellationToken)
     {
@@ -82,7 +104,7 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
 
         if (issues.Count != 0)
         {
-            return new(new(issues.Any(issue => issue.HardRejection) ? "rejected" : "needs-correction", issues));
+            return new(new(issues.Any(issue => issue.HardRejection) ? "rejected" : "needs-correction", issues), input, generation);
         }
 
         var reviewInput = ReportSemanticReviewBuilder.ForAnalysis(candidateRef, input.Input.InputJson, generation.CandidatePayload);
@@ -93,7 +115,7 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
 
         // No-claim candidates need an explicit not-required receipt before acceptance.
         return new(reviewInput is null ? new("review-not-required", []) :
-            new("review-required", [], reviewInput), input);
+            new("review-required", [], reviewInput), input, generation);
     }
 
     private async Task<Gate> CheckReviewAsync(AgentJobFence fence, AnalysisAcceptanceRequest request,
@@ -121,7 +143,7 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
             "pass" => "review-passed",
             "needs_correction" => "needs-correction",
             _ => "rejected"
-        }, [], Review: review), input);
+        }, [], Review: review), input, gate.Generation);
     }
 
     private static Gate InvalidContext() =>

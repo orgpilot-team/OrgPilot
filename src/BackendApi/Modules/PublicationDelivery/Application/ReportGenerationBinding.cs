@@ -4,7 +4,8 @@ namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
 internal sealed record StoredGenerationBinding(string JobType, string InputContextRef, string InputJson,
     string ContextHash, string ProvenanceJson, string CandidateRef, string CandidateHash, string CandidatePayload,
-    Guid CallId, string RequestHash, string Model, int OutputBound, string Completion);
+    Guid CallId, string RequestHash, string Model, int OutputBound, string Completion,
+    string? CorrectionPrompt = null, int Revision = 1, string? CorrectionReceipt = null);
 
 internal sealed record BoundGeneration(string InputHash, IReadOnlyList<ReportRuleIssue> Issues);
 
@@ -42,18 +43,27 @@ internal static class ReportGenerationBinding
             using var stored = JsonDocument.Parse(binding.InputJson);
             using var candidate = JsonDocument.Parse(binding.CandidatePayload);
             using var completion = JsonDocument.Parse(binding.Completion);
-            if (!JsonElement.DeepEquals(input.RootElement, stored.RootElement) ||
+            if (candidate.RootElement.ValueKind != JsonValueKind.Object || completion.RootElement.ValueKind != JsonValueKind.Object
+                || !ReportMessageSchema.HasUniqueMembers(candidate.RootElement)
+                || !ReportMessageSchema.HasUniqueMembers(completion.RootElement)
+                || !JsonElement.DeepEquals(input.RootElement, stored.RootElement) ||
                 !JsonElement.DeepEquals(candidate.RootElement, completion.RootElement))
             {
                 return null;
             }
 
             var inputHash = ReportModelRequestBinding.Verify(actualRequestJson, binding.RequestHash,
-                binding.Model, binding.OutputBound, analyzer ? AnalyzerPrompt.Value : WriterPrompt.Value,
+                binding.Model, binding.OutputBound, binding.CorrectionPrompt ?? (analyzer ? AnalyzerPrompt.Value : WriterPrompt.Value),
                 inputType, binding.InputJson);
             if (inputHash is null)
             {
                 return null;
+            }
+
+            if (!ReportMessageSchema.IsValid(outputType, binding.CandidatePayload) ||
+                !ReportMessageSchema.IsValid(outputType, binding.Completion))
+            {
+                return new(inputHash, [new("DV-01", "/", "invalid-candidate-schema")]);
             }
 
             if (!analyzer)
