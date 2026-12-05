@@ -15,9 +15,9 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
 
     model {
         // People
-        seniorManager = person "Senior Manager" "Reads organization health, workflows, escalations, and pending decisions." "Person,Executive"
-        unitManager = person "Unit Manager" "Reads authorized aggregates and records decisions and follow-up actions." "Person,Manager"
-        teamSupervisor = person "Team Supervisor" "Reads team data and authorized workload details." "Person,Manager"
+        seniorManager = person "Senior Manager" "Reads organization health, workflows, escalations, and pending decisions. Confirms cross-unit and organization-wide decisions and tracks their execution." "Person,Executive"
+        unitManager = person "Unit Manager" "Reads authorized aggregates, confirms decisions confined to their unit, and tracks assigned tasks." "Person,Manager"
+        teamSupervisor = person "Team Supervisor" "Reads authorized team and workload details and tracks assigned tasks." "Person,Manager"
         evaluator = person "Evaluator" "Runs Docker, replay, hidden-data checks, and acceptance tests." "Person,Evaluator"
         operator = person "Operator" "Monitors runs, failures, cost, backup, and restore evidence." "Person,Operator"
 
@@ -74,7 +74,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
             backendApi = container "Backend API" "Authorizes requests, creates durable jobs, validates outcomes, and delivers results. DDD contexts: Identity & Access, Manager Interaction, Analysis Coordination, Decision Governance, Publication & Delivery, Configuration, Audit (docs/16-domain-model.md)." "ASP.NET Core, .NET 10 LTS, REST/JSON, OpenAPI" "API" {
                 properties {
                     "ddd.contexts" "Identity & Access, Manager Interaction, Analysis Coordination, Decision Governance, Publication & Delivery, Configuration, Audit"
-                    "ddd.aggregates" "AccessPolicy (Grant[]), AgentJob, Decision (DecisionCard + FollowUp[]), ReportVersion (ChartSpecRef[]), ExportBatch"
+                    "ddd.aggregates" "AccessPolicy (Grant[]), AgentJob, Decision (DecisionCard, assigned tasks, execution history and follow-ups), ReportVersion (ChartSpecRef[]), ExportBatch"
                     "ddd.use_cases" "SubmitManagerQuestion, SubmitUpload, ConfirmDecision, ReviewDecisionCard, RecordFollowUp, CloseSignal, ReferSignal, SetManagerPriority, ChangeKpiTarget, ChangeKpiThreshold, PublishReport, ExportSubmission, ActivateConfiguration, ActivateOrganizationRevision, StartRun, CloseRun, ReadJobStatus, ReadScopedReport"
                     "ddd.ports" "IAgentJobRepository, IDecisionRepository, IReportVersionRepository, IAccessPolicyRepository, IAuditLog, IEvidencePort, IScopedQueryPort, IClockPort"
                     "ddd.anti_corruption" "Source/upload text is data; LLM output is a candidate only; provider API translated at Model Gateway"
@@ -89,7 +89,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                     configurationService = component "Configuration Service" "Shares authorization, validation, registration, versioning, audit, and activation across manual entry, Assistant, and Replay. Interactive requests require exact-proposal confirmation by the same authorized manager and final revalidation." "Deterministic configuration control" "Governance" {
                         url "{workspace}/documentation/OrgPilot#configuration-service"
                     }
-                    decisionTracker = component "Decision and Follow-Up" "Stores validated decision cards, handles human confirm/edit/reject review, records authorized signal close or referral dispositions, and records decisions and follow-up contracts. Absorbs the former Decision Confirmation Service. It does not execute decisions." "Deterministic decision control" "Decision" {
+                    decisionTracker = component "Decision and Follow-Up" "Stores validated decision cards, handles human confirm/edit/reject review, and records authorized signal close or referral dispositions. Commits confirmed decisions with task plans and records progress and actual human execution (ADR-0010)." "Deterministic decision control" "Decision" {
                         url "{workspace}/documentation/OrgPilot#decision-and-follow-up"
                     }
                     runCoordinatorV2 = component "Run Coordinator" "Creates pinned run plans, seals applicable Agent Job dependencies, reconciles deterministic success and artifact coverage, and closes each run." "Deterministic run control" "Governance" {
@@ -119,7 +119,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                     submissionExporter = component "Submission Exporter" "Validates and atomically exports only formal brief and QA fields under OUTPUT_DIR." "Deterministic export module" "Processing" {
                         url "{workspace}/documentation/OrgPilot#submission-exporter"
                     }
-                    reportApi = component "Report and Dashboard API" "Rechecks audience, purpose, and scope. Reads report charts for the exact published version. Builds and stores deterministic interactive ChartSpec records from validated ChartIntent and persisted bounded results. Returns a PresentationResponse with validated content and optional charts, authorized job status, or an explicit failure." "Deterministic delivery API" "API" {
+                    reportApi = component "Report and Dashboard API" "Rechecks audience, purpose, and scope. Serves authorized Home decision worklists. Reads report charts for the exact published version. Builds and stores deterministic interactive ChartSpec records from validated ChartIntent and persisted bounded results. Returns a PresentationResponse with validated content and optional charts, authorized job status, or an explicit failure." "Deterministic delivery API" "API" {
                         url "{workspace}/documentation/OrgPilot#report-and-dashboard-api"
                     }
                     auditService = component "Audit Service" "Records query, model, validation, cost, and failure evidence." "Deterministic module" "Governance" {
@@ -304,7 +304,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         chatDecisionAuthorization -> chatDecisionRouter "A04. Pass authorized scope" "In-process function call"
         chatDecisionRouter -> chatDecisionGateway "A05. Route durable enqueue" "In-process function call"
         chatDecisionGateway -> chatDecisionPostgres "A06. Commit job; return job ID" "PostgreSQL protocol over TLS"
-        chatDecisionGateway -> chatDecisionAgentRunner "A07. Send optional job-ID wake-up" "Authenticated HTTPS wake-up with job_id"
+        chatDecisionGateway -> chatDecisionAgentRunner "A07. Send optional job-ID wake-up" "Internal job-ID wake-up (optional)"
         chatDecisionGateway -> chatDecisionRouter "A08. Return committed job ID" "In-process function call"
         chatDecisionRouter -> chatDecisionUi "A09. Return accepted job ID" "HTTPS/JSON"
         chatDecisionUi -> chatDecisionManager "A10. Show pending job" "Human interaction"
@@ -339,11 +339,11 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         chatDecisionRouter -> chatDecisionConfirmation "A39. Route review command" "In-process function call"
         chatDecisionConfirmation -> chatDecisionGateway "A40. Request revision job" "In-process function call"
         chatDecisionGateway -> chatDecisionPostgres "A41. Commit revision job" "PostgreSQL protocol over TLS"
-        chatDecisionGateway -> chatDecisionAgentRunner "A42. Send optional revision wake-up" "Authenticated HTTPS wake-up with job_id"
+        chatDecisionGateway -> chatDecisionAgentRunner "A42. Send optional revision wake-up" "Internal job-ID wake-up (optional)"
         chatDecisionConfirmation -> chatDecisionPostgres "A43. Store rejection" "PostgreSQL protocol over TLS"
         chatDecisionConfirmation -> chatDecisionTracker "A44. Forward confirmed card" "In-process function call"
         chatDecisionTracker -> chatDecisionAuthorization "A45. Recheck decision authority" "In-process function call"
-        chatDecisionTracker -> chatDecisionPostgres "A46. Record decision and follow-up" "PostgreSQL protocol over TLS"
+        chatDecisionTracker -> chatDecisionPostgres "A46. Commit confirmed decision and task plan" "PostgreSQL protocol over TLS"
 
         minutesUploadManager = element "B - Manager" "Scenario B - meeting-minutes upload" "Uploads meeting minutes and reviews the validated decision card." "ScenarioStep,ScenarioActor"
         minutesUploadUi = element "B - Conversational Assistant UI" "Web Application" "Submits the upload, polls job status, and presents the validated card." "ScenarioStep,ScenarioWeb"
@@ -376,7 +376,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         minutesUploadProcessing -> minutesUploadPostgres "B11. Commit document job" "PostgreSQL protocol over TLS"
         minutesUploadProcessing -> minutesUploadRouter "B12a. Return parse failure" "In-process function call"
         minutesUploadProcessing -> minutesUploadGateway "B12b. Request optional wake-up" "In-process function call"
-        minutesUploadGateway -> minutesUploadAgentRunner "B13. Send job-ID wake-up" "Authenticated HTTPS wake-up with job_id"
+        minutesUploadGateway -> minutesUploadAgentRunner "B13. Send job-ID wake-up" "Internal job-ID wake-up (optional)"
         minutesUploadProcessing -> minutesUploadRouter "B14. Return committed job ID" "In-process function call"
         minutesUploadRouter -> minutesUploadUi "B15. Return accepted job ID" "HTTPS/JSON"
         minutesUploadAgentRunner -> minutesUploadPostgres "B16. Claim document job" "PostgreSQL protocol over TLS"
@@ -404,13 +404,13 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         minutesUploadConfirmation -> minutesUploadProcessing "B38a. Request fragment-based revision" "In-process function call"
         minutesUploadProcessing -> minutesUploadPostgres "B38b. Commit revision job" "PostgreSQL protocol over TLS"
         minutesUploadProcessing -> minutesUploadGateway "B38c. Request optional wake-up" "In-process function call"
-        minutesUploadGateway -> minutesUploadAgentRunner "B38d. Send revision job-ID wake-up" "Authenticated HTTPS wake-up with job_id"
+        minutesUploadGateway -> minutesUploadAgentRunner "B38d. Send revision job-ID wake-up" "Internal job-ID wake-up (optional)"
         minutesUploadConfirmation -> minutesUploadPostgres "B39. Store rejection" "PostgreSQL protocol over TLS"
         minutesUploadConfirmation -> minutesUploadTracker "B40. Forward confirmed card" "In-process function call"
         minutesUploadTracker -> minutesUploadAuthorization "B41. Recheck decision authority" "In-process function call"
-        minutesUploadTracker -> minutesUploadPostgres "B42. Record decision and follow-up" "PostgreSQL protocol over TLS"
+        minutesUploadTracker -> minutesUploadPostgres "B42. Commit confirmed decision and task plan" "PostgreSQL protocol over TLS"
 
-        // Additional scenario-only mirrors complete the active 16-view set without adding product components.
+        // Additional scenario-only mirrors reuse existing product components.
         failureService = element "Product Services" "Failure and fallback" "Retains durable failure state." "ScenarioStep,ScenarioBackend"
         failureFallback = element "Deterministic Fallback" "Failure and fallback" "Publishes fallback or explicit failure." "ScenarioStep,ScenarioWorker"
         failureObservability = element "Optional Observability" "Failure and fallback" "Receives redacted failure telemetry." "ScenarioStep,ScenarioAgent"
@@ -441,6 +441,27 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         restatementIntake -> restatementCompute "Recompute corrected snapshot" "In-process function call"
         restatementCompute -> restatementPublish "Validate and republish artifacts" "PostgreSQL-backed job queue"
 
+        decisionExecutionApprover = element "Follow-up - Confirming Manager" "Decision execution follow-up" "The Unit Manager confirms within their unit. The Senior Manager confirms cross-unit or organization-wide decisions. The confirmer schedules the linked tasks." "ScenarioStep,ScenarioActor"
+        decisionExecutionAssignee = element "Follow-up - Responsible Assignee" "Decision execution follow-up" "Carries out the assigned work and reports progress and actual execution." "ScenarioStep,ScenarioActor"
+        decisionExecutionHome = element "Follow-up - Home Worklist and Decision Review" "Web Application" "Shows authorized decisions and assigned tasks, including who is responsible for blocked and overdue work." "ScenarioStep,ScenarioWeb"
+        decisionExecutionTracker = element "Follow-up - Decision and Follow-Up" "Backend API" "Checks confirmation scope and update authority. Records the decision, planned tasks and human execution history." "ScenarioStep,ScenarioBackend"
+        decisionExecutionDelivery = element "Follow-up - Report and Dashboard API" "Backend API" "Rechecks scope and returns authorized worklist progress and follow-up history." "ScenarioStep,ScenarioBackend"
+        decisionExecutionPostgres = element "Follow-up - PostgreSQL" "Decision execution follow-up" "Stores confirmation, task schedule, recorded execution and effect assessments." "ScenarioStep,ScenarioDatabase"
+        decisionExecutionEffect = element "Follow-up - Decision Effect Evaluator" "Background Worker" "Uses the actual execution time to anchor the confirmed KPI measurement window." "ScenarioStep,ScenarioWorker"
+        decisionExecutionEvidence = element "Follow-up - Report Evidence Builder" "Background Worker" "Includes applicable execution history and stored effect results in pinned report evidence." "ScenarioStep,ScenarioWorker"
+
+        decisionExecutionApprover -> decisionExecutionHome "1. Confirm the card and set task owners and due times" "Human interaction"
+        decisionExecutionHome -> decisionExecutionTracker "2. Submit confirmation and task plan" "HTTPS/JSON"
+        decisionExecutionTracker -> decisionExecutionPostgres "3. Commit decision and task plan together" "PostgreSQL protocol over TLS"
+        decisionExecutionHome -> decisionExecutionDelivery "4. Request authorized worklist" "HTTPS/JSON"
+        decisionExecutionDelivery -> decisionExecutionPostgres "5. Read authorized decision and task progress" "PostgreSQL protocol over TLS"
+        decisionExecutionDelivery -> decisionExecutionHome "6. Show progress, prerequisites and overdue tasks" "HTTPS/JSON"
+        decisionExecutionAssignee -> decisionExecutionHome "7. Report progress and actual execution" "Human interaction"
+        decisionExecutionHome -> decisionExecutionTracker "8. Submit an assigned-task update" "HTTPS/JSON"
+        decisionExecutionTracker -> decisionExecutionPostgres "9. Record the actor, actual time and available execution evidence" "PostgreSQL protocol over TLS"
+        decisionExecutionEffect -> decisionExecutionPostgres "10. Read actual execution and record the due assessment" "PostgreSQL protocol over TLS"
+        decisionExecutionEvidence -> decisionExecutionPostgres "11. Read execution and assessment facts for scoped reports" "PostgreSQL protocol over TLS"
+
         // System-level relationships
         seniorManager -> orgpilot "Executive access" "HTTPS"
         unitManager -> orgpilot "Unit management access" "HTTPS"
@@ -465,7 +486,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         webApp -> backendApi "Product API and authorized presentation reads" "HTTPS, REST/JSON, W3C traceparent"
         schedulerReplay -> backendApi "Run control" "HTTPS, REST/JSON"
         schedulerReplay -> postgres "Replay state" "PostgreSQL protocol over TLS"
-        backendApi -> agentRuntime "Optional job-ID wake-up" "Authenticated HTTPS wake-up with job_id"
+        backendApi -> agentRuntime "Optional job-ID wake-up" "Internal job-ID wake-up (optional)"
         backendApi -> postgres "Product state" "PostgreSQL protocol over TLS, EF Core/Npgsql"
         worker -> postgres "Deterministic jobs and results" "PostgreSQL protocol over TLS, EF Core/Npgsql"
         worker -> fileArchive "Source archive" "Controlled filesystem I/O"
@@ -505,7 +526,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         }
 
         // Request routing and manager commands.
-        webApp -> reportApi "Request report, dashboard, workflow, or answer presentation" "HTTPS/JSON" {
+        webApp -> reportApi "Request report, dashboard, workflow, answer or Home worklist presentation" "HTTPS/JSON" {
             tags "ControlFlow"
         }
         webApp -> configurationService "Submit authorized configuration proposals and confirmations; read configuration status" "HTTPS/JSON" {
@@ -517,7 +538,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         agentGateway -> postgres "Commit scoped agent jobs and dependencies" "PostgreSQL protocol over TLS" {
             tags "ControlFlow"
         }
-        agentGateway -> agentJobRunner "Send optional job-ID wake-up" "Internal authenticated API" {
+        agentGateway -> agentJobRunner "Send optional job-ID wake-up" "Internal API (Doc 04 trust boundary)" {
             tags "PrimaryFlow"
         }
         webApp -> reportApi "Request agent job status read" "HTTPS/JSON" {
@@ -526,7 +547,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         webApp -> documentProcessingRunner "Submit document upload" "HTTPS/JSON" {
             tags "PrimaryFlow"
         }
-        webApp -> decisionTracker "Submit decision review or signal disposition command" "HTTPS/JSON" {
+        webApp -> decisionTracker "Submit decision review, task update or signal disposition command" "HTTPS/JSON" {
             tags "ControlFlow"
         }
         documentProcessingRunner -> fileArchive "Archive upload; read approved bytes for in-process parse" "Restricted file system I/O" {
@@ -544,10 +565,10 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         configurationService -> postgres "Store candidate, approval, activation state, and active-version pointer" "PostgreSQL protocol over TLS" {
             tags "ControlFlow"
         }
-        decisionTracker -> authorizationService "Check decision authority" "In-process function call" {
+        decisionTracker -> authorizationService "Check confirmation scope and task update authority" "In-process function call" {
             tags "PolicyCheck"
         }
-        decisionTracker -> postgres "Record decision, signal disposition, and follow-up" "PostgreSQL protocol over TLS" {
+        decisionTracker -> postgres "Record decisions, task plans, human execution and signal dispositions" "PostgreSQL protocol over TLS" {
             tags "ControlFlow"
         }
         decisionTracker -> agentGateway "Request draft only" "In-process function call" {
@@ -555,10 +576,10 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         }
 
         // Bounded analysis. Tool and model responses are implicit unless a failure path needs a separate edge.
-        agentOrchestrator -> evidenceService "Request authorized evidence, including validated scoped SQL for Analyzer, or validated insight projection" "Internal authenticated API" {
+        agentOrchestrator -> evidenceService "Request authorized evidence, including validated scoped SQL for Analyzer, or validated insight projection" "Internal API (Doc 04 trust boundary)" {
             tags "DataFlow"
         }
-        agentOrchestrator -> conversationService "Store turn; load history" "Internal authenticated API" {
+        agentOrchestrator -> conversationService "Store turn; load history" "Internal API (Doc 04 trust boundary)" {
             tags "DataFlow"
         }
         conversationService -> postgres "Read and write conversation" "PostgreSQL protocol over TLS" {
@@ -588,7 +609,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         agentJobRunner -> agentOrchestrator "Run bounded job graph" "In-process function call" {
             tags "PrimaryFlow"
         }
-        agentJobRunner -> outputValidator "Submit persisted candidate or review; receive validation or bounded review/correction request" "Internal authenticated API" {
+        agentJobRunner -> outputValidator "Submit persisted candidate or review; receive validation or bounded review/correction request" "Internal API (Doc 04 trust boundary)" {
             tags "PrimaryFlow"
         }
         agentOrchestrator -> agentModelGateway "Request bounded model work" "In-process function call" {
@@ -620,7 +641,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         outputValidator -> auditService "Record validation evidence" "In-process function call" {
             tags "ControlFlow"
         }
-        outputValidator -> conversationService "Store validated answer or failure" "Internal authenticated API" {
+        outputValidator -> conversationService "Store validated answer or failure" "Internal API (Doc 04 trust boundary)" {
             tags "ControlFlow"
         }
         outputValidator -> decisionTracker "Release valid card; store review state; forward confirmed decision" "In-process function call" {
@@ -644,10 +665,10 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         reportApi -> queryGateway "Run dashboard or workflow query" "In-process function call" {
             tags "DataFlow"
         }
-        reportApi -> postgres "Read scoped versions, chart records, and bounded results; store answer-linked ChartSpec" "PostgreSQL protocol over TLS" {
+        reportApi -> postgres "Read scoped worklists, versions, chart records, and bounded results; store answer-linked ChartSpec" "PostgreSQL protocol over TLS" {
             tags "DataFlow"
         }
-        reportApi -> webApp "Return PresentationResponse, authorized job status, or failure" "HTTPS/JSON" {
+        reportApi -> webApp "Return PresentationResponse, authorized job or worklist status, or failure" "HTTPS/JSON" {
             tags "PrimaryFlow"
         }
         auditService -> postgres "Store restricted audit evidence" "PostgreSQL protocol over TLS" {
@@ -684,7 +705,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         kpiCalculator -> postgres "Calculate KPIs and lineage" "PostgreSQL protocol over TLS"
         workflowEngine -> postgres "Rebuild workflow observations" "PostgreSQL protocol over TLS"
         signalEngine -> postgres "Detect and store signals" "PostgreSQL protocol over TLS"
-        decisionEffectEvaluator -> postgres "Store decision-effect assessment" "PostgreSQL protocol over TLS"
+        decisionEffectEvaluator -> postgres "Read actual execution and store decision-effect assessment" "PostgreSQL protocol over TLS"
         runStageCoordinatorV2 -> decisionEffectEvaluator "Evaluate due decision effects" "In-process function call"
         decisionEffectEvaluator -> signalEngine "Emit guardrail-breach signal" "In-process domain event"
 
@@ -713,7 +734,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         runStageCoordinatorV2 -> workflowEngine "Rebuild workflows" "In-process function call"
         runStageCoordinatorV2 -> signalEngine "Detect and rank signals" "In-process function call"
         runStageCoordinatorV2 -> reportEvidenceBuilderV2 "Build manager evidence" "In-process function call"
-        reportEvidenceBuilderV2 -> postgres "Read stored follow-up assessments; store evidence and report-linked ChartSpec; unlock agent job" "PostgreSQL protocol over TLS"
+        reportEvidenceBuilderV2 -> postgres "Read execution history and follow-up assessments; store evidence and report-linked ChartSpec; unlock agent job" "PostgreSQL protocol over TLS"
 
         outputValidator -> publisherV2 "Release package or fallback" "In-process function call"
 
@@ -896,6 +917,11 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
         custom S14_LateCorrectedDataRestatement "04.14 - Scenario - Late or Corrected Data Restatement" "Corrected source data is re-ingested, normalized, validated, pinned, recomputed, and republished with traceable receipts." {
             include restatementIntake restatementCompute restatementPublish
             autoLayout lr 140 100
+        }
+
+        custom S15_DecisionExecutionFollowUp "04.15 - Scenario - Decision Execution Follow-Up" "Authorized confirmation and assignment, worklist progress, evidence of human execution, and effect evaluation for scoped reports." {
+            include decisionExecutionApprover decisionExecutionAssignee decisionExecutionHome decisionExecutionTracker decisionExecutionDelivery decisionExecutionPostgres decisionExecutionEffect decisionExecutionEvidence
+            autoLayout tb 65 45
         }
 
         styles {

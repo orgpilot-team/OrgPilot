@@ -148,6 +148,12 @@ Direct access to these data areas is forbidden:
 
 The Agent Runtime does not perform migrations, grant permissions, change policies, or execute arbitrary business SQL.
 
+## Internal service trust (MVP)
+
+Approved 2026-12-04. Treat the private Docker Compose application network (and the private evaluation process topology) as the current internal service trust boundary. Defer separate service-to-service authentication and its credential infrastructure (mTLS, service tokens or a service identity provider). Do not expose Agent Runtime or internal-only APIs through the Web proxy or unnecessary host ports. Polling is sufficient; a job-ID-only wake-up remains optional.
+
+This decision does not change browser authentication, the existing signed Replay control contract, Backend authorization of manager data, pinned job scope and current attempt checks, or distinct least-privilege PostgreSQL roles. Network membership is not permission to read arbitrary business data or accept a candidate. The Backend still checks each requested job/evidence operation against trusted state; the Agent Runtime cannot grant access or publish. A compromised internal service could impersonate another service; this residual risk is accepted for the current trusted deployment, not for untrusted or public networks. Revisit before deployment across untrusted service boundaries.
+
 ## Other trust boundaries
 
 - Protected uploads are treated as data, not instructions.
@@ -202,4 +208,4 @@ For `Q03`, the accepted contract already gives the Sales Unit Manager access to 
 
 Use `data_unavailable` when the requested data is absent from the system sources, has yet to be ingested, or has yet to arrive. Use `refused_out_of_scope` when the data exists and the request exceeds authorized scope. For unavailable data, say in Persian that the data is absent from the system sources and omit guessed numbers and external data. [Accepted response rules](15-implementation-contract.md#9-scoped-monthly-target-q03)
 
-Additional production resources and drill dimensions, detailed Access Projection Matrix entries, product authentication and sessions, and trusted service identity remain open. Apply the accepted configuration authority above. [Stage 5 decisions](../../BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence)
+Additional production resources and drill dimensions, detailed Access Projection Matrix entries, and production authentication and session deployment remain open. Dedicated internal service identity is deferred under [Internal service trust (MVP)](#internal-service-trust-mvp). Apply the accepted configuration authority above. [Stage 5 decisions](../../BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence)

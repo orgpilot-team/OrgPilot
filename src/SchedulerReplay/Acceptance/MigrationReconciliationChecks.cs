@@ -4,8 +4,10 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackendApi.Modules.RunControl;
 using OrgPilot.BackgroundWorker.Persistence;
 using OrgPilot.Foundation.Persistence;
@@ -36,6 +38,8 @@ internal static class MigrationReconciliationChecks
             .AddDbContext<ConfigurationDbContext>(options => ConfigurationDbContext.Configure(options, Connection(connection)))
             .AddDbContext<ReplayDbContext>(options => ReplayDbContext.Configure(options, Connection(connection)))
             .AddDbContext<AccessDbContext>(options => AccessDbContext.Configure(options, Connection(connection)))
+            .AddDbContext<AgentJobDbContext>(options => AgentJobDbContext.Configure(options, Connection(connection)))
+            .AddDbContext<InsightBriefDbContext>(options => InsightBriefDbContext.Configure(options, Connection(connection)))
             .BuildServiceProvider();
         await using var scope = services.CreateAsyncScope();
 
@@ -46,7 +50,9 @@ internal static class MigrationReconciliationChecks
             ("DailyAnalyticsDbContext", scope.ServiceProvider.GetRequiredService<DailyAnalyticsDbContext>()),
             ("ConfigurationDbContext", scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>()),
             ("ReplayDbContext", scope.ServiceProvider.GetRequiredService<ReplayDbContext>()),
-            ("AccessDbContext", scope.ServiceProvider.GetRequiredService<AccessDbContext>())
+            ("AccessDbContext", scope.ServiceProvider.GetRequiredService<AccessDbContext>()),
+            ("AgentJobDbContext", scope.ServiceProvider.GetRequiredService<AgentJobDbContext>()),
+            ("InsightBriefDbContext", scope.ServiceProvider.GetRequiredService<InsightBriefDbContext>())
         };
 
         var total = 0;
@@ -69,6 +75,15 @@ internal static class MigrationReconciliationChecks
 
         Check(total > 0, "The reconciliation covered the compiled migrations");
         passed += await CheckHistoryTablesAsync(connection, contexts.Select(c => c.Context).ToArray());
+        passed += await AgentJobStorageChecks.RunAsync(connection);
+        passed += await AgentJobLifecycleChecks.RunAsync(connection);
+        passed += await AgentJobArtifactChecks.RunAsync(connection);
+        passed += await ModelCallLedgerChecks.RunAsync(connection);
+        passed += await InsightBriefStorageChecks.RunAsync(connection);
+        ReportMessageSchemaChecks.Run();
+        ReportLocalRuleChecks.Run();
+        ReportReviewBindingChecks.Run();
+        passed += 3;
 
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
         return;

@@ -8,10 +8,12 @@ services:
       ORGPILOT_MIGRATOR_PASSWORD: ${ORGPILOT_MIGRATOR_PASSWORD:?Set ORGPILOT_MIGRATOR_PASSWORD in .env}
       ORGPILOT_API_PASSWORD: ${ORGPILOT_API_PASSWORD:?Set ORGPILOT_API_PASSWORD in .env}
       ORGPILOT_WORKER_PASSWORD: ${ORGPILOT_WORKER_PASSWORD:?Set ORGPILOT_WORKER_PASSWORD in .env}
+      ORGPILOT_AGENT_RUNTIME_PASSWORD: ${ORGPILOT_AGENT_RUNTIME_PASSWORD:-}
     volumes:
       - postgres-data:/var/lib/postgresql
       - ./deploy/postgresql/10-roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
       - ./deploy/postgresql/agent-runtime-role.sql:/docker-entrypoint-initdb.d/20-agent-runtime-role.sql:ro
+      - ./deploy/postgresql/agent-runtime-login.sql:/docker-entrypoint-initdb.d/30-agent-runtime-login.sql:ro
     ports:
       - "127.0.0.1:${ORGPILOT_POSTGRES_PORT:-5432}:5432"
     healthcheck:
@@ -38,8 +40,7 @@ services:
     build:
       context: .
       dockerfile: deploy/Dockerfile.dotnet
-      target: background-worker
-    command: ["--migrate"]
+      target: worker-and-report-migrations
     environment:
       ConnectionStrings__Product: "Host=postgresql;Database=orgpilot;Username=orgpilot_migrator;Password=${ORGPILOT_MIGRATOR_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
       Archive__RootPath: /archive
@@ -57,6 +58,11 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: 8080
       ConnectionStrings__Product: "Host=postgresql;Database=orgpilot;Username=orgpilot_api;Password=${ORGPILOT_API_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
+      DecisionFollowUp__FirstBusinessDay: ${ORGPILOT_FIRST_BUSINESS_DAY:-}
+      AgentReports__Enabled: ${ORGPILOT_ENABLE_REPORT_PUBLICATION:-false}
+      AgentReports__ModelEnabled: ${ORGPILOT_ENABLE_REPORT_MODEL:-false}
+      AgentReports__PublicationReserveSeconds: ${ORGPILOT_REPORT_PUBLICATION_RESERVE_SECONDS:-0}
+      OUTPUT_DIR: /submission
       Archive__RootPath: /archive
       DATA_DIR: /data
       Replay__ControlKey: ${ORGPILOT_REPLAY_CONTROL_KEY:-}
@@ -67,13 +73,14 @@ services:
       - protected-archive:/archive
       - ./docs/arka_dataset:/data:ro
       - ./deploy/replay-command-grants.json:/profiles/replay-command-grants.json:ro
+      - report-submission:/submission
     ports:
       - "127.0.0.1:${ORGPILOT_API_PORT:-5080}:8080"
     networks:
       - default
       - web-api
     depends_on:
-      database-migrate:
+      worker-database-migrate:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "dotnet", "OrgPilot.BackendApi.dll", "--health-check"]
@@ -120,6 +127,36 @@ services:
       worker-database-migrate:
         condition: service_completed_successfully
 
+  agent-runtime:
+    profiles: ["agent"]
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.agent
+      target: agent-runtime
+    environment:
+      AGENT_DATABASE_DSN: "host=postgresql dbname=orgpilot user=orgpilot_agent_login"
+      AGENT_REPORT_BACKEND_ORIGIN: ${ORGPILOT_AGENT_REPORT_BACKEND_ORIGIN:-}
+      AGENT_REPORT_FINALIZATION_RESERVE_SECONDS: ${ORGPILOT_AGENT_FINALIZATION_RESERVE_SECONDS:-1}
+      AGENT_REPORT_CONCURRENCY: ${ORGPILOT_AGENT_REPORT_CONCURRENCY:-1}
+      PGPASSWORD: ${ORGPILOT_AGENT_RUNTIME_PASSWORD:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-deepseek/deepseek-v4.1-flash-1017}
+      LLM_INPUT_TOKEN_LIMIT: ${LLM_INPUT_TOKEN_LIMIT:-}
+      LLM_OUTPUT_TOKEN_LIMIT: ${LLM_OUTPUT_TOKEN_LIMIT:-}
+      LLM_INPUT_USD_PER_MILLION: ${LLM_INPUT_USD_PER_MILLION:-}
+      LLM_OUTPUT_USD_PER_MILLION: ${LLM_OUTPUT_USD_PER_MILLION:-}
+    depends_on:
+      worker-database-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-m", "jobs", "--check"]
+      interval: 10s
+      timeout: 8s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
   analytics-acceptance:
     profiles: ["acceptance"]
     build:
@@ -133,6 +170,7 @@ services:
       ConnectionStrings__Product: "Host=postgresql;Database=orgpilot;Username=orgpilot_worker;Password=${ORGPILOT_WORKER_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
       ConnectionStrings__Configuration: "Host=postgresql;Database=orgpilot;Username=orgpilot_api;Password=${ORGPILOT_API_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
       ConnectionStrings__Parity: "Host=postgresql;Database=orgpilot;Username=orgpilot_migrator;Password=${ORGPILOT_MIGRATOR_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
+      ConnectionStrings__AgentRuntime: "Host=postgresql;Database=orgpilot;Username=orgpilot_agent_login;Password=${ORGPILOT_AGENT_RUNTIME_PASSWORD:-};Timeout=5;GSS Encryption Mode=Disable"
     volumes:
       - protected-archive:/archive
       - ./docs/arka_dataset:/data:ro
@@ -166,6 +204,7 @@ services:
 volumes:
   postgres-data:
   protected-archive:
+  report-submission:
 
 networks:
   web-api:

@@ -1,0 +1,38 @@
+.decision-worklist {
+  display: grid;
+  gap: var(--didrah-space-panel);
+}
+
+.decision-worklist .ant-card {
+  border-radius: var(--didrah-radius-panel);
+}
+
+.decision-worklist fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--didrah-space-compact);
+  margin-block: var(--didrah-space-compact);
+  border: 1px solid currentColor;
+  border-radius: var(--didrah-radius-panel);
+}
+
+.decision-worklist label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--didrah-space-compact);
+}
+
+.decision-worklist input,
+.decision-worklist textarea,
+.decision-worklist select {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  max-inline-size: 20rem;
+}
+
+.decision-worklist option {
+  color: CanvasText;
+  background-color: Canvas;
+}

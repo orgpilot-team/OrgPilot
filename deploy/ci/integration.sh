@@ -7,18 +7,26 @@ trap cleanup EXIT
 
 product config --quiet
 identity config --quiet
-product build backend-api database-migrate background-worker worker-database-migrate web-app scheduler-replay analytics-acceptance
-product up -d --wait --wait-timeout 240 backend-api background-worker web-app scheduler-replay
+product build backend-api database-migrate background-worker worker-database-migrate web-app scheduler-replay analytics-acceptance agent-runtime
+# Exercise the Python runner contract without a model provider or product data.
+docker build -f deploy/Dockerfile.agent --target tests -t orgpilot-agent-tests:ci .
+docker run --rm orgpilot-agent-tests:ci
+product up -d --wait --wait-timeout 240 backend-api background-worker web-app scheduler-replay agent-runtime
+# Existing administrator provisioning, after the owning migrations have created the views.
+product exec -T postgresql psql -U orgpilot_admin -d orgpilot < deploy/postgresql/scoped-evidence-reader.sql
+product run --rm --no-deps agent-runtime --check
 wait_http http://127.0.0.1:5080/health/ready
 wait_http http://127.0.0.1:5081/dashboard
 # Only intended Web-facing routes may reach the API.
 [[ "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:5081/health/ready)" == 404 ]]
+[[ "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:5081/internal/agent-jobs/report-analysis/input)" == 404 ]]
 product run --rm --no-deps scheduler-replay --check
 
 acceptance() {
   product run --rm --no-deps analytics-acceptance "$@"
 }
 acceptance --check-migrations
+acceptance --check-agent-job-gateway --isolated-empty-database
 acceptance --check-manager-identity
 acceptance --check-command-authorization
 acceptance --check-account-provisioning
@@ -44,6 +52,14 @@ mkdir -p "$Archive__RootPath"
 # Run storage and interrupted-provider recovery together against the same disposable empty installation.
 dotnet run --project src/SchedulerReplay/Acceptance/OrgPilot.Acceptance.csproj -c Release -- \
   --check-first-install-recovery --isolated-empty-database
+# Run fixture-writing evidence tests only after the isolated first-install checks.
+# Reuse the Compose Backend to exercise the actual private HTTP transport.
+product up -d --wait --wait-timeout 60 backend-api
+product run --rm --no-deps \
+  -e "Backend__BaseUrl=http://backend-api:8080" \
+  -e "ConnectionStrings__EvidenceFixture=Host=postgresql;Database=orgpilot;Username=orgpilot_admin;Password=$ORGPILOT_POSTGRES_PASSWORD;Timeout=5;GSS Encryption Mode=Disable" \
+  analytics-acceptance --check-extended-evidence
+product stop backend-api
 dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$STATE/host-api"
 dotnet "$STATE/host-api/OrgPilot.BackendApi.dll" > "$STATE/host-api.log" 2>&1 &
 echo "$!" > "$STATE/host-api.pid"

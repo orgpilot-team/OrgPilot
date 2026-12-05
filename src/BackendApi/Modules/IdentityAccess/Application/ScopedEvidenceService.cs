@@ -9,7 +9,7 @@ internal sealed record EvidenceRead(Guid QueryId, string Outcome, IReadOnlyList<
 
 internal sealed record EvidenceReadReceipt(Guid QueryId, string ManagerId, EvidenceSnapshot Snapshot,
     EvidenceRequest Request, string Outcome, string ResultHash, string TraceId, string? QuestionId = null,
-    string? ValidatedSql = null);
+    string? ValidatedSql = null, string? AgentJobId = null, int? AgentAttemptNumber = null);
 
 internal interface IScopedQueryPort
 {
@@ -22,10 +22,14 @@ internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities,
     AuditService auditService)
 {
     internal async Task<EvidenceRead> ReadAsync(VerifiedLogin? login, EvidenceSnapshot snapshot,
+        EvidenceRequest request, CancellationToken cancellationToken) =>
+        await ReadForActorAsync(await identities.ResolveAsync(login, cancellationToken), snapshot, request,
+            cancellationToken);
+
+    internal async Task<EvidenceRead> ReadForActorAsync(AuthenticatedManager? actor, EvidenceSnapshot snapshot,
         EvidenceRequest request, CancellationToken cancellationToken)
     {
         using var audit = new Activity("evidence.read-receipt").SetIdFormat(ActivityIdFormat.W3C).Start();
-        var actor = await identities.ResolveAsync(login, cancellationToken);
         var id = Guid.NewGuid();
         var outcome = "refused_out_of_scope";
         var recordedScopeId = "";

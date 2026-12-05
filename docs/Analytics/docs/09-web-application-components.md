@@ -75,6 +75,8 @@ The table lists the approved C4 Level 3 components. Home is an approved frontend
 
 Home is an independent feature (AS-D13). Home owns daily priorities, signals, pending actions, operational follow-ups, and decision status summaries from authorized data. Related features can link to these summaries. [Feature delivery scope](../../FRONTEND_DEVELOPMENT_STAGES.md#product-breakdown-within-stage-2)
 
+The decision worklist shows Senior Managers authorized cross-unit and organization-wide decisions, their linked tasks, responsible assignees, due times, prerequisites, progress, overdue work, history, and effect results when available. Senior Managers, Unit Managers, and Team Supervisors also see their own assigned tasks and can report progress or execution when authorized. Home uses Backend-supplied scope and state for these views. [Decision and follow-up policy](../adrs/0010-require-human-decision-control.md#decision-authority-and-execution-follow-up)
+
 <a id="conversational-assistant-ui"></a>
 
 ### Conversational Assistant UI
