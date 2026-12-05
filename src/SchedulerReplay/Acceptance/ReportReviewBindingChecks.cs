@@ -24,7 +24,7 @@ internal static class ReportReviewBindingChecks
         var projection = ReportSemanticReviewBuilder.ForWriter("candidate", input, candidate);
         using var promptStream = typeof(ReportMessageSchema).Assembly.GetManifestResourceStream("semantic-review-v1.txt")!;
         using var promptReader = new StreamReader(promptStream);
-        var prompt = promptReader.ReadToEnd().TrimEnd('\n');
+        var prompt = promptReader.ReadToEnd().ReplaceLineEndings("\n").TrimEnd('\n');
         var request = JsonSerializer.Serialize(new
         {
             model = "fixture-model", temperature = 0, max_tokens = 512, stream = false,
@@ -35,7 +35,7 @@ internal static class ReportReviewBindingChecks
             Hash(request), "fixture-model", 512, review);
 
         Check(ReportReviewBinding.Verify(binding, input, request) is { Verdict: "pass", FindingsJson: "[]" },
-            "Exact review call, prompt, context and stored output bind");
+            "Exact review call, LF-normalized prompt, context and stored output bind");
         Check(ReportReviewBinding.Verify(binding with { RequestHash = new string('a', 64) }, input, request) is null,
             "Different request hash is rejected");
         var changed = JsonNode.Parse(request)!.AsObject();

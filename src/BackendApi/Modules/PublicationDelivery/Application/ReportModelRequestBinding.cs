@@ -13,7 +13,8 @@ internal static class ReportModelRequestBinding
         using var stream = typeof(ReportModelRequestBinding).Assembly.GetManifestResourceStream(name)
             ?? throw new InvalidOperationException("The shared report prompt is missing.");
         using var reader = new StreamReader(stream);
-        return reader.ReadToEnd().TrimEnd('\n');
+        // Match Python's universal newline handling before binding the exact provider request.
+        return reader.ReadToEnd().Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').TrimEnd('\n');
     }
 
     internal static string Hash(string value) =>

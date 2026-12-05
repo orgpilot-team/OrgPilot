@@ -55,3 +55,33 @@ The [CI run for the checked code tree](https://github.com/orgpilot-team/OrgPilot
 ## Exit-gate evidence still required
 
 Run the approved durable report, conversation and document paths end to end once connected. Verify shared LLM budget and deadline behavior with the configured provider, authorization and recovery across the full flow, publication and restatement, and complete replay artifact coverage. The component checks use isolated fixtures and establish neither provider cost nor end-to-end coverage.
+
+## Local Compose verification — 2026-12-06
+
+The local Docker Desktop Linux engine built the Backend, Worker, Scheduler, Agent Runtime and acceptance images from `b436932`. Two isolated Compose projects used fresh PostgreSQL volumes, loopback ports and the read-only `docs/arka_dataset` mount. The existing local product project was left untouched.
+
+| Check | Result |
+| --- | --- |
+| PostgreSQL and durable Agent integration | Migration reconciliation passed 37 checks. The Agent Gateway check passed with real Backend and Runtime database roles, including duplicate admission, lease recovery and checkpoint recovery. The Agent Runtime health check passed. |
+| Report and manager-interaction components | The internal HTTP and scoped-evidence fixture passed 144 checks. The Writer check passed. Submission export, decision review, decision effects, question-answer assembly and document parsing passed 9, 15, 10, 4 and 6 checks respectively. |
+| Python Agent Runtime | The Docker test image passed all 30 tests, including the simulated model budget and recovery cases. |
+| Development KPI parity | A fresh database with no eligible versions stopped at `day_000/kpis`. The exploratory parity run for report day 2 passed 42 of 56 candidates. The documented day-91 baseline run passed all 56 candidates, including the scripted warning revision, in 110.08 seconds and supplied the receipts used for the replay. |
+| Scheduled deterministic publication | With the model disabled and a 10-second publication reserve for this smoke test, replay of drops 0–2 exited 0 in 19.17 seconds. It exported all 30 expected reports for mornings 1–3. The export receipts matched the SHA-256 hashes of all 30 files. Replaying the same range preserved the receipt hashes and timestamps. |
+| Live model latency and cost | Blocked. The local environment had no provider endpoint, key, or billing and token-limit settings for the model selected in [ADR-0022](../Analytics/adrs/0022-llm-provider-and-configuration.md). The deterministic replay recorded zero model calls. The live-model publication reserve and cost ceiling remain unverified. |
+| Signal commands | Blocked on implementation. The checked-out Backend has decision review and task commands. The `CloseSignal` and `ReferSignal` use cases documented in the [domain model](../Analytics/docs/16-domain-model.md) have no executable command handlers or persisted disposition path in this revision. |
+
+| Replay drop | Intake queued to last export | Evidence complete to last export |
+| --- | ---: | ---: |
+| `day_000` | 1.177 s | 0.624 s |
+| `day_001` | 3.098 s | 2.368 s |
+| `day_002` | 2.924 s | 2.189 s |
+
+The durations use the persisted intake availability, report-evidence completion and last successful export timestamps. The 19.17-second command duration also includes scheduler startup and polling. The sample covers the first three development drops. The Stage 6 exit gate stays open for the live-provider replay, its measured latency and cost, and the signal commands.
+
+## OpenRouter replay — 2026-12-06
+
+The next development drop (`day_003`) used `deepseek/deepseek-v4.1-flash-1017` through OpenRouter with explicit authorization for the scoped dataset evidence. The smoke test set per-call input and output bounds of 131,072 and 8,192 tokens. The local ledger used conservative reservation rates of USD 0.60 and USD 2.40 per million tokens, the highest listed input and output rates on the model's routes at the time of the test. The OpenRouter key usage delta provides a separate provider-side measurement. [Model route limits and pricing](https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash-1017/endpoints) · [Key usage endpoint](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key)
+
+The first live replay completed in 52.04 seconds and exported 10 of 10 expected briefs. The last export followed report-evidence completion by 43.664 seconds. OpenRouter returned 11 successful completions, with 18,881 input tokens, 19,791 output tokens and a key usage increase of USD 0.000576270. The ledger charged USD 0.0588227 at the conservative rates. The Writer accepted zero narratives, and all 10 briefs used deterministic text. The Analyzer ended with `evidence-selection-failed` and the 10 Writer jobs ended with `review-failed` before there were any semantic review calls.
+
+The exact prompt binding failed on Windows checkouts because Python reads the shared prompt with LF line endings and the Backend preserved CRLF in the embedded resource. The Backend now canonicalizes CRLF and CR to LF before binding. The updated `--check-report-writer` passed in the rebuilt Compose image and failed on the LF-normalized prompt check when run offline against the original Backend assembly. The second live replay stopped at the OpenRouter key preflight with zero remaining budget, before sending any model requests. A successful live review and acceptance after the fix still require verification.

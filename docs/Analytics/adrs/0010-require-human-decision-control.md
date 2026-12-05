@@ -39,6 +39,12 @@ Actual execution is recorded by the responsible authorized assignee with the act
 
 The [Home worklists](../docs/09-web-application-components.md#home) show authorized progress, overdue tasks and the responsible assignee. The Senior Manager can follow the linked tasks for authorized cross-unit and organization-wide decisions. The assigned-task view is available to Senior Managers, Unit Managers, and Team Supervisors for their own authorized assignments. The [runtime flow](../docs/05-runtime-flows.md#decision-execution-follow-up-flow) defines the handoff to effect evaluation and reporting.
 
+## Interim signal disposition policy (2026-12-06)
+
+For the interim policy, only the authorized Senior Manager for the signal's organization may issue `CloseSignal` or `ReferSignal`. Decision and Follow-Up records the manager's action against the signal episode. Closing records that human follow-up has ended. Referring records a follow-up recipient who is already authorized for the signal's scope. The [Signal Engine](0017-signal-episode-contract.md#decision) continues to determine the episode owner and recipient status. A referral leaves the assigned owner responsible for the signal, and closing follow-up leaves future detection and escalation governed by the signal rules.
+
+The [final disposition policy](../docs/08-risks-and-open-issues.md#open-decisions) remains open for review of delegation, eligible referral recipients and conditions for transferring ownership.
+
 ## Related requirements
 
 - OrgPilot can propose a decision, but a human manager must confirm it.
