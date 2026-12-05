@@ -51,6 +51,9 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
         self.input_status = 200
         self.accept_status = 200
         self.accepted = False
+        self.repair_mode = None
+        self.corrected_gate_status = "review-required"
+        self.repair_prompt = "Backend-approved correction instructions"
         self.backend_client = httpx.AsyncClient(base_url="http://backend.invalid", trust_env=False,
                                                 transport=httpx.MockTransport(self.backend))
         self.model_client = httpx.AsyncClient(trust_env=False, transport=httpx.MockTransport(self.provider))
@@ -105,10 +108,17 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
         is_review = json.loads(body["messages"][1]["content"]).get("candidate_type") == "analyzer"
         if is_review:
             self.assertIn("prepare-review", self.backend_requests)
-            content = self.review_output
+            projection = json.loads(body["messages"][1]["content"])
+            if self.repair_mode == "semantic" and projection["candidate_ref"].endswith("/1"):
+                content = {"schema_version": "1.0", "verdict": "needs_correction",
+                           "findings": [{"rule_id": "SV-01", "claim_ref": "c", "reason_fa": "unsupported",
+                                         "evidence_ids": []}]}
+            else:
+                content = self.review_output
         else:
             self.assertEqual(json.loads(body["messages"][1]["content"]), self.input)
-            content = self.generation
+            content = ({} if self.repair_mode == "structural" and
+                       body["messages"][0]["content"] != self.repair_prompt else self.generation)
         return httpx.Response(200, json={"usage": {"prompt_tokens": 25, "completion_tokens": 10},
             "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(content, ensure_ascii=False)}}]})
 
@@ -122,23 +132,40 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(body["reportId"], "report")
             return httpx.Response(self.input_status, json={
                 "input_json": json.dumps(self.input, ensure_ascii=False), "context_hash": "a" * 64})
+        def generation_call(acceptance):
+            revision = int(acceptance["candidateRef"].rsplit("/", 1)[-1])
+            step = "report-v1/generation/1" if revision == 1 else "report-v1/correction/1"
+            call = self.calls[step]
+            self.assertEqual(acceptance["generationCall"], call["id"])
+            self.assertEqual(hashlib.sha256(acceptance["generationRequest"].encode()).hexdigest(), call["hash"])
+            return revision
+
         if path == "prepare-review":
-            call = self.calls["report-v1/generation/1"]
-            self.assertEqual(body["generationCall"], call["id"])
-            self.assertEqual(hashlib.sha256(body["generationRequest"].encode()).hexdigest(), call["hash"])
-            return httpx.Response(200, json={"status": self.gate_status, "issues": [],
-                "review_input": json.dumps(self.review_input, ensure_ascii=False) if self.gate_status == "review-required" else None})
-        self.assertEqual(path, "accept")
+            revision = generation_call(body)
+            status = self.gate_status if revision == 1 else self.corrected_gate_status
+            if revision == 1 and self.repair_mode == "structural":
+                status = "needs-correction"
+            projection = dict(self.review_input, candidate_ref=body["candidateRef"])
+            return httpx.Response(200, json={"status": status, "issues": [],
+                "review_input": json.dumps(projection, ensure_ascii=False) if status == "review-required" else None})
         acceptance = body["acceptance"]
-        self.assertEqual(acceptance["generationCall"], self.calls["report-v1/generation/1"]["id"])
-        if self.gate_status == "review-required":
-            review_call = self.calls["semantic-review-v1/candidate/1"]
+        revision = generation_call(acceptance)
+        if "reviewCall" in acceptance:
+            review_call = self.calls[f"semantic-review-v1/candidate/{revision}"]
             self.assertEqual(acceptance["reviewCall"], review_call["id"])
             self.assertEqual(hashlib.sha256(acceptance["reviewRequest"].encode()).hexdigest(), review_call["hash"])
-        else:
-            self.assertNotIn("reviewCall", acceptance)
-        self.accepted = self.accept_status == 200
-        return httpx.Response(self.accept_status, json={"block_ref": "block", "validation_receipt_ref": "receipt"})
+        if path == "prepare-correction":
+            self.assertEqual(revision, 1)
+            if self.repair_mode is None:
+                return httpx.Response(409)
+            self.assertEqual("reviewCall" in acceptance, self.repair_mode == "semantic")
+            return httpx.Response(200, json={"receipt_ref": self.claim.job_id + "/validation/correction/1",
+                "revision": 3 if self.repair_mode == "semantic" else 2,
+                "predecessor_ref": acceptance["candidateRef"], "prompt": self.repair_prompt})
+        self.assertEqual(path, "accept")
+        status = 409 if revision == 1 and self.repair_mode == "semantic" else self.accept_status
+        self.accepted = status == 200
+        return httpx.Response(status, json={"block_ref": "block", "validation_receipt_ref": "receipt"})
 
     async def execute(self):
         await self.graph.execute(self.claim, self.repository.load_checkpoint.return_value,
@@ -177,7 +204,7 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_deterministic_gate_blocks_review_and_acceptance(self):
         for status, failure in [("rejected", "validation-rejected"),
-                                ("needs-correction", "correction-required")]:
+                                ("needs-correction", "validation-rejected")]:
             with self.subTest(status=status):
                 self.gate_status = status
                 self.repository.fail.reset_mock()
@@ -208,3 +235,45 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
         await runner._run_claim(self.claim, asyncio.Event())
         self.assertEqual(self.provider_requests, [])
         self.repository.fail.assert_awaited_once_with(self.claim, "backend-unavailable", True)
+
+    async def test_structural_correction_persists_failed_object_and_revalidates(self):
+        self.repair_mode = "structural"
+        await self.execute()
+        self.assertTrue(self.accepted)
+        self.assertEqual(len(self.provider_requests), 3)
+        self.assertEqual(self.candidates[1].payload_json, "{}")
+        self.assertEqual(self.candidates[2].candidate_kind, "correction")
+        self.assertEqual(self.candidates[2].predecessor_ref, self.candidates[1].candidate_ref)
+        self.assertEqual(self.candidates[3].candidate_kind, "review")
+        self.assertEqual(self.checkpoints[2].state["phase"], "corrected")
+        self.assertEqual(self.backend_requests.count("prepare-correction"), 1)
+        self.repository.fail.assert_not_awaited()
+
+    async def test_semantic_correction_recovery_reuses_all_four_calls(self):
+        self.repair_mode = "semantic"
+        await self.execute()
+        self.assertTrue(self.accepted)
+        self.assertEqual(len(self.provider_requests), 4)
+        self.assertEqual([self.candidates[i].candidate_kind for i in range(1, 5)],
+                         ["generation", "review", "correction", "review"])
+        self.assertEqual(self.candidates[3].predecessor_ref, self.candidates[1].candidate_ref)
+        self.assertEqual(self.checkpoints[3].state["correction_receipt_ref"],
+                         self.claim.job_id + "/validation/correction/1")
+        self.claim = self.claim.model_copy(update={"attempt_number": 2, "lease_token": uuid4()})
+        self.repository.load_checkpoint.return_value = self.checkpoints[4]
+        self.accepted = False
+        await self.execute()
+        self.assertTrue(self.accepted)
+        self.assertEqual(len(self.provider_requests), 4)
+        self.assertEqual(self.repository.settle_model_call.await_count, 4)
+        self.repository.fail.assert_not_awaited()
+
+    async def test_second_correction_is_never_requested(self):
+        self.repair_mode = "structural"
+        self.corrected_gate_status = "needs-correction"
+        await self.execute()
+        self.assertFalse(self.accepted)
+        self.assertEqual(self.backend_requests.count("prepare-correction"), 1)
+        self.assertEqual(len(self.provider_requests), 2)
+        self.assertNotIn("accept", self.backend_requests)
+        self.repository.fail.assert_awaited_once_with(self.claim, "correction-exhausted", False)
