@@ -6,6 +6,7 @@
     <EmbeddedResource Include="../contracts/semantic-review-v1.txt" LogicalName="semantic-review-v1.txt" />
     <EmbeddedResource Include="../contracts/analyzer-v1.txt" LogicalName="analyzer-v1.txt" />
     <EmbeddedResource Include="../contracts/analyzer-evidence-v1.txt" LogicalName="analyzer-evidence-v1.txt" />
+    <EmbeddedResource Include="../contracts/evidence-selection-v1.txt" LogicalName="evidence-selection-v1.txt" />
     <EmbeddedResource Include="../contracts/writer-v1.txt" LogicalName="writer-v1.txt" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />

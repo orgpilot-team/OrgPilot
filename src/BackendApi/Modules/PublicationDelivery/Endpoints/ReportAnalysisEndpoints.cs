@@ -12,6 +12,9 @@ internal static class ReportAnalysisEndpoints
         var group = app.MapGroup("/internal/agent-jobs/report-analysis")
             .ExcludeFromDescription().AllowAnonymous();
         group.MapPost("/input", ReadInputAsync);
+        group.MapPost("/selection-context", ReadSelectionContextAsync);
+        group.MapPost("/apply-selection", ApplySelectionAsync);
+        group.MapPost("/seal-input", SealInputAsync);
         group.MapPost("/prepare-review", PrepareReviewAsync);
         group.MapPost("/accept", AcceptAsync);
         group.MapPost("/prepare-correction", PrepareCorrectionAsync);
@@ -30,6 +33,56 @@ internal static class ReportAnalysisEndpoints
         return input is null ? Results.NotFound() : Results.Ok(new
         {
             input_json = input.InputJson, context_hash = input.ContextHash
+        });
+    }
+
+    private static async Task<IResult> ReadSelectionContextAsync(AnalysisSelectionRequest request,
+        ReportSupplementaryEvidenceService supplementary, HttpContext http, CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (request.Fence is not { } fence || !Valid(fence, request.ReportId) || request.Ordinal <= 0)
+        {
+            return Results.BadRequest();
+        }
+
+        var input = await supplementary.PrepareSelectionAsync(fence, request.ReportId!, request.Ordinal, cancellationToken);
+        return input is null ? Results.NotFound() : Results.Ok(new
+        {
+            model_input_json = input.ModelInputJson, maximum_requests = input.MaximumRequests
+        });
+    }
+
+    private static async Task<IResult> ApplySelectionAsync(AnalysisSelectionCall request,
+        ReportSupplementaryEvidenceService supplementary, HttpContext http, CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (request.Fence is not { } fence || !Valid(fence, request.ReportId) || request.Ordinal <= 0 ||
+            request.CallId == Guid.Empty || string.IsNullOrWhiteSpace(request.RequestJson))
+        {
+            return Results.BadRequest();
+        }
+
+        var result = await supplementary.ApplySelectionAsync(fence, request.ReportId!, request.Ordinal,
+            request.CallId, request.RequestJson, cancellationToken);
+        return result is null ? Results.Conflict() : Results.Ok(new
+        {
+            status = result.Status, result_json = result.ResultJson
+        });
+    }
+
+    private static async Task<IResult> SealInputAsync(AnalysisInputRequest request,
+        ReportSupplementaryEvidenceService supplementary, HttpContext http, CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (request.Fence is not { } fence || !Valid(fence, request.ReportId))
+        {
+            return Results.BadRequest();
+        }
+
+        var input = await supplementary.SealRetainedAsync(fence, request.ReportId!, cancellationToken);
+        return input?.ModelInputJson is not { } modelInput ? Results.Conflict() : Results.Ok(new
+        {
+            input_json = modelInput, context_hash = input.ContextHash
         });
     }
 
@@ -101,6 +154,9 @@ internal static class ReportAnalysisEndpoints
         fence.LeaseToken != Guid.Empty && !string.IsNullOrWhiteSpace(reportId) && reportId.Length <= 200;
 
     internal sealed record AnalysisInputRequest(AgentJobFence? Fence, string? ReportId);
+    internal sealed record AnalysisSelectionRequest(AgentJobFence? Fence, string? ReportId, int Ordinal);
+    internal sealed record AnalysisSelectionCall(AgentJobFence? Fence, string? ReportId, int Ordinal,
+        Guid CallId, string? RequestJson);
     internal sealed record AnalysisReviewRequest(AgentJobFence? Fence, string? ReportId,
         string? CandidateRef, Guid GenerationCall, string? GenerationRequest);
     internal sealed record AnalysisAcceptRequest(AgentJobFence? Fence, AnalysisAcceptanceRequest? Acceptance);

@@ -12,6 +12,8 @@ internal sealed record CompletedSupplementaryRequest(int Ordinal, string Request
 internal sealed record SealedAnalysisInput(string ContextRef, string InputJson, string ContextHash,
     string? ModelInputJson = null);
 
+internal sealed record StoredEvidenceSelection(string RequestHash, string Model, int OutputBound, string Completion);
+
 internal sealed class PostgreSqlSupplementaryEvidenceStore(NpgsqlDataSource dataSource)
 {
     internal async Task<SupplementaryEvidenceReservation> ReserveAsync(AgentJobFence fence, string reportId,
@@ -64,6 +66,22 @@ internal sealed class PostgreSqlSupplementaryEvidenceStore(NpgsqlDataSource data
         command.Parameters.AddWithValue("provenance", NpgsqlDbType.Jsonb, result.ProvenanceJson);
         command.Parameters.AddWithValue("read", NpgsqlDbType.Uuid, (object?)result.ReadReceipt ?? DBNull.Value);
         return await command.ExecuteScalarAsync(cancellationToken) as string;
+    }
+
+    internal async Task<StoredEvidenceSelection?> ReadSelectionAsync(AgentJobFence fence, int ordinal,
+        Guid callId, CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand("""
+            SELECT * FROM report_analysis.read_evidence_selection_call(@job,@attempt,@token,@ordinal,@call)
+            """);
+        command.Parameters.AddWithValue("job", fence.JobId);
+        command.Parameters.AddWithValue("attempt", fence.AttemptNumber);
+        command.Parameters.AddWithValue("token", fence.LeaseToken);
+        command.Parameters.AddWithValue("ordinal", ordinal);
+        command.Parameters.AddWithValue("call", callId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2), reader.GetString(3)) : null;
     }
 
     internal async Task<SealedAnalysisInput?> SealAsync(AgentJobFence fence, string reportId,

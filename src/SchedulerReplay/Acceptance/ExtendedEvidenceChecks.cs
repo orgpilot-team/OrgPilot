@@ -902,6 +902,84 @@ internal static class ExtendedEvidenceChecks
             Check(await settleSeal.ExecuteScalarAsync() is true, "Sealing fixture ends without accepting a stale input");
         }
 
+        await StartCorrectionFixtureAsync("-model-evidence-selection");
+        var selectionInput = await supplementaryService.PrepareSelectionAsync(fence, reportId, 1, default)
+            ?? throw new InvalidDataException("Missing selection input.");
+        Check(selectionInput.MaximumRequests == 3 &&
+            ReportMessageSchema.IsValid("AnalyzerModelInput", selectionInput.ModelInputJson) &&
+            await supplementaryService.PrepareSelectionAsync(fence, reportId, 2, default) is null &&
+            await supplementaryService.PrepareSelectionAsync(fence with { LeaseToken = Guid.NewGuid() },
+                reportId, 1, default) is null,
+            "Selection receives only a reauthorized contiguous journal prefix and the Backend request bound");
+        var selectionRequest = RequestJson("evidence-selection-v1.txt", selectionInput.ModelInputJson);
+        var selectionCall = await CompleteFixtureCallAsync("report-v1/evidence-selection/1", selectionRequest,
+            "{\"request_evidence\":" + historyRequest + "}");
+        Check(await supplementaryService.ApplySelectionAsync(fence, reportId, 1, Guid.NewGuid(),
+                selectionRequest, default) is null &&
+            await supplementaryService.ApplySelectionAsync(fence, reportId, 1, selectionCall, "{}", default) is null &&
+            await supplementaryService.ApplySelectionAsync(fence, reportId, 2, selectionCall, selectionRequest,
+                default) is null,
+            "An unrelated call, changed model request or ordinal cannot trigger a supplementary read");
+        var selected = await supplementaryService.ApplySelectionAsync(fence, reportId, 1, selectionCall,
+            selectionRequest, default);
+        Check(selected is { Status: "settled", ResultJson: not null } &&
+            JsonSerializer.Deserialize<JsonElement>(selected.ResultJson).GetProperty("status").GetString() == "available" &&
+            await supplementaryService.ApplySelectionAsync(fence, reportId, 1, selectionCall,
+                selectionRequest, default) == selected,
+            "Only the recorded model completion selects the operation and retries recover its immutable result");
+        var nextSelection = await supplementaryService.PrepareSelectionAsync(fence, reportId, 2, default)
+            ?? throw new InvalidDataException("Missing next selection context.");
+        using (var nextContext = JsonDocument.Parse(nextSelection.ModelInputJson))
+        {
+            Check(nextContext.RootElement.GetProperty("supplementary_results").GetArrayLength() == 1 &&
+                nextContext.RootElement.GetProperty("supplementary_results")[0].GetProperty("request_id").GetString()
+                    == fence.JobId + "/evidence-request/1",
+                "Next selection sees the preceding authorized outcome, not future or repeated payloads");
+        }
+        var stopRequest = RequestJson("evidence-selection-v1.txt", nextSelection.ModelInputJson);
+        var stopCall = await CompleteFixtureCallAsync("report-v1/evidence-selection/2", stopRequest,
+            """{"request_evidence":null}""");
+        Check(await supplementaryService.ApplySelectionAsync(fence, reportId, 2, stopCall, stopRequest, default)
+                is { Status: "finished", ResultJson: null } &&
+            await supplementaryService.PrepareSelectionAsync(fence, reportId, 3, default) is null,
+            "Explicit tool-loop termination does not reserve another request or allow skipping the prefix");
+        if (backend is not null)
+        {
+            using var contextResponse = await backend.PostAsJsonAsync(analysisPath + "/selection-context",
+                new { fence, reportId, ordinal = 1 });
+            using var contextReply = JsonDocument.Parse(await contextResponse.Content.ReadAsStringAsync());
+            Check(contextResponse.IsSuccessStatusCode &&
+                contextReply.RootElement.GetProperty("model_input_json").GetString() == selectionInput.ModelInputJson,
+                "HTTP selection context reproduces the exact original prefix on recovery");
+            using var deniedSelection = await backend.PostAsJsonAsync(analysisPath + "/apply-selection",
+                new { fence, reportId, ordinal = 1, callId = Guid.NewGuid(), requestJson = selectionRequest });
+            Check(deniedSelection.StatusCode == HttpStatusCode.Conflict,
+                "HTTP adapter does not execute a selector without its recorded call");
+            using var sealReply = await backend.PostAsJsonAsync(analysisPath + "/seal-input", new { fence, reportId });
+            using var sealBody = JsonDocument.Parse(await sealReply.Content.ReadAsStringAsync());
+            var confirmed = await supplementaryService.SealRetainedAsync(fence, reportId, default);
+            Check(sealReply.IsSuccessStatusCode && confirmed is not null &&
+                sealBody.RootElement.GetProperty("input_json").GetString() == confirmed.ModelInputJson,
+                "HTTP finalization returns the exact sealed model envelope");
+        }
+        else
+        {
+            Check(await supplementaryService.SealRetainedAsync(fence, reportId, default) is not null,
+                "Model-selected evidence can be sealed");
+        }
+        await using (var selectionBoundary = fixture.CreateCommand("""
+            SELECT NOT has_function_privilege('orgpilot_agent_runtime',
+                'report_analysis.read_evidence_selection_call(text,int,uuid,int,uuid)','EXECUTE')
+                AND agent_jobs.fail(@job,@attempt,@token,'fixture-complete',false)
+            """))
+        {
+            selectionBoundary.Parameters.AddWithValue("job", fence.JobId);
+            selectionBoundary.Parameters.AddWithValue("attempt", fence.AttemptNumber);
+            selectionBoundary.Parameters.AddWithValue("token", fence.LeaseToken);
+            Check(await selectionBoundary.ExecuteScalarAsync() is true,
+                "Only Backend may read the selection receipt through this path");
+        }
+
         var policy = new AccessPolicy();
         var archiveGrant = policy.AuthorizeArchive(new("M1"), projection)
             ?? throw new InvalidOperationException("The fixture archive grant is missing.");

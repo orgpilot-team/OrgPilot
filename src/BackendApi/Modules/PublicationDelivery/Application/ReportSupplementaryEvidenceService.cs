@@ -4,11 +4,70 @@ using OrgPilot.BackendApi.Modules.IdentityAccess;
 
 namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
+internal sealed record EvidenceSelectionInput(string ModelInputJson, int MaximumRequests);
+internal sealed record EvidenceSelectionOutcome(string Status, string? ResultJson);
+
 // One Backend use case for admitted registered operations. No data or identity
 // is supplied by Runtime other than the untrusted operation selector and fence.
 internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository jobs,
     ReportAnalysisContextService contexts, ReportEvidenceService evidence, PostgreSqlSupplementaryEvidenceStore store)
 {
+    private static readonly Lazy<string> SelectionPrompt = new(() =>
+        ReportModelRequestBinding.LoadPrompt("evidence-selection-v1.txt"));
+
+    internal async Task<EvidenceSelectionInput?> PrepareSelectionAsync(AgentJobFence fence, string reportId,
+        int ordinal, CancellationToken cancellationToken)
+    {
+        if (ordinal <= 0 || ordinal > ReportSupplementaryEvidenceRules.DefaultMaximumRequests ||
+            await ReauthorizeRetainedAsync(fence, reportId, cancellationToken, ordinal) is not { } authorized ||
+            ReportSupplementaryMetricProjection.ModelInput(authorized.Input.InputJson, authorized.Input.Requests)
+                is not { } input)
+        {
+            return null;
+        }
+
+        return new(input, ReportSupplementaryEvidenceRules.DefaultMaximumRequests);
+    }
+
+    internal async Task<EvidenceSelectionOutcome?> ApplySelectionAsync(AgentJobFence fence, string reportId,
+        int ordinal, Guid callId, string actualRequestJson, CancellationToken cancellationToken)
+    {
+        if (callId == Guid.Empty ||
+            await PrepareSelectionAsync(fence, reportId, ordinal, cancellationToken) is not { } input ||
+            await store.ReadSelectionAsync(fence, ordinal, callId, cancellationToken) is not { } selection ||
+            ReportModelRequestBinding.Verify(actualRequestJson, selection.RequestHash, selection.Model,
+                selection.OutputBound, SelectionPrompt.Value, "AnalyzerModelInput", input.ModelInputJson) is null)
+        {
+            return null;
+        }
+
+        // The selector comes only from the immutable provider completion. A
+        // malformed selection settles as an invalid request, not an unbounded retry.
+        var request = "{}";
+        try
+        {
+            using var document = JsonDocument.Parse(selection.Completion);
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && ReportMessageSchema.HasUniqueMembers(root) &&
+                root.EnumerateObject().Count() == 1 && root.TryGetProperty("request_evidence", out var tool))
+            {
+                if (tool.ValueKind == JsonValueKind.Null)
+                {
+                    return new("finished", null);
+                }
+
+                request = tool.GetRawText();
+            }
+        }
+        catch (JsonException)
+        {
+            // Preserve the original untrusted completion in the model ledger only.
+        }
+
+        var result = await RequestAsync(fence, reportId, ordinal, request, cancellationToken);
+        return result is null ? null : new("settled", result);
+    }
+
     internal async Task<string?> RequestAsync(AgentJobFence fence, string reportId, int ordinal,
         string requestJson, CancellationToken cancellationToken)
     {
@@ -113,7 +172,7 @@ internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository job
     private sealed record ReauthorizedResults(List<string> Results, Dictionary<string, Guid?> Proofs);
 
     private async Task<ReauthorizedInput?> ReauthorizeRetainedAsync(AgentJobFence fence, string reportId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int? beforeOrdinal = null)
     {
         var job = await jobs.ReadLeasedContextAsync(fence, cancellationToken);
         if (job?.JobType != "AnalyzeSignal" || job.Context.SnapshotId is not { } snapshotId ||
@@ -123,6 +182,15 @@ internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository job
         }
 
         var completed = await store.ReadCompletedAsync(fence, reportId, context, cancellationToken);
+        if (beforeOrdinal is { } ordinal)
+        {
+            completed = completed.Where(item => item.Ordinal < ordinal).ToArray();
+            if (completed.Count != ordinal - 1)
+            {
+                return null;
+            }
+        }
+
         var actor = new AuthenticatedManager(job.Context.ActorId);
         var snapshot = new EvidenceSnapshot(snapshotId, job.Context.OrganizationVersion, job.Context.PolicyVersion);
         var replayed = await ReplayAsync(completed, context, actor, snapshot, fence, cancellationToken);
