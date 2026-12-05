@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -17,7 +19,8 @@ namespace OrgPilot.Acceptance;
 
 internal static class ExtendedEvidenceChecks
 {
-    internal static async Task RunAsync(string apiConnection, string fixtureConnection, string archiveRoot)
+    internal static async Task RunAsync(string apiConnection, string fixtureConnection, string archiveRoot,
+        string? backendBaseUrl = null)
     {
         await using var api = NpgsqlDataSource.Create(apiConnection);
         await using var fixture = NpgsqlDataSource.Create(fixtureConnection);
@@ -381,13 +384,56 @@ internal static class ExtendedEvidenceChecks
 
         var acceptanceRequest = new AnalysisAcceptanceRequest(reportId, candidateRef, generationCall,
             generationRequest, reviewRef, reviewCall, reviewRequest);
+        using var backend = string.IsNullOrWhiteSpace(backendBaseUrl) ? null : new HttpClient
+        {
+            BaseAddress = new Uri(backendBaseUrl), Timeout = TimeSpan.FromSeconds(10)
+        };
+        const string analysisPath = "/internal/agent-jobs/report-analysis";
+        if (backend is not null)
+        {
+            using var refused = await backend.PostAsJsonAsync(analysisPath + "/input",
+                new { fence = fence with { LeaseToken = Guid.NewGuid() }, reportId });
+            Check(refused.StatusCode == HttpStatusCode.NotFound,
+                "Internal HTTP input denies an invalid attempt without exposing the report");
+            using var response = await backend.PostAsJsonAsync(analysisPath + "/input", new { fence, reportId });
+            using var inputReply = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Check(response.IsSuccessStatusCode &&
+                inputReply.RootElement.GetProperty("context_hash").GetString() == stored.ContextHash &&
+                inputReply.RootElement.GetProperty("input_json").GetString() == stored.InputJson,
+                "Internal HTTP input returns only the immutable authorized model projection");
+            using var preparedReview = await backend.PostAsJsonAsync(analysisPath + "/prepare-review",
+                new { fence, reportId, candidateRef, generationCall, generationRequest });
+            using var reviewReply = JsonDocument.Parse(await preparedReview.Content.ReadAsStringAsync());
+            Check(preparedReview.IsSuccessStatusCode &&
+                reviewReply.RootElement.GetProperty("status").GetString() == "review-required" &&
+                reviewReply.RootElement.GetProperty("review_input").GetString() == reviewGate.ReviewInput,
+                "Internal HTTP review projection matches Backend validation exactly");
+            using var denied = await backend.PostAsJsonAsync(analysisPath + "/accept",
+                new { fence, acceptance = acceptanceRequest with { ReviewRequest = "{}" } });
+            Check(denied.StatusCode == HttpStatusCode.Conflict,
+                "Internal HTTP acceptance refuses a mismatched model review");
+        }
         Check(await validation.AcceptAsync(fence, acceptanceRequest with { ReviewRef = null,
             ReviewCall = null, ReviewRequest = null }, default) is null &&
             await validation.AcceptAsync(fence, acceptanceRequest with { ReviewRequest = "{}" }, default) is null,
             "Missing or mismatched review cannot accept a model-authored limitation");
         Check(await validation.AcceptAsync(fence with { LeaseToken = Guid.NewGuid() }, acceptanceRequest, default) is null,
             "Wrong attempt fence cannot accept an AnalysisBlock");
-        var accepted = await validation.AcceptAsync(fence, acceptanceRequest, default);
+        AcceptedAnalysis? accepted;
+        if (backend is not null)
+        {
+            using var response = await backend.PostAsJsonAsync(analysisPath + "/accept",
+                new { fence, acceptance = acceptanceRequest });
+            response.EnsureSuccessStatusCode();
+            using var reply = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            accepted = new(reply.RootElement.GetProperty("block_ref").GetString()!,
+                reply.RootElement.GetProperty("validation_receipt_ref").GetString()!);
+            Check(response.IsSuccessStatusCode, "Internal HTTP acceptance commits the validated result");
+        }
+        else
+        {
+            accepted = await validation.AcceptAsync(fence, acceptanceRequest, default);
+        }
         Check(accepted is not null &&
             await validation.AcceptAsync(fence, acceptanceRequest, default) == accepted &&
             await validation.AcceptAsync(fence, acceptanceRequest with { GenerationCall = Guid.NewGuid() }, default) is null,

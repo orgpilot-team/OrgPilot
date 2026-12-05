@@ -54,7 +54,8 @@ if (args is ["--check-manager-identity"])
 if (args is ["--check-extended-evidence"])
 {
     await ExtendedEvidenceChecks.RunAsync(Required("ConnectionStrings__Configuration"),
-        Required("ConnectionStrings__EvidenceFixture"), Required("Archive__RootPath"));
+        Required("ConnectionStrings__EvidenceFixture"), Required("Archive__RootPath"),
+        Environment.GetEnvironmentVariable("Backend__BaseUrl"));
     return 0;
 }
 
