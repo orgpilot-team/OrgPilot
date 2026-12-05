@@ -274,6 +274,53 @@ internal static class ExtendedEvidenceChecks
             Check(await verify.ExecuteScalarAsync() is 1L, "Only one input revision exists for the initial projection");
         }
 
+        var admissionContext = await contextService.PrepareForValidationAsync(fence, reportId, default)
+            ?? throw new InvalidDataException("Missing authorized supplementary context.");
+        var supplementary = new PostgreSqlSupplementaryEvidenceStore(api);
+        const string historyRequest = """
+            {"operation_id":"metric_history","parameters":{"kpi_id":"KPI","entity_id":"ORG",
+             "period_start":"2026-11-01","period_end":"2026-11-30"}}
+            """;
+        const string malformedRequest = "{";
+        var firstReservation = await supplementary.ReserveAsync(fence, reportId, admissionContext, 1,
+            historyRequest, 3, default);
+        Check(firstReservation is { Status: "admitted", RequestId: not null } &&
+            (await supplementary.ReserveAsync(fence, reportId, admissionContext, 1,
+                historyRequest, 3, default)) == firstReservation with { Status = "existing" },
+            "Supplementary request recovery reuses the same immutable identity");
+        Check((await supplementary.ReserveAsync(fence, reportId, admissionContext, 1,
+            malformedRequest, 3, default)).Status == "identity-conflict" &&
+            (await supplementary.ReserveAsync(fence, reportId, admissionContext, 3,
+                historyRequest, 3, default)).Status == "identity-conflict",
+            "Changed requests and ordinal gaps cannot consume or replace a logical step");
+        Check((await supplementary.ReserveAsync(fence with { LeaseToken = Guid.NewGuid() }, reportId,
+                admissionContext, 2, historyRequest, 3, default)).Status == "rejected" &&
+            (await supplementary.ReserveAsync(fence, reportId, admissionContext with
+                { AuthorizationReceipt = Guid.NewGuid() }, 2, historyRequest, 3, default)).Status == "rejected",
+            "Supplementary admission requires the exact lease and scoped read receipt");
+        Check((await supplementary.ReserveAsync(fence, reportId, admissionContext, 2,
+                malformedRequest, 3, default)).Status == "admitted" &&
+            ReportSupplementaryEvidenceRules.Parse(malformedRequest, new DateOnly(2026, 11, 30)) is null &&
+            (await supplementary.ReserveAsync(fence, reportId, admissionContext, 3,
+                historyRequest, 3, default)).Status == "admitted" &&
+            (await supplementary.ReserveAsync(fence, reportId, admissionContext, 4,
+                historyRequest, 100, default)).Status == "limit-reached",
+            "Invalid and repeated logical requests count toward the frozen job-level limit");
+        await using (var admissionRows = fixture.CreateCommand("""
+            SELECT count(*) = 3 AND min(maximum_requests) = 3 AND max(maximum_requests) = 3
+                AND count(*) FILTER(WHERE request_json = '{') = 1
+                AND NOT has_function_privilege('orgpilot_agent_runtime',
+                  'report_analysis.reserve_supplementary_request(text,int,uuid,text,text,uuid,int,text,int)','EXECUTE')
+                AND NOT has_function_privilege('orgpilot_worker',
+                  'report_analysis.reserve_supplementary_request(text,int,uuid,text,text,uuid,int,text,int)','EXECUTE')
+            FROM report_analysis.evidence_requests WHERE job_id = @job
+            """))
+        {
+            admissionRows.Parameters.AddWithValue("job", fence.JobId);
+            Check(await admissionRows.ExecuteScalarAsync() is true,
+                "Admission is Backend-only and persisted once per logical request");
+        }
+
         var validation = new ReportAnalysisValidator(jobRepository, contextService, reports,
             new PostgreSqlReportGenerationStore(api), new PostgreSqlReportReviewStore(api),
             new PostgreSqlAnalysisAcceptanceStore(api));
