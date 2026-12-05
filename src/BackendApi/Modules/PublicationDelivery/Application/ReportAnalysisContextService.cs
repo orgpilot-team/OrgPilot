@@ -4,10 +4,16 @@ using OrgPilot.BackendApi.Modules.IdentityAccess;
 
 namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
+internal sealed record AuthorizedAnalysisInput(StoredAnalysisInput Input, Guid AuthorizationReceipt);
+
 internal sealed class ReportAnalysisContextService(IAgentJobRepository jobs, AgentReportEvidenceService evidence,
     ReportEvidenceService definitions, PostgreSqlAnalysisInputStore inputs)
 {
     internal async Task<StoredAnalysisInput?> PrepareAsync(AgentJobFence fence, string reportId,
+        CancellationToken cancellationToken) =>
+        (await PrepareForValidationAsync(fence, reportId, cancellationToken))?.Input;
+
+    internal async Task<AuthorizedAnalysisInput?> PrepareForValidationAsync(AgentJobFence fence, string reportId,
         CancellationToken cancellationToken)
     {
         var job = await jobs.ReadLeasedContextAsync(fence, cancellationToken);
@@ -43,6 +49,7 @@ internal sealed class ReportAnalysisContextService(IAgentJobRepository jobs, Age
         // The atomic store rechecks the fence, current receipt, actual persisted occurrence
         // and exact query points. The returned bytes are the immutable model input, not a
         // second live read or a request supplied by the Runtime.
-        return await inputs.StoreAsync(fence, input, read.QueryId, cancellationToken);
+        var stored = await inputs.StoreAsync(fence, input, read.QueryId, cancellationToken);
+        return stored is null ? null : new(stored, read.QueryId);
     }
 }

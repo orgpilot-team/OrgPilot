@@ -272,7 +272,8 @@ internal static class ExtendedEvidenceChecks
         }
 
         var validation = new ReportAnalysisValidator(jobRepository, contextService, reports,
-            new PostgreSqlReportGenerationStore(api), new PostgreSqlReportReviewStore(api));
+            new PostgreSqlReportGenerationStore(api), new PostgreSqlReportReviewStore(api),
+            new PostgreSqlAnalysisAcceptanceStore(api));
         var owners = await reports.ReadDecisionOwnerScopesAsync(new("M1"), snapshot, default);
         Check(owners is not null && owners.Contains("ORG") && !owners.Contains("T1"),
             "Decision proposal owners are actual managed entities within the pinned recipient scope");
@@ -377,6 +378,51 @@ internal static class ExtendedEvidenceChecks
             proposalIssues.Any(issue => issue.Code == "incompatible-kpi-direction") &&
             proposalIssues.Any(issue => issue.Code == "deadline-before-observation"),
             "Wrong owner, comparison direction and stale deadline are rejected before review");
+
+        var acceptanceRequest = new AnalysisAcceptanceRequest(reportId, candidateRef, generationCall,
+            generationRequest, reviewRef, reviewCall, reviewRequest);
+        Check(await validation.AcceptAsync(fence, acceptanceRequest with { ReviewRef = null,
+            ReviewCall = null, ReviewRequest = null }, default) is null &&
+            await validation.AcceptAsync(fence, acceptanceRequest with { ReviewRequest = "{}" }, default) is null,
+            "Missing or mismatched review cannot accept a model-authored limitation");
+        Check(await validation.AcceptAsync(fence with { LeaseToken = Guid.NewGuid() }, acceptanceRequest, default) is null,
+            "Wrong attempt fence cannot accept an AnalysisBlock");
+        var accepted = await validation.AcceptAsync(fence, acceptanceRequest, default);
+        Check(accepted is not null &&
+            await validation.AcceptAsync(fence, acceptanceRequest, default) == accepted &&
+            await validation.AcceptAsync(fence, acceptanceRequest with { GenerationCall = Guid.NewGuid() }, default) is null,
+            "Acceptance commits once and exact response recovery cannot change the call identity");
+        await using (var verifyAcceptance = fixture.CreateCommand("""
+            SELECT count(*) = 1 FROM report_analysis.analysis_blocks b
+            JOIN report_analysis.insight_briefs i ON i.id = b.insight_brief_id
+            JOIN report_analysis.validation_receipts v ON v.receipt_id = b.validation_receipt_ref
+            JOIN agent_jobs.jobs j ON j.job_id = b.agent_job_ref
+            JOIN agent_jobs.attempts a ON a.job_id = j.job_id AND a.attempt_number = j.attempt_number
+            WHERE j.job_id = @job AND j.state = 'succeeded' AND j.result_ref = b.id
+                AND j.validation_receipt_ref = v.receipt_id AND v.status = 'accepted'
+                AND v.semantic_status = 'pass' AND v.deterministic_pass
+                AND v.review_call_id = @review AND a.outcome = 'succeeded'
+                AND i.result_id = @snapshot AND i.episode_id = 'fixture-episode'
+                AND b.version = 1 AND b.analysis_output->>'analysis_status' = 'insufficient_evidence'
+            """))
+        {
+            verifyAcceptance.Parameters.AddWithValue("job", jobId);
+            verifyAcceptance.Parameters.AddWithValue("review", reviewCall);
+            verifyAcceptance.Parameters.AddWithValue("snapshot", snapshot.Id);
+            Check(await verifyAcceptance.ExecuteScalarAsync() is true,
+                "Accepted block, exact validation receipt and terminal attempt commit atomically");
+        }
+        await using (var permissionCheck = fixture.CreateCommand("""
+            SELECT has_function_privilege('orgpilot_api',
+                'report_analysis.accept_initial_analysis(text,int,uuid,text,text,uuid,text,text,uuid,text,text,uuid)', 'EXECUTE')
+                AND NOT has_function_privilege('orgpilot_agent_runtime',
+                'report_analysis.accept_initial_analysis(text,int,uuid,text,text,uuid,text,text,uuid,text,text,uuid)', 'EXECUTE')
+                AND NOT has_function_privilege('orgpilot_worker',
+                'report_analysis.accept_initial_analysis(text,int,uuid,text,text,uuid,text,text,uuid,text,text,uuid)', 'EXECUTE')
+            """))
+        {
+            Check(await permissionCheck.ExecuteScalarAsync() is true, "Only Backend may commit the accepted AnalysisBlock");
+        }
 
         var policy = new AccessPolicy();
         var archiveGrant = policy.AuthorizeArchive(new("M1"), projection)

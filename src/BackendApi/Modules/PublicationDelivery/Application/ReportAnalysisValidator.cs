@@ -9,17 +9,59 @@ internal sealed record AnalysisValidationResult(string Status, IReadOnlyList<Rep
 // Backend is the only gate owner. Runtime may request a review projection
 // and submit its evidence of a model call; it cannot choose the verdict.
 internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAnalysisContextService contexts,
-    ReportEvidenceService evidence, PostgreSqlReportGenerationStore generations, PostgreSqlReportReviewStore reviews)
+    ReportEvidenceService evidence, PostgreSqlReportGenerationStore generations, PostgreSqlReportReviewStore reviews,
+    PostgreSqlAnalysisAcceptanceStore acceptance)
 {
+    private sealed record Gate(AnalysisValidationResult Result, AuthorizedAnalysisInput? Input = null);
+
     internal async Task<AnalysisValidationResult> PrepareReviewAsync(AgentJobFence fence, string reportId,
+        string candidateRef, Guid generationCall, string generationRequest, CancellationToken cancellationToken) =>
+        (await CheckGenerationAsync(fence, reportId, candidateRef, generationCall, generationRequest, cancellationToken)).Result;
+
+    internal async Task<AnalysisValidationResult> VerifyReviewAsync(AgentJobFence fence, string reportId,
+        string candidateRef, Guid generationCall, string generationRequest, string reviewRef, Guid reviewCall,
+        string reviewRequest, CancellationToken cancellationToken) =>
+        (await CheckReviewAsync(fence, new(reportId, candidateRef, generationCall, generationRequest,
+            reviewRef, reviewCall, reviewRequest), cancellationToken)).Result;
+
+    internal async Task<AcceptedAnalysis?> AcceptAsync(AgentJobFence fence, AnalysisAcceptanceRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!request.HasReview && !request.HasNoReview)
+        {
+            return null;
+        }
+
+        // Terminal recovery returns only the previous result identifiers for the exact
+        // original attempt and request. It cannot grant access to the block itself.
+        if (await acceptance.ReadAcceptedAsync(fence, request, cancellationToken) is { } existing)
+        {
+            return existing;
+        }
+
+        var gate = request.HasReview
+            ? await CheckReviewAsync(fence, request, cancellationToken)
+            : await CheckGenerationAsync(fence, request.ReportId, request.CandidateRef,
+                request.GenerationCall, request.GenerationRequest, cancellationToken);
+        if (gate.Input is not { } input || gate.Result.Status !=
+            (request.HasReview ? "review-passed" : "review-not-required"))
+        {
+            // A concurrent exact request may have settled while we reauthorized.
+            return await acceptance.ReadAcceptedAsync(fence, request, cancellationToken);
+        }
+
+        return await acceptance.AcceptAsync(fence, request, input, cancellationToken);
+    }
+
+    private async Task<Gate> CheckGenerationAsync(AgentJobFence fence, string reportId,
         string candidateRef, Guid generationCall, string generationRequest, CancellationToken cancellationToken)
     {
         var job = await jobs.ReadLeasedContextAsync(fence, cancellationToken);
         if (job?.JobType != "AnalyzeSignal" || job.Context.SnapshotId is not { } snapshotId ||
-            await contexts.PrepareAsync(fence, reportId, cancellationToken) is not { } input ||
+            await contexts.PrepareForValidationAsync(fence, reportId, cancellationToken) is not { } input ||
             await generations.ReadAsync(fence, candidateRef, generationCall, cancellationToken) is not { } generation ||
             generation.InputContextRef != job.InputContextRef ||
-            ReportGenerationBinding.Verify(generation, input.InputJson, input.ContextHash, generationRequest)
+            ReportGenerationBinding.Verify(generation, input.Input.InputJson, input.Input.ContextHash, generationRequest)
                 is not { } bound)
         {
             return InvalidContext();
@@ -35,54 +77,53 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
                 return InvalidContext();
             }
 
-            issues = ReportDecisionProposalRules.Check(input.InputJson, generation.CandidatePayload, owners);
+            issues = ReportDecisionProposalRules.Check(input.Input.InputJson, generation.CandidatePayload, owners);
         }
 
         if (issues.Count != 0)
         {
-            return new(issues.Any(issue => issue.HardRejection) ? "rejected" : "needs-correction", issues);
+            return new(new(issues.Any(issue => issue.HardRejection) ? "rejected" : "needs-correction", issues));
         }
 
-        var reviewInput = ReportSemanticReviewBuilder.ForAnalysis(candidateRef, input.InputJson, generation.CandidatePayload);
+        var reviewInput = ReportSemanticReviewBuilder.ForAnalysis(candidateRef, input.Input.InputJson, generation.CandidatePayload);
         if (await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
         {
             return InvalidContext();
         }
 
-        // No-claim candidates need an explicit not-required receipt before
-        // acceptance. This result is not itself an acceptance.
-        return reviewInput is null ? new("review-not-required", []) : new("review-required", [], reviewInput);
+        // No-claim candidates need an explicit not-required receipt before acceptance.
+        return new(reviewInput is null ? new("review-not-required", []) :
+            new("review-required", [], reviewInput), input);
     }
 
-    internal async Task<AnalysisValidationResult> VerifyReviewAsync(AgentJobFence fence, string reportId,
-        string candidateRef, Guid generationCall, string generationRequest, string reviewRef, Guid reviewCall,
-        string reviewRequest, CancellationToken cancellationToken)
+    private async Task<Gate> CheckReviewAsync(AgentJobFence fence, AnalysisAcceptanceRequest request,
+        CancellationToken cancellationToken)
     {
-        var precheck = await PrepareReviewAsync(fence, reportId, candidateRef, generationCall, generationRequest,
-            cancellationToken);
-        if (precheck.Status != "review-required")
+        var gate = await CheckGenerationAsync(fence, request.ReportId, request.CandidateRef,
+            request.GenerationCall, request.GenerationRequest, cancellationToken);
+        if (gate.Result.Status != "review-required" || gate.Input is not { } input)
         {
-            return precheck;
+            return gate;
         }
 
-        // Recreate the authorized input at the point of validation. Review
-        // cannot override a failed or revoked deterministic authorization.
-        if (await contexts.PrepareAsync(fence, reportId, cancellationToken) is not { } input ||
-            await reviews.ReadAsync(fence, candidateRef, reviewRef, reviewCall, cancellationToken) is not { } stored ||
-            ReportReviewBinding.Verify(stored, input.InputJson, reviewRequest) is not { } review ||
+        // Review cannot override a failed or revoked deterministic authorization.
+        if (!request.HasReview ||
+            await reviews.ReadAsync(fence, request.CandidateRef, request.ReviewRef!, request.ReviewCall!.Value,
+                cancellationToken) is not { } stored ||
+            ReportReviewBinding.Verify(stored, input.Input.InputJson, request.ReviewRequest!) is not { } review ||
             await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
         {
             return InvalidContext();
         }
 
-        return new(review.Verdict switch
+        return new(new(review.Verdict switch
         {
             "pass" => "review-passed",
             "needs_correction" => "needs-correction",
             _ => "rejected"
-        }, [], Review: review);
+        }, [], Review: review), input);
     }
 
-    private static AnalysisValidationResult InvalidContext() =>
-        new("rejected", [new("DV-04", "/", "unverified-generation-or-review-context", true)]);
+    private static Gate InvalidContext() =>
+        new(new("rejected", [new("DV-04", "/", "unverified-generation-or-review-context", true)]));
 }

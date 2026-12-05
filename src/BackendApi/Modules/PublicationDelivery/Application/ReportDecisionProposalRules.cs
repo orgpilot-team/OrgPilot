@@ -97,6 +97,7 @@ internal static class ReportDecisionProposalRules
                     payload.GetProperty("kpi_id").GetString() != kpi ||
                     payload.GetProperty("unit").GetString() != definition.GetProperty("unit").GetString() ||
                     payload.GetProperty("dimension_value").ValueKind != JsonValueKind.Null ||
+                    payload.GetProperty("value").ValueKind != JsonValueKind.Number ||
                     !payload.GetProperty("value").TryGetDecimal(out _))
                 {
                     issues.Add(new("DV-13", path + "/" + refField, "incompatible-decision-value"));
