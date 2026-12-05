@@ -526,7 +526,8 @@ internal static class ExtendedEvidenceChecks
                     JsonSerializer.Deserialize<JsonElement>(analysisModelInput.InputJson)),
                 "Model envelope preserves all ordered outcomes without repeating evidence or exposing selectors");
         }
-        var generationRequest = RequestJson("analyzer-v1.txt", analysisModelInput.InputJson);
+        var generationRequest = RequestWithPrompt(ReportGenerationBinding.AnalysisPrompt(true),
+            analysisModelInput.ModelInputJson!);
         async Task<Guid> CompleteFixtureCallAsync(string step, string requestJson, string completion)
         {
             await using var reserve = fixture.CreateCommand("""
@@ -734,6 +735,7 @@ internal static class ExtendedEvidenceChecks
         {
             var correctionInput = await StartCorrectionFixtureAsync(semantic ? "-semantic-repair" : "-schema-repair");
             string? correctionContextRef = null;
+            string? correctionModelInput = null;
             if (semantic)
             {
                 Check(await supplementaryService.RequestAsync(fence, reportId, 1, historyRequest, default) is not null,
@@ -742,10 +744,13 @@ internal static class ExtendedEvidenceChecks
                     ?? throw new InvalidDataException("Missing correction context seal.");
                 correctionInput = new(sealedCorrection.InputJson, sealedCorrection.ContextHash);
                 correctionContextRef = sealedCorrection.ContextRef;
+                correctionModelInput = sealedCorrection.ModelInputJson
+                    ?? throw new InvalidDataException("Missing correction model envelope.");
             }
 
             var firstOutput = semantic ? candidateJson : "{}";
-            var firstRequest = RequestJson("analyzer-v1.txt", correctionInput.InputJson);
+            var firstRequest = RequestWithPrompt(ReportGenerationBinding.AnalysisPrompt(semantic),
+                correctionModelInput ?? correctionInput.InputJson);
             var firstCall = await CompleteFixtureCallAsync("report-v1/generation/1", firstRequest, firstOutput);
             var firstRef = await SaveFixtureCandidateAsync(1, "generation", null, firstOutput);
             var firstGate = await validation.PrepareReviewAsync(fence, reportId, firstRef, firstCall, firstRequest, default);
@@ -786,7 +791,7 @@ internal static class ExtendedEvidenceChecks
                     repairBody.RootElement.GetProperty("prompt").GetString() == repair.Prompt,
                     "Internal HTTP correction returns the same durable permit");
             }
-            var correctedRequest = RequestWithPrompt(repair!.Prompt, correctionInput.InputJson);
+            var correctedRequest = RequestWithPrompt(repair!.Prompt, correctionModelInput ?? correctionInput.InputJson);
             var correctedCall = await CompleteFixtureCallAsync("report-v1/correction/1", correctedRequest, candidateJson);
             var correctedRef = await SaveFixtureCandidateAsync(repair.Revision, "correction", firstRef, candidateJson);
             Check((await validation.PrepareReviewAsync(fence, reportId, correctedRef, correctedCall, firstRequest, default))
@@ -881,7 +886,8 @@ internal static class ExtendedEvidenceChecks
             Check(await sealedRows.ExecuteScalarAsync() is true,
                 "Both immutable context revisions and original proof references are Backend-owned");
         }
-        var staleGenerationRequest = RequestJson("analyzer-v1.txt", sealBase.InputJson);
+        var staleGenerationRequest = RequestWithPrompt(ReportGenerationBinding.AnalysisPrompt(true),
+            sealedInput!.InputJson);
         var staleGenerationCall = await CompleteFixtureCallAsync("report-v1/generation/1", staleGenerationRequest, candidateJson);
         var staleGenerationRef = await SaveFixtureCandidateAsync(1, "generation", null, candidateJson);
         Check((await validation.PrepareReviewAsync(fence, reportId, staleGenerationRef,

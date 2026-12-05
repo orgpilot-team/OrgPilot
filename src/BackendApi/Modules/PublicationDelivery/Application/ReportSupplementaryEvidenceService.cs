@@ -93,7 +93,8 @@ internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository job
         var authorized = await ReauthorizeRetainedAsync(fence, reportId, cancellationToken);
         if (authorized is null ||
             await store.SealAsync(fence, reportId, authorized.Context, authorized.Input, authorized.Proofs,
-                cancellationToken) is not { } sealedInput || sealedInput.ContextRef != expectedContextRef)
+                cancellationToken) is not { } sealedInput || sealedInput.ContextRef != expectedContextRef ||
+            ReportSupplementaryMetricProjection.ModelInput(sealedInput.InputJson, authorized.Input.Requests) is not { } modelInput)
         {
             return null;
         }
@@ -101,7 +102,8 @@ internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository job
         return authorized.Context with
         {
             Input = new(sealedInput.InputJson, sealedInput.ContextHash),
-            ProvenanceJson = authorized.Input.ProvenanceJson
+            ProvenanceJson = authorized.Input.ProvenanceJson,
+            ModelInputJson = modelInput
         };
     }
 

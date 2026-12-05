@@ -5,7 +5,7 @@ using OrgPilot.BackendApi.Modules.IdentityAccess;
 namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
 internal sealed record AuthorizedAnalysisInput(StoredAnalysisInput Input, Guid AuthorizationReceipt, DateOnly Cutoff,
-    string ProvenanceJson);
+    string ProvenanceJson, string? ModelInputJson = null);
 
 internal sealed class ReportAnalysisContextService(IAgentJobRepository jobs, AgentReportEvidenceService evidence,
     ReportEvidenceService definitions, PostgreSqlAnalysisInputStore inputs)

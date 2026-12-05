@@ -70,7 +70,8 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
 
         var projection = gate.Result.Review is null ? null : ReportSemanticReviewBuilder.ForAnalysis(
             request.CandidateRef, input.Input.InputJson, generation.CandidatePayload);
-        var prompt = ReportCorrectionPrompt.ForAnalysis(gate.Result.Issues, gate.Result.Review, projection);
+        var prompt = ReportCorrectionPrompt.ForAnalysis(gate.Result.Issues, gate.Result.Review, projection,
+            input.ModelInputJson is not null);
         if (prompt is null) return null;
         return await acceptance.PrepareCorrectionAsync(fence, request, input, gate.Result, prompt, cancellationToken);
     }
@@ -98,7 +99,8 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
             input = final;
         }
 
-        if (ReportGenerationBinding.Verify(generation, input.Input.InputJson, input.Input.ContextHash, generationRequest)
+        if (ReportGenerationBinding.Verify(generation, input.Input.InputJson, input.Input.ContextHash, generationRequest,
+                input.ModelInputJson)
             is not { } bound)
         {
             return InvalidContext();

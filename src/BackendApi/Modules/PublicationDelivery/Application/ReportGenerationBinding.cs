@@ -12,15 +12,20 @@ internal sealed record BoundGeneration(string InputHash, IReadOnlyList<ReportRul
 internal static class ReportGenerationBinding
 {
     private static readonly Lazy<string> AnalyzerPrompt = new(() => ReportModelRequestBinding.LoadPrompt("analyzer-v1.txt"));
+    private static readonly Lazy<string> AnalyzerEvidencePrompt = new(() =>
+        AnalyzerPrompt.Value + "\n\n" + ReportModelRequestBinding.LoadPrompt("analyzer-evidence-v1.txt"));
+    internal static string AnalysisPrompt(bool supplementary) =>
+        supplementary ? AnalyzerEvidencePrompt.Value : AnalyzerPrompt.Value;
+
     private static readonly Lazy<string> WriterPrompt = new(() => ReportModelRequestBinding.LoadPrompt("writer-v1.txt"));
 
     // This first generation gate does not grant acceptance. The calling service
     // must reauthorize the context and perform authoritative decision checks.
     internal static BoundGeneration? Verify(StoredGenerationBinding binding, string reauthorizedInput,
-        string reauthorizedContextHash, string actualRequestJson)
+        string reauthorizedContextHash, string actualRequestJson, string? modelInputJson = null)
     {
         var analyzer = binding.JobType == "AnalyzeSignal";
-        if (!analyzer && binding.JobType != "WriteManagerReport")
+        if ((!analyzer && binding.JobType != "WriteManagerReport") || (!analyzer && modelInputJson is not null))
         {
             return null;
         }
@@ -50,9 +55,24 @@ internal static class ReportGenerationBinding
                 return null;
             }
 
+            if (modelInputJson is not null)
+            {
+                if (!ReportMessageSchema.IsValid("AnalyzerModelInput", modelInputJson))
+                {
+                    return null;
+                }
+
+                using var modelInput = JsonDocument.Parse(modelInputJson);
+                if (!JsonElement.DeepEquals(modelInput.RootElement.GetProperty("analysis_input"), stored.RootElement))
+                {
+                    return null;
+                }
+            }
+
             var inputHash = ReportModelRequestBinding.Verify(actualRequestJson, binding.RequestHash,
-                binding.Model, binding.OutputBound, binding.CorrectionPrompt ?? (analyzer ? AnalyzerPrompt.Value : WriterPrompt.Value),
-                inputType, binding.InputJson);
+                binding.Model, binding.OutputBound, binding.CorrectionPrompt ??
+                    (analyzer ? AnalysisPrompt(modelInputJson is not null) : WriterPrompt.Value),
+                modelInputJson is null ? inputType : "AnalyzerModelInput", modelInputJson ?? binding.InputJson);
             if (inputHash is null)
             {
                 return null;

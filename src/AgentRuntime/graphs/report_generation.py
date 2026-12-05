@@ -47,11 +47,16 @@ class ReportGenerationNode:
             return GenerationOutcome("invalid-generation-context")
         input_type, _, prompt_name = types
         try:
-            parse_report_message(input_type, authorized_input)
+            if claim.job_type == "AnalyzeSignal":
+                input_type = self._analysis_input_type(authorized_input)
+            else:
+                parse_report_message(input_type, authorized_input)
         except (ValueError, ValidationError):
             return GenerationOutcome("invalid-generation-context")
 
         prompt = (contract_directory() / prompt_name).read_text(encoding="utf-8").rstrip("\n")
+        if input_type == "AnalyzerModelInput":
+            prompt += "\n\n" + (contract_directory() / "analyzer-evidence-v1.txt").read_text(encoding="utf-8").rstrip("\n")
         return await self._complete(claim, "report-v1/generation/1", prompt, authorized_input,
                                     cutoff, 1, "generation", None)
 
@@ -63,13 +68,20 @@ class ReportGenerationNode:
                 or plan.predecessor_ref != claim.job_id + "/candidate/1"):
             return GenerationOutcome("invalid-correction-context")
         try:
-            parse_report_message("AnalysisInput", authorized_input)
+            self._analysis_input_type(authorized_input)
         except (ValueError, ValidationError):
             return GenerationOutcome("invalid-correction-context")
         # Only the Backend's durable permit supplies this prompt. The same
         # logical step key is reused across leases, regardless of trigger.
         return await self._complete(claim, "report-v1/correction/1", plan.prompt, authorized_input,
                                     cutoff, plan.revision, "correction", plan.predecessor_ref)
+
+    @staticmethod
+    def _analysis_input_type(payload: str) -> str:
+        parsed = parse_structured_candidate(payload)
+        input_type = "AnalyzerModelInput" if "analysis_input" in parsed else "AnalysisInput"
+        parse_report_message(input_type, payload)
+        return input_type
 
     async def _complete(self, claim: Claim, step: str, prompt: str, authorized_input: str,
                         cutoff: datetime, revision: int, kind: Literal["generation", "correction"],

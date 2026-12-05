@@ -18,6 +18,7 @@ class GenerationTests(unittest.IsolatedAsyncioTestCase):
     async def test_generation_and_recovery(self):
         for job_type, input_type, output_type, prompt in [
             ("AnalyzeSignal", "AnalysisInput", "AnalysisOutput", "analyzer-v1.txt"),
+            ("AnalyzeSignal", "AnalyzerModelInput", "AnalysisOutput", "analyzer-v1.txt"),
             ("WriteManagerReport", "WriterInput", "WriterOutput", "writer-v1.txt"),
         ]:
             with self.subTest(job_type=job_type):
@@ -39,8 +40,10 @@ class GenerationTests(unittest.IsolatedAsyncioTestCase):
                 def respond(request):
                     body = json.loads(request.content)
                     self.assertNotIn("tools", body)
-                    self.assertEqual(body["messages"][0]["content"],
-                                     (contract_directory() / prompt).read_text().rstrip("\n"))
+                    expected_prompt = (contract_directory() / prompt).read_text().rstrip("\n")
+                    if input_type == "AnalyzerModelInput":
+                        expected_prompt += "\n\n" + (contract_directory() / "analyzer-evidence-v1.txt").read_text().rstrip("\n")
+                    self.assertEqual(body["messages"][0]["content"], expected_prompt)
                     self.assertEqual(body["messages"][1]["content"], fixture(input_type))
                     return httpx.Response(200, json={"usage": {"prompt_tokens": 25, "completion_tokens": 10},
                         "choices": [{"finish_reason": "stop", "message": {"content": fixture(output_type)}}]})
