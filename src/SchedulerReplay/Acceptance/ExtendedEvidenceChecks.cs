@@ -809,6 +809,65 @@ internal static class ExtendedEvidenceChecks
             Check(await failRejected.ExecuteScalarAsync() is true, "Rejected test job settles without acceptance");
         }
 
+        var sealBase = await StartCorrectionFixtureAsync("-sealed-supplementary");
+        var sealContext = await contextService.PrepareForValidationAsync(fence, reportId, default)
+            ?? throw new InvalidDataException("Missing seal fixture context.");
+        var sealResult = await supplementaryService.RequestAsync(fence, reportId, 1, historyRequest, default);
+        Check(sealResult is not null &&
+            (await supplementary.ReserveAsync(fence, reportId, sealContext, 2, malformedRequest, 3, default)).Status == "admitted" &&
+            await supplementaryService.SealRetainedAsync(fence, reportId, default) is null,
+            "A pending admitted request prevents final context sealing");
+        Check(await supplementaryService.RequestAsync(fence, reportId, 2, malformedRequest, default) is not null,
+            "The pending invalid request settles before final sealing");
+        var sealProjection = await supplementaryService.RebuildRetainedAsync(fence, reportId, default)
+            ?? throw new InvalidDataException("Missing seal projection.");
+        var fakeProofs = sealProjection.Requests.ToDictionary(item => item.RequestId,
+            item => item.Ordinal == 1 ? (Guid?)Guid.NewGuid() : null, StringComparer.Ordinal);
+        Check(await supplementary.SealAsync(fence, reportId, sealContext, sealProjection, fakeProofs, default) is null,
+            "Final sealing refuses an invented reauthorization receipt");
+        var sealedInput = await supplementaryService.SealRetainedAsync(fence, reportId, default);
+        Check(sealedInput is not null && sealedInput.ContextRef == fence.JobId + "/input/final" &&
+            sealedInput.ContextHash != sealBase.ContextHash &&
+            JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(sealedInput.InputJson),
+                JsonSerializer.Deserialize<JsonElement>(sealProjection.InputJson)) &&
+            await supplementaryService.SealRetainedAsync(fence, reportId, default) == sealedInput,
+            "Final context seals exact cumulative input and returns the original hash after reauthorization");
+        Check(await supplementaryService.RequestAsync(fence, reportId, 3, historyRequest, default) is null &&
+            await supplementaryService.RequestAsync(fence, reportId, 1, historyRequest, default) == sealResult &&
+            await supplementaryService.SealRetainedAsync(fence with { LeaseToken = Guid.NewGuid() },
+                reportId, default) is null,
+            "Sealing closes new evidence admission but preserves exact result recovery and fencing");
+        await using (var sealedRows = fixture.CreateCommand("""
+            SELECT count(*) = 2 AND count(*) FILTER(WHERE revision = 1 AND context_hash = @initial) = 1
+                AND count(*) FILTER(WHERE revision = 2 AND context_hash = @final
+                    AND provenance->'seal_read_receipts'->>(@request) IS NOT NULL) = 1
+                AND NOT has_function_privilege('orgpilot_agent_runtime',
+                    'report_analysis.seal_cumulative_input(text,int,uuid,text,text,uuid,jsonb,jsonb,jsonb)','EXECUTE')
+            FROM report_analysis.input_contexts WHERE job_id = @job
+            """))
+        {
+            sealedRows.Parameters.AddWithValue("initial", sealBase.ContextHash);
+            sealedRows.Parameters.AddWithValue("final", sealedInput!.ContextHash);
+            sealedRows.Parameters.AddWithValue("request", sealProjection.Requests[0].RequestId);
+            sealedRows.Parameters.AddWithValue("job", fence.JobId);
+            Check(await sealedRows.ExecuteScalarAsync() is true,
+                "Both immutable context revisions and original proof references are Backend-owned");
+        }
+        var staleGenerationRequest = RequestJson("analyzer-v1.txt", sealBase.InputJson);
+        var staleGenerationCall = await CompleteFixtureCallAsync("report-v1/generation/1", staleGenerationRequest, candidateJson);
+        var staleGenerationRef = await SaveFixtureCandidateAsync(1, "generation", null, candidateJson);
+        Check((await validation.PrepareReviewAsync(fence, reportId, staleGenerationRef,
+            staleGenerationCall, staleGenerationRequest, default)).Status == "rejected",
+            "Until final input binding is enabled, no sealed job can validate against its older projection");
+        await using (var settleSeal = fixture.CreateCommand(
+            "SELECT agent_jobs.fail(@job,@attempt,@token,'fixture-complete',false)"))
+        {
+            settleSeal.Parameters.AddWithValue("job", fence.JobId);
+            settleSeal.Parameters.AddWithValue("attempt", fence.AttemptNumber);
+            settleSeal.Parameters.AddWithValue("token", fence.LeaseToken);
+            Check(await settleSeal.ExecuteScalarAsync() is true, "Sealing fixture ends without accepting a stale input");
+        }
+
         var policy = new AccessPolicy();
         var archiveGrant = policy.AuthorizeArchive(new("M1"), projection)
             ?? throw new InvalidOperationException("The fixture archive grant is missing.");

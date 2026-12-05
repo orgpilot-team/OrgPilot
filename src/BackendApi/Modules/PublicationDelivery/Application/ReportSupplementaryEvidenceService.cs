@@ -54,7 +54,7 @@ internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository job
             return null;
         }
 
-        var actualRetained = ReportSupplementaryMetricProjection.Retained(context.Input.InputJson, retainedResults);
+        var actualRetained = ReportSupplementaryMetricProjection.Retained(context.Input.InputJson, retainedResults.Results);
         if (actualRetained is null)
         {
             return null;
@@ -70,6 +70,23 @@ internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository job
     // Runtime-provided IDs or a checkpoint. This is not yet a sealed model
     // input: the final dispatch must bind the complete journal atomically.
     internal async Task<CumulativeAnalysisInput?> RebuildRetainedAsync(AgentJobFence fence, string reportId,
+        CancellationToken cancellationToken) =>
+        (await ReauthorizeRetainedAsync(fence, reportId, cancellationToken))?.Input;
+
+    internal async Task<SealedAnalysisInput?> SealRetainedAsync(AgentJobFence fence, string reportId,
+        CancellationToken cancellationToken)
+    {
+        var authorized = await ReauthorizeRetainedAsync(fence, reportId, cancellationToken);
+        return authorized is null ? null : await store.SealAsync(fence, reportId, authorized.Context,
+            authorized.Input, authorized.Proofs, cancellationToken);
+    }
+
+    private sealed record ReauthorizedInput(AuthorizedAnalysisInput Context, CumulativeAnalysisInput Input,
+        IReadOnlyDictionary<string, Guid?> Proofs);
+
+    private sealed record ReauthorizedResults(List<string> Results, Dictionary<string, Guid?> Proofs);
+
+    private async Task<ReauthorizedInput?> ReauthorizeRetainedAsync(AgentJobFence fence, string reportId,
         CancellationToken cancellationToken)
     {
         var job = await jobs.ReadLeasedContextAsync(fence, cancellationToken);
@@ -82,16 +99,17 @@ internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository job
         var completed = await store.ReadCompletedAsync(fence, reportId, context, cancellationToken);
         var actor = new AuthenticatedManager(job.Context.ActorId);
         var snapshot = new EvidenceSnapshot(snapshotId, job.Context.OrganizationVersion, job.Context.PolicyVersion);
-        if (await ReplayAsync(completed, context, actor, snapshot, fence, cancellationToken) is null ||
-            await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
+        var replayed = await ReplayAsync(completed, context, actor, snapshot, fence, cancellationToken);
+        if (replayed is null || await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
         {
             return null;
         }
 
-        return ReportSupplementaryMetricProjection.Expand(context, completed);
+        var input = ReportSupplementaryMetricProjection.Expand(context, completed);
+        return input is null ? null : new(context, input, replayed.Proofs);
     }
 
-    private async Task<List<string>?> ReplayAsync(IReadOnlyList<CompletedSupplementaryRequest> completed,
+    private async Task<ReauthorizedResults?> ReplayAsync(IReadOnlyList<CompletedSupplementaryRequest> completed,
         AuthorizedAnalysisInput context, AuthenticatedManager actor, EvidenceSnapshot snapshot, AgentJobFence fence,
         CancellationToken cancellationToken)
     {
@@ -101,6 +119,7 @@ internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository job
         }
 
         var retainedResults = new List<string>();
+        var proofs = new Dictionary<string, Guid?>(StringComparer.Ordinal);
         foreach (var previous in completed)
         {
             var retained = ReportSupplementaryMetricProjection.Retained(context.Input.InputJson, retainedResults);
@@ -118,9 +137,10 @@ internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository job
             }
 
             retainedResults.Add(previous.ResultJson);
+            proofs.Add(previous.RequestId, replayed.ReadReceipt);
         }
 
-        return retainedResults;
+        return new(retainedResults, proofs);
     }
 
     private async Task<PreparedSupplementaryResult?> PrepareAsync(string requestId, string? requestJson,

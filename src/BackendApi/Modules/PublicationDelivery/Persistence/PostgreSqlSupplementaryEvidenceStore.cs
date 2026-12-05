@@ -9,6 +9,8 @@ internal sealed record SupplementaryEvidenceReservation(string Status, string? R
 internal sealed record CompletedSupplementaryRequest(int Ordinal, string RequestId, string? RequestJson,
     string ResultJson, string ProvenanceJson);
 
+internal sealed record SealedAnalysisInput(string ContextRef, string InputJson, string ContextHash);
+
 internal sealed class PostgreSqlSupplementaryEvidenceStore(NpgsqlDataSource dataSource)
 {
     internal async Task<SupplementaryEvidenceReservation> ReserveAsync(AgentJobFence fence, string reportId,
@@ -61,6 +63,33 @@ internal sealed class PostgreSqlSupplementaryEvidenceStore(NpgsqlDataSource data
         command.Parameters.AddWithValue("provenance", NpgsqlDbType.Jsonb, result.ProvenanceJson);
         command.Parameters.AddWithValue("read", NpgsqlDbType.Uuid, (object?)result.ReadReceipt ?? DBNull.Value);
         return await command.ExecuteScalarAsync(cancellationToken) as string;
+    }
+
+    internal async Task<SealedAnalysisInput?> SealAsync(AgentJobFence fence, string reportId,
+        AuthorizedAnalysisInput context, CumulativeAnalysisInput input, IReadOnlyDictionary<string, Guid?> proofs,
+        CancellationToken cancellationToken)
+    {
+        if (!ReportMessageSchema.IsValid("AnalysisInput", input.InputJson))
+        {
+            return null;
+        }
+
+        await using var command = dataSource.CreateCommand("""
+            SELECT * FROM report_analysis.seal_cumulative_input(@job,@attempt,@token,@report,
+                @base_hash,@authorization,@input,@provenance,@proofs)
+            """);
+        command.Parameters.AddWithValue("job", fence.JobId);
+        command.Parameters.AddWithValue("attempt", fence.AttemptNumber);
+        command.Parameters.AddWithValue("token", fence.LeaseToken);
+        command.Parameters.AddWithValue("report", reportId);
+        command.Parameters.AddWithValue("base_hash", context.Input.ContextHash);
+        command.Parameters.AddWithValue("authorization", context.AuthorizationReceipt);
+        command.Parameters.AddWithValue("input", NpgsqlDbType.Jsonb, input.InputJson);
+        command.Parameters.AddWithValue("provenance", NpgsqlDbType.Jsonb, input.ProvenanceJson);
+        command.Parameters.AddWithValue("proofs", NpgsqlDbType.Jsonb, System.Text.Json.JsonSerializer.Serialize(proofs));
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new(reader.GetString(0), reader.GetString(1), reader.GetString(2)) : null;
     }
 
     internal async Task<IReadOnlyList<CompletedSupplementaryRequest>> ReadCompletedAsync(AgentJobFence fence,
