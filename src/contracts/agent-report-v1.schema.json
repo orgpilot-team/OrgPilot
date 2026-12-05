@@ -2365,6 +2365,485 @@
           }
         }
       ]
+    },
+    "SupplementaryEvidenceRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "operation_id": {
+              "const": "metric_history"
+            },
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "kpi_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "entity_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "period_start": {
+                  "$ref": "#/$defs/Date"
+                },
+                "period_end": {
+                  "$ref": "#/$defs/Date"
+                },
+                "dimension_type": {
+                  "$ref": "#/$defs/Id"
+                },
+                "dimension_value": {
+                  "$ref": "#/$defs/Id"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "kpi_id",
+                "entity_id",
+                "period_start",
+                "period_end"
+              ],
+              "additionalProperties": false,
+              "dependentRequired": {
+                "dimension_value": [
+                  "dimension_type"
+                ]
+              }
+            }
+          },
+          "required": [
+            "operation_id",
+            "parameters"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation_id": {
+              "const": "metric_breakdown"
+            },
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "kpi_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "entity_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "period_start": {
+                  "$ref": "#/$defs/Date"
+                },
+                "period_end": {
+                  "$ref": "#/$defs/Date"
+                },
+                "dimension_type": {
+                  "$ref": "#/$defs/Id"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "kpi_id",
+                "entity_id",
+                "period_start",
+                "period_end",
+                "dimension_type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "operation_id",
+            "parameters"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation_id": {
+              "const": "related_metrics"
+            },
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "kpi_ids": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/Id"
+                  },
+                  "uniqueItems": true,
+                  "minItems": 1
+                },
+                "entity_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "period_start": {
+                  "$ref": "#/$defs/Date"
+                },
+                "period_end": {
+                  "$ref": "#/$defs/Date"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "kpi_ids",
+                "entity_id",
+                "period_start",
+                "period_end"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "operation_id",
+            "parameters"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation_id": {
+              "const": "related_events"
+            },
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "entity_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "period_start": {
+                  "$ref": "#/$defs/Date"
+                },
+                "period_end": {
+                  "$ref": "#/$defs/Date"
+                },
+                "event_types": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/Id"
+                  },
+                  "uniqueItems": true,
+                  "minItems": 1
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "entity_id",
+                "period_start",
+                "period_end"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "operation_id",
+            "parameters"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation_id": {
+              "const": "workload_capacity"
+            },
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "entity_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "period_start": {
+                  "$ref": "#/$defs/Date"
+                },
+                "period_end": {
+                  "$ref": "#/$defs/Date"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "entity_id",
+                "period_start",
+                "period_end"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "operation_id",
+            "parameters"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation_id": {
+              "const": "workflow_observations"
+            },
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "entity_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "period_start": {
+                  "$ref": "#/$defs/Date"
+                },
+                "period_end": {
+                  "$ref": "#/$defs/Date"
+                },
+                "workflow_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "stage": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "entity_id",
+                "period_start",
+                "period_end",
+                "workflow_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "operation_id",
+            "parameters"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation_id": {
+              "const": "signal_history"
+            },
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "entity_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "period_start": {
+                  "$ref": "#/$defs/Date"
+                },
+                "period_end": {
+                  "$ref": "#/$defs/Date"
+                },
+                "signal_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "entity_id",
+                "period_start",
+                "period_end",
+                "signal_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "operation_id",
+            "parameters"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation_id": {
+              "const": "decision_history"
+            },
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "entity_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "period_start": {
+                  "$ref": "#/$defs/Date"
+                },
+                "period_end": {
+                  "$ref": "#/$defs/Date"
+                },
+                "decision_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "signal_id": {
+                  "$ref": "#/$defs/Id"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                }
+              },
+              "required": [
+                "entity_id",
+                "period_start",
+                "period_end"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "operation_id",
+            "parameters"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation_id": {
+              "const": "scoped_sql"
+            },
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "sql": {
+                  "$ref": "#/$defs/Text",
+                  "maxLength": 2048
+                }
+              },
+              "required": [
+                "sql"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "operation_id",
+            "parameters"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "SupplementaryEvidenceResult": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "request_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "status": {
+          "enum": [
+            "available",
+            "data_unavailable",
+            "refused_out_of_scope",
+            "invalid_request",
+            "limit_reached",
+            "execution_failed"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          }
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "message_fa": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Text",
+              "maxLength": 1000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "request_id",
+        "status",
+        "evidence",
+        "evidence_refs",
+        "truncated",
+        "message_fa"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "available"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence_refs": {
+                "minItems": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "evidence": {
+                "maxItems": 0
+              },
+              "evidence_refs": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

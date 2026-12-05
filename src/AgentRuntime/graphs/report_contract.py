@@ -9,6 +9,7 @@ from jsonschema import Draft202012Validator
 MESSAGE_TYPES = frozenset({
     "AnalysisInput", "AnalysisOutput", "WriterInput", "WriterOutput",
     "SemanticReviewInput", "SemanticReviewOutput",
+    "SupplementaryEvidenceRequest", "SupplementaryEvidenceResult",
 })
 
 

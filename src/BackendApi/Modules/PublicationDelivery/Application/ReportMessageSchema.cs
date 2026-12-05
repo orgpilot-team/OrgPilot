@@ -10,7 +10,8 @@ internal static class ReportMessageSchema
     private static readonly string[] MessageTypes =
     [
         "AnalysisInput", "AnalysisOutput", "WriterInput", "WriterOutput",
-        "SemanticReviewInput", "SemanticReviewOutput"
+        "SemanticReviewInput", "SemanticReviewOutput",
+        "SupplementaryEvidenceRequest", "SupplementaryEvidenceResult"
     ];
 
     private static readonly Lazy<IReadOnlyDictionary<string, JsonSchema>> Schemas = new(Load);
