@@ -1,0 +1,77 @@
+using OrgPilot.BackendApi.Modules.ManagerInteraction;
+
+namespace OrgPilot.Acceptance;
+
+internal static class DecisionReviewChecks
+{
+    internal static void Run()
+    {
+        var passed = 0;
+        var today = new DateOnly(2026, 11, 30);
+        var criterion = new DecisionSuccessCriterion(
+            new("target", "scope-A", 20, DecisionMetricComparison.AtLeast), 3,
+            new("guardrail", "scope-A", 5, DecisionMetricComparison.AtMost));
+        var card = new ReviewableDecisionCard("decision-A", 2, "scope-A", "card-revision-A2", "validator-receipt",
+            "manager-A", "پیگیری سفارش‌ها", today.AddDays(2), criterion);
+        var pending = new DecisionReviewState(card, DecisionReviewStatus.Pending);
+        var confirm = new DecisionReviewCommand(Guid.NewGuid(), card.CardVersion, card.CardHash,
+            DecisionReviewAction.Confirm, null);
+        var allowed = new AuthorizedDecisionReview(card.DecisionId, card.ScopeId, "manager-A", confirm.Action, "proof-A");
+
+        Check(Rejects(() => DecisionReview.Apply(pending, confirm, allowed with { ScopeId = "scope-B" }, today)) &&
+            Rejects(() => DecisionReview.Apply(pending, confirm, allowed with { DecisionId = "decision-B" }, today)),
+            "A review cannot reuse authorization for another decision or scope");
+        Check(Rejects(() => DecisionReview.Apply(pending, confirm with { ExpectedCardVersion = 1 }, allowed, today)) &&
+            Rejects(() => DecisionReview.Apply(pending, confirm with { ExpectedCardHash = "stale" }, allowed, today)),
+            "Confirmation is bound to the exact validated card revision");
+
+        var invalid = pending with { Card = card with { Criterion = criterion with { MeasurementDays = 6 } } };
+        Check(Rejects(() => DecisionReview.Apply(invalid, confirm, allowed, today)) &&
+            Rejects(() => DecisionReview.Apply(pending with { Card = card with { Deadline = null } }, confirm, allowed, today)),
+            "Incomplete or incompatible success criteria and deadlines cannot be confirmed");
+
+        var confirmed = DecisionReview.Apply(pending, confirm, allowed, today);
+        Check(confirmed is { Status: DecisionReviewStatus.Confirmed, Receipt.ActorId: "manager-A" } &&
+            DecisionReview.Apply(confirmed, confirm, allowed, today.AddDays(1)) == confirmed &&
+            Rejects(() => DecisionReview.Apply(confirmed, confirm with { CommandId = Guid.NewGuid() }, allowed, today)),
+            "An exact retry preserves the human review receipt and another command cannot confirm twice");
+
+        var edit = confirm with { Action = DecisionReviewAction.Edit, EditRequest = "بازبینی معیار سنجش" };
+        var edited = DecisionReview.Apply(pending, edit, allowed with { Action = edit.Action }, today);
+        Check(edited.Status == DecisionReviewStatus.RevisionRequested && edited.Card == card && edited.Receipt?.Command == edit,
+            "Editing records a revision request without changing or confirming the existing card");
+
+        var reject = confirm with { Action = DecisionReviewAction.Reject };
+        var rejected = DecisionReview.Apply(pending, reject, allowed with { Action = reject.Action }, today);
+        Check(rejected.Status == DecisionReviewStatus.Rejected &&
+            Rejects(() => DecisionReview.Apply(rejected, confirm, allowed, today)),
+            "A rejected version cannot be reused to confirm or execute a decision");
+
+        Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
+        return;
+
+        static bool Rejects(Func<DecisionReviewState> transition)
+        {
+            try
+            {
+                _ = transition();
+                return false;
+            }
+            catch (InvalidOperationException)
+            {
+                return true;
+            }
+        }
+
+        void Check(bool result, string name)
+        {
+            if (!result)
+            {
+                throw new InvalidDataException("Decision review check failed: " + name);
+            }
+
+            passed++;
+            Console.WriteLine("PASS " + name);
+        }
+    }
+}
