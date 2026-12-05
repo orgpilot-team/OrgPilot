@@ -30,8 +30,6 @@ internal static class ReportGenerationBinding
         if (binding.ContextHash != reauthorizedContextHash ||
             !ReportMessageSchema.IsValid(inputType, binding.InputJson) ||
             !ReportMessageSchema.IsValid(inputType, reauthorizedInput) ||
-            !ReportMessageSchema.IsValid(outputType, binding.CandidatePayload) ||
-            !ReportMessageSchema.IsValid(outputType, binding.Completion) ||
             ReportModelRequestBinding.Hash(binding.CandidatePayload) != binding.CandidateHash)
         {
             return null;

@@ -285,10 +285,12 @@ internal static class ExtendedEvidenceChecks
              "probable_causes":[],"alternative_causes":[],"decision_options":[],
              "limitations":[{"reason":"missing_data","text_fa":"شواهد کافی نیست","evidence_ids":[]}]}
             """;
-        string RequestJson(string promptName, string inputJson) => JsonSerializer.Serialize(new
+        string RequestJson(string promptName, string inputJson) =>
+            RequestWithPrompt(ReportModelRequestBinding.LoadPrompt(promptName), inputJson);
+        string RequestWithPrompt(string prompt, string inputJson) => JsonSerializer.Serialize(new
         {
             model = "fixture-model", temperature = 0, max_tokens = 512, stream = false,
-            messages = new[] { new { role = "system", content = ReportModelRequestBinding.LoadPrompt(promptName) },
+            messages = new[] { new { role = "system", content = prompt },
                 new { role = "user", content = inputJson } }
         });
         var generationRequest = RequestJson("analyzer-v1.txt", stored!.InputJson);
@@ -468,6 +470,123 @@ internal static class ExtendedEvidenceChecks
             """))
         {
             Check(await permissionCheck.ExecuteScalarAsync() is true, "Only Backend may commit the accepted AnalysisBlock");
+        }
+
+        Check(await validation.PrepareCorrectionAsync(fence, acceptanceRequest, default) is null,
+            "An accepted result cannot open a correction");
+
+        // Exercise both correction triggers with actual sealed jobs and call receipts.
+        async Task<StoredAnalysisInput> StartCorrectionFixtureAsync(string suffix)
+        {
+            var nextRequest = requestJob with
+            {
+                WorkloadRef = requestJob.WorkloadRef + suffix,
+                InputContextRef = requestJob.InputContextRef + suffix
+            };
+            var nextJobId = (await jobGateway.CommitAsync([nextRequest], default)).Single();
+            await using var claim = fixture.CreateCommand(
+                "SELECT job_id, attempt_number, lease_token FROM agent_jobs.claim(ARRAY['AnalyzeSignal'])");
+            await using var claimed = await claim.ExecuteReaderAsync();
+            if (!await claimed.ReadAsync() || claimed.GetString(0) != nextJobId)
+                throw new InvalidDataException("Correction fixture did not claim its sealed job.");
+            fence = new(claimed.GetString(0), claimed.GetInt32(1), claimed.GetGuid(2));
+            await claimed.DisposeAsync();
+            return await contextService.PrepareAsync(fence, reportId, default)
+                ?? throw new InvalidDataException("Correction fixture input unavailable.");
+        }
+
+        foreach (var semantic in new[] { false, true })
+        {
+            var correctionInput = await StartCorrectionFixtureAsync(semantic ? "-semantic-repair" : "-schema-repair");
+            var firstOutput = semantic ? candidateJson : "{}";
+            var firstRequest = RequestJson("analyzer-v1.txt", correctionInput.InputJson);
+            var firstCall = await CompleteFixtureCallAsync("report-v1/generation/1", firstRequest, firstOutput);
+            var firstRef = await SaveFixtureCandidateAsync(1, "generation", null, firstOutput);
+            var firstGate = await validation.PrepareReviewAsync(fence, reportId, firstRef, firstCall, firstRequest, default);
+            Check(firstGate.Status == (semantic ? "review-required" : "needs-correction"),
+                "Initial candidate reaches its actual correction trigger");
+            var correctionRequest = new AnalysisAcceptanceRequest(reportId, firstRef, firstCall, firstRequest,
+                null, null, null);
+            if (semantic)
+            {
+                var nonpassJson = """
+                    {"schema_version":"1.0","verdict":"needs_correction","findings":[{"rule_id":"SV-01",
+                     "claim_ref":"claim-1","reason_fa":"untrusted-review-prose","evidence_ids":[]}]}
+                    """;
+                var nonpassRequest = RequestJson("semantic-review-v1.txt", firstGate.ReviewInput!);
+                var nonpassCall = await CompleteFixtureCallAsync("semantic-review-v1/candidate/1", nonpassRequest, nonpassJson);
+                var nonpassRef = await SaveFixtureCandidateAsync(2, "review", firstRef, nonpassJson);
+                correctionRequest = correctionRequest with
+                {
+                    ReviewRef = nonpassRef, ReviewCall = nonpassCall, ReviewRequest = nonpassRequest
+                };
+            }
+            Check(await validation.PrepareCorrectionAsync(fence, correctionRequest with
+                { GenerationCall = Guid.NewGuid() }, default) is null,
+                "Unrelated call cannot authorize correction");
+            var repair = await validation.PrepareCorrectionAsync(fence, correctionRequest, default);
+            Check(repair is not null && repair.Revision == (semantic ? 3 : 2) &&
+                repair.PredecessorRef == firstRef && !repair.Prompt.Contains("untrusted-review-prose", StringComparison.Ordinal)
+                && repair.Prompt.Contains(semantic ? "SV-01" : "invalid-candidate-schema", StringComparison.Ordinal)
+                && await validation.PrepareCorrectionAsync(fence, correctionRequest, default) == repair,
+                "Backend persists one immutable repair permit with bounded safe feedback");
+            if (backend is not null)
+            {
+                using var repairReply = await backend.PostAsJsonAsync(analysisPath + "/prepare-correction",
+                    new { fence, acceptance = correctionRequest });
+                using var repairBody = JsonDocument.Parse(await repairReply.Content.ReadAsStringAsync());
+                Check(repairReply.IsSuccessStatusCode &&
+                    repairBody.RootElement.GetProperty("receipt_ref").GetString() == repair!.ReceiptRef &&
+                    repairBody.RootElement.GetProperty("prompt").GetString() == repair.Prompt,
+                    "Internal HTTP correction returns the same durable permit");
+            }
+            var correctedRequest = RequestWithPrompt(repair!.Prompt, correctionInput.InputJson);
+            var correctedCall = await CompleteFixtureCallAsync("report-v1/correction/1", correctedRequest, candidateJson);
+            var correctedRef = await SaveFixtureCandidateAsync(repair.Revision, "correction", firstRef, candidateJson);
+            Check((await validation.PrepareReviewAsync(fence, reportId, correctedRef, correctedCall, firstRequest, default))
+                .Status == "rejected", "Correction must bind its exact authorized prompt and call");
+            var correctedGate = await validation.PrepareReviewAsync(fence, reportId, correctedRef, correctedCall,
+                correctedRequest, default);
+            Check(correctedGate.Status == "review-required", "Corrected output reruns deterministic and semantic gates");
+            var finalReviewRequest = RequestJson("semantic-review-v1.txt", correctedGate.ReviewInput!);
+            var finalReviewCall = await CompleteFixtureCallAsync("semantic-review-v1/candidate/" + repair.Revision,
+                finalReviewRequest, reviewJson);
+            var finalReviewRef = await SaveFixtureCandidateAsync(repair.Revision + 1, "review", correctedRef, reviewJson);
+            var correctedAcceptance = new AnalysisAcceptanceRequest(reportId, correctedRef, correctedCall,
+                correctedRequest, finalReviewRef, finalReviewCall, finalReviewRequest);
+            Check(await validation.PrepareCorrectionAsync(fence, correctedAcceptance, default) is null &&
+                await validation.AcceptAsync(fence, correctionRequest, default) is null,
+                "Repair cannot reset the original chain or accept the failed candidate");
+            var final = await validation.AcceptAsync(fence, correctedAcceptance, default);
+            Check(final is not null && await validation.AcceptAsync(fence, correctedAcceptance, default) == final,
+                "Corrected candidate is accepted atomically and recovery remains idempotent");
+            await using var receipts = fixture.CreateCommand("""
+                SELECT count(*) = 2 AND count(*) FILTER(WHERE status = 'needs-correction') = 1
+                    AND count(*) FILTER(WHERE status = 'accepted' AND provenance->>'correction_receipt_ref' = @repair) = 1
+                FROM report_analysis.validation_receipts WHERE job_id = @job
+                """);
+            receipts.Parameters.AddWithValue("job", fence.JobId);
+            receipts.Parameters.AddWithValue("repair", repair.ReceiptRef);
+            Check(await receipts.ExecuteScalarAsync() is true, "Failed and accepted correction receipts remain immutable");
+        }
+
+        var rejectedInput = await StartCorrectionFixtureAsync("-hard-rejection");
+        var unauthorized = candidateJson.Replace("\"evidence_ids\":[]", "\"evidence_ids\":[\"unapproved\"]");
+        // Use the ordinary generation path; a valid schema is not an authorization grant.
+        var rejectedRequest = RequestJson("analyzer-v1.txt", rejectedInput.InputJson);
+        var rejectedCall = await CompleteFixtureCallAsync("report-v1/generation/1", rejectedRequest, unauthorized);
+        var rejectedRef = await SaveFixtureCandidateAsync(1, "generation", null, unauthorized);
+        var rejection = await validation.PrepareReviewAsync(fence, reportId, rejectedRef, rejectedCall,
+            rejectedRequest, default);
+        Check(rejection.Status == "rejected" && rejection.Issues.Any(i => i.HardRejection) &&
+            await validation.PrepareCorrectionAsync(fence, new(reportId, rejectedRef, rejectedCall, rejectedRequest,
+                null, null, null), default) is null, "Unknown evidence is a hard rejection, not a repair prompt");
+        await using (var failRejected = fixture.CreateCommand("SELECT agent_jobs.fail(@job,@attempt,@token,'validation-rejected',false)"))
+        {
+            failRejected.Parameters.AddWithValue("job", fence.JobId);
+            failRejected.Parameters.AddWithValue("attempt", fence.AttemptNumber);
+            failRejected.Parameters.AddWithValue("token", fence.LeaseToken);
+            Check(await failRejected.ExecuteScalarAsync() is true, "Rejected test job settles without acceptance");
         }
 
         var policy = new AccessPolicy();
