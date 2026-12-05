@@ -115,6 +115,13 @@ builder.Services.AddScoped(services => new PostgreSqlAnalysisAcceptanceStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
 builder.Services.AddScoped(services => new PostgreSqlReportGenerationStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddSingleton<SubmissionSchemas>(_ => new(builder.Configuration["DATA_DIR"]
+    ?? throw new InvalidOperationException("DATA_DIR is required for submission export.")));
+builder.Services.AddSingleton<SubmissionDirectory>(_ => new(builder.Configuration["OUTPUT_DIR"]
+    ?? throw new InvalidOperationException("OUTPUT_DIR is required for submission export.")));
+builder.Services.AddScoped<ISubmissionReceiptStore>(services => new PostgreSqlSubmissionReceiptStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<SubmissionExporter>();
 var productLogin = builder.AddProductLogin();
 if (!productLogin)
 {
