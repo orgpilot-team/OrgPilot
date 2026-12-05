@@ -40,6 +40,14 @@ def schema_validator(message_type: str) -> Draft202012Validator:
     return Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
 
 
+def parse_structured_candidate(payload: str) -> dict[str, Any]:
+    value = json.loads(payload, parse_float=Decimal, parse_constant=_invalid_constant,
+                       object_pairs_hook=_unique_pairs)
+    if not isinstance(value, dict):
+        raise ValueError("Candidate must be a JSON object")
+    return value
+
+
 def parse_report_message(message_type: str, payload: str) -> dict[str, Any]:
     # Preserve exact decimals and reject duplicate members and non-finite numbers.
     value = json.loads(payload, parse_float=Decimal, parse_constant=_invalid_constant,

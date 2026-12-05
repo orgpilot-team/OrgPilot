@@ -1,4 +1,4 @@
-"""Explicit initial Analyzer graph; activation waits for correction and evidence paths."""
+"""Bounded Analyzer graph; activation waits for remaining evidence paths."""
 
 from datetime import timedelta
 from typing import TypedDict
@@ -12,7 +12,7 @@ from .report_backend import AnalysisBackend, AnalysisInputReply, ReviewGate
 from .report_generation import GenerationOutcome, ReportGenerationNode
 from .semantic_review import REPORT_PROMPT_VERSION, ReviewOutcome, SemanticReviewNode
 
-GRAPH_VERSION = "report-analysis-initial-v1"
+GRAPH_VERSION = "report-analysis-v1"
 SCHEMA_VERSION = "1.0"
 
 
@@ -24,7 +24,9 @@ class AnalysisState(TypedDict, total=False):
     candidates: list[Candidate]
     generation: GenerationOutcome
     gate: ReviewGate
-    review: ReviewOutcome
+    review: ReviewOutcome | None
+    revision: int
+    corrected: bool
     status: str
 
 
@@ -51,16 +53,21 @@ class ReportAnalysisGraph:
         graph.add_node("gate", self._gate)
         graph.add_node("review", self._review)
         graph.add_node("accept", self._accept)
+        graph.add_node("repair", self._repair)
         graph.add_edge(START, "load")
         graph.add_conditional_edges("load", lambda s: s["status"], {"authorized": "generate", "denied": END})
         graph.add_conditional_edges("generate", lambda s: s["status"],
                                     {"generation-persisted": "gate", "generation-failed": END})
         graph.add_conditional_edges("gate", lambda s: s["status"],
                                     {"review-required": "review", "review-not-required": "accept",
-                                     "validation-rejected": END, "correction-required": END})
+                                     "validation-rejected": END, "correction-required": "repair", "correction-exhausted": END})
         graph.add_conditional_edges("review", lambda s: s["status"],
                                     {"review-persisted": "accept", "review-failed": END})
-        graph.add_edge("accept", END)
+        graph.add_conditional_edges("accept", lambda s: s["status"],
+                                    {"accepted": END, "validation-rejected": END, "correction-required": "repair"})
+        graph.add_conditional_edges("repair", lambda s: s["status"],
+                                    {"generation-persisted": "gate", "validation-rejected": END,
+                                     "correction-failed": END})
         self._graph = graph.compile()
 
     def workload(self) -> Workload:
@@ -107,16 +114,15 @@ class ReportAnalysisGraph:
         await self._repository.save_checkpoint(claim, 1, GRAPH_VERSION, SCHEMA_VERSION,
                                                {"phase": "generated", "candidate_ref": generated.candidate_ref,
                                                 "generation_call_id": str(generated.call_id)})
-        return {"generation": generated, "status": "generation-persisted"}
+        return {"generation": generated, "revision": 1, "corrected": False, "review": None,
+                "status": "generation-persisted"}
 
     async def _gate(self, state: AnalysisState) -> dict:
         gate = await self._backend.prepare_review(state["claim"], state["report_id"], state["generation"])
         if gate is None or gate.status == "rejected":
             return {"status": "validation-rejected"}
         if gate.status == "needs-correction":
-            # The next increment adds the single bounded repair route. Never
-            # weaken the gate or publish an invalid generation meanwhile.
-            return {"status": "correction-required"}
+            return {"status": "correction-exhausted" if state["corrected"] else "correction-required"}
         return {"gate": gate, "status": gate.status}
 
     async def _review(self, state: AnalysisState) -> dict:
@@ -131,7 +137,7 @@ class ReportAnalysisGraph:
                                              claim.deadline_at - self._reserve)
         if review.status != "review-persisted" or review.call_id is None or review.review_candidate_ref is None:
             return {"status": "review-failed"}
-        await self._repository.save_checkpoint(claim, 2, GRAPH_VERSION, SCHEMA_VERSION,
+        await self._repository.save_checkpoint(claim, state["revision"] + 1, GRAPH_VERSION, SCHEMA_VERSION,
                                                {"phase": "reviewed", "candidate_ref": generation.candidate_ref,
                                                 "generation_call_id": str(generation.call_id),
                                                 "review_ref": review.review_candidate_ref,
@@ -141,4 +147,29 @@ class ReportAnalysisGraph:
     async def _accept(self, state: AnalysisState) -> dict:
         accepted = await self._backend.accept(state["claim"], state["report_id"],
                                               state["generation"], state.get("review"))
-        return {"status": "accepted" if accepted is not None else "validation-rejected"}
+        if accepted is not None:
+            return {"status": "accepted"}
+        # A non-pass review may be correctable. The Backend alone determines
+        # that from the exact review receipt; a denied repair ends the job.
+        return {"status": "correction-required" if not state["corrected"] and state.get("review") is not None
+                else "validation-rejected"}
+
+    async def _repair(self, state: AnalysisState) -> dict:
+        if state["corrected"]:
+            return {"status": "validation-rejected"}
+        claim = state["claim"]
+        plan = await self._backend.prepare_correction(claim, state["report_id"],
+                                                      state["generation"], state.get("review"))
+        expected_revision = 3 if state.get("review") is not None else 2
+        if plan is None or plan.revision != expected_revision:
+            return {"status": "validation-rejected"}
+        corrected = await self._generation.correct(claim, plan, state["input"].input_json,
+                                                   claim.deadline_at - self._reserve)
+        if corrected.status != "generation-persisted" or corrected.call_id is None or corrected.candidate_ref is None:
+            return {"status": "correction-failed"}
+        await self._repository.save_checkpoint(claim, plan.revision, GRAPH_VERSION, SCHEMA_VERSION,
+                                               {"phase": "corrected", "candidate_ref": corrected.candidate_ref,
+                                                "generation_call_id": str(corrected.call_id),
+                                                "correction_receipt_ref": plan.receipt_ref})
+        return {"generation": corrected, "revision": plan.revision, "corrected": True,
+                "review": None, "status": "generation-persisted"}

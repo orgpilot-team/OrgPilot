@@ -9,7 +9,7 @@ from pydantic import Field, model_validator
 
 from jobs.contracts import Claim, NonEmpty, StoredContract
 from jobs.job_runner import BackendUnavailable
-from .report_generation import GenerationOutcome
+from .report_generation import CorrectionPlan, GenerationOutcome
 from .semantic_review import ReviewOutcome
 
 
@@ -77,16 +77,25 @@ class AnalysisBackend:
                                 {"fence": self._fence(claim), **self._generation(report_id, generation)},
                                 ReviewGate)
 
-    async def accept(self, claim: Claim, report_id: str, generation: GenerationOutcome,
-                     review: ReviewOutcome | None) -> AcceptedReply | None:
+    def _acceptance(self, claim: Claim, report_id: str, generation: GenerationOutcome,
+                    review: ReviewOutcome | None) -> dict:
         acceptance = self._generation(report_id, generation)
         if review is not None:
             if not review.review_candidate_ref or review.call_id is None or review.request_json is None:
                 raise ValueError("Missing persisted review")
             acceptance.update(reviewRef=review.review_candidate_ref, reviewCall=str(review.call_id),
                               reviewRequest=review.request_json)
-        return await self._post(claim, "/accept",
-                                {"fence": self._fence(claim), "acceptance": acceptance}, AcceptedReply)
+        return {"fence": self._fence(claim), "acceptance": acceptance}
+
+    async def accept(self, claim: Claim, report_id: str, generation: GenerationOutcome,
+                     review: ReviewOutcome | None) -> AcceptedReply | None:
+        return await self._post(claim, "/accept", self._acceptance(claim, report_id, generation, review),
+                                AcceptedReply)
+
+    async def prepare_correction(self, claim: Claim, report_id: str, generation: GenerationOutcome,
+                                 review: ReviewOutcome | None) -> CorrectionPlan | None:
+        return await self._post(claim, "/prepare-correction",
+                                self._acceptance(claim, report_id, generation, review), CorrectionPlan)
 
     async def _post(self, claim: Claim, path: str, payload: dict, reply: type[Reply]) -> Reply | None:
         remaining = (claim.deadline_at - datetime.now(UTC)).total_seconds()
