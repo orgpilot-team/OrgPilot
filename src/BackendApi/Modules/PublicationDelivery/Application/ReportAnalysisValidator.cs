@@ -10,7 +10,7 @@ internal sealed record AnalysisValidationResult(string Status, IReadOnlyList<Rep
 // and submit its evidence of a model call; it cannot choose the verdict.
 internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAnalysisContextService contexts,
     ReportEvidenceService evidence, PostgreSqlReportGenerationStore generations, PostgreSqlReportReviewStore reviews,
-    PostgreSqlAnalysisAcceptanceStore acceptance)
+    PostgreSqlAnalysisAcceptanceStore acceptance, ReportSupplementaryEvidenceService supplementary)
 {
     private sealed record Gate(AnalysisValidationResult Result, AuthorizedAnalysisInput? Input = null,
         StoredGenerationBinding? Generation = null);
@@ -81,10 +81,25 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
         var job = await jobs.ReadLeasedContextAsync(fence, cancellationToken);
         if (job?.JobType != "AnalyzeSignal" || job.Context.SnapshotId is not { } snapshotId ||
             await contexts.PrepareForValidationAsync(fence, reportId, cancellationToken) is not { } input ||
-            await generations.ReadAsync(fence, candidateRef, generationCall, cancellationToken) is not { } generation ||
-            generation.InputContextRef != job.InputContextRef ||
-            ReportGenerationBinding.Verify(generation, input.Input.InputJson, input.Input.ContextHash, generationRequest)
-                is not { } bound)
+            await generations.ReadAsync(fence, candidateRef, generationCall, cancellationToken) is not { } generation)
+        {
+            return InvalidContext();
+        }
+
+        if (generation.InputContextRef != job.InputContextRef)
+        {
+            var final = await supplementary.PrepareSealedForValidationAsync(fence, reportId,
+                generation.InputContextRef, cancellationToken);
+            if (final is null)
+            {
+                return InvalidContext();
+            }
+
+            input = final;
+        }
+
+        if (ReportGenerationBinding.Verify(generation, input.Input.InputJson, input.Input.ContextHash, generationRequest)
+            is not { } bound)
         {
             return InvalidContext();
         }

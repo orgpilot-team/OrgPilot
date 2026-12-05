@@ -81,6 +81,24 @@ internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository job
             authorized.Input, authorized.Proofs, cancellationToken);
     }
 
+    internal async Task<AuthorizedAnalysisInput?> PrepareSealedForValidationAsync(AgentJobFence fence,
+        string reportId, string expectedContextRef, CancellationToken cancellationToken)
+    {
+        var authorized = await ReauthorizeRetainedAsync(fence, reportId, cancellationToken);
+        if (authorized is null ||
+            await store.SealAsync(fence, reportId, authorized.Context, authorized.Input, authorized.Proofs,
+                cancellationToken) is not { } sealedInput || sealedInput.ContextRef != expectedContextRef)
+        {
+            return null;
+        }
+
+        return authorized.Context with
+        {
+            Input = new(sealedInput.InputJson, sealedInput.ContextHash),
+            ProvenanceJson = authorized.Input.ProvenanceJson
+        };
+    }
+
     private sealed record ReauthorizedInput(AuthorizedAnalysisInput Context, CumulativeAnalysisInput Input,
         IReadOnlyDictionary<string, Guid?> Proofs);
 

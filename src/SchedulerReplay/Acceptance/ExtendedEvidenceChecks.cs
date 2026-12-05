@@ -494,9 +494,11 @@ internal static class ExtendedEvidenceChecks
             ReportSupplementaryMetricProjection.Expand(admissionContext, [expanded.Requests[1]]) is null,
             "Conflicting provenance and ordinal gaps cannot reconstruct a cumulative context");
 
+        var analysisModelInput = await supplementaryService.SealRetainedAsync(fence, reportId, default)
+            ?? throw new InvalidDataException("The cumulative model input could not be sealed.");
         var validation = new ReportAnalysisValidator(jobRepository, contextService, reports,
             new PostgreSqlReportGenerationStore(api), new PostgreSqlReportReviewStore(api),
-            new PostgreSqlAnalysisAcceptanceStore(api));
+            new PostgreSqlAnalysisAcceptanceStore(api), supplementaryService);
         var owners = await reports.ReadDecisionOwnerScopesAsync(new("M1"), snapshot, default);
         Check(owners is not null && owners.Contains("ORG") && !owners.Contains("T1"),
             "Decision proposal owners are actual managed entities within the pinned recipient scope");
@@ -513,7 +515,7 @@ internal static class ExtendedEvidenceChecks
             messages = new[] { new { role = "system", content = prompt },
                 new { role = "user", content = inputJson } }
         });
-        var generationRequest = RequestJson("analyzer-v1.txt", stored!.InputJson);
+        var generationRequest = RequestJson("analyzer-v1.txt", analysisModelInput.InputJson);
         async Task<Guid> CompleteFixtureCallAsync(string step, string requestJson, string completion)
         {
             await using var reserve = fixture.CreateCommand("""
@@ -671,11 +673,13 @@ internal static class ExtendedEvidenceChecks
                 AND v.semantic_status = 'pass' AND v.deterministic_pass
                 AND v.review_call_id = @review AND a.outcome = 'succeeded'
                 AND i.result_id = @snapshot AND i.episode_id = 'fixture-episode'
+                AND b.input_context_ref = @context AND v.input_context_ref = @context
                 AND b.version = 1 AND b.analysis_output->>'analysis_status' = 'insufficient_evidence'
             """))
         {
             verifyAcceptance.Parameters.AddWithValue("job", jobId);
             verifyAcceptance.Parameters.AddWithValue("review", reviewCall);
+            verifyAcceptance.Parameters.AddWithValue("context", analysisModelInput.ContextRef);
             verifyAcceptance.Parameters.AddWithValue("snapshot", snapshot.Id);
             Check(await verifyAcceptance.ExecuteScalarAsync() is true,
                 "Accepted block, exact validation receipt and terminal attempt commit atomically");
@@ -718,6 +722,17 @@ internal static class ExtendedEvidenceChecks
         foreach (var semantic in new[] { false, true })
         {
             var correctionInput = await StartCorrectionFixtureAsync(semantic ? "-semantic-repair" : "-schema-repair");
+            string? correctionContextRef = null;
+            if (semantic)
+            {
+                Check(await supplementaryService.RequestAsync(fence, reportId, 1, historyRequest, default) is not null,
+                    "Correction fixture retains authorized supplementary history");
+                var sealedCorrection = await supplementaryService.SealRetainedAsync(fence, reportId, default)
+                    ?? throw new InvalidDataException("Missing correction context seal.");
+                correctionInput = new(sealedCorrection.InputJson, sealedCorrection.ContextHash);
+                correctionContextRef = sealedCorrection.ContextRef;
+            }
+
             var firstOutput = semantic ? candidateJson : "{}";
             var firstRequest = RequestJson("analyzer-v1.txt", correctionInput.InputJson);
             var firstCall = await CompleteFixtureCallAsync("report-v1/generation/1", firstRequest, firstOutput);
@@ -783,10 +798,12 @@ internal static class ExtendedEvidenceChecks
             await using var receipts = fixture.CreateCommand("""
                 SELECT count(*) = 2 AND count(*) FILTER(WHERE status = 'needs-correction') = 1
                     AND count(*) FILTER(WHERE status = 'accepted' AND provenance->>'correction_receipt_ref' = @repair) = 1
+                    AND count(*) FILTER(WHERE @context IS NOT NULL AND input_context_ref <> @context) = 0
                 FROM report_analysis.validation_receipts WHERE job_id = @job
                 """);
             receipts.Parameters.AddWithValue("job", fence.JobId);
             receipts.Parameters.AddWithValue("repair", repair.ReceiptRef);
+            receipts.Parameters.AddWithValue("context", NpgsqlDbType.Text, (object?)correctionContextRef ?? DBNull.Value);
             Check(await receipts.ExecuteScalarAsync() is true, "Failed and accepted correction receipts remain immutable");
         }
 
@@ -858,7 +875,7 @@ internal static class ExtendedEvidenceChecks
         var staleGenerationRef = await SaveFixtureCandidateAsync(1, "generation", null, candidateJson);
         Check((await validation.PrepareReviewAsync(fence, reportId, staleGenerationRef,
             staleGenerationCall, staleGenerationRequest, default)).Status == "rejected",
-            "Until final input binding is enabled, no sealed job can validate against its older projection");
+            "A sealed job cannot validate generation against its older projection");
         await using (var settleSeal = fixture.CreateCommand(
             "SELECT agent_jobs.fail(@job,@attempt,@token,'fixture-complete',false)"))
         {
