@@ -43,6 +43,12 @@ if (args is ["--check-document-parser"])
     return 0;
 }
 
+if (args is ["--check-question-answer"])
+{
+    QuestionAnswerChecks.Run(Required("DATA_DIR"));
+    return 0;
+}
+
 if (args is ["--check-manager-report-persistence"])
 {
     await ManagerReportPersistenceChecks.RunAsync(Required("ConnectionStrings__Product"),
@@ -140,7 +146,7 @@ if (args is not ["--report-day", var reportDayText, "--cutoff", var cutoffText] 
 {
     Console.Error.WriteLine("Usage: --report-day N --cutoff yyyy-MM-dd [--check-configuration] | --check-dev-dataset | "
         + "--check-daily-analytics-rules | --check-submission-export | --check-decision-effects | "
-        + "--check-document-parser | --check-manager-report-persistence | --check-kpi-sql | "
+        + "--check-document-parser | --check-question-answer | --check-manager-report-persistence | --check-kpi-sql | "
         + "--check-manager-identity | --check-account-provisioning | --check-extended-evidence | "
         + "--check-first-install-storage --isolated-empty-database | "
         + "--check-first-install-recovery --isolated-empty-database | "

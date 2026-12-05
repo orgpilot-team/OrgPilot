@@ -15,11 +15,15 @@ internal sealed class AdHocEvidenceService(IManagerIdentityResolver identities, 
     IAdHocEvidenceQueryPort query, AuditService auditService)
 {
     internal async Task<EvidenceRead> ReadAsync(VerifiedLogin? login, EvidenceSnapshot snapshot,
+        EvidenceRequest request, string questionId, string sql, CancellationToken cancellationToken) =>
+        await ReadForActorAsync(await identities.ResolveAsync(login, cancellationToken), snapshot, request,
+            questionId, sql, cancellationToken);
+
+    internal async Task<EvidenceRead> ReadForActorAsync(AuthenticatedManager? actor, EvidenceSnapshot snapshot,
         EvidenceRequest request, string questionId, string sql, CancellationToken cancellationToken)
     {
         using var audit = new Activity("evidence.ad-hoc-read").SetIdFormat(ActivityIdFormat.W3C).Start();
         var id = Guid.NewGuid();
-        var actor = await identities.ResolveAsync(login, cancellationToken);
         if (actor is null || snapshot.PolicyVersion != EvidenceProjectionVersion.Current)
         {
             return new(id, "refused_out_of_scope", []);

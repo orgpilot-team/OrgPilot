@@ -104,6 +104,7 @@ builder.Services.AddScoped<CommandAuthorizationService>();
 builder.Services.AddScoped<ArchiveEvidenceService>();
 builder.Services.AddScoped<ScopedEvidenceService>();
 builder.Services.AddScoped<AdHocEvidenceService>();
+builder.Services.AddScoped<ScopedQuestionAnswerService>();
 builder.Services.AddScoped<ReportEvidenceService>();
 builder.Services.AddScoped<AgentReportEvidenceService>();
 builder.Services.AddScoped(services => new PostgreSqlAnalysisInputStore(
