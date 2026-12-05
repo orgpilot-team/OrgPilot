@@ -11,8 +11,9 @@ internal sealed class PostgreSqlReportWriterStore(NpgsqlDataSource source)
         Guid evidenceReceipt, CancellationToken cancellationToken)
     {
         await using var command = source.CreateCommand("""
-            SELECT block_id, episode_id, output_json
-            FROM report_analysis.read_writer_insights(@job,@attempt,@token,@receipt)
+            SELECT w.block_id,w.episode_id,w.output_json,p.metrics::text
+            FROM report_analysis.read_writer_insights(@job,@attempt,@token,@receipt) w
+            JOIN report_analysis.read_writer_metric_proofs(@job,@attempt,@token,@receipt) p USING (block_id)
             """);
         AddFence(command, fence, evidenceReceipt);
         var insights = new List<AcceptedWriterInsight>();
@@ -20,7 +21,9 @@ internal sealed class PostgreSqlReportWriterStore(NpgsqlDataSource source)
         while (await reader.ReadAsync(cancellationToken))
         {
             using var output = JsonDocument.Parse(reader.GetString(2));
-            insights.Add(new(reader.GetString(0), reader.GetString(1), output.RootElement.Clone()));
+            using var proofs = JsonDocument.Parse(reader.GetString(3));
+            insights.Add(new(reader.GetString(0), reader.GetString(1), output.RootElement.Clone(),
+                proofs.RootElement.Clone()));
         }
 
         return insights;

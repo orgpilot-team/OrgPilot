@@ -33,7 +33,8 @@ internal sealed class PostgreSqlScheduledReportStore(NpgsqlDataSource source)
     internal async Task<SettledWriter?> ReadWriterAsync(string runId, string jobId, CancellationToken token)
     {
         await using var command = source.CreateCommand("""
-            SELECT * FROM report_analysis.read_scheduled_writer(@run,@job)
+            SELECT w.*,report_analysis.read_scheduled_metric_proofs(@run,@job)::text
+            FROM report_analysis.read_scheduled_writer(@run,@job) w
             """);
         command.Parameters.AddWithValue("run", runId);
         command.Parameters.AddWithValue("job", jobId);
@@ -44,10 +45,12 @@ internal sealed class PostgreSqlScheduledReportStore(NpgsqlDataSource source)
         }
 
         using var insights = JsonDocument.Parse(reader.GetString(3));
+        using var proofs = JsonDocument.Parse(reader.GetString(4));
         return new(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1),
             reader.IsDBNull(2) ? null : reader.GetString(2),
             insights.RootElement.EnumerateArray().Select(item => new AcceptedWriterInsight(
                 item.GetProperty("block_id").GetString()!, item.GetProperty("episode_id").GetString()!,
-                item.GetProperty("analysis_output").Clone())).ToArray());
+                item.GetProperty("analysis_output").Clone(),
+                proofs.RootElement.GetProperty(item.GetProperty("block_id").GetString()!).Clone())).ToArray());
     }
 }

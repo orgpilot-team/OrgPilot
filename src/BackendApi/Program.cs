@@ -131,6 +131,7 @@ builder.Services.AddScoped(services => new PostgreSqlReportGenerationStore(
 builder.Services.AddScoped(services => new PostgreSqlReportWriterStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
 builder.Services.AddScoped<ReportWriterService>();
+builder.Services.AddScoped<WriterEvidenceAuthorization>();
 builder.Services.AddScoped(services => new PostgreSqlScheduledReportStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
 builder.Services.AddScoped<ScheduledReportCompletion>();

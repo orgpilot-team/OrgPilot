@@ -4,7 +4,8 @@ using OrgPilot.BackendApi.Modules.IdentityAccess;
 
 namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
-internal sealed record AcceptedWriterInsight(string BlockId, string EpisodeId, JsonElement Output);
+internal sealed record AcceptedWriterInsight(string BlockId, string EpisodeId, JsonElement Output,
+    JsonElement? MetricProofs = null);
 
 internal sealed record PreparedWriterInput(string InputJson, ScopedReportEvidence Evidence,
     IReadOnlyList<AuthorizedReportMetric> Metrics);
@@ -39,7 +40,7 @@ internal static class ReportWriterProjection
     }
 
     internal static PreparedWriterInput? Build(LeasedAgentContext job, ReportEvidenceRead read,
-        IReadOnlyList<AcceptedWriterInsight> insights)
+        IReadOnlyList<AcceptedWriterInsight> insights, IReadOnlyList<AuthorizedReportMetric>? additionalNumbers = null)
     {
         if (!Matches(job, read))
         {
@@ -48,11 +49,17 @@ internal static class ReportWriterProjection
 
         var canonical = read.Canonical!;
         var source = canonical.Report;
-        var metrics = ReportMetricProjection.Build(read);
-        if (metrics.Count != read.Evidence!.Numbers.Distinct().Count())
+        var recipient = source.Evidence.TryGetProperty("RecipientContext", out var storedRecipient)
+            && storedRecipient.ValueKind == JsonValueKind.Object ? storedRecipient : (JsonElement?)null;
+        var signalContext = recipient?.GetProperty("Signals").EnumerateArray()
+            .ToDictionary(item => Text(item, "EpisodeId")!, StringComparer.Ordinal) ?? [];
+        var canonicalMetrics = ReportMetricProjection.Build(read);
+        if (canonicalMetrics.Count != read.Evidence!.Numbers.Distinct().Count())
         {
             return null;
         }
+        var metrics = canonicalMetrics.Concat(additionalNumbers ?? []).OrderBy(metric => metric.Id, StringComparer.Ordinal)
+            .ToArray();
 
         var occurrences = source.Evidence.GetProperty("Signals").EnumerateArray().ToDictionary(
             item => Text(item, "EpisodeId")!, item => item.GetProperty("Condition"), StringComparer.Ordinal);
@@ -100,11 +107,12 @@ internal static class ReportWriterProjection
             manager_context = new
             {
                 manager_id = job.Context.ActorId,
-                management_level = "manager",
-                scope_name_fa = job.Context.ScopeId,
+                management_level = recipient is { } recipientContext ? Text(recipientContext, "ManagementLevel") : "manager",
+                scope_name_fa = recipient is { } scopeContext && Text(scopeContext, "ManagementLevel") == "organization"
+                    ? "سازمان" : job.Context.ScopeId,
                 report_length = "standard",
                 preferred_kpi_ids = Array.Empty<string>(),
-                priority_kpi_ids = Array.Empty<string>()
+                priority_kpi_ids = recipient?.GetProperty("PriorityKpiIds").Deserialize<string[]>() ?? []
             },
             report_context = new
             {
@@ -113,9 +121,14 @@ internal static class ReportWriterProjection
                 items,
                 open_items = openItems.Select(item => new
                 {
-                    item.item_id, item.kpi_id, item.entity_id, item.dimension, since_day = (int?)null, item.status
+                    item.item_id, item.kpi_id, item.entity_id, item.dimension, item.status,
+                    since_day = item.episode_refs.Select(id => signalContext.GetValueOrDefault(id))
+                        .Where(row => row.ValueKind == JsonValueKind.Object)
+                        .Select(row => (int?)row.GetProperty("OpenedDay").GetInt32()).Min()
                 }).ToArray(),
-                health_summary = (object?)null,
+                health_summary = metrics.Length > 0 && items.All(item => !item.narrative_eligible)
+                    ? new { detail_fa = "در داده‌های این گزارش، نشانه‌ای برای اعلام تازه گزینش نشده است.",
+                        number_refs = Array.Empty<string>() } : null,
                 decision_followups = followups,
                 data_issues = source.Candidate.GetProperty("DataIssues").EnumerateArray().Select(issue => new
                 {
@@ -131,7 +144,12 @@ internal static class ReportWriterProjection
                 id = metric.Id, value = metric.Value, unit = metric.Unit, label_fa = metric.Label
             }).ToArray()
         });
-        return ReportMessageSchema.IsValid("WriterInput", json) ? new(json, read.Evidence, metrics) : null;
+        var approved = read.Evidence with
+        {
+            Numbers = metrics.Select(metric => new ReportEvidenceNumber(metric.ScopeId, metric.KpiId, metric.Period,
+                metric.Value, metric.QueryId, metric.DimensionType, metric.DimensionValue)).ToArray()
+        };
+        return ReportMessageSchema.IsValid("WriterInput", json) ? new(json, approved, metrics) : null;
 
         WriterItem ProjectItem(JsonElement item)
         {
@@ -143,16 +161,24 @@ internal static class ReportWriterProjection
             var lineage = condition.GetProperty("Evidence");
             var query = Text(lineage, "QueryId");
             var value = condition.GetProperty("Value").GetDecimal();
-            var number = metrics.SingleOrDefault(metric => metric.ScopeId == scope && metric.KpiId == kpi &&
+            var number = canonicalMetrics.SingleOrDefault(metric => metric.ScopeId == scope && metric.KpiId == kpi &&
                 metric.DimensionValue == dimension && metric.QueryId == query && metric.Value == value);
             var status = Text(item, "Status")!;
+            var evidenceContext = episodeIds.Select(id => signalContext.GetValueOrDefault(id))
+                .Where(value => value.ValueKind == JsonValueKind.Object).ToArray();
+            var comparisons = metrics.Where(metric => metric.ScopeId == scope && metric.KpiId == kpi &&
+                metric.DimensionValue == dimension && metric.Period < source.Cutoff)
+                .Select(metric => metric.Id).ToArray();
             var observedOn = Text(lineage, "ObservedOn") is { } measured
                 ? DateOnly.ParseExact(measured, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
                 : source.Cutoff;
             return new(Text(item, "Id")!, episodeIds,
                 episodeIds.Select(id => source.ResultId + "/" + id).ToArray(), status, kpi, scope, dimension,
                 observedOn, Text(condition, "OwnerId"), number?.Label ?? "نشانهٔ مدیریتی", number?.Id,
-                null, [], [], [], status is "new" or "escalated");
+                null, comparisons, evidenceContext.Select(row => Text(row, "EscalationRef")).OfType<string>().ToArray(),
+                evidenceContext.Select(row => Text(row, "EpisodeId")!).ToArray(),
+                status is "new" or "escalated" ||
+                    evidenceContext.Any(row => row.GetProperty("NarrativeEligible").GetBoolean()));
         }
     }
 

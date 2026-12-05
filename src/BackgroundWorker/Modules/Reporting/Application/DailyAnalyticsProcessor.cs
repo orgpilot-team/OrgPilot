@@ -17,7 +17,7 @@ public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpi
     PinnedWorkflowInputsReader inputReader, IDailyAnalyticsRunStore store, IScopedEvidenceProjectionStore evidence,
     DecisionEffectRun effects, DecisionHistoryReader decisionHistory)
 {
-    private const string EngineVersion = "workflow-signals-report-evidence-v2";
+    private const string EngineVersion = "workflow-signals-report-evidence-v3";
 
     /// <summary>Reopens a stored snapshot and calculates its pinned KPIs before building daily analytics.</summary>
     /// <param name="snapshotId">The stored snapshot to reopen.</param>

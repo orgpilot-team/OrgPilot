@@ -11,7 +11,8 @@ namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 // report-evidence receipt. Repeated polling can recover a missed enqueue or export.
 internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore store,
     ReportEvidenceService evidence, AgentRuntimeGateway gateway, SubmissionExporter exporter,
-    IConfiguration configuration, TimeProvider time, ILogger<ScheduledReportCompletion> logger)
+    IConfiguration configuration, TimeProvider time, ILogger<ScheduledReportCompletion> logger,
+    WriterEvidenceAuthorization writerEvidence)
 {
     internal async Task<ReplayStatus> ApplyAsync(ReplayStatus status, CancellationToken cancellationToken)
     {
@@ -98,7 +99,10 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
             return false;
         }
 
-        var projection = ReportWriterProjection.Build(job, read, current?.Insights ?? []);
+        var authorizedEvidence = await writerEvidence.VerifyAsync(context, read, current?.Insights ?? [], null,
+            cancellationToken);
+        var projection = ReportWriterProjection.Build(job, read, authorizedEvidence.Insights,
+            authorizedEvidence.AdditionalNumbers);
         if (projection is null || !await VerifyNumbersAsync(report, projection, cancellationToken))
         {
             return false;
@@ -138,8 +142,11 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
     private static IReadOnlyList<AgentJobRequest> BuildPlan(string runId, string reportId,
         TrustedAgentJobContext context, DateTimeOffset deadline, ReportEvidenceRead read, AgentJobRequest writer)
     {
-        var episodes = read.Canonical!.Report.Candidate.GetProperty("Items").EnumerateArray()
-            .Where(item => item.GetProperty("Status").GetString() is "new" or "escalated")
+        var canonical = read.Canonical!.Report;
+        var hasRecipientContext = canonical.Evidence.TryGetProperty("RecipientContext", out var recipient) &&
+            recipient.ValueKind == JsonValueKind.Object;
+        var episodes = canonical.Candidate.GetProperty("Items").EnumerateArray()
+            .Where(item => hasRecipientContext || item.GetProperty("Status").GetString() is "new" or "escalated")
             .SelectMany(item => item.GetProperty("EpisodeIds").EnumerateArray().Select(id => id.GetString()!))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
         var analyzers = episodes.Select(episode => MakeJob("AnalyzeSignal", runId, reportId,

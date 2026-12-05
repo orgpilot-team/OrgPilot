@@ -24,6 +24,11 @@ internal static class FormalReportRenderer
                 ? RenderNumbers(Text(approved, "summary_fa")!)
                 : "گزارش روزانه بر اساس داده‌های تأییدشده تهیه شده است."
         };
+        if (report.GetProperty("health_summary") is { ValueKind: JsonValueKind.Object } health)
+        {
+            briefLines.Add(RenderNumbers(prose is { } accepted && Text(accepted, "health_summary_fa") is { } narrative
+                ? narrative : Text(health, "detail_fa")!));
+        }
         var items = report.GetProperty("items").EnumerateArray().Select(item =>
         {
             var id = Text(item, "item_id")!;
@@ -137,10 +142,20 @@ internal static class FormalReportRenderer
                 kpi_id = number.KpiId, entity_id = number.ScopeId, dim = number.DimensionValue ?? "",
                 kpi_date = number.Period, value = number.Value, query_id = number.QueryId
             }).ToArray(),
-            open_items = report.GetProperty("open_items").EnumerateArray().Select(item => new
+            open_items = report.GetProperty("open_items").EnumerateArray().Select(item =>
             {
-                kpi_id = Text(item, "kpi_id") ?? "", entity_id = Text(item, "entity_id"),
-                dim = Text(item, "dimension") ?? ""
+                var open = new Dictionary<string, object?>
+                {
+                    ["kpi_id"] = Text(item, "kpi_id") ?? "",
+                    ["entity_id"] = Text(item, "entity_id"),
+                    ["dim"] = Text(item, "dimension") ?? ""
+                };
+                if (item.GetProperty("since_day").ValueKind == JsonValueKind.Number)
+                {
+                    open["since_day"] = item.GetProperty("since_day").GetInt32();
+                }
+
+                return open;
             }).ToArray(),
             data_issues = issues.Select(issue => issue.source is null
                 ? (object)new { issue.type, issue.detail_fa }

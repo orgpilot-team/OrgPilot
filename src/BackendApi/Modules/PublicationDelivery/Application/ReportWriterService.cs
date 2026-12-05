@@ -5,7 +5,7 @@ namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
 internal sealed class ReportWriterService(IAgentJobRepository jobs, AgentReportEvidenceService evidence,
     ReportEvidenceService metrics, PostgreSqlReportWriterStore store, PostgreSqlReportGenerationStore generations,
-    PostgreSqlReportReviewStore reviews)
+    PostgreSqlReportReviewStore reviews, WriterEvidenceAuthorization writerEvidence)
 {
     private sealed record AuthorizedWriter(StoredAnalysisInput Input, Guid EvidenceReceipt);
 
@@ -110,7 +110,9 @@ internal sealed class ReportWriterService(IAgentJobRepository jobs, AgentReportE
         }
 
         var insights = await store.ReadInsightsAsync(fence, read.QueryId, cancellationToken);
-        var projection = ReportWriterProjection.Build(job, read, insights);
+        var authorizedEvidence = await writerEvidence.VerifyAsync(job.Context, read, insights, fence, cancellationToken);
+        var projection = ReportWriterProjection.Build(job, read, authorizedEvidence.Insights,
+            authorizedEvidence.AdditionalNumbers);
         if (projection is null)
         {
             return null;

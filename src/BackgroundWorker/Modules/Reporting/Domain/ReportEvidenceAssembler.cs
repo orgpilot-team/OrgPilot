@@ -19,10 +19,16 @@ public sealed record ReportScope(string ManagerId, string EntityId, string Organ
 public sealed record ReportNumber(string KpiId, string Name, string QueryId, string DefinitionId,
     string Unit, int? Precision, string? Dimension, decimal? Value, string Status);
 
+public sealed record ReportSignalContext(string EpisodeId, int OpenedDay, bool NarrativeEligible, string? EscalationRef);
+
+public sealed record ReportRecipientContext(string ManagementLevel, IReadOnlyList<string> PriorityKpiIds,
+    IReadOnlyList<ReportSignalContext> Signals);
+
 public sealed record ReportEvidencePackage(string Id, string SnapshotId, ReportScope Scope, PinnedVersions Versions,
     IReadOnlyList<string> BatchIds, IReadOnlyList<string> QueryIds, IReadOnlyList<string> WorkflowObservationIds,
     IReadOnlyList<SignalOccurrence> Signals, IReadOnlyList<ApprovedFollowUpFact> FollowUps, IReadOnlyList<DataQualityNote> Notes,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<HistoricalDecision>? DecisionHistory = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<HistoricalDecision>? DecisionHistory = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReportRecipientContext? RecipientContext = null);
 
 public sealed record CanonicalReport(string Id, string EvidenceId, int ReportDay, DateOnly DataThrough, ReportScope Scope,
     IReadOnlyList<ReportSignalItem> Items, IReadOnlyList<ReportSignalItem> OpenItems,
@@ -47,6 +53,10 @@ public static class ReportEvidenceAssembler
         bool firstInChain = false, IReadOnlyList<HistoricalDecision>? decisionHistory = null)
     {
         var ranking = SignalRanking.ForReport(signals, organization, priorities, definitions);
+        var episodes = signals.Episodes.ToDictionary(episode => episode.Id, StringComparer.Ordinal);
+        var escalation = signals.Escalations.Select(item => (item.EpisodeId, item.ManagerId)).ToHashSet();
+        var suppression = signals.Suppressions.Select(item => (item.EpisodeId, item.ManagerId)).ToHashSet();
+        var managerPriorities = priorities.ToDictionary(priority => priority.ManagerId, StringComparer.Ordinal);
         var results = new List<InternalReport>(organization.Managers.Count);
 
         foreach (var manager in organization.Managers)
@@ -82,6 +92,16 @@ public static class ReportEvidenceAssembler
             var visibleHistory = decisionHistory?
                 .Where(decision => decision.DecidedOn <= snapshot.Cutoff && organization.Covers(manager.ScopeId, decision.ScopeId))
                 .ToArray();
+            var permittedKpis = visibleRuns.Select(run => run.KpiId).ToHashSet(StringComparer.Ordinal);
+            var context = new ReportRecipientContext(isExecutive ? "organization" :
+                organization.Revision.Teams.Any(team => team.Id == manager.ScopeId) ? "team" : "unit",
+                (managerPriorities.GetValueOrDefault(manager.Id)?.OrderedKpiIds ?? [])
+                    .Where(permittedKpis.Contains).ToArray(),
+                ranked.Occurrences.Where(item => episodes.ContainsKey(item.EpisodeId)).Select(item =>
+                    new ReportSignalContext(item.EpisodeId, episodes[item.EpisodeId].OpenedDay,
+                        !suppression.Contains((item.EpisodeId, manager.Id)),
+                        escalation.Contains((item.EpisodeId, manager.Id))
+                            ? resultId + "/" + item.EpisodeId + "/" + manager.Id + "/escalation" : null)).ToArray());
             var deps = visibleRuns
                 .SelectMany(run => definitions[run.KpiId].Dependencies)
                 .ToHashSet(StringComparer.Ordinal);
@@ -109,7 +129,7 @@ public static class ReportEvidenceAssembler
             });
             var evidence = new ReportEvidencePackage(evidenceId, snapshot.Id, scope, snapshot.Versions,
                 snapshot.BatchIds, queryIds, visibleWorkflows.Select(workflow => workflow.Id).ToArray(),
-                ranked.Occurrences, visibleFollowUps, notes, visibleHistory is { Length: > 0 } ? visibleHistory : null);
+                ranked.Occurrences, visibleFollowUps, notes, visibleHistory is { Length: > 0 } ? visibleHistory : null, context);
             var reportId = IntakeFingerprint.Of(new
             {
                 resultId,

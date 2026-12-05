@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackendApi.Modules.PublicationDelivery;
 
@@ -119,6 +120,54 @@ internal static class ReportReviewBindingChecks
             !fallback.RootElement.GetProperty("text_fa").GetString()!.Contains("خلاصهٔ تأییدشده", StringComparison.Ordinal),
             "A failed Writer gate preserves canonical signal and exact numeric lineage in fallback");
         Console.WriteLine("PASS Formal report rendering preserves approved measurements and discards rejected prose");
+
+        using var proof = JsonDocument.Parse("""
+            {"id":"number-a","entity_id":"scope","period_start":"2026-10-20",
+                "payload":{"kpi_id":"kpi","dimension_type":null,"dimension_value":null,"value":12.75,
+                    "query_id":"query","definition_id":"definition","unit":"count","precision":null}}
+            """);
+        var approvedMetric = prepared.Metrics[0];
+        Check(WriterEvidenceAuthorization.Matches(approvedMetric, proof.RootElement) &&
+            !WriterEvidenceAuthorization.Matches(approvedMetric with { ScopeId = "unrelated" }, proof.RootElement) &&
+            !WriterEvidenceAuthorization.Matches(approvedMetric with { Value = 12.74m }, proof.RootElement) &&
+            !WriterEvidenceAuthorization.Matches(approvedMetric with { QueryId = "another-query" }, proof.RootElement) &&
+            !WriterEvidenceAuthorization.Matches(approvedMetric with { Period = date.AddDays(1) }, proof.RootElement),
+            "Supplementary metric reauthorization requires the identical observation and query lineage");
+        Console.WriteLine("PASS Writer reauthorization checks supplementary scope, date, value and query");
+
+        using var canonicalReport = JsonDocument.Parse("""
+            {"Id":"report","Scope":{"ManagerId":"m","EntityId":"scope","OrganizationVersion":"org"},
+                "Items":[{"Id":"changed","Status":"ongoing","EpisodeIds":["active"]}],
+                "OpenItems":[{"Id":"unchanged","Status":"ongoing","EpisodeIds":["held"]}],"DataIssues":[]}
+            """);
+        using var reportEvidence = JsonDocument.Parse("""
+            {"Versions":{"Configuration":"config"},"FollowUps":[],
+                "RecipientContext":{"ManagementLevel":"unit","PriorityKpiIds":["priority"],
+                    "Signals":[{"EpisodeId":"active","OpenedDay":2,"NarrativeEligible":true,"EscalationRef":null},
+                        {"EpisodeId":"held","OpenedDay":4,"NarrativeEligible":false,"EscalationRef":null}]},
+                "Signals":[{"EpisodeId":"active","Condition":{"KpiId":null,"ScopeId":"scope","OwnerId":"m",
+                    "Dimension":null,"Value":1,"Evidence":{"QueryId":null,"ObservedOn":"2026-10-20"}}},
+                    {"EpisodeId":"held","Condition":{"KpiId":null,"ScopeId":"scope","OwnerId":"m",
+                    "Dimension":null,"Value":1,"Evidence":{"QueryId":null,"ObservedOn":"2026-10-20"}}}]}
+            """);
+        var visible = new HashSet<string> { "scope" };
+        var context = new TrustedAgentJobContext("m", "report-package", "monitor-performance", "scope",
+            ReportAnalysisProjection.ScopeFingerprint(evidence.Snapshot, "scope", visible), "snapshot",
+            "org", "policy", "config", "1.0", "report-v1", ["report"], "report");
+        var scoped = new ReportEvidenceRead(Guid.NewGuid(), "data_unavailable", evidence with { Numbers = [] })
+        {
+            Canonical = new(new("daily", 62, date, canonicalReport.RootElement, reportEvidence.RootElement), visible)
+        };
+        var canonicalProjection = ReportWriterProjection.Build(new("writer", "WriteManagerReport", "input", context, "trace"),
+            scoped, []);
+        Check(canonicalProjection is not null, "A canonical report with no available numeric data can retain its signal context");
+        using var shaped = JsonDocument.Parse(canonicalProjection!.InputJson);
+        var shapedContext = shaped.RootElement.GetProperty("report_context");
+        Check(shaped.RootElement.GetProperty("manager_context").GetProperty("priority_kpi_ids")[0].GetString() == "priority" &&
+            shapedContext.GetProperty("items")[0].GetProperty("narrative_eligible").GetBoolean() &&
+            shapedContext.GetProperty("open_items")[0].GetProperty("since_day").GetInt32() == 4,
+            "Writer context retains the pinned priority, eligible ongoing change and original opening day");
+        Console.WriteLine("PASS Writer context preserves canonical role, priorities and ongoing signal details");
     }
 
     private static string Hash(string value) =>

@@ -191,7 +191,7 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
     }
 
     internal async Task<RegisteredMetricRead> ReadRegisteredMetricsForActorAsync(AuthenticatedManager actor,
-        EvidenceSnapshot snapshot, RegisteredMetricSelection selection, AgentJobFence fence,
+        EvidenceSnapshot snapshot, RegisteredMetricSelection selection, AgentJobFence? fence,
         CancellationToken cancellationToken)
     {
         using var activity = new Activity("evidence.registered-metric-read").SetIdFormat(ActivityIdFormat.W3C).Start();
@@ -217,7 +217,7 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
         var result = new RegisteredMetricRead(id, outcome, rows, truncated);
         var hash = result.ReceiptHash;
         await query.RecordAsync(new(id, actor.Id, snapshot, request, outcome, hash, activity.TraceId.ToHexString(),
-            AgentJobId: fence.JobId, AgentAttemptNumber: fence.AttemptNumber), cancellationToken);
+            AgentJobId: fence?.JobId, AgentAttemptNumber: fence?.AttemptNumber), cancellationToken);
         await auditService.RecordAsync(new(AuditEventKind.EvidenceRead, actor.Id, snapshot.Id,
             snapshot.OrganizationVersion, snapshot.PolicyVersion, "metrics", "monitor-performance",
             selection.ScopeId, outcome, hash, null, null, null, activity.TraceId.ToHexString(), null),
