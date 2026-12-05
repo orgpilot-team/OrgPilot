@@ -12,6 +12,10 @@ from .repository import JobRepository, LeaseLost
 logger = logging.getLogger(__name__)
 
 
+class BackendUnavailable(Exception):
+    """Transient internal transport failure; the durable attempt owns retries."""
+
+
 @dataclass(frozen=True)
 class Workload:
     graph_version: str
@@ -92,6 +96,12 @@ class JobRunner:
             # reconciliation owns expiry; an expired runner must not settle it.
         except LeaseLost:
             logger.info("Agent Job lease lost: %s", claim.job_id)
+        except BackendUnavailable:
+            logger.warning("Agent Backend temporarily unavailable: %s", claim.job_id)
+            try:
+                await self._repository.fail(claim, "backend-unavailable", True)
+            except OperationalError:
+                logger.warning("Agent failure receipt unavailable: %s", claim.job_id)
         except OperationalError:
             logger.warning("Agent Job operation temporarily unavailable: %s", claim.job_id)
             # The committed state may be uncertain. Reconcile rather than invent a result.
