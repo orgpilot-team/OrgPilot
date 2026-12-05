@@ -43,6 +43,9 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
         self.repository.load_candidates.side_effect = lambda _: list(self.candidates.values())
         self.repository.save_checkpoint.side_effect = self.save_checkpoint
         self.calls = {}
+        self.tool_requests = []
+        self.tool_results = []
+        self.maximum_requests = 3
         self.candidates = {}
         self.checkpoints = {}
         self.provider_requests = []
@@ -64,7 +67,7 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
                                          16384, 512, Decimal("1"), Decimal("2")), self.model_client)
         self.graph = ReportAnalysisGraph(AnalysisBackend(self.backend_client), self.repository,
                                         ReportGenerationNode(model, self.repository),
-                                        SemanticReviewNode(model, self.repository), 5)
+                                        SemanticReviewNode(model, self.repository), model, 5)
 
     def reserve(self, claim, step, request_hash, *args):
         if step in self.calls:
@@ -102,11 +105,22 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
             input_context_ref=claim.input_context_ref, state=state)
         return ref
 
+    def envelope(self, count):
+        return {"schema_version": "1.0", "analysis_input": self.input,
+                "supplementary_results": self.tool_results[:count]}
+
     def provider(self, request):
         body = json.loads(request.content)
         self.provider_requests.append(body)
-        is_review = json.loads(body["messages"][1]["content"]).get("candidate_type") == "analyzer"
-        if is_review:
+        input_message = json.loads(body["messages"][1]["content"])
+        is_selection = body["messages"][0]["content"] == (
+            contract_directory() / "evidence-selection-v1.txt").read_text().rstrip("\n")
+        is_review = input_message.get("candidate_type") == "analyzer"
+        if is_selection:
+            index = len(input_message["supplementary_results"])
+            self.assertEqual(input_message, self.envelope(index))
+            content = {"request_evidence": self.tool_requests[index] if index < len(self.tool_requests) else None}
+        elif is_review:
             self.assertIn("prepare-review", self.backend_requests)
             projection = json.loads(body["messages"][1]["content"])
             if self.repair_mode == "semantic" and projection["candidate_ref"].endswith("/1"):
@@ -116,7 +130,7 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
             else:
                 content = self.review_output
         else:
-            self.assertEqual(json.loads(body["messages"][1]["content"]), self.input)
+            self.assertEqual(input_message, self.envelope(len(self.tool_results)))
             content = ({} if self.repair_mode == "structural" and
                        body["messages"][0]["content"] != self.repair_prompt else self.generation)
         return httpx.Response(200, json={"usage": {"prompt_tokens": 25, "completion_tokens": 10},
@@ -132,6 +146,33 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(body["reportId"], "report")
             return httpx.Response(self.input_status, json={
                 "input_json": json.dumps(self.input, ensure_ascii=False), "context_hash": "a" * 64})
+        if path == "selection-context":
+            ordinal = body["ordinal"]
+            self.assertLessEqual(ordinal - 1, len(self.tool_results))
+            return httpx.Response(200, json={"model_input_json": json.dumps(self.envelope(ordinal - 1), ensure_ascii=False),
+                                             "maximum_requests": self.maximum_requests})
+        if path == "apply-selection":
+            ordinal = body["ordinal"]
+            call = self.calls[f"report-v1/evidence-selection/{ordinal}"]
+            self.assertEqual(body["callId"], call["id"])
+            self.assertEqual(hashlib.sha256(body["requestJson"].encode()).hexdigest(), call["hash"])
+            selector = json.loads(call["content"])["request_evidence"]
+            if selector is None:
+                return httpx.Response(200, json={"status": "finished", "result_json": None})
+            available = "operation_id" in selector
+            result = {"schema_version": "1.0", "request_id": f"{self.claim.job_id}/evidence-request/{ordinal}",
+                      "status": "available" if available else "invalid_request", "evidence": [],
+                      "evidence_refs": [self.input["evidence"][0]["id"]] if available else [],
+                      "truncated": False, "message_fa": None}
+            if ordinal <= len(self.tool_results):
+                self.assertEqual(self.tool_results[ordinal - 1], result)
+            else:
+                self.assertEqual(ordinal, len(self.tool_results) + 1)
+                self.tool_results.append(result)
+            return httpx.Response(200, json={"status": "settled", "result_json": json.dumps(result, ensure_ascii=False)})
+        if path == "seal-input":
+            return httpx.Response(200, json={"input_json": json.dumps(self.envelope(len(self.tool_results)), ensure_ascii=False),
+                                             "context_hash": "b" * 64})
         def generation_call(acceptance):
             revision = int(acceptance["candidateRef"].rsplit("/", 1)[-1])
             step = "report-v1/generation/1" if revision == 1 else "report-v1/correction/1"
@@ -175,21 +216,22 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.graph.authorize(self.claim))
         await self.execute()
         self.assertTrue(self.accepted)
-        self.assertEqual(self.backend_requests, ["input", "input", "prepare-review", "accept"])
-        self.assertEqual(len(self.provider_requests), 2)
-        self.assertEqual(list(self.checkpoints), [1, 2])
-        self.assertEqual(self.checkpoints[2].state["phase"], "reviewed")
+        self.assertEqual(self.backend_requests, ["input", "input", "selection-context", "apply-selection",
+                                                 "seal-input", "prepare-review", "accept"])
+        self.assertEqual(len(self.provider_requests), 3)
+        self.assertEqual(list(self.checkpoints), [1, 2, 3])
+        self.assertEqual(self.checkpoints[3].state["phase"], "reviewed")
         self.repository.fail.assert_not_awaited()
 
         # Simulate lease recovery before acceptance, keeping already durable calls
         # and artifacts. The provider must not receive generation or review again.
         self.claim = self.claim.model_copy(update={"attempt_number": 2, "lease_token": uuid4()})
-        self.repository.load_checkpoint.return_value = self.checkpoints[2]
+        self.repository.load_checkpoint.return_value = self.checkpoints[3]
         self.accepted = False
         await self.execute()
         self.assertTrue(self.accepted)
-        self.assertEqual(len(self.provider_requests), 2)
-        self.assertEqual(self.repository.settle_model_call.await_count, 2)
+        self.assertEqual(len(self.provider_requests), 3)
+        self.assertEqual(self.repository.settle_model_call.await_count, 3)
         self.repository.fail.assert_not_awaited()
 
     async def test_missing_authorization_never_reaches_model_or_recovery(self):
@@ -210,16 +252,16 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
                 self.repository.fail.reset_mock()
                 await self.execute()
                 self.repository.fail.assert_awaited_once_with(self.claim, failure, False)
-        self.assertEqual(len(self.provider_requests), 1)
+        self.assertEqual(len(self.provider_requests), 2)
         self.assertNotIn("accept", self.backend_requests)
-        self.assertNotIn(2, self.checkpoints)
+        self.assertNotIn(3, self.checkpoints)
 
     async def test_not_required_skips_semantic_provider_call(self):
         self.gate_status = "review-not-required"
         await self.execute()
         self.assertTrue(self.accepted)
-        self.assertEqual(len(self.provider_requests), 1)
-        self.assertNotIn(2, self.checkpoints)
+        self.assertEqual(len(self.provider_requests), 2)
+        self.assertNotIn(3, self.checkpoints)
 
     async def test_backend_rejection_does_not_accept_review(self):
         self.accept_status = 409
@@ -240,12 +282,12 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
         self.repair_mode = "structural"
         await self.execute()
         self.assertTrue(self.accepted)
-        self.assertEqual(len(self.provider_requests), 3)
+        self.assertEqual(len(self.provider_requests), 4)
         self.assertEqual(self.candidates[1].payload_json, "{}")
         self.assertEqual(self.candidates[2].candidate_kind, "correction")
         self.assertEqual(self.candidates[2].predecessor_ref, self.candidates[1].candidate_ref)
         self.assertEqual(self.candidates[3].candidate_kind, "review")
-        self.assertEqual(self.checkpoints[2].state["phase"], "corrected")
+        self.assertEqual(self.checkpoints[3].state["phase"], "corrected")
         self.assertEqual(self.backend_requests.count("prepare-correction"), 1)
         self.repository.fail.assert_not_awaited()
 
@@ -253,19 +295,19 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
         self.repair_mode = "semantic"
         await self.execute()
         self.assertTrue(self.accepted)
-        self.assertEqual(len(self.provider_requests), 4)
+        self.assertEqual(len(self.provider_requests), 5)
         self.assertEqual([self.candidates[i].candidate_kind for i in range(1, 5)],
                          ["generation", "review", "correction", "review"])
         self.assertEqual(self.candidates[3].predecessor_ref, self.candidates[1].candidate_ref)
-        self.assertEqual(self.checkpoints[3].state["correction_receipt_ref"],
+        self.assertEqual(self.checkpoints[4].state["correction_receipt_ref"],
                          self.claim.job_id + "/validation/correction/1")
         self.claim = self.claim.model_copy(update={"attempt_number": 2, "lease_token": uuid4()})
-        self.repository.load_checkpoint.return_value = self.checkpoints[4]
+        self.repository.load_checkpoint.return_value = self.checkpoints[5]
         self.accepted = False
         await self.execute()
         self.assertTrue(self.accepted)
-        self.assertEqual(len(self.provider_requests), 4)
-        self.assertEqual(self.repository.settle_model_call.await_count, 4)
+        self.assertEqual(len(self.provider_requests), 5)
+        self.assertEqual(self.repository.settle_model_call.await_count, 5)
         self.repository.fail.assert_not_awaited()
 
     async def test_second_correction_is_never_requested(self):
@@ -274,6 +316,32 @@ class AnalyzerGraphTests(unittest.IsolatedAsyncioTestCase):
         await self.execute()
         self.assertFalse(self.accepted)
         self.assertEqual(self.backend_requests.count("prepare-correction"), 1)
-        self.assertEqual(len(self.provider_requests), 2)
+        self.assertEqual(len(self.provider_requests), 3)
         self.assertNotIn("accept", self.backend_requests)
         self.repository.fail.assert_awaited_once_with(self.claim, "correction-exhausted", False)
+
+    async def test_supplementary_loop_counts_invalid_requests_and_recovers(self):
+        self.tool_requests = [
+            {"operation_id": "metric_history", "parameters": {"kpi_id": "kpi", "entity_id": "scope",
+             "period_start": "2026-10-01", "period_end": "2026-10-20"}},
+            {},
+            {"operation_id": "related_metrics", "parameters": {"kpi_ids": ["kpi"], "entity_id": "scope",
+             "period_start": "2026-10-01", "period_end": "2026-10-20"}},
+        ]
+        await self.execute()
+        self.assertTrue(self.accepted)
+        self.assertEqual(len(self.provider_requests), 5)
+        self.assertEqual([item["status"] for item in self.tool_results],
+                         ["available", "invalid_request", "available"])
+        self.assertEqual([self.checkpoints[i].state["phase"] for i in range(1, 7)],
+                         ["evidence-settled", "evidence-settled", "evidence-settled", "input-sealed",
+                          "generated", "reviewed"])
+        self.assertEqual(self.backend_requests.count("selection-context"), 3)
+        self.claim = self.claim.model_copy(update={"attempt_number": 2, "lease_token": uuid4()})
+        self.repository.load_checkpoint.return_value = self.checkpoints[6]
+        self.accepted = False
+        await self.execute()
+        self.assertTrue(self.accepted)
+        self.assertEqual(len(self.provider_requests), 5)
+        self.assertEqual(len(self.tool_results), 3)
+        self.repository.fail.assert_not_awaited()

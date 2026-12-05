@@ -3,6 +3,7 @@
 import asyncio
 from datetime import UTC, datetime
 from typing import Annotated, Literal, TypeVar
+from uuid import UUID
 
 import httpx
 from pydantic import Field, model_validator
@@ -16,6 +17,22 @@ from .semantic_review import ReviewOutcome
 class AnalysisInputReply(StoredContract):
     input_json: NonEmpty
     context_hash: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class SelectionInputReply(StoredContract):
+    model_input_json: NonEmpty
+    maximum_requests: Annotated[int, Field(gt=0)]
+
+
+class SelectionOutcomeReply(StoredContract):
+    status: Literal["settled", "finished"]
+    result_json: NonEmpty | None
+
+    @model_validator(mode="after")
+    def consistent(self) -> "SelectionOutcomeReply":
+        if (self.status == "settled") != (self.result_json is not None):
+            raise ValueError("Inconsistent selection outcome")
+        return self
 
 
 class RuleIssue(StoredContract):
@@ -69,6 +86,23 @@ class AnalysisBackend:
 
     async def input(self, claim: Claim, report_id: str) -> AnalysisInputReply | None:
         return await self._post(claim, "/input",
+                                {"fence": self._fence(claim), "reportId": report_id}, AnalysisInputReply)
+
+    async def selection_context(self, claim: Claim, report_id: str, ordinal: int) -> SelectionInputReply | None:
+        return await self._post(claim, "/selection-context",
+                                {"fence": self._fence(claim), "reportId": report_id, "ordinal": ordinal},
+                                SelectionInputReply)
+
+    async def apply_selection(self, claim: Claim, report_id: str, ordinal: int, call_id: UUID,
+                              request_json: str) -> SelectionOutcomeReply | None:
+        # Do not accept or transmit a selector separately from its exact model receipt.
+        return await self._post(claim, "/apply-selection",
+                                {"fence": self._fence(claim), "reportId": report_id, "ordinal": ordinal,
+                                 "callId": str(call_id), "requestJson": request_json},
+                                SelectionOutcomeReply)
+
+    async def seal_input(self, claim: Claim, report_id: str) -> AnalysisInputReply | None:
+        return await self._post(claim, "/seal-input",
                                 {"fence": self._fence(claim), "reportId": report_id}, AnalysisInputReply)
 
     async def prepare_review(self, claim: Claim, report_id: str,

@@ -13,6 +13,7 @@
 !src/contracts/semantic-review-v1.txt
 !src/contracts/analyzer-v1.txt
 !src/contracts/analyzer-evidence-v1.txt
+!src/contracts/evidence-selection-v1.txt
 !src/contracts/writer-v1.txt
 !src/contracts/agent-report-v1.fixtures.json
 !src/AgentRuntime/tests/

@@ -18,6 +18,7 @@ COPY src/contracts/agent-report-v1.schema.json contracts/
 COPY src/contracts/semantic-review-v1.txt contracts/
 COPY src/contracts/analyzer-v1.txt contracts/
 COPY src/contracts/analyzer-evidence-v1.txt contracts/
+COPY src/contracts/evidence-selection-v1.txt contracts/
 COPY src/contracts/writer-v1.txt contracts/
 COPY src/contracts/agent-report-v1.fixtures.json contracts/
 USER agent
