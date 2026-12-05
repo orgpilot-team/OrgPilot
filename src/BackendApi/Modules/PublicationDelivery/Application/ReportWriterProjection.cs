@@ -83,7 +83,8 @@ internal static class ReportWriterProjection
                 decision_id = Text(item, "DecisionId"),
                 followup_ref = Text(item, "Id"),
                 kpi_id = Text(item, "KpiId"),
-                entity_id = Text(item, "ScopeId"),
+                entity_id = item.TryGetProperty("TargetScopeId", out var scope)
+                    ? scope.GetString() ?? Text(item, "ScopeId") : Text(item, "ScopeId"),
                 assessment_status = Text(item, "AssessmentStatus"),
                 detail_fa = FollowUpText(Text(item, "AssessmentStatus")),
                 number_refs = Array.Empty<string>()
@@ -161,6 +162,7 @@ internal static class ReportWriterProjection
         "worsened" => "طبق ارزیابی ثبت‌شده، شاخص افت کرده است.",
         "no_change" => "طبق ارزیابی ثبت‌شده، تغییر معناداری مشاهده نشده است.",
         "too_early" => "پنجرهٔ ارزیابی اثر هنوز کامل نشده است.",
+        "insufficient_data" => "برای ارزیابی اثر، دادهٔ مقایسه‌ای کافی در دسترس نیست.",
         _ => "اثر قابل جدا کردن نیست."
     };
 

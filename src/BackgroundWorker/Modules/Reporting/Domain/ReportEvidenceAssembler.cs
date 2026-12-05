@@ -9,8 +9,9 @@ namespace OrgPilot.BackgroundWorker.Modules.Reporting;
 
 public sealed record ApprovedGuardrail(string KpiId, string QueryId, DateOnly ObservedOn, decimal Value, decimal Limit,
     bool Breached);
-public sealed record ApprovedFollowUpFact(string Id, string ScopeId, string DecisionId, string QueryId,
-    string KpiId, string AssessmentStatus, ApprovedGuardrail? Guardrail = null);
+public sealed record ApprovedFollowUpFact(string Id, string ScopeId, string DecisionId, string? QueryId,
+    string KpiId, string AssessmentStatus, ApprovedGuardrail? Guardrail = null,
+    string? TargetScopeId = null, string? ExecutionRef = null);
 public sealed record DataQualityNote(string Source, string Code);
 
 public sealed record ReportScope(string ManagerId, string EntityId, string OrganizationVersion);
@@ -72,7 +73,8 @@ public static class ReportEvidenceAssembler
                 .Where(workflow => organization.Covers(manager.ScopeId, workflow.ScopeId))
                 .ToArray();
             var visibleFollowUps = followUps
-                .Where(followUp => organization.Covers(manager.ScopeId, followUp.ScopeId))
+                .Where(followUp => organization.Covers(manager.ScopeId, followUp.ScopeId) &&
+                    organization.Covers(manager.ScopeId, followUp.TargetScopeId ?? followUp.ScopeId))
                 .OrderBy(followUp => followUp.Id, StringComparer.Ordinal)
                 .ToArray();
             var deps = visibleRuns
@@ -90,7 +92,7 @@ public static class ReportEvidenceAssembler
                 .Select(run => run.QueryId)
                 .Concat(visibleFollowUps.SelectMany(followUp => followUp.Guardrail is { } guardrail
                     ? new[] { followUp.QueryId, guardrail.QueryId }
-                    : [followUp.QueryId]))
+                    : [followUp.QueryId]).OfType<string>())
                 .Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal)
                 .ToArray();

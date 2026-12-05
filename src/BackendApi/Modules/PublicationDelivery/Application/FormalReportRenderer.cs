@@ -97,11 +97,18 @@ internal static class FormalReportRenderer
                 : Text(item, "detail_fa")!;
             briefLines.Add(text);
             var direction = Text(item, "assessment_status");
-            return direction is "improved" or "worsened" or "no_change" or "too_early"
-                ? new { decision_id = id, kpi_id = Text(item, "kpi_id"), entity_id = Text(item, "entity_id"),
-                    effect_direction = direction, detail_fa = text }
-                : null;
-        }).Where(item => item is not null).ToArray();
+            var result = new Dictionary<string, string?>
+            {
+                ["decision_id"] = id, ["kpi_id"] = Text(item, "kpi_id"), ["entity_id"] = Text(item, "entity_id"),
+                ["detail_fa"] = text
+            };
+            if (direction is "improved" or "worsened" or "no_change" or "too_early")
+            {
+                result["effect_direction"] = direction;
+            }
+
+            return result;
+        }).ToArray();
         var issues = report.GetProperty("data_issues").EnumerateArray().Select(item =>
         {
             var sourceName = MapSource(Text(item, "source")!);

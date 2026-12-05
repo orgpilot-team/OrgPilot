@@ -44,6 +44,8 @@ The Home worklist and PostgreSQL decision records were added in [the 6.6 commit]
 
 Scheduled publication is opt-in for evaluation replay. The model path additionally needs the existing provider settings and the Agent Runtime profile. Set the publication reserve from a measured run. The release gate still requires representative replay and live provider evidence.
 
+The 6.7 increment connects product execution receipts to versioned effect assessments and scoped report evidence. The Worker reads completed execution events recorded before the snapshot cutoff. The decision's pinned KPI definitions determine which observations can be used. Ten focused effect checks, twelve review checks, the Writer binding checks, and the WebApp production build passed. The isolated PostgreSQL-engine checks covered all migrations, cutoff isolation for late execution records, denial of direct decision-history reads to the Worker, and persisted assessment status. Evaluation replay uses its own inputs. Selecting approved workload or untreated-case evidence for new product executions remains open, and missing comparison evidence yields an explicit limitation.
+
 The [CI run for the checked code tree](https://github.com/orgpilot-team/OrgPilot/actions/runs/47534786934) was still running when the local results were recorded. The existing fresh-install HTTPS Preview Gateway exception remains documented in the PR.
 
 ## Exit-gate evidence still required

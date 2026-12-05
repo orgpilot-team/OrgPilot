@@ -27,6 +27,38 @@ internal sealed class PostgreSqlDecisionFollowUpStore(NpgsqlDataSource source)
         return results;
     }
 
+    internal async Task<IReadOnlyDictionary<Guid, DecisionEffectView>> ReadEffectsAsync(
+        IReadOnlyDictionary<Guid, (string ScopeId, string ExecutionRef)> keys, DateOnly cutoff,
+        CancellationToken cancellationToken)
+    {
+        var effects = new Dictionary<Guid, DecisionEffectView>();
+        if (keys.Count == 0)
+        {
+            return effects;
+        }
+
+        await using var command = source.CreateCommand("""
+            SELECT a.decision_id,a.evaluated_through,a.status
+            FROM decision_follow_up.effect_assessments a
+            JOIN unnest(@decisions,@scopes,@executions) k(id,scope,execution)
+              ON a.decision_id = k.id AND a.scope_id = k.scope AND a.execution_ref = k.execution
+            WHERE a.evaluated_through <= @cutoff
+            ORDER BY a.decision_id,a.evaluated_through DESC,a.recorded_at DESC
+            """);
+        var inputs = keys.ToArray();
+        command.Parameters.AddWithValue("decisions", inputs.Select(pair => pair.Key).ToArray());
+        command.Parameters.AddWithValue("scopes", inputs.Select(pair => pair.Value.ScopeId).ToArray());
+        command.Parameters.AddWithValue("executions", inputs.Select(pair => pair.Value.ExecutionRef).ToArray());
+        command.Parameters.AddWithValue("cutoff", cutoff);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            effects.TryAdd(reader.GetGuid(0), new(reader.GetFieldValue<DateOnly>(1), reader.GetString(2)));
+        }
+
+        return effects;
+    }
+
     internal async Task UpdateAsync(Guid id, Guid operation, string actor,
         Func<DecisionFollowUp?, DecisionFollowUp> apply, CancellationToken cancellationToken)
     {

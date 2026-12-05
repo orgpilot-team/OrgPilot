@@ -19,6 +19,7 @@ export type Decision = {
   canReview: boolean
   canRevise: boolean
   measurementStartsAt: string | null
+  effect: { evaluatedThrough: string; status: string } | null
   tasks: Task[]
 }
 

@@ -5,7 +5,7 @@ internal enum DecisionReviewStatus { Pending, Confirmed, RevisionRequested, Reje
 internal enum DecisionMetricComparison { GreaterThan, AtLeast, LessThan, AtMost }
 
 internal sealed record DecisionMetricCriterion(string KpiId, string EntityId, decimal Value,
-    DecisionMetricComparison Comparison);
+    DecisionMetricComparison Comparison, string? DefinitionId = null);
 
 internal sealed record DecisionSuccessCriterion(DecisionMetricCriterion Target, int MeasurementDays,
     DecisionMetricCriterion Guardrail);

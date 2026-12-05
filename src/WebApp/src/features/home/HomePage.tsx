@@ -17,6 +17,11 @@ const states: Record<string, string> = {
 const dates = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short' })
 const dateTime = (date: string) => dates.format(new Date(date))
 const comparisons = ['بیشتر از', 'حداقل', 'کمتر از', 'حداکثر']
+const effects: Record<string, string> = {
+  improved: 'بهبود شاخص', worsened: 'افت شاخص', no_change: 'بدون تغییر مشاهده‌شده',
+  too_early: 'پنجرهٔ سنجش کامل نشده', not_isolatable: 'اثر قابل جدا کردن نیست',
+  insufficient_data: 'دادهٔ کافی برای ارزیابی موجود نیست',
+}
 
 function TaskRow({ decision, task, submit, busy }: {
   decision: Decision; task: Task; submit: SubmitDecision; busy: boolean
@@ -140,6 +145,9 @@ export function HomePage() {
               {decision.approverId && <p>تأییدکننده {decision.approverId}</p>}
               {decision.feedback && <p>درخواست اصلاح {decision.feedback}</p>}
               {decision.measurementStartsAt && <p>شروع پنجرهٔ سنجش اثر {dateTime(decision.measurementStartsAt)}</p>}
+              {decision.effect && <p>نتیجهٔ سنجش {effects[decision.effect.status] ?? 'نامشخص'}
+                {' · '}داده‌ها تا <time dateTime={decision.effect.evaluatedThrough}>{decision.effect.evaluatedThrough}</time>
+              </p>}
               {decision.tasks.length > 0 && <ol>
                 {decision.tasks.map(task => <TaskRow key={task.id} decision={decision} task={task} submit={submit} busy={busy} />)}
               </ol>}

@@ -53,6 +53,27 @@ internal static class DecisionEffectChecks
         Check(DecisionEffectEvaluator.Evaluate(decreased, "snapshot", "projection", last, source, clean)
             .Direction == EffectDirection.Worsened, "A lower-is-better KPI uses the confirmed comparison direction");
 
+        var executed = new ExecutedDecisionEvidence(Guid.NewGuid(), "unit", "execution-event",
+            first.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), new(
+                new("target", "unit", 20, EffectComparison.AtLeast, "target"), 3,
+                new("guardrail", "unit", 5, EffectComparison.AtMost, "guardrail")));
+        var definitions = new Dictionary<string, KpiDefinition>
+        {
+            ["target"] = Definition("target", "orders"),
+            ["guardrail"] = Definition("guardrail", "minutes")
+        };
+        var fromExecution = DecisionEffectRun.Assess(executed, first, "snapshot", last, "projection", definitions, source);
+        Check(fromExecution is { Baseline: 10, Observed: 20, Direction: null, Guardrail.Breached: true } &&
+            fromExecution.MeasurementStartsOn == first && fromExecution.Limitation == "comparison-context-unavailable",
+            "Recorded execution anchors the window and a missing approved comparator leaves attribution unclaimed");
+        var changedDefinition = executed with
+        {
+            Criterion = executed.Criterion with { Target = executed.Criterion.Target with { DefinitionId = "old" } }
+        };
+        Check(DecisionEffectRun.Assess(changedDefinition, first, "snapshot", last, "projection", definitions, source)
+            is { TargetQueryId: null, Observed: null, Guardrail.Breached: true },
+            "An updated KPI definition cannot silently replace the version confirmed on the decision");
+
         var changed = source["target"] with { ProjectionHash = "different-projection" };
         source["target"] = changed;
         Check(Evaluate(last, clean) is { Status: DecisionEffectStatus.InsufficientData, TargetMet: null,
@@ -71,6 +92,9 @@ internal static class DecisionEffectChecks
             return new(new(id + "-query", "snapshot", id, id, unit, null, "projection", "", points,
                 IntakeFingerprint.Of(points)), null);
         }
+
+        static KpiDefinition Definition(string id, string unit) => new(id, id, "unit", id, unit, 1, "",
+            null, null, null, 0, null, "manager", null, "", "", [], KpiWindow.Day, "dictionary");
 
         void Check(bool result, string name)
         {

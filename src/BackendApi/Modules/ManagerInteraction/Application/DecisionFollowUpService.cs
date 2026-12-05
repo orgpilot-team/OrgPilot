@@ -13,7 +13,9 @@ internal sealed record DecisionReviewRequest(DecisionReviewCommand? Review, Deci
 internal sealed record DecisionWorkItem(Guid Id, string? Action, int? CardVersion, string? CardHash,
     string Status, string[]? AffectedScopes, DecisionSuccessCriterion? Criterion, DateOnly? Deadline,
     string? ApproverId, string? Feedback, bool CanReview, bool CanRevise, DateTimeOffset? MeasurementStartsAt,
-    IReadOnlyList<DecisionTaskView> Tasks);
+    IReadOnlyList<DecisionTaskView> Tasks, DecisionEffectView? Effect = null);
+
+internal sealed record DecisionEffectView(DateOnly EvaluatedThrough, string Status);
 
 internal sealed record DecisionTaskView(Guid Id, string Action, string ScopeId, string AssigneeId, DateTimeOffset DueAt,
     Guid? PrerequisiteId, bool WaitingForPrerequisite, bool Overdue, string Status, bool CanUpdate,
@@ -62,7 +64,16 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
             .Where(scope => DecisionFollowUpPolicy.Covers(organization, actor.ScopeId, scope))
             .Order(StringComparer.Ordinal).ToArray();
         var decisions = await store.ReadAsync(actor.Id, visible, cancellationToken);
-        var rows = decisions.Select(decision => Project(actor, decision)).OfType<DecisionWorkItem>().ToArray();
+        var projected = decisions.Select(decision => (Decision: decision, View: Project(actor, decision))).ToArray();
+        var keys = projected.Where(item => item.View?.MeasurementStartsAt is not null)
+            .ToDictionary(item => item.View!.Id, item =>
+            {
+                var anchor = item.Decision.Tasks.Single(task => task.Plan.StartsMeasurement);
+                return (item.Decision.Review.Card.ScopeId, anchor.History[^1].Update.CommandId.ToString());
+            });
+        var outcomes = await store.ReadEffectsAsync(keys, actor.Today.AddDays(-1), cancellationToken);
+        var rows = projected.Select(item => item.View).OfType<DecisionWorkItem>()
+            .Select(item => item with { Effect = outcomes.GetValueOrDefault(item.Id) }).ToArray();
         return new(rows, visible, organization.Managers.Where(manager => visible.Contains(manager.ScopeId)).ToArray(),
             actor.BusinessDay is > 0);
     }
@@ -75,8 +86,8 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
             draft.Deadline < actor.Today || draft.AffectedScopes is not { } scopes ||
             DecisionFollowUpPolicy.ResolveAuthority(organization, scopes) is not { } authority ||
             !scopes.Any(scope => DecisionFollowUpPolicy.Covers(organization, actor.ScopeId, scope)) ||
-            draft.Criterion is not { MeasurementDays: >= 3 and <= 5 } criterion ||
-            !await VerifyCriteriaAsync(actor, scopes, criterion, cancellationToken))
+            draft.Criterion is not { MeasurementDays: >= 3 and <= 5 } requested ||
+            await PinCriteriaAsync(actor, scopes, requested, cancellationToken) is not { } criterion)
         {
             throw new InvalidOperationException("The decision requires affected scopes and eligible target and guardrail criteria.");
         }
@@ -173,29 +184,34 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
             };
         }, cancellationToken);
 
-    private async Task<bool> VerifyCriteriaAsync(DecisionActor actor, string[] scopes, DecisionSuccessCriterion criterion,
+    private async Task<DecisionSuccessCriterion?> PinCriteriaAsync(DecisionActor actor, string[] scopes,
+        DecisionSuccessCriterion criterion,
         CancellationToken cancellationToken)
     {
         if (actor.BusinessDay is not { } businessDay || criterion.Target is null || criterion.Guardrail is null)
         {
-            return false;
+            return null;
         }
 
         var active = await versions.ResolveAsync(businessDay, cancellationToken);
         var references = ConfigurationVersionReader.References(active);
+        var metrics = new List<DecisionMetricCriterion>(2);
         foreach (var metric in new[] { criterion.Target, criterion.Guardrail })
         {
             if (!DecisionFollowUpPolicy.HasText(metric.KpiId, 100) || !DecisionFollowUpPolicy.HasText(metric.EntityId, 100) ||
                 !scopes.Any(scope => DecisionFollowUpPolicy.Covers(actor.Organization, scope, metric.EntityId)) ||
                 references.KpiVersions.SingleOrDefault(kpi => kpi.KpiId == metric.KpiId) is not { } reference ||
                 await catalog.FindEligibleAsync(reference.DefinitionId, null, cancellationToken) is not { } definition ||
-                definition.KpiId != metric.KpiId || !Compatible(definition.Direction, metric.Comparison))
+                definition.KpiId != metric.KpiId || definition.EntityId != metric.EntityId ||
+                !Compatible(definition.Direction, metric.Comparison))
             {
-                return false;
+                return null;
             }
+
+            metrics.Add(metric with { DefinitionId = reference.DefinitionId });
         }
 
-        return true;
+        return new(metrics[0], criterion.MeasurementDays, metrics[1]);
     }
 
     private static bool Compatible(int direction, DecisionMetricComparison comparison) => direction switch
