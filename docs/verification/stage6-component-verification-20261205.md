@@ -33,6 +33,17 @@ python -m unittest -q test_report_analysis test_report_contract test_report_gene
 
 The follow-up precision regression passed in the submission check after the code-tree run. A JSON number whose excess precision would round to an approved `decimal` value is rejected before export.
 
+## Decision follow-up and scheduled report increments
+
+The Home worklist and PostgreSQL decision records were added in [the 6.6 commit](https://github.com/orgpilot-team/OrgPilot/commit/c08043f2de985f27f925640ebce31ccba78e2db9). The new local 6.3 checks cover the Writer, report assembly and replay publication handoff. Earlier results above reflect their original tree.
+
+| Substage | Checks executed | Remaining verification or integration |
+| --- | --- | --- |
+| 6.6 | Twelve decision checks covered exact review, unit and cross-unit authority, worklist visibility, prerequisites, overdue tasks, executed actions and the measurement anchor. The WebApp production build passed. The PostgreSQL-engine fixture exercised migration, rollback, append-only history and rejection of Agent access. | Authenticated browser review using a configured product calendar. Admission of report-generated cards into the worklist, signal dispositions, and consumption of persisted execution by the effect evaluator. |
+| 6.3 | Twenty Python checks covered the report graphs, generation, schemas and the runner. Backend acceptance verified exact Writer binding, fallback and nine export checks. All nine migration contexts applied on an isolated PostgreSQL engine. Scoped Writer admission, exact correction and semantic receipt, stale fence denial, terminal output and export receipt coverage passed with isolated fixtures. | Full replay with a configured provider, measured reserve and actual costs. Reauthorization and mapping of supplemental numeric references to the formal report, complete manager report context and optimal selection remain open. |
+
+Scheduled publication is opt-in for evaluation replay. The model path additionally needs the existing provider settings and the Agent Runtime profile. Set the publication reserve from a measured run. The release gate still requires representative replay and live provider evidence.
+
 The [CI run for the checked code tree](https://github.com/orgpilot-team/OrgPilot/actions/runs/47534786934) was still running when the local results were recorded. The existing fresh-install HTTPS Preview Gateway exception remains documented in the PR.
 
 ## Exit-gate evidence still required

@@ -18,6 +18,12 @@ internal static class ReportLocalRules
         RegexOptions.CultureInvariant);
     private static readonly Regex LiteralDigit = new(@"\p{Nd}", RegexOptions.CultureInvariant);
 
+    internal static string RenderNumbers(string prose, Func<string, string> resolve) =>
+        NumberReference.Replace(prose, match => resolve(match.Groups[1].Value));
+
+    internal static IEnumerable<string> ReferencedNumbers(string prose) =>
+        NumberReference.Matches(prose).Select(match => match.Groups[1].Value);
+
     internal static IReadOnlyList<ReportRuleIssue> CheckAnalysis(string inputJson, string outputJson,
         IReadOnlyDictionary<string, IReadOnlySet<string>> witnessIdentities, AnalysisBounds bounds)
     {

@@ -62,13 +62,16 @@ class ReportGenerationNode:
 
     async def correct(self, claim: Claim, plan: CorrectionPlan, authorized_input: str,
                       cutoff: datetime) -> GenerationOutcome:
-        if (claim.job_type != "AnalyzeSignal" or claim.trusted_context.contract_version != "1.0"
+        if (claim.job_type not in {"AnalyzeSignal", "WriteManagerReport"} or claim.trusted_context.contract_version != "1.0"
                 or claim.trusted_context.prompt_version != REPORT_PROMPT_VERSION
                 or plan.receipt_ref != claim.job_id + "/validation/correction/1"
                 or plan.predecessor_ref != claim.job_id + "/candidate/1"):
             return GenerationOutcome("invalid-correction-context")
         try:
-            self._analysis_input_type(authorized_input)
+            if claim.job_type == "AnalyzeSignal":
+                self._analysis_input_type(authorized_input)
+            else:
+                parse_report_message("WriterInput", authorized_input)
         except (ValueError, ValidationError):
             return GenerationOutcome("invalid-correction-context")
         # Only the Backend's durable permit supplies this prompt. The same

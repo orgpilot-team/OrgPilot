@@ -18,6 +18,7 @@ internal static class ReportGenerationBinding
         supplementary ? AnalyzerEvidencePrompt.Value : AnalyzerPrompt.Value;
 
     private static readonly Lazy<string> WriterPrompt = new(() => ReportModelRequestBinding.LoadPrompt("writer-v1.txt"));
+    internal static string ReportWritingPrompt => WriterPrompt.Value;
 
     // This first generation gate does not grant acceptance. The calling service
     // must reauthorize the context and perform authoritative decision checks.

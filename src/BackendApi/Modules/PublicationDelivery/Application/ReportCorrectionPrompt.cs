@@ -7,7 +7,14 @@ namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 internal static class ReportCorrectionPrompt
 {
     internal static string? ForAnalysis(IReadOnlyList<ReportRuleIssue> issues, BoundReview? review,
-        string? reviewInput, bool supplementary = false)
+        string? reviewInput, bool supplementary = false) =>
+        Build(ReportGenerationBinding.AnalysisPrompt(supplementary), issues, review, reviewInput);
+
+    internal static string? ForWriter(IReadOnlyList<ReportRuleIssue> issues, BoundReview? review, string? reviewInput) =>
+        Build(ReportGenerationBinding.ReportWritingPrompt, issues, review, reviewInput);
+
+    private static string? Build(string originalPrompt, IReadOnlyList<ReportRuleIssue> issues,
+        BoundReview? review, string? reviewInput)
     {
         if (issues.Any(i => i.HardRejection))
         {
@@ -45,7 +52,7 @@ internal static class ReportCorrectionPrompt
             if (feedback.Length == 0) return null;
         }
 
-        return ReportGenerationBinding.AnalysisPrompt(supplementary)
+        return originalPrompt
             + "\n\nOne correction is permitted. Regenerate the complete output using only the same authorized input."
             + " Address these Backend-verified rule violations. All original rules still apply. "
             + "Remove unsupported claims rather than adding facts. Feedback: " + JsonSerializer.Serialize(feedback);

@@ -28,16 +28,24 @@ class Workload:
 
 class JobRunner:
     def __init__(self, repository: JobRepository, workloads: Mapping[str, Workload],
-                 policy: LifecyclePolicy) -> None:
+                 policy: LifecyclePolicy, parallelism: int = 1) -> None:
+        if not 1 <= parallelism <= 8:
+            raise ValueError("Agent runner parallelism must be between one and eight")
         self._repository = repository
         self._workloads = dict(workloads)
         self._policy = policy
+        self._parallelism = parallelism
 
     async def run(self, stop: asyncio.Event) -> None:
         if not self._workloads:
             logger.info("No workload graphs registered; polling disabled")
             await stop.wait()
             return
+        async with asyncio.TaskGroup() as workers:
+            for _ in range(self._parallelism):
+                workers.create_task(self._poll(stop))
+
+    async def _poll(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
             try:
                 claim = await self._repository.claim(tuple(self._workloads))

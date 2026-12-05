@@ -4,6 +4,15 @@ import logging
 import os
 import signal
 
+import httpx
+
+from graphs.report_analysis import ReportAnalysisGraph
+from graphs.report_backend import AnalysisBackend, WriterBackend
+from graphs.report_generation import ReportGenerationNode
+from graphs.report_writer import ReportWriterGraph
+from graphs.semantic_review import SemanticReviewNode
+from model_gateway import ModelConfig, ModelGateway
+
 from .job_runner import JobRunner
 from .repository import JobRepository
 
@@ -18,9 +27,25 @@ async def run(check: bool) -> int:
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, stop.set)
-    # Graphs are registered only when their Backend authorization and validation
-    # paths exist. Never claim real report or question work with a stub handler.
-    await JobRunner(repository, {}, policy).run(stop)
+    backend_origin = os.environ.get("AGENT_REPORT_BACKEND_ORIGIN")
+    if not backend_origin:
+        await JobRunner(repository, {}, policy).run(stop)
+        return 0
+
+    reserve = int(os.environ["AGENT_REPORT_FINALIZATION_RESERVE_SECONDS"])
+    parallelism = int(os.environ.get("AGENT_REPORT_CONCURRENCY", "1"))
+    async with httpx.AsyncClient(base_url=backend_origin, trust_env=False) as backend_client:
+        async with httpx.AsyncClient(trust_env=False) as model_client:
+            gateway = ModelGateway(repository, ModelConfig.from_environment(), model_client)
+            generation = ReportGenerationNode(gateway, repository)
+            reviewer = SemanticReviewNode(gateway, repository)
+            writer = ReportWriterGraph(WriterBackend(backend_client), repository, generation, reviewer, reserve)
+            analyzer = ReportAnalysisGraph(AnalysisBackend(backend_client), repository, generation, reviewer, gateway,
+                                           reserve)
+            await JobRunner(repository, {
+                "AnalyzeSignal": analyzer.workload(),
+                "WriteManagerReport": writer.workload(),
+            }, policy, parallelism).run(stop)
     return 0
 
 

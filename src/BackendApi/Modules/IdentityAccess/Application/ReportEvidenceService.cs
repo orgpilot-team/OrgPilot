@@ -64,7 +64,8 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
     // Only the internal job bridge uses this path. It obtains the actor from the sealed job,
     // never from a Runtime-supplied identity or a fabricated interactive login.
     internal async Task<ReportEvidenceRead> ReadForActorAsync(AuthenticatedManager? actor, EvidenceSnapshot snapshot,
-        string scopeId, string reportId, AgentJobFence? fence, CancellationToken cancellationToken)
+        string scopeId, string reportId, AgentJobFence? fence, CancellationToken cancellationToken,
+        bool includeCanonical = false)
     {
         using var audit = new Activity("evidence.report-read").SetIdFormat(ActivityIdFormat.W3C).Start();
         var id = Guid.NewGuid();
@@ -121,7 +122,8 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
                 }
             }
             evidence = new(reportId, stored.EvidenceId, snapshot, numbers, workflows);
-            if (fence is not null && await query.ReadCanonicalAsync(grant, reportId, cancellationToken) is { } source)
+            if ((includeCanonical || fence is not null) &&
+                await query.ReadCanonicalAsync(grant, reportId, cancellationToken) is { } source)
             {
                 canonical = new(source, access.VisibleScopes.Select(scope => scope.Id)
                     .ToHashSet(StringComparer.Ordinal));

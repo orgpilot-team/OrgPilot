@@ -125,6 +125,12 @@ builder.Services.AddScoped(services => new PostgreSqlAnalysisAcceptanceStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
 builder.Services.AddScoped(services => new PostgreSqlReportGenerationStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped(services => new PostgreSqlReportWriterStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<ReportWriterService>();
+builder.Services.AddScoped(services => new PostgreSqlScheduledReportStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<ScheduledReportCompletion>();
 builder.Services.AddSingleton<SubmissionSchemas>(_ => new(builder.Configuration["DATA_DIR"]
     ?? throw new InvalidOperationException("DATA_DIR is required for submission export.")));
 builder.Services.AddSingleton<SubmissionDirectory>(_ => new(builder.Configuration["OUTPUT_DIR"]
@@ -194,6 +200,7 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 
 app.MapReportAnalysis();
+app.MapReportWriter();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 

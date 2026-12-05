@@ -153,3 +153,7 @@ class AnalysisBackend:
                     return reply.model_validate_json(bytes(body))
         except (TimeoutError, httpx.TransportError) as error:
             raise BackendUnavailable() from error
+
+
+class WriterBackend(AnalysisBackend):
+    _path = "/internal/agent-jobs/report-writer"

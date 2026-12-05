@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackendApi.Modules.PublicationDelivery;
 
 namespace OrgPilot.Acceptance;
@@ -81,6 +82,43 @@ internal static class ReportReviewBindingChecks
         Check(ReportGenerationBinding.Verify(generation with { Completion = "{}" }, input, "context-hash",
             generationRequest) is null, "Generation requires matching actual model completion");
         Console.WriteLine("PASS Report review and generation binding checks exact request, candidate, context, prompt and completion");
+
+        var writerInput = JsonNode.Parse(input)!.AsObject();
+        writerInput["approved_numbers"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"number-a","value":12.75,"unit":"count","label_fa":"تعداد"}
+            """));
+        writerInput["report_context"]!["items"]!.AsArray().Add(JsonNode.Parse("""
+            {"item_id":"i","episode_refs":["episode"],"occurrence_refs":["occurrence"],"status":"new",
+                "kpi_id":"kpi","entity_id":"scope","dimension":null,"observed_on":"2026-10-20",
+                "owner_manager_id":"manager","display_label_fa":"تعداد","value_ref":"number-a","target_ref":null,
+                "comparison_refs":[],"escalation_refs":[],"history_refs":[],"narrative_eligible":true}
+            """));
+        var date = new DateOnly(2026, 10, 20);
+        var evidence = new ScopedReportEvidence("report", "evidence", new("snapshot", "org", "policy"),
+            [new("scope", "kpi", date, 12.75m, "query")], []);
+        var prepared = new PreparedWriterInput(writerInput.ToJsonString(), evidence,
+            [new("number-a", "scope", "kpi", date, null, null, 12.75m, "query", "definition", "count", null, "تعداد")]);
+        var good = """
+            {"schema_version":"1.0","summary_fa":"خلاصهٔ تأییدشده","item_narratives":[{"item_id":"i",
+                "title_fa":"تعداد ثبت‌شده","narrative_fa":"مقدار ثبت‌شده {{number:number-a}} است.",
+                "suggested_question_fa":null,"cause_refs":[],"decision_option_refs":[]}],
+                "followup_narratives":[],"health_summary_fa":null}
+            """;
+        using var rendered = JsonDocument.Parse(FormalReportRenderer.Render(prepared, good));
+        Check(FormalBriefNumbers.Matches(rendered.RootElement, evidence.Numbers) &&
+            rendered.RootElement.GetProperty("text_fa").GetString()!.Contains("۱۲٫۷۵", StringComparison.Ordinal) &&
+            rendered.RootElement.GetProperty("text_fa").GetString()!.Contains("خلاصهٔ تأییدشده", StringComparison.Ordinal),
+            "Accepted Writer text substitutes only the verified exact number");
+
+        var invalid = good.Replace("number-a", "unknown-number", StringComparison.Ordinal);
+        using var fallback = JsonDocument.Parse(FormalReportRenderer.Render(prepared, invalid));
+        var item = fallback.RootElement.GetProperty("items")[0];
+        Check(FormalBriefNumbers.Matches(fallback.RootElement, evidence.Numbers) &&
+            item.GetProperty("item_id").GetString() == "i" && item.GetProperty("value").GetDecimal() == 12.75m &&
+            item.GetProperty("causes").GetArrayLength() == 0 &&
+            !fallback.RootElement.GetProperty("text_fa").GetString()!.Contains("خلاصهٔ تأییدشده", StringComparison.Ordinal),
+            "A failed Writer gate preserves canonical signal and exact numeric lineage in fallback");
+        Console.WriteLine("PASS Formal report rendering preserves approved measurements and discards rejected prose");
     }
 
     private static string Hash(string value) =>

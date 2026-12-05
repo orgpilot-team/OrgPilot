@@ -136,7 +136,7 @@ internal static class ReportAnalysisEndpoints
         });
     }
 
-    private static bool ValidAcceptance(AnalysisAcceptRequest request, out AgentJobFence fence,
+    internal static bool ValidAcceptance(AnalysisAcceptRequest request, out AgentJobFence fence,
         out AnalysisAcceptanceRequest acceptance)
     {
         fence = request.Fence!;
@@ -149,7 +149,7 @@ internal static class ReportAnalysisEndpoints
                 && acceptance.ReviewCall != Guid.Empty && !string.IsNullOrWhiteSpace(acceptance.ReviewRequest)));
     }
 
-    private static bool Valid(AgentJobFence fence, string? reportId) =>
+    internal static bool Valid(AgentJobFence fence, string? reportId) =>
         !string.IsNullOrWhiteSpace(fence.JobId) && fence.AttemptNumber > 0 &&
         fence.LeaseToken != Guid.Empty && !string.IsNullOrWhiteSpace(reportId) && reportId.Length <= 200;
 

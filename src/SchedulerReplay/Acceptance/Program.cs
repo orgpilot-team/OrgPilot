@@ -55,6 +55,12 @@ if (args is ["--check-decision-review"])
     return 0;
 }
 
+if (args is ["--check-report-writer"])
+{
+    ReportReviewBindingChecks.Run();
+    return 0;
+}
+
 if (args is ["--check-manager-report-persistence"])
 {
     await ManagerReportPersistenceChecks.RunAsync(Required("ConnectionStrings__Product"),
@@ -152,7 +158,7 @@ if (args is not ["--report-day", var reportDayText, "--cutoff", var cutoffText] 
 {
     Console.Error.WriteLine("Usage: --report-day N --cutoff yyyy-MM-dd [--check-configuration] | --check-dev-dataset | "
         + "--check-daily-analytics-rules | --check-submission-export | --check-decision-effects | "
-        + "--check-document-parser | --check-question-answer | --check-decision-review | "
+        + "--check-document-parser | --check-question-answer | --check-decision-review | --check-report-writer | "
         + "--check-manager-report-persistence | --check-kpi-sql | "
         + "--check-manager-identity | --check-account-provisioning | --check-extended-evidence | "
         + "--check-first-install-storage --isolated-empty-database | "

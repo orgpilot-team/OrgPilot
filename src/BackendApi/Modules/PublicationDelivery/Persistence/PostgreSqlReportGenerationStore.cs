@@ -13,6 +13,8 @@ internal sealed class PostgreSqlReportGenerationStore(NpgsqlDataSource dataSourc
             FROM report_analysis.read_generation_binding(@job,@attempt,@token,@candidate,@call) g
             UNION ALL
             SELECT * FROM report_analysis.read_correction_binding(@job,@attempt,@token,@candidate,@call)
+            UNION ALL
+            SELECT * FROM report_analysis.read_writer_correction(@job,@attempt,@token,@candidate,@call)
             """);
         command.Parameters.AddWithValue("job", fence.JobId);
         command.Parameters.AddWithValue("attempt", fence.AttemptNumber);
