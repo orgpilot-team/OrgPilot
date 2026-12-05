@@ -373,6 +373,68 @@ internal static class ExtendedEvidenceChecks
                 "Even the API database role needs a transaction grant for registered history");
         }
 
+        var retained = ReportSupplementaryMetricProjection.Retained(stored!.InputJson, [])!;
+        var projected = ReportSupplementaryMetricProjection.Build(firstReservation.RequestId!, metricHistory, retained)!;
+        using (var result = JsonDocument.Parse(projected.ResultJson))
+        {
+            var root = result.RootElement;
+            Check(root.GetProperty("evidence").GetArrayLength() == 1 &&
+                root.GetProperty("evidence")[0].GetProperty("payload").GetProperty("value").GetDecimal() == 13m &&
+                root.GetProperty("evidence_refs").EnumerateArray().Select(id => id.GetString())
+                    .SequenceEqual(metricHistory.Rows.Select(row => row.Metric.Id)),
+                "Supplementary result sends only the new historical payload while retaining both actual references");
+        }
+        var forged = metricHistory with
+        {
+            Rows = [metricHistory.Rows[0] with { Metric = metricHistory.Rows[0].Metric with { Value = 999m } }]
+        };
+        Check(ReportSupplementaryMetricProjection.Build(firstReservation.RequestId!, forged, retained) is null,
+            "A changed payload cannot reuse an already retained evidence ID");
+        Check(await supplementary.CompleteAsync(fence, reportId, admissionContext, 1, firstReservation.RequestId!,
+                projected with { ReadReceipt = Guid.NewGuid() }, default) is null &&
+            await supplementary.CompleteAsync(fence with { LeaseToken = Guid.NewGuid() }, reportId,
+                admissionContext, 1, firstReservation.RequestId!, projected, default) is null,
+            "Supplementary completion rejects invented receipts and replaced leases");
+        var firstResult = await supplementary.CompleteAsync(fence, reportId, admissionContext, 1,
+            firstReservation.RequestId!, projected, default);
+        Check(firstResult is not null && ReportMessageSchema.IsValid("SupplementaryEvidenceResult", firstResult),
+            "Authorized supplementary result is persisted before delivery");
+        var freshRead = await reports.ReadRegisteredMetricsForActorAsync(new("M1"), snapshot, metricSelection,
+            fence, default);
+        var recovered = ReportSupplementaryMetricProjection.Build(firstReservation.RequestId!, freshRead, retained)!;
+        Check(await supplementary.CompleteAsync(fence, reportId, admissionContext, 1,
+            firstReservation.RequestId!, recovered, default) == firstResult,
+            "Reauthorized recovery returns the same immutable result without replacing its original receipt");
+        var secondId = fence.JobId + "/evidence-request/2";
+        var invalidResult = ReportSupplementaryMetricProjection.Build(secondId,
+            new(Guid.NewGuid(), "invalid_request", [], false), retained)!;
+        Check(await supplementary.CompleteAsync(fence, reportId, admissionContext, 2, secondId,
+            invalidResult, default) is not null, "Invalid admitted requests settle as explicit empty results");
+        var cumulative = ReportSupplementaryMetricProjection.Retained(stored.InputJson, [firstResult!])!;
+        var thirdId = fence.JobId + "/evidence-request/3";
+        var repeated = ReportSupplementaryMetricProjection.Build(thirdId, freshRead, cumulative)!;
+        using (var result = JsonDocument.Parse(repeated.ResultJson))
+        {
+            Check(result.RootElement.GetProperty("evidence").GetArrayLength() == 0 &&
+                result.RootElement.GetProperty("evidence_refs").GetArrayLength() == 2,
+                "Equivalent reads reuse retained references without sending duplicate payloads");
+        }
+        Check(await supplementary.CompleteAsync(fence, reportId, admissionContext, 3, thirdId,
+            repeated, default) is not null, "A reference-only supplementary result is durably recorded");
+        await using (var persisted = fixture.CreateCommand("""
+            SELECT count(*) = 3 AND count(*) FILTER (WHERE result_json->>'status' = 'invalid_request') = 1
+                AND count(*) FILTER (WHERE read_receipt IS NOT NULL) = 2
+                AND NOT has_function_privilege('orgpilot_agent_runtime',
+                    'report_analysis.complete_supplementary_request(text,int,uuid,text,text,uuid,int,text,jsonb,jsonb,uuid)',
+                    'EXECUTE')
+            FROM report_analysis.evidence_request_results WHERE job_id = @job
+            """))
+        {
+            persisted.Parameters.AddWithValue("job", fence.JobId);
+            Check(await persisted.ExecuteScalarAsync() is true,
+                "Supplementary results preserve the three logical outcomes and Backend-only write authority");
+        }
+
         var validation = new ReportAnalysisValidator(jobRepository, contextService, reports,
             new PostgreSqlReportGenerationStore(api), new PostgreSqlReportReviewStore(api),
             new PostgreSqlAnalysisAcceptanceStore(api));

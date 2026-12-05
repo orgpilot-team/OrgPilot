@@ -212,18 +212,15 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
         var rows = fetched.Take(selection.Limit).ToArray();
         var truncated = fetched.Count > rows.Length;
         var outcome = rows.Length == 0 ? "data_unavailable" : "available";
-        var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            Rows = rows,
-            Truncated = truncated
-        })));
+        var result = new RegisteredMetricRead(id, outcome, rows, truncated);
+        var hash = result.ReceiptHash;
         await query.RecordAsync(new(id, actor.Id, snapshot, request, outcome, hash, activity.TraceId.ToHexString(),
             AgentJobId: fence.JobId, AgentAttemptNumber: fence.AttemptNumber), cancellationToken);
         await auditService.RecordAsync(new(AuditEventKind.EvidenceRead, actor.Id, snapshot.Id,
             snapshot.OrganizationVersion, snapshot.PolicyVersion, "metrics", "monitor-performance",
             selection.ScopeId, outcome, hash, null, null, null, activity.TraceId.ToHexString(), null),
             cancellationToken);
-        return new(id, outcome, rows, truncated);
+        return result;
     }
 
     internal async Task<IReadOnlySet<string>?> ReadDecisionOwnerScopesAsync(AuthenticatedManager actor,

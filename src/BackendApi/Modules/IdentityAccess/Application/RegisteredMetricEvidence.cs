@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
 internal sealed record RegisteredMetricSelection(string ScopeId, IReadOnlyList<string> Measures,
@@ -18,4 +20,8 @@ internal sealed record RegisteredMetricSelection(string ScopeId, IReadOnlyList<s
 internal sealed record VerifiedMetricEvidence(AuthorizedReportMetric Metric, IReadOnlyList<string> Dependencies);
 
 internal sealed record RegisteredMetricRead(Guid QueryId, string Outcome,
-    IReadOnlyList<VerifiedMetricEvidence> Rows, bool Truncated);
+    IReadOnlyList<VerifiedMetricEvidence> Rows, bool Truncated)
+{
+    internal string ReceiptHash => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+        JsonSerializer.SerializeToUtf8Bytes(new { Rows, Truncated })));
+}
