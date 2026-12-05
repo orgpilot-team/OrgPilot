@@ -63,7 +63,9 @@ internal static class FormalBriefNumbers
 
     private static Observation? ReadObservation(JsonElement number)
     {
-        if (!number.GetProperty("value").TryGetDecimal(out var value) ||
+        var observed = number.GetProperty("value");
+        if (!observed.TryGetDecimal(out var value) ||
+            !JsonElement.DeepEquals(observed, JsonSerializer.SerializeToElement(value)) ||
             !DateOnly.TryParseExact(number.GetProperty("kpi_date").GetString(), "yyyy-MM-dd",
                 CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
         {

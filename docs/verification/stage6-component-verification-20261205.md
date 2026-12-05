@@ -1,0 +1,40 @@
+# Stage 6 component verification — 2026-12-05
+
+The checks below ran against the code tree of commit [`1f232e1`](https://github.com/orgpilot-team/OrgPilot/commit/1f232e14af4aead8a111e641e992b8a1d5c10af6) on [PR #45](https://github.com/orgpilot-team/OrgPilot/pull/45). The [Stage 6 exit gate](../BACKEND_DEVELOPMENT_STAGES.md#6-bounded-agent-runtime-decisions-publication-and-submission) remains open.
+
+| Substage | Verified increment | Remaining integration |
+| --- | --- | --- |
+| 6.3 | Bounded Analyzer graph tests passed. Structural and semantic rejection receipts were verified with isolated PostgreSQL-engine fixtures and the product integration job at [`cacc7e2`](https://github.com/orgpilot-team/OrgPilot/actions/runs/47533240992/job/145714895386). | Writer input and acceptance, deterministic report fallback, and authorized planning and dispatch. |
+| 6.4 | Four checks verified exact value and query lineage, distinct refusal and unavailable states, and rejection of invalid answer evidence. | Durable conversation and question routing, full reference QA coverage, and accepted treatment of execution failures. |
+| 6.5 | Six checks verified deterministic parsing of archived Markdown and CSV, strict UTF-8, configured bounds, and failure without fragments. | Authorized upload admission, persisted parse receipts, and durable analysis and revision jobs under the approved upload policy. |
+| 6.6 | Six checks verified exact card revision and scope, complete confirmation criteria, immutable review receipts, and distinct edit and reject transitions. | Persisted review commands and revisions, authorized confirmer and evidence-of-execution policy under [ADR-0010](../Analytics/adrs/0010-require-human-decision-control.md), manual decision handling, and signal dispositions. |
+| 6.7 | Eight checks verified pinned KPI windows, current guardrails, workload normalization, comparable cases, and explicit insufficient and unisolatable outcomes. | Read confirmed decisions and comparison evidence, store versioned effect assessments, and supply report and signal inputs. |
+| 6.8 | Formal report tests verified exact decimal, query, scope, date and dimension before export. | Validate rendered narrative and its numeric mappings, complete the final report acceptance receipt, and publish immutable versions. |
+| 6.9 | Submission tests verified formal schemas, path containment, atomic writes, exact retry, and receipt recovery. Export receipt migration, replay and role restrictions passed in isolated PostgreSQL-engine fixtures. The combined 6.8 and 6.9 check passed nine assertions. | Connect validated report and QA outcomes to replay and verify coverage, ordering, and day closure. |
+
+## Reproduction
+
+From the repository root, provide the read-only dataset path in `DATA_DIR`. The .NET build passed with zero warnings and errors. The five selected acceptance commands passed 33 checks. The four Python modules ran 18 tests successfully with the pinned runtime requirements installed.
+
+```text
+dotnet build src/SchedulerReplay/Acceptance/OrgPilot.Acceptance.csproj -m:1 -p:UseSharedCompilation=false
+dotnet src/SchedulerReplay/Acceptance/bin/Debug/net10.0/OrgPilot.Acceptance.dll --check-question-answer
+dotnet src/SchedulerReplay/Acceptance/bin/Debug/net10.0/OrgPilot.Acceptance.dll --check-document-parser
+dotnet src/SchedulerReplay/Acceptance/bin/Debug/net10.0/OrgPilot.Acceptance.dll --check-decision-review
+dotnet src/SchedulerReplay/Acceptance/bin/Debug/net10.0/OrgPilot.Acceptance.dll --check-decision-effects
+dotnet src/SchedulerReplay/Acceptance/bin/Debug/net10.0/OrgPilot.Acceptance.dll --check-submission-export
+```
+
+Include `src/AgentRuntime` and `src/AgentRuntime/tests` in `PYTHONPATH`.
+
+```text
+python -m unittest -q test_report_analysis test_report_contract test_report_generation test_semantic_review
+```
+
+The follow-up precision regression passed in the submission check after the code-tree run. A JSON number whose excess precision would round to an approved `decimal` value is rejected before export.
+
+The [CI run for the checked code tree](https://github.com/orgpilot-team/OrgPilot/actions/runs/47534786934) was still running when the local results were recorded. The existing fresh-install HTTPS Preview Gateway exception remains documented in the PR.
+
+## Exit-gate evidence still required
+
+Run the approved durable report, conversation and document paths end to end once connected. Verify shared LLM budget and deadline behavior with the configured provider, authorization and recovery across the full flow, publication and restatement, and complete replay artifact coverage. The component checks use isolated fixtures and establish neither provider cost nor end-to-end coverage.

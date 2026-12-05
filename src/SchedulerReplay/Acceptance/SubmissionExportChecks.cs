@@ -80,7 +80,8 @@ internal static class SubmissionExportChecks
             var reserved = store.Count;
             foreach (var (original, altered) in new[]
             {
-                ("approved-query", "wrong-query"), ("17.125", "17.124"), ("\"ORG\"", "\"TEAM\""),
+                ("approved-query", "wrong-query"), ("17.125", "17.124"),
+                ("17.125", "17.12500000000000000000000000000000000001"), ("\"ORG\"", "\"TEAM\""),
                 ("\"web\"", "\"store\""), ("2026-11-30", "2026-12-01")
             })
             {
