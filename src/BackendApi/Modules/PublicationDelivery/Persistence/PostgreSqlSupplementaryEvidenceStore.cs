@@ -9,7 +9,8 @@ internal sealed record SupplementaryEvidenceReservation(string Status, string? R
 internal sealed record CompletedSupplementaryRequest(int Ordinal, string RequestId, string? RequestJson,
     string ResultJson, string ProvenanceJson);
 
-internal sealed record SealedAnalysisInput(string ContextRef, string InputJson, string ContextHash);
+internal sealed record SealedAnalysisInput(string ContextRef, string InputJson, string ContextHash,
+    string? ModelInputJson = null);
 
 internal sealed class PostgreSqlSupplementaryEvidenceStore(NpgsqlDataSource dataSource)
 {

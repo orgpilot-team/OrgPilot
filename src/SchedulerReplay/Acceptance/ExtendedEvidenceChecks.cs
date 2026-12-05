@@ -515,6 +515,17 @@ internal static class ExtendedEvidenceChecks
             messages = new[] { new { role = "system", content = prompt },
                 new { role = "user", content = inputJson } }
         });
+        using (var modelDocument = JsonDocument.Parse(analysisModelInput.ModelInputJson
+            ?? throw new InvalidDataException("Missing authorized model envelope.")))
+        {
+            var outcomes = modelDocument.RootElement.GetProperty("supplementary_results").EnumerateArray().ToArray();
+            Check(outcomes.Length == 3 && outcomes[1].GetProperty("status").GetString() == "invalid_request" &&
+                outcomes.All(item => item.GetProperty("evidence").GetArrayLength() == 0 &&
+                    !item.TryGetProperty("request_json", out _)) &&
+                JsonElement.DeepEquals(modelDocument.RootElement.GetProperty("analysis_input"),
+                    JsonSerializer.Deserialize<JsonElement>(analysisModelInput.InputJson)),
+                "Model envelope preserves all ordered outcomes without repeating evidence or exposing selectors");
+        }
         var generationRequest = RequestJson("analyzer-v1.txt", analysisModelInput.InputJson);
         async Task<Guid> CompleteFixtureCallAsync(string step, string requestJson, string completion)
         {

@@ -2,6 +2,40 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "OrgPilot internal report messages 1.0",
   "$defs": {
+    "AnalyzerModelInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "analysis_input",
+        "supplementary_results"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "analysis_input": {
+          "$ref": "#/$defs/AnalysisInput"
+        },
+        "supplementary_results": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/SupplementaryEvidenceResult"
+              },
+              {
+                "properties": {
+                  "evidence": {
+                    "maxItems": 0
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
     "Id": {
       "type": "string",
       "minLength": 1,

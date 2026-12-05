@@ -77,8 +77,14 @@ internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository job
         CancellationToken cancellationToken)
     {
         var authorized = await ReauthorizeRetainedAsync(fence, reportId, cancellationToken);
-        return authorized is null ? null : await store.SealAsync(fence, reportId, authorized.Context,
-            authorized.Input, authorized.Proofs, cancellationToken);
+        if (authorized is null || await store.SealAsync(fence, reportId, authorized.Context,
+                authorized.Input, authorized.Proofs, cancellationToken) is not { } sealedInput ||
+            ReportSupplementaryMetricProjection.ModelInput(sealedInput.InputJson, authorized.Input.Requests) is not { } modelInput)
+        {
+            return null;
+        }
+
+        return sealedInput with { ModelInputJson = modelInput };
     }
 
     internal async Task<AuthorizedAnalysisInput?> PrepareSealedForValidationAsync(AgentJobFence fence,

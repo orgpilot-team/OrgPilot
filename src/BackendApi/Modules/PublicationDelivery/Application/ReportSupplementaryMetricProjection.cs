@@ -134,6 +134,48 @@ internal static class ReportSupplementaryMetricProjection
             ? new(inputJson, provenance.ToJsonString(), completed.ToArray()) : null;
     }
 
+    // Preserve ordered tool outcomes while retaining actual evidence in one place.
+    // Neither untrusted selectors nor internal authorization receipts reach the model.
+    internal static string? ModelInput(string inputJson, IReadOnlyList<CompletedSupplementaryRequest> requests)
+    {
+        if (!ReportMessageSchema.IsValid("AnalysisInput", inputJson) ||
+            !requests.Select(item => item.Ordinal).SequenceEqual(Enumerable.Range(1, requests.Count)) ||
+            requests.Select(item => item.RequestId).Distinct(StringComparer.Ordinal).Count() != requests.Count)
+        {
+            return null;
+        }
+
+        using var input = JsonDocument.Parse(inputJson);
+        var ids = input.RootElement.GetProperty("evidence").EnumerateArray()
+            .Select(item => item.GetProperty("id").GetString()!).ToHashSet(StringComparer.Ordinal);
+        var outcomes = new List<JsonObject>();
+        foreach (var request in requests)
+        {
+            if (!ReportMessageSchema.IsValid("SupplementaryEvidenceResult", request.ResultJson))
+            {
+                return null;
+            }
+
+            var outcome = JsonNode.Parse(request.ResultJson)!.AsObject();
+            if (outcome["request_id"]!.GetValue<string>() != request.RequestId ||
+                outcome["evidence_refs"]!.AsArray().Any(id => !ids.Contains(id!.GetValue<string>())))
+            {
+                return null;
+            }
+
+            outcome["evidence"] = new JsonArray();
+            outcomes.Add(outcome);
+        }
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            schema_version = "1.0",
+            analysis_input = input.RootElement,
+            supplementary_results = outcomes
+        });
+        return ReportMessageSchema.IsValid("AnalyzerModelInput", payload) ? payload : null;
+    }
+
     private static bool ValidIdentities(JsonNode? value)
     {
         if (value is not JsonArray { Count: > 0 } array ||
