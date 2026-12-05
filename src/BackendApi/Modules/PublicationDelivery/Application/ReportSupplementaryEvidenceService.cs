@@ -1,0 +1,108 @@
+using System.Text.Json;
+using OrgPilot.BackendApi.Modules.AnalysisCoordination;
+using OrgPilot.BackendApi.Modules.IdentityAccess;
+
+namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
+
+// One Backend use case for admitted registered operations. No data or identity
+// is supplied by Runtime other than the untrusted operation selector and fence.
+internal sealed class ReportSupplementaryEvidenceService(IAgentJobRepository jobs,
+    ReportAnalysisContextService contexts, ReportEvidenceService evidence, PostgreSqlSupplementaryEvidenceStore store)
+{
+    internal async Task<string?> RequestAsync(AgentJobFence fence, string reportId, int ordinal,
+        string requestJson, CancellationToken cancellationToken)
+    {
+        var job = await jobs.ReadLeasedContextAsync(fence, cancellationToken);
+        if (job?.JobType != "AnalyzeSignal" || job.Context.SnapshotId is not { } snapshotId ||
+            await contexts.PrepareForValidationAsync(fence, reportId, cancellationToken) is not { } context)
+        {
+            return null;
+        }
+
+        // Reserve before parsing or querying. Repeated logical calls reuse the
+        // same reservation; invalid/denied selectors still consume a slot.
+        var reservation = await store.ReserveAsync(fence, reportId, context, ordinal, requestJson,
+            ReportSupplementaryEvidenceRules.DefaultMaximumRequests, cancellationToken);
+        if (reservation.Status == "limit-reached")
+        {
+            return JsonSerializer.Serialize(new
+            {
+                schema_version = "1.0", request_id = fence.JobId + "/evidence-request/" + ordinal,
+                status = "limit_reached", evidence = Array.Empty<object>(), evidence_refs = Array.Empty<string>(),
+                truncated = false, message_fa = "سقف درخواست شواهد تکمیلی به پایان رسیده است."
+            });
+        }
+
+        if (reservation.Status is not ("admitted" or "existing") || reservation.RequestId is not { } requestId)
+        {
+            return null;
+        }
+
+        var actor = new AuthenticatedManager(job.Context.ActorId);
+        var snapshot = new EvidenceSnapshot(snapshotId, job.Context.OrganizationVersion, job.Context.PolicyVersion);
+        var completed = await store.ReadCompletedAsync(fence, reportId, context, cancellationToken);
+        var earlier = completed.Where(item => item.Ordinal < ordinal).ToArray();
+        if (earlier.Length != ordinal - 1 || !earlier.Select(item => item.Ordinal).SequenceEqual(
+                Enumerable.Range(1, ordinal - 1)))
+        {
+            return null;
+        }
+
+        var retainedResults = new List<string>();
+        foreach (var previous in earlier)
+        {
+            var retained = ReportSupplementaryMetricProjection.Retained(context.Input.InputJson, retainedResults);
+            if (retained is null)
+            {
+                return null;
+            }
+
+            var replayed = await PrepareAsync(previous.RequestId, previous.RequestJson, actor, snapshot,
+                context.Cutoff, fence, retained, cancellationToken);
+            if (replayed is null || !EqualJson(replayed.ResultJson, previous.ResultJson) ||
+                !EqualJson(replayed.ProvenanceJson, previous.ProvenanceJson))
+            {
+                return null;
+            }
+
+            retainedResults.Add(previous.ResultJson);
+        }
+
+        var actualRetained = ReportSupplementaryMetricProjection.Retained(context.Input.InputJson, retainedResults);
+        if (actualRetained is null)
+        {
+            return null;
+        }
+
+        var result = await PrepareAsync(requestId, requestJson, actor, snapshot, context.Cutoff, fence,
+            actualRetained, cancellationToken);
+        return result is null ? null :
+            await store.CompleteAsync(fence, reportId, context, ordinal, requestId, result, cancellationToken);
+    }
+
+    private async Task<PreparedSupplementaryResult?> PrepareAsync(string requestId, string? requestJson,
+        AuthenticatedManager actor, EvidenceSnapshot snapshot, DateOnly cutoff, AgentJobFence fence,
+        IReadOnlyDictionary<string, JsonElement> retained, CancellationToken cancellationToken)
+    {
+        if (await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
+        {
+            return null;
+        }
+
+        var selector = requestJson is null ? null : ReportSupplementaryEvidenceRules.Parse(requestJson, cutoff);
+        var selection = selector is null ? null : ReportSupplementaryEvidenceRules.MetricSelection(selector);
+        // Only operations with an implemented, authorized source path may
+        // execute. Later adapters extend this dispatch without new job types.
+        var read = selection is null
+            ? new RegisteredMetricRead(Guid.NewGuid(), "invalid_request", [], false)
+            : await evidence.ReadRegisteredMetricsForActorAsync(actor, snapshot, selection, fence, cancellationToken);
+        return ReportSupplementaryMetricProjection.Build(requestId, read, retained);
+    }
+
+    private static bool EqualJson(string left, string right)
+    {
+        using var first = JsonDocument.Parse(left);
+        using var second = JsonDocument.Parse(right);
+        return JsonElement.DeepEquals(first.RootElement, second.RootElement);
+    }
+}

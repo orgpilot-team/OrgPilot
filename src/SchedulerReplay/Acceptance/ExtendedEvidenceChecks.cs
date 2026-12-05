@@ -435,6 +435,24 @@ internal static class ExtendedEvidenceChecks
                 "Supplementary results preserve the three logical outcomes and Backend-only write authority");
         }
 
+        var supplementaryService = new ReportSupplementaryEvidenceService(jobRepository, contextService,
+            reports, supplementary);
+        Check(await supplementaryService.RequestAsync(fence, reportId, 1, historyRequest, default) == firstResult,
+            "Backend request recovery reauthorizes and returns the exact persisted first result");
+        var replayedThird = await supplementaryService.RequestAsync(fence, reportId, 3, historyRequest, default);
+        Check(replayedThird is not null && JsonElement.DeepEquals(
+            JsonSerializer.Deserialize<JsonElement>(replayedThird),
+            JsonSerializer.Deserialize<JsonElement>(repeated.ResultJson)),
+            "Backend reauthorizes all retained earlier evidence before recovering a repeated result");
+        Check(await supplementaryService.RequestAsync(fence, reportId, 1, malformedRequest, default) is null &&
+            await supplementaryService.RequestAsync(fence with { LeaseToken = Guid.NewGuid() }, reportId, 3,
+                historyRequest, default) is null,
+            "Supplementary use case refuses changed logical requests and stale fences");
+        var capped = await supplementaryService.RequestAsync(fence, reportId, 4, historyRequest, default);
+        Check(capped is not null && ReportMessageSchema.IsValid("SupplementaryEvidenceResult", capped) &&
+            JsonSerializer.Deserialize<JsonElement>(capped).GetProperty("status").GetString() == "limit_reached",
+            "Exhausted admission returns an explicit safe limit result without running a query");
+
         var validation = new ReportAnalysisValidator(jobRepository, contextService, reports,
             new PostgreSqlReportGenerationStore(api), new PostgreSqlReportReviewStore(api),
             new PostgreSqlAnalysisAcceptanceStore(api));

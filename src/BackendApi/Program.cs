@@ -107,6 +107,9 @@ builder.Services.AddScoped<AgentReportEvidenceService>();
 builder.Services.AddScoped(services => new PostgreSqlAnalysisInputStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
 builder.Services.AddScoped<ReportAnalysisContextService>();
+builder.Services.AddScoped(services => new PostgreSqlSupplementaryEvidenceStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<ReportSupplementaryEvidenceService>();
 builder.Services.AddScoped<ReportAnalysisValidator>();
 builder.Services.AddScoped(services => new PostgreSqlAnalysisAcceptanceStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));

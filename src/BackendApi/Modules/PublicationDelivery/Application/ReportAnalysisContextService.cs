@@ -4,7 +4,7 @@ using OrgPilot.BackendApi.Modules.IdentityAccess;
 
 namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
-internal sealed record AuthorizedAnalysisInput(StoredAnalysisInput Input, Guid AuthorizationReceipt);
+internal sealed record AuthorizedAnalysisInput(StoredAnalysisInput Input, Guid AuthorizationReceipt, DateOnly Cutoff);
 
 internal sealed class ReportAnalysisContextService(IAgentJobRepository jobs, AgentReportEvidenceService evidence,
     ReportEvidenceService definitions, PostgreSqlAnalysisInputStore inputs)
@@ -50,6 +50,6 @@ internal sealed class ReportAnalysisContextService(IAgentJobRepository jobs, Age
         // and exact query points. The returned bytes are the immutable model input, not a
         // second live read or a request supplied by the Runtime.
         var stored = await inputs.StoreAsync(fence, input, read.QueryId, cancellationToken);
-        return stored is null ? null : new(stored, read.QueryId);
+        return stored is null ? null : new(stored, read.QueryId, read.Canonical!.Report.Cutoff);
     }
 }
