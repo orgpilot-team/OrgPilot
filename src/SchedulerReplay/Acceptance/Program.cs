@@ -31,6 +31,12 @@ if (args is ["--check-submission-export"])
     return 0;
 }
 
+if (args is ["--check-decision-effects"])
+{
+    DecisionEffectChecks.Run();
+    return 0;
+}
+
 if (args is ["--check-manager-report-persistence"])
 {
     await ManagerReportPersistenceChecks.RunAsync(Required("ConnectionStrings__Product"),
@@ -127,7 +133,8 @@ if (args is not ["--report-day", var reportDayText, "--cutoff", var cutoffText] 
     !DateOnly.TryParseExact(cutoffText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var cutoff))
 {
     Console.Error.WriteLine("Usage: --report-day N --cutoff yyyy-MM-dd [--check-configuration] | --check-dev-dataset | "
-        + "--check-daily-analytics-rules | --check-submission-export | --check-manager-report-persistence | --check-kpi-sql | "
+        + "--check-daily-analytics-rules | --check-submission-export | --check-decision-effects | "
+        + "--check-manager-report-persistence | --check-kpi-sql | "
         + "--check-manager-identity | --check-account-provisioning | --check-extended-evidence | "
         + "--check-first-install-storage --isolated-empty-database | "
         + "--check-first-install-recovery --isolated-empty-database | "
