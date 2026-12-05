@@ -62,6 +62,15 @@ The Web Application maps each `ChartSpec` to an ECharts option and renders it be
 
 The Document Processing Runner archives the original upload and runs deterministic parsing internally (the former Document Parser is a function inside it, doc 16 §6.1). On unsupported or invalid content, parsing returns an explicit failure and no Agent Job is created. On successful parsing, immutable fragments and a parse receipt are stored, then the Document Processing Runner commits one durable document-analysis Agent Job with pinned actor, scope, policy, and fragment references. It returns the job ID to the request handler and may request a best-effort job-ID-only wake-up through the Gateway; the Runtime Runner still claims canonical job data from PostgreSQL. The same Agent Runtime Runner claims and leases the job, executes the bounded document graph, and persists its candidate or execution failure before validation. The UI polls authorized job status. Decision and Follow-Up presents only a valid card for manager review. A manager edit creates a revision through the Document Processing Runner using the approved fragments; only a confirmed card can enter the decision record.
 
+## Decision execution follow-up flow
+
+1. Decision and Follow-Up verifies the authorized manager against the full affected scope and the exact reviewed card. The manager supplies the assignee, due time, and applicable prerequisites for each task. The Backend commits the decision and its task plan together. [Approval and execution policy](../adrs/0010-require-human-decision-control.md#decision-authority-and-execution-follow-up)
+2. The Report and Dashboard API serves the authorized decision and task progress to Home. The approving Senior Manager can follow an authorized cross-unit or organization-wide decision and its linked tasks. Each responsible assignee sees their assigned work. Progress and overdue summaries show the current responsible assignee and any prerequisite still outstanding.
+3. The responsible assignee reports progress or records actual execution through Decision and Follow-Up. The Backend checks the scope and assignment, then records the update in PostgreSQL with the action time, actor, and supporting execution reference when available.
+4. The Background Worker evaluates the effect once the confirmed measurement window anchored to actual execution is due. Report Evidence Builder includes the applicable execution history and stored assessment in pinned report evidence. The evidence path rechecks the recipient's scope before report generation uses those records. [Effect evaluation and export mapping](../adrs/0015-decision-effect-evaluator.md#decision)
+
+The Structurizr view `S15_DecisionExecutionFollowUp` shows the component handoffs. [Architecture model](../workspace.dsl)
+
 ## Replay and evaluation
 
 Replay runs days in order and resumes from the last terminal day. The Acceptance Test Harness runs replay, SQLite-to-PostgreSQL KPI parity, hidden-data, regression, leakage, performance, cost, and output-contract checks outside the daily publication path.

@@ -27,10 +27,12 @@ The approved v1 behavior is:
 
 Add `Decision Effect Evaluator` component in Background Worker (or Decision module).
 
+Use the actual effective execution time recorded under [ADR-0010](0010-require-human-decision-control.md#decision-authority-and-execution-follow-up) to anchor the confirmed measurement window. If actual execution has yet to be recorded, the evaluation window remains pending.
+
 Flow:
 
 ```
-Confirmed Decision → Follow-up Schedule → Decision Effect Evaluator
+Confirmed Decision + Actual Execution Record → Follow-up Schedule → Decision Effect Evaluator
 KPI Observations → Decision Effect Evaluator
 Context (Campaign/Workload/Similar Cases) → Decision Effect Evaluator
 Decision Effect Evaluator → Effect Assessment (structured)

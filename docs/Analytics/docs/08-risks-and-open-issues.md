@@ -42,6 +42,7 @@ Revisit these pending checks during integrated validation after the Backend and 
 |---|---|---|
 | Evaluation packaging: single image vs Compose | Resolved for evaluation: one image, one `docker run` | ADR-0021 |
 | Ad-hoc Text-to-SQL contract | Resolved | ADR-0023 |
+| Decision confirmer and evidence of execution (`ISSUE-V3-05`) | MVP policy accepted 2026-12-05. Implementation and end-to-end verification remain pending. | [ADR-0010 amendment](../adrs/0010-require-human-decision-control.md#decision-authority-and-execution-follow-up) |
 | Scheduler as .NET Console or Worker Service | Resolved in the current implementation. The Scheduler is a .NET console executable using the Generic Host. `--check` performs a readiness check and exits, and `--replay FIRST_DROP LAST_DROP` runs the requested range and exits. With no arguments it waits for shutdown after the readiness check. The formal process choice remains open in ADR-0018. | [ADR-0018](../adrs/0018-adopt-modular-monolith-and-compose-runtime.md#open-decisions), [Scheduler project](../../../src/SchedulerReplay/OrgPilot.SchedulerReplay.csproj), [Scheduler entry point](../../../src/SchedulerReplay/Program.cs) |
 | Python PostgreSQL driver | Open | This document |
 | Langfuse managed or self-hosted | Development only; export disabled in Evaluation (closed network) | ADR-0020, ADR-0027 |
