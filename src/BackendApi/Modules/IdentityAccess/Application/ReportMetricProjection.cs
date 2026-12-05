@@ -61,17 +61,20 @@ internal static class ReportMetricProjection
 
             // Stable per source/scope/period/dimension. Independent-witness checks
             // still use actual query/source identity, not this presentation ID.
-            var id = "metric-" + Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-            {
-                proven.Snapshot.Id, number.ScopeId, number.Measure, number.Period,
-                number.DimensionType, number.DimensionValue, number.SourceQueryId
-            })));
+            var id = StableId(proven.Snapshot, number);
             result.TryAdd(id, new(id, number.ScopeId, number.Measure, number.Period, number.DimensionType,
                 number.DimensionValue, number.Value, number.SourceQueryId, definition, unit, precision, name));
         }
 
         return result.Values.OrderBy(metric => metric.Id, StringComparer.Ordinal).ToArray();
     }
+
+    internal static string StableId(EvidenceSnapshot snapshot, ReportEvidenceNumber number) =>
+        "metric-" + Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            snapshot.Id, number.ScopeId, number.Measure, number.Period,
+            number.DimensionType, number.DimensionValue, number.SourceQueryId
+        })));
 
     private static bool TryText(JsonElement row, string property, out string value)
     {

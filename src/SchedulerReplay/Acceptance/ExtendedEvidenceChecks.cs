@@ -219,9 +219,11 @@ internal static class ExtendedEvidenceChecks
                 SELECT kpi.record_report_query_check('query-org','fixture',CAST(@points AS jsonb),'fixture')
                 """, verification, transaction);
             var point = new { Date = "2026-11-30", Dimension = (string?)null, Value = 17m, Status = "available" };
-            recheck.Parameters.AddWithValue("points", JsonSerializer.Serialize(new[] { point with { Value = 999m } }));
+            var historicalPoint = point with { Date = "2026-11-29", Value = 13m };
+            recheck.Parameters.AddWithValue("points",
+                JsonSerializer.Serialize(new[] { point with { Value = 999m }, historicalPoint }));
             Check(await recheck.ExecuteScalarAsync() is false, "Report query verification refuses changed exact values");
-            recheck.Parameters["points"].Value = JsonSerializer.Serialize(new[] { point });
+            recheck.Parameters["points"].Value = JsonSerializer.Serialize(new[] { point, historicalPoint });
             Check(await recheck.ExecuteScalarAsync() is true && await recheck.ExecuteScalarAsync() is true,
                 "Exact report query verification records an idempotent receipt");
             await transaction.CommitAsync();
@@ -319,6 +321,56 @@ internal static class ExtendedEvidenceChecks
             admissionRows.Parameters.AddWithValue("job", fence.JobId);
             Check(await admissionRows.ExecuteScalarAsync() is true,
                 "Admission is Backend-only and persisted once per logical request");
+        }
+
+        var metricSelection = ReportSupplementaryEvidenceRules.MetricSelection(
+            ReportSupplementaryEvidenceRules.Parse(historyRequest, new DateOnly(2026, 11, 30))!)!;
+        var metricHistory = await reports.ReadRegisteredMetricsForActorAsync(new("M1"), snapshot, metricSelection,
+            fence, default);
+        Check(metricHistory is { Outcome: "available", Truncated: false } &&
+            metricHistory.Rows.Select(row => (row.Metric.Period, row.Metric.Value))
+                .SequenceEqual([(new DateOnly(2026, 11, 30), 17m), (new DateOnly(2026, 11, 29), 13m)]) &&
+            metricHistory.Rows.All(row => row.Metric.DefinitionId == "fixture-def" &&
+                row.Metric.QueryId == "query-org" && row.Dependencies.SequenceEqual(["fixture-source"])),
+            "Registered history returns only exact verified historical points, not a forged projection row");
+        Check(metricHistory.Rows[0].Metric.Id == metrics.Single(metric => metric.QueryId == "query-org").Id,
+            "Registered history and initial input share the stable source-based metric ID");
+        var limited = await reports.ReadRegisteredMetricsForActorAsync(new("M1"), snapshot,
+            metricSelection with { Limit = 1 }, fence, default);
+        Check(limited is { Outcome: "available", Truncated: true, Rows.Count: 1 } &&
+            limited.Rows[0].Metric.Value == 17m, "Registered history reports truncation in deterministic newest-first order");
+        Check((await reports.ReadRegisteredMetricsForActorAsync(new("M2"), snapshot, metricSelection,
+                fence, default)) is { Outcome: "refused_out_of_scope", Rows.Count: 0 } &&
+            (await reports.ReadRegisteredMetricsForActorAsync(new("M1"), snapshot,
+                metricSelection with { ScopeId = "T1" }, fence, default)) is { Outcome: "refused_out_of_scope", Rows.Count: 0 },
+            "Registered metric selectors never confer authority for another manager or team");
+        Check((await reports.ReadRegisteredMetricsForActorAsync(new("M1"), snapshot,
+                metricSelection with { DimensionType = "channel" }, fence, default))
+                is { Outcome: "data_unavailable", Rows.Count: 0 } &&
+            (await reports.ReadRegisteredMetricsForActorAsync(new("M1"), snapshot,
+                metricSelection with { PeriodEnd = new DateOnly(2026, 12, 1) }, fence, default))
+                is { Outcome: "data_unavailable", Rows.Count: 0 },
+            "Unverified drill-down and future dates do not reach supplementary evidence");
+        await using (var registeredBoundary = fixture.CreateCommand("""
+            SELECT NOT has_function_privilege('orgpilot_agent_runtime',
+                'kpi.read_scoped_verified_metric_history(text,text,text[],date,date,text,text,int)','EXECUTE')
+                AND EXISTS (SELECT 1 FROM scoped_evidence.read_receipts WHERE query_id = @receipt
+                    AND agent_job_id = @job AND outcome = 'available' AND scope_id = 'ORG' AND resource = 'metrics')
+            """))
+        {
+            registeredBoundary.Parameters.AddWithValue("receipt", metricHistory.QueryId);
+            registeredBoundary.Parameters.AddWithValue("job", fence.JobId);
+            Check(await registeredBoundary.ExecuteScalarAsync() is true,
+                "Registered read records actual job provenance and grants no Runtime database access");
+        }
+        await using (var noHistoryGrant = api.CreateCommand("""
+            SELECT count(*) FROM kpi.read_scoped_verified_metric_history(@snapshot,'ORG',ARRAY['KPI'],
+                DATE '2026-11-01',DATE '2026-11-30',NULL,NULL,20)
+            """))
+        {
+            noHistoryGrant.Parameters.AddWithValue("snapshot", snapshot.Id);
+            Check(await noHistoryGrant.ExecuteScalarAsync() is 0L,
+                "Even the API database role needs a transaction grant for registered history");
         }
 
         var validation = new ReportAnalysisValidator(jobRepository, contextService, reports,
@@ -855,7 +907,8 @@ internal static class ExtendedEvidenceChecks
             VALUES ('query-org', @snapshot, 'fixture-def', repeat('1', 32), 'KPI', 'count', 0,
                     'fixture', 'SELECT 1', 'fixture');
             INSERT INTO kpi.query_points ("QueryId", "Ordinal", "Date", "Dimension", "Value", "Status")
-            VALUES ('query-org', 0, DATE '2026-11-30', NULL, 17, 'available');
+            VALUES ('query-org', 0, DATE '2026-11-30', NULL, 17, 'available'),
+                   ('query-org', 1, DATE '2026-11-29', NULL, 13, 'available');
             INSERT INTO scoped_evidence.projections
                 (snapshot_id, policy_version, organization_version, cutoff, organization, content_hash)
             VALUES (@snapshot, @policy, @org, DATE '2026-11-30', @organization, 'fixture');
@@ -867,7 +920,10 @@ internal static class ExtendedEvidenceChecks
             VALUES (@snapshot, 'fixture');
             INSERT INTO scoped_evidence.metric_history_points
                 (snapshot_id, scope_id, period, measure, dimension_type, dimension_value, value, source_query_id)
-            VALUES (@snapshot, 'ORG', DATE '2026-11-30', 'KPI', 'channel', 'web', 11, 'query-channel'),
+            VALUES (@snapshot, 'ORG', DATE '2026-11-30', 'KPI', '', '', 17, 'query-org'),
+                   (@snapshot, 'ORG', DATE '2026-11-29', 'KPI', '', '', 13, 'query-org'),
+                   (@snapshot, 'ORG', DATE '2026-11-27', 'KPI', '', '', 999, 'query-org'),
+                   (@snapshot, 'ORG', DATE '2026-11-30', 'KPI', 'channel', 'web', 11, 'query-channel'),
                    (@snapshot, 'ORG', DATE '2026-11-28', 'KPI', 'channel', 'out-of-range', 1, 'query-history'),
                    (@snapshot, 'T1', DATE '2026-11-30', 'KPI', 'channel', 'team-channel', 33, 'query-team');
             INSERT INTO report_evidence.daily_results

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using OrgPilot.BackendApi.Modules.IdentityAccess;
 
 namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
@@ -33,6 +34,28 @@ internal static class ReportSupplementaryEvidenceRules
         }
 
         return new(request.RootElement.GetProperty("operation_id").GetString()!, parameters.Clone());
+    }
+
+    internal static RegisteredMetricSelection? MetricSelection(SupplementaryEvidenceSelector selector)
+    {
+        if (selector.OperationId is not ("metric_history" or "metric_breakdown" or "related_metrics"))
+        {
+            return null;
+        }
+
+        var parameters = selector.Parameters;
+        var measures = selector.OperationId == "related_metrics"
+            ? parameters.GetProperty("kpi_ids").EnumerateArray().Select(item => item.GetString()!).ToArray()
+            : [parameters.GetProperty("kpi_id").GetString()!];
+        var requestedLimit = parameters.TryGetProperty("limit", out var limit)
+            ? limit.GetInt32() : RegisteredMetricSelection.MaximumRecords;
+        var selection = new RegisteredMetricSelection(parameters.GetProperty("entity_id").GetString()!,
+            measures, parameters.GetProperty("period_start").Deserialize<DateOnly>(),
+            parameters.GetProperty("period_end").Deserialize<DateOnly>(),
+            parameters.TryGetProperty("dimension_type", out var type) ? type.GetString() : null,
+            parameters.TryGetProperty("dimension_value", out var value) ? value.GetString() : null,
+            Math.Min(requestedLimit, RegisteredMetricSelection.MaximumRecords));
+        return selection.IsValid() ? selection : null;
     }
 
     // Every delivered ref must be either in the actually retained, reauthorized

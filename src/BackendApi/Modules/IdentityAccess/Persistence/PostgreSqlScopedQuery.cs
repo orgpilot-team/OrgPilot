@@ -207,6 +207,54 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return verified;
     }
 
+    public async Task<IReadOnlyList<VerifiedMetricEvidence>> ReadVerifiedMetricHistoryAsync(EvidenceGrant grant,
+        RegisteredMetricSelection selection, CancellationToken cancellationToken)
+    {
+        if (!selection.IsValid() || grant.Request.Resource != EvidenceResource.Metrics ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance ||
+            grant.Request.ScopeId != selection.ScopeId ||
+            grant.Request.Measure is { } measure && (selection.Measures.Count != 1 || selection.Measures[0] != measure))
+        {
+            return [];
+        }
+
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+        var results = new List<VerifiedMetricEvidence>();
+        await using (var command = new NpgsqlCommand("""
+            SELECT * FROM kpi.read_scoped_verified_metric_history(@snapshot,@scope,@measures,
+                @period_start,@period_end,@dimension_type,@dimension_value,@limit)
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+            command.Parameters.AddWithValue("scope", selection.ScopeId);
+            command.Parameters.AddWithValue("measures", selection.Measures.ToArray());
+            command.Parameters.AddWithValue("period_start", selection.PeriodStart);
+            command.Parameters.AddWithValue("period_end", selection.PeriodEnd);
+            command.Parameters.AddWithValue("dimension_type", NpgsqlDbType.Text,
+                (object?)selection.DimensionType ?? DBNull.Value);
+            command.Parameters.AddWithValue("dimension_value", NpgsqlDbType.Text,
+                (object?)selection.DimensionValue ?? DBNull.Value);
+            command.Parameters.AddWithValue("limit", selection.Limit + 1);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var number = new ReportEvidenceNumber(reader.GetString(0), reader.GetString(1),
+                    reader.GetFieldValue<DateOnly>(2), reader.GetDecimal(5), reader.GetString(6),
+                    reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4));
+                var metric = new AuthorizedReportMetric(ReportMetricProjection.StableId(grant.Snapshot, number),
+                    number.ScopeId, number.Measure, number.Period, number.DimensionType, number.DimensionValue,
+                    number.Value, number.SourceQueryId, reader.GetString(7), reader.GetString(8),
+                    reader.IsDBNull(9) ? null : reader.GetInt32(9), reader.GetString(10));
+                results.Add(new(metric, reader.GetFieldValue<string[]>(11)));
+            }
+        }
+
+        await transaction.RollbackAsync(cancellationToken);
+        return results;
+    }
+
     public async Task<StoredCanonicalReport?> ReadCanonicalAsync(EvidenceGrant grant, string reportId,
         CancellationToken cancellationToken)
     {
