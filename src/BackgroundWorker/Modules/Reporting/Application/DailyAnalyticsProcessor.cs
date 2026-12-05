@@ -15,7 +15,7 @@ public sealed record DailyAnalyticsResult(string Id, string SnapshotId, string? 
 /// <summary>Builds and persists workflow observations, signal state, and internal report evidence for a pinned snapshot.</summary>
 public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpiRegistry registry,
     PinnedWorkflowInputsReader inputReader, IDailyAnalyticsRunStore store, IScopedEvidenceProjectionStore evidence,
-    DecisionEffectRun effects)
+    DecisionEffectRun effects, DecisionHistoryReader decisionHistory)
 {
     private const string EngineVersion = "workflow-signals-report-evidence-v2";
 
@@ -53,6 +53,7 @@ public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpi
         var definitions = await ReadPinnedDefinitionsAsync(projection, byKpi, cancellationToken);
         var predecessor = await ReadPredecessorAsync(snapshot, predecessorId, cancellationToken);
         var input = await inputReader.ReadAsync(snapshot, definitions, cancellationToken);
+        var historicalDecisions = await decisionHistory.ReadAsync(snapshot, input.Organization, cancellationToken);
         var workflows = WorkflowReconstruction.Rebuild(snapshot, input.Stages, cancellationToken);
         // Evaluation replay supplies its own frozen follow-ups. The product
         // analytics entry point reads actual execution records as of the cutoff.
@@ -78,7 +79,7 @@ public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpi
             orderedFollowUps
         });
         var reports = ReportEvidenceAssembler.Assemble(id, snapshot, input.Organization, input.Priorities,
-            definitions, runs, workflows, signals, orderedFollowUps, predecessor is null);
+            definitions, runs, workflows, signals, orderedFollowUps, predecessor is null, historicalDecisions);
         var result = new DailyAnalyticsResult(id, snapshot.Id, predecessorId, policy, snapshot.ReportDay,
             snapshot.Cutoff, workflows, signals, reports);
 

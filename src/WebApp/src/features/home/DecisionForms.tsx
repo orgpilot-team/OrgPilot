@@ -1,11 +1,12 @@
 import { Button, Space } from 'antd'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import type { Decision, MetricCriterion, Worklist } from './decision-worklist'
+import type { Decision, MetricCriterion, ReportProposal, Worklist } from './decision-worklist'
 
 export type SubmitDecision = (path: string, body: unknown) => void
 
 const value = (data: FormData, name: string) => String(data.get(name) ?? '').trim()
+const readScopes = (data: FormData) => value(data, 'scopes').split(/[,،\s]+/u).filter(Boolean)
 
 function metric(data: FormData, prefix: string): MetricCriterion {
   return {
@@ -45,7 +46,7 @@ export function DecisionDraftForm({ scopes, decision, submit, busy }: {
     submit('', {
       id,
       action: value(data, 'action'),
-      affectedScopes: value(data, 'scopes').split(/[,،\s]+/u).filter(Boolean),
+      affectedScopes: readScopes(data),
       deadline: value(data, 'deadline'),
       expectedCardVersion: decision?.cardVersion,
       criterion: {
@@ -70,6 +71,27 @@ export function DecisionDraftForm({ scopes, decision, submit, busy }: {
         <label>روزهای سنجش <input name="days" type="number" required min={3} max={5}
           defaultValue={decision?.criterion?.measurementDays ?? 3} /></label>
         <Button htmlType="submit" type="primary">ارسال برای بررسی</Button>
+      </fieldset>
+    </form>
+  )
+}
+
+export function ReportProposalForm({ proposal, submit, busy }: {
+  proposal: ReportProposal; submit: SubmitDecision; busy: boolean
+}) {
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    submit('/from-report', { sourceRef: proposal.sourceRef, affectedScopes: readScopes(new FormData(event.currentTarget)) })
+  }
+
+  return (
+    <form onSubmit={save}>
+      <fieldset disabled={busy}>
+        <legend>پیشنهاد گزارش</legend>
+        <p>{proposal.action}</p>
+        <label>همهٔ دامنه‌های تحت تأثیر <input name="scopes" required
+          defaultValue={proposal.requiredScopes.join('، ')} /></label>
+        <Button htmlType="submit" type="primary">ایجاد کارت برای بررسی</Button>
       </fieldset>
     </form>
   )

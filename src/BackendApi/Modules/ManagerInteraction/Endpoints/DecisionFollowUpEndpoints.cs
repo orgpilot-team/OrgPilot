@@ -26,6 +26,10 @@ internal static class DecisionFollowUpEndpoints
             DecisionFollowUpService service, CancellationToken cancellationToken) =>
             WriteAsync(http, antiforgery, service, actor => service.ProposeAsync(actor, request, cancellationToken),
                 cancellationToken));
+        group.MapPost("/from-report", (AdoptReportDecisionRequest request, HttpContext http, IAntiforgery antiforgery,
+            DecisionFollowUpService service, CancellationToken cancellationToken) =>
+            WriteAsync(http, antiforgery, service, actor => service.AdoptProposalAsync(actor, request, cancellationToken),
+                cancellationToken));
         group.MapPost("/{id:guid}/review", (Guid id, DecisionReviewRequest request, HttpContext http,
             IAntiforgery antiforgery, DecisionFollowUpService service, CancellationToken cancellationToken) =>
             WriteAsync(http, antiforgery, service, actor => service.ReviewAsync(actor, id, request, cancellationToken),

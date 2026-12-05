@@ -41,6 +41,14 @@ export type Task = {
   }[]
 }
 
+export type ReportProposal = {
+  sourceRef: string
+  action: string
+  requiredScopes: string[]
+  deadline: string
+  criterion: NonNullable<Decision['criterion']>
+}
+
 export type Worklist = {
   antiforgeryToken: string
   worklist: {
@@ -48,6 +56,7 @@ export type Worklist = {
     visibleScopes: string[]
     assignableManagers: { id: string; scopeId: string }[]
     canPropose: boolean
+    proposals: ReportProposal[]
   }
 }
 

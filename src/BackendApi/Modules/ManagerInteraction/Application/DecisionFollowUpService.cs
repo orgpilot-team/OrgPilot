@@ -10,6 +10,11 @@ internal sealed record DecisionDraft(Guid Id, string? Action, string[]? Affected
 
 internal sealed record DecisionReviewRequest(DecisionReviewCommand? Review, DecisionTaskPlan[]? Tasks);
 
+internal sealed record AdoptReportDecisionRequest(string? SourceRef, string[]? AffectedScopes);
+
+internal sealed record ReportProposalView(string SourceRef, string Action, string[] RequiredScopes,
+    DateOnly Deadline, DecisionSuccessCriterion Criterion);
+
 internal sealed record DecisionWorkItem(Guid Id, string? Action, int? CardVersion, string? CardHash,
     string Status, string[]? AffectedScopes, DecisionSuccessCriterion? Criterion, DateOnly? Deadline,
     string? ApproverId, string? Feedback, bool CanReview, bool CanRevise, DateTimeOffset? MeasurementStartsAt,
@@ -22,13 +27,14 @@ internal sealed record DecisionTaskView(Guid Id, string Action, string ScopeId, 
     IReadOnlyList<DecisionTaskEvent> History);
 
 internal sealed record DecisionWorklist(IReadOnlyList<DecisionWorkItem> Decisions, IReadOnlyList<string> VisibleScopes,
-    IReadOnlyList<OrganizationManager> AssignableManagers, bool CanPropose);
+    IReadOnlyList<OrganizationManager> AssignableManagers, bool CanPropose, IReadOnlyList<ReportProposalView> Proposals);
 
 internal sealed record DecisionActor(string Id, string ScopeId, OrganizationRevision Organization,
     string OrganizationVersion, int? BusinessDay, DateOnly Today, DateTimeOffset Now);
 
 internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore store, IManagerIdentityResolver identities,
-    ConfigurationVersionReader versions, IKpiVersionCatalog catalog, IConfiguration configuration, TimeProvider time)
+    ConfigurationVersionReader versions, IKpiVersionCatalog catalog, IConfiguration configuration, TimeProvider time,
+    IReportDecisionProposals reportProposals)
 {
     internal async Task<DecisionActor?> ResolveActorAsync(VerifiedLogin? login, CancellationToken cancellationToken)
     {
@@ -74,11 +80,44 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
         var outcomes = await store.ReadEffectsAsync(keys, actor.Today.AddDays(-1), cancellationToken);
         var rows = projected.Select(item => item.View).OfType<DecisionWorkItem>()
             .Select(item => item with { Effect = outcomes.GetValueOrDefault(item.Id) }).ToArray();
+        var existing = rows.Select(row => row.Id).ToHashSet();
+        var proposals = actor.BusinessDay is > 0
+            ? (await reportProposals.ReadAsync(actor, cancellationToken)).Where(item => !existing.Contains(item.DecisionId))
+                .Select(item => new ReportProposalView(item.SourceRef, item.Action, item.RequiredScopes, item.Deadline,
+                    item.Criterion)).ToArray()
+            : [];
         return new(rows, visible, organization.Managers.Where(manager => visible.Contains(manager.ScopeId)).ToArray(),
-            actor.BusinessDay is > 0);
+            actor.BusinessDay is > 0, proposals);
     }
 
-    internal async Task ProposeAsync(DecisionActor actor, DecisionDraft draft, CancellationToken cancellationToken)
+    internal async Task AdoptProposalAsync(DecisionActor actor, AdoptReportDecisionRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (actor.BusinessDay is not > 0 || !DecisionFollowUpPolicy.HasText(request.SourceRef, 420) ||
+            request.AffectedScopes is not { Length: >= 1 and <= 50 } scopes)
+        {
+            throw new InvalidOperationException("A report proposal requires a source and all affected scopes.");
+        }
+
+        var proposal = (await reportProposals.ReadAsync(actor, cancellationToken))
+            .SingleOrDefault(item => item.SourceRef == request.SourceRef);
+        if (proposal is null)
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        if (!proposal.RequiredScopes.All(required => scopes.Any(scope =>
+            DecisionFollowUpPolicy.Covers(actor.Organization, scope, required))))
+        {
+            throw new InvalidOperationException("The affected scopes must include every scope referenced by the report.");
+        }
+
+        await ProposeAsync(actor, new(proposal.DecisionId, proposal.Action, scopes, proposal.Deadline, proposal.Criterion),
+            cancellationToken, proposal.ValidationReceiptRef);
+    }
+
+    internal async Task ProposeAsync(DecisionActor actor, DecisionDraft draft, CancellationToken cancellationToken,
+        string? reportValidation = null)
     {
         var organization = actor.Organization;
         if (draft.Id == Guid.Empty || draft.ExpectedCardVersion is < 1 or >= int.MaxValue ||
@@ -87,20 +126,23 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
             DecisionFollowUpPolicy.ResolveAuthority(organization, scopes) is not { } authority ||
             !scopes.Any(scope => DecisionFollowUpPolicy.Covers(organization, actor.ScopeId, scope)) ||
             draft.Criterion is not { MeasurementDays: >= 3 and <= 5 } requested ||
-            await PinCriteriaAsync(actor, scopes, requested, cancellationToken) is not { } criterion)
+            await PinCriteriaAsync(actor, scopes, requested, reportValidation is not null, cancellationToken)
+                is not { } criterion)
         {
             throw new InvalidOperationException("The decision requires affected scopes and eligible target and guardrail criteria.");
         }
 
         var affected = scopes.Order(StringComparer.Ordinal).ToArray();
         var version = (draft.ExpectedCardVersion ?? 0) + 1;
-        var hash = ConfigurationFingerprint.Of(new
+        var draftContent = new
         {
             draft.Id, draft.Action, draft.Deadline, criterion, affected, actor.OrganizationVersion, version
-        });
+        };
+        var hash = reportValidation is null ? ConfigurationFingerprint.Of(draftContent) :
+            ConfigurationFingerprint.Of(new { draftContent, reportValidation });
         var operation = new Guid(Convert.FromHexString(hash[..32]));
         var card = new ReviewableDecisionCard(draft.Id.ToString(), version, authority.Id, hash,
-            $"manual-validation/{hash}", authority.ManagerId, draft.Action, draft.Deadline, criterion);
+            reportValidation ?? $"manual-validation/{hash}", authority.ManagerId, draft.Action, draft.Deadline, criterion);
         await store.UpdateAsync(draft.Id, operation, actor.Id, current =>
         {
             if (current is not null && current.AuthorId != actor.Id)
@@ -185,7 +227,7 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
         }, cancellationToken);
 
     private async Task<DecisionSuccessCriterion?> PinCriteriaAsync(DecisionActor actor, string[] scopes,
-        DecisionSuccessCriterion criterion,
+        DecisionSuccessCriterion criterion, bool requireReportRevision,
         CancellationToken cancellationToken)
     {
         if (actor.BusinessDay is not { } businessDay || criterion.Target is null || criterion.Guardrail is null)
@@ -201,6 +243,7 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
             if (!DecisionFollowUpPolicy.HasText(metric.KpiId, 100) || !DecisionFollowUpPolicy.HasText(metric.EntityId, 100) ||
                 !scopes.Any(scope => DecisionFollowUpPolicy.Covers(actor.Organization, scope, metric.EntityId)) ||
                 references.KpiVersions.SingleOrDefault(kpi => kpi.KpiId == metric.KpiId) is not { } reference ||
+                requireReportRevision && metric.DefinitionId != reference.DefinitionId ||
                 await catalog.FindEligibleAsync(reference.DefinitionId, null, cancellationToken) is not { } definition ||
                 definition.KpiId != metric.KpiId || definition.EntityId != metric.EntityId ||
                 !Compatible(definition.Direction, metric.Comparison))

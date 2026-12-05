@@ -134,6 +134,20 @@ internal static class DailyAnalyticsRuleChecks
             new Dictionary<string, KpiDefinition>(), [], [], SignalEngine.Advance(snapshot.Id, 67, organization, findings.Reverse(), []), []);
         Check("repeated pinned reports and evidence are byte-identical", IntakeFingerprint.Of(reports) == IntakeFingerprint.Of(again));
 
+        var withHistory = ReportEvidenceAssembler.Assemble("test-result", snapshot, organization, [],
+            new Dictionary<string, KpiDefinition>(), [], [], groupSignals, [], decisionHistory:
+            [
+                new("local", day, "M09", owner.Candidate.Scope.EntityId, "previous action", "archive"),
+                new("org", day, "M01", executive.Candidate.Scope.EntityId, "organization action", "archive"),
+                new("future", day.AddDays(1), "M09", owner.Candidate.Scope.EntityId, "future action", "archive"),
+            ]);
+        Check("historical decisions obey the recipient scope and cutoff",
+            withHistory.Single(report => report.Candidate.Scope.ManagerId == "M09").Evidence.DecisionHistory
+                ?.Select(item => item.Id).SequenceEqual(["local"]) == true &&
+            withHistory.Single(report => report.Candidate.Scope.ManagerId == "M01").Evidence.DecisionHistory
+                ?.Select(item => item.Id).SequenceEqual(["local", "org"]) == true &&
+            withHistory.All(report => report.Evidence.FollowUps.Count == 0));
+
         CheckWorkflow(day, snapshot, Check);
         Console.WriteLine($"Passed: {checks - failures}, Failed: {failures}, Skipped: 0");
         return failures == 0 ? 0 : 1;

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackendApi.Modules.Configuration;
@@ -199,7 +200,38 @@ internal static class ReportAnalysisProjection
             issues.Add(id);
         }
 
-        var input = JsonSerializer.Serialize(new
+        var decisionReferences = new List<string>();
+        if (source.Evidence.TryGetProperty("DecisionHistory", out var history))
+        {
+            foreach (var decision in history.EnumerateArray()
+                .Where(record => record.GetProperty("ScopeId").GetString() == metric.ScopeId)
+                .Reverse().Take(8))
+            {
+                var day = decision.GetProperty("DecidedOn").Deserialize<DateOnly>();
+                if (day > source.Cutoff)
+                {
+                    continue;
+                }
+
+                var decisionId = decision.GetProperty("Id").GetString()!;
+                var sourceRef = decision.GetProperty("SourceRef").GetString()!;
+                var id = "decision-" + ConfigurationFingerprint.Of(new { decisionId, sourceRef });
+                records.Add(new
+                {
+                    id, kind = "decision", entity_id = metric.ScopeId, period_start = day, period_end = day,
+                    payload = new
+                    {
+                        decision_id = decisionId, action_fa = decision.GetProperty("Action").GetString(),
+                        owner_id = decision.GetProperty("ManagerId").GetString(), decision_date = day
+                    },
+                    source_refs = new[] { sourceRef }
+                });
+                witnesses.Add(id, [sourceRef + "/" + decisionId]);
+                decisionReferences.Add(id);
+            }
+        }
+
+        var message = JsonSerializer.SerializeToNode(new
         {
             schema_version = "1.0",
             signal = new
@@ -218,7 +250,13 @@ internal static class ReportAnalysisProjection
             breakdowns = points.Where(point => point.DimensionValue is not null && point.Id != metric.Id)
                 .Select(point => point.Id).ToArray(),
             data_issues = issues
-        });
+        })!.AsObject();
+        if (decisionReferences.Count > 0)
+        {
+            message["decision_history"] = JsonSerializer.SerializeToNode(decisionReferences);
+        }
+
+        var input = message.ToJsonString();
         if (!ReportMessageSchema.IsValid("AnalysisInput", input))
         {
             return null;

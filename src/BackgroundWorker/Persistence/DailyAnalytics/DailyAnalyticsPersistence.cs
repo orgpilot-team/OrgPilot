@@ -13,6 +13,7 @@ public static class DailyAnalyticsPersistence
             .AddSingleton<IScopedEvidenceProjectionStore>(new ScopedEvidenceProjectionStore(connection))
             .AddSingleton<IDecisionEffectStore>(new PostgreSqlDecisionEffectStore(connection))
             .AddScoped<DecisionEffectRun>()
+            .AddScoped<DecisionHistoryReader>()
             .AddScoped<PinnedWorkflowInputsReader>()
             .AddScoped<IDailyAnalyticsRunStore, DailyAnalyticsRunStore>()
             .AddScoped<DailyAnalyticsProcessor>();

@@ -1,4 +1,7 @@
+using System.Text.Json;
+using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackendApi.Modules.ManagerInteraction;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.Acceptance;
@@ -99,6 +102,38 @@ internal static class DecisionReviewChecks
             plan[0], "other-manager", now.AddHours(1));
         Check(decision.MeasurementStartsAt == applyTime,
             "Effect measurement takes its timestamp from the designated actual execution");
+
+        using var option = JsonDocument.Parse("""
+            {"option_id":"option","action_fa":"تنظیم برنامهٔ شیفت","proposed_owner_entity_id":"team-a",
+                "deadline_proposal":"2026-12-02","success_metric_proposal":{
+                    "target_kpi_id":"target","target_entity_id":"team-a","target_value_ref":"metric-target",
+                    "measurement_window_days":3,"comparison":"gte","guardrails":[{
+                        "kpi_id":"guard","entity_id":"unit-a","limit_ref":null,"proposed_limit_value":4,"comparison":"lte"
+                    }]
+                }}
+            """);
+        var proofs = new Dictionary<string, AuthorizedReportMetric>
+        {
+            ["metric-target"] = new("metric-target", "team-a", "target", today,
+                null, null, 8, "query", "definition", "count", null, "metric")
+        };
+        var pinnedDefinitions = new Dictionary<string, string> { ["target"] = "definition", ["guard"] = "guard-definition" };
+        var proposal = ReportDecisionProposals.Project(option.RootElement, "block", "report", "validation",
+            today, new HashSet<string> { "team-a", "unit-a" }, proofs, pinnedDefinitions);
+        Check(proposal is { Criterion.Target.Value: 8, Criterion.Target.DefinitionId: "definition",
+                Criterion.Guardrail.Value: 4, ValidationReceiptRef: "validation" }
+            && proposal.RequiredScopes.SequenceEqual(["team-a", "unit-a"]) &&
+            proposal.DecisionId != (proposal with { ValidationReceiptRef = "another-receipt" }).DecisionId,
+            "A complete report option preserves its validation receipt, scope requirements and exact threshold");
+        Check(ReportDecisionProposals.Project(option.RootElement, "block", "report", "validation",
+            today, new HashSet<string> { "team-a" }, proofs, pinnedDefinitions) is null &&
+            ReportDecisionProposals.Project(option.RootElement, "block", "report", "validation",
+                today.AddDays(3), new HashSet<string> { "team-a", "unit-a" }, proofs, pinnedDefinitions) is null,
+            "A proposal with an unauthorized criterion or expired deadline stays outside the worklist");
+        pinnedDefinitions["target"] = "incompatible-definition";
+        Check(ReportDecisionProposals.Project(option.RootElement, "block", "report", "validation", today,
+            new HashSet<string> { "team-a", "unit-a" }, proofs, pinnedDefinitions) is null,
+            "A report option cannot use a number from a different pinned definition");
 
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
         return;

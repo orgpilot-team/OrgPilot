@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { PanelState } from '../../shared/design-system/patterns/PanelState'
 import { usePresentationContext } from '../../shared/session/PresentationContext'
-import { DecisionDraftForm, DecisionReviewForm } from './DecisionForms'
+import { DecisionDraftForm, DecisionReviewForm, ReportProposalForm } from './DecisionForms'
 import type { SubmitDecision } from './DecisionForms'
 import { readWorklist, writeDecision } from './decision-worklist'
 import type { Decision, Task, Worklist } from './decision-worklist'
@@ -128,7 +128,10 @@ export function HomePage() {
           )}
           {draft && payload.worklist.canPropose &&
             <DecisionDraftForm scopes={payload.worklist.visibleScopes} submit={submit} busy={busy} />}
-          {!payload.worklist.decisions.length &&
+          {payload.worklist.proposals.map(proposal => (
+            <ReportProposalForm key={proposal.sourceRef} proposal={proposal} submit={submit} busy={busy} />
+          ))}
+          {!payload.worklist.decisions.length && !payload.worklist.proposals.length &&
             <PanelState kind="empty" title="تصمیم یا وظیفه‌ای برای پیگیری وجود ندارد" />}
           {payload.worklist.decisions.map(decision => (
             <Card key={decision.id} title={decision.action ?? 'وظیفه‌های واگذارشده'}>

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Signals;
@@ -20,7 +21,8 @@ public sealed record ReportNumber(string KpiId, string Name, string QueryId, str
 
 public sealed record ReportEvidencePackage(string Id, string SnapshotId, ReportScope Scope, PinnedVersions Versions,
     IReadOnlyList<string> BatchIds, IReadOnlyList<string> QueryIds, IReadOnlyList<string> WorkflowObservationIds,
-    IReadOnlyList<SignalOccurrence> Signals, IReadOnlyList<ApprovedFollowUpFact> FollowUps, IReadOnlyList<DataQualityNote> Notes);
+    IReadOnlyList<SignalOccurrence> Signals, IReadOnlyList<ApprovedFollowUpFact> FollowUps, IReadOnlyList<DataQualityNote> Notes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<HistoricalDecision>? DecisionHistory = null);
 
 public sealed record CanonicalReport(string Id, string EvidenceId, int ReportDay, DateOnly DataThrough, ReportScope Scope,
     IReadOnlyList<ReportSignalItem> Items, IReadOnlyList<ReportSignalItem> OpenItems,
@@ -42,7 +44,7 @@ public static class ReportEvidenceAssembler
         IReadOnlyList<WorkflowObservation> workflows,
         SignalDay signals,
         IReadOnlyList<ApprovedFollowUpFact> followUps,
-        bool firstInChain = false)
+        bool firstInChain = false, IReadOnlyList<HistoricalDecision>? decisionHistory = null)
     {
         var ranking = SignalRanking.ForReport(signals, organization, priorities, definitions);
         var results = new List<InternalReport>(organization.Managers.Count);
@@ -77,6 +79,9 @@ public static class ReportEvidenceAssembler
                     organization.Covers(manager.ScopeId, followUp.TargetScopeId ?? followUp.ScopeId))
                 .OrderBy(followUp => followUp.Id, StringComparer.Ordinal)
                 .ToArray();
+            var visibleHistory = decisionHistory?
+                .Where(decision => decision.DecidedOn <= snapshot.Cutoff && organization.Covers(manager.ScopeId, decision.ScopeId))
+                .ToArray();
             var deps = visibleRuns
                 .SelectMany(run => definitions[run.KpiId].Dependencies)
                 .ToHashSet(StringComparer.Ordinal);
@@ -104,7 +109,7 @@ public static class ReportEvidenceAssembler
             });
             var evidence = new ReportEvidencePackage(evidenceId, snapshot.Id, scope, snapshot.Versions,
                 snapshot.BatchIds, queryIds, visibleWorkflows.Select(workflow => workflow.Id).ToArray(),
-                ranked.Occurrences, visibleFollowUps, notes);
+                ranked.Occurrences, visibleFollowUps, notes, visibleHistory is { Length: > 0 } ? visibleHistory : null);
             var reportId = IntakeFingerprint.Of(new
             {
                 resultId,
