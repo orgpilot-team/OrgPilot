@@ -63,6 +63,24 @@ internal sealed class PostgreSqlAnalysisAcceptanceStore(NpgsqlDataSource dataSou
             : null;
     }
 
+    internal async Task<bool> RecordRejectionAsync(AgentJobFence fence, AnalysisAcceptanceRequest request,
+        AuthorizedAnalysisInput input, AnalysisValidationResult result, CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand("""
+            SELECT report_analysis.record_analysis_rejection(@job,@attempt,@token,@report,@candidate,
+                @generation_call,@generation_hash,@review,@review_call,@review_hash,@context_hash,@authorization,
+                @failed_rules,@semantic_reason)
+            """);
+        Bind(command, fence, request);
+        command.Parameters.AddWithValue("context_hash", input.Input.ContextHash);
+        command.Parameters.AddWithValue("authorization", input.AuthorizationReceipt);
+        command.Parameters.AddWithValue("failed_rules", NpgsqlDbType.Jsonb,
+            JsonSerializer.Serialize(result.Issues.Select(issue => issue.RuleId).Distinct(StringComparer.Ordinal)));
+        command.Parameters.AddWithValue("semantic_reason", NpgsqlDbType.Text,
+            (object?)result.Review?.Verdict ?? DBNull.Value);
+        return await command.ExecuteScalarAsync(cancellationToken) is true;
+    }
+
     private static void Bind(NpgsqlCommand command, AgentJobFence fence, AnalysisAcceptanceRequest request)
     {
         command.Parameters.AddWithValue("job", fence.JobId);

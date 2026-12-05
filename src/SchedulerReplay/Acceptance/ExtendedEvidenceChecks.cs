@@ -841,12 +841,69 @@ internal static class ExtendedEvidenceChecks
         Check(rejection.Status == "rejected" && rejection.Issues.Any(i => i.HardRejection) &&
             await validation.PrepareCorrectionAsync(fence, new(reportId, rejectedRef, rejectedCall, rejectedRequest,
                 null, null, null), default) is null, "Unknown evidence is a hard rejection, not a repair prompt");
+        await validation.PrepareReviewAsync(fence, reportId, rejectedRef, rejectedCall, rejectedRequest, default);
+        await using (var receipt = fixture.CreateCommand("""
+            SELECT count(*) = 1 AND bool_and(status = 'rejected' AND NOT deterministic_pass
+                AND failed_rules ? 'DV-03' AND semantic_status = 'not-run'
+                AND provenance->>'generation_call_ref' = @call
+                AND candidate_ref = @candidate)
+            FROM report_analysis.validation_receipts WHERE job_id = @job
+            """))
+        {
+            receipt.Parameters.AddWithValue("job", fence.JobId);
+            receipt.Parameters.AddWithValue("call", rejectedCall.ToString());
+            receipt.Parameters.AddWithValue("candidate", rejectedRef);
+            Check(await receipt.ExecuteScalarAsync() is true,
+                "Bound hard rejection persists exactly one receipt without review or correction");
+        }
         await using (var failRejected = fixture.CreateCommand("SELECT agent_jobs.fail(@job,@attempt,@token,'validation-rejected',false)"))
         {
             failRejected.Parameters.AddWithValue("job", fence.JobId);
             failRejected.Parameters.AddWithValue("attempt", fence.AttemptNumber);
             failRejected.Parameters.AddWithValue("token", fence.LeaseToken);
             Check(await failRejected.ExecuteScalarAsync() is true, "Rejected test job settles without acceptance");
+        }
+
+        var semanticRejectInput = await StartCorrectionFixtureAsync("-semantic-rejection");
+        var semanticRejectRequest = RequestJson("analyzer-v1.txt", semanticRejectInput.InputJson);
+        var semanticRejectCall = await CompleteFixtureCallAsync("report-v1/generation/1", semanticRejectRequest, candidateJson);
+        var semanticRejectRef = await SaveFixtureCandidateAsync(1, "generation", null, candidateJson);
+        var semanticRejectGate = await validation.PrepareReviewAsync(fence, reportId, semanticRejectRef,
+            semanticRejectCall, semanticRejectRequest, default);
+        var semanticReviewRequest = RequestJson("semantic-review-v1.txt", semanticRejectGate.ReviewInput!);
+        const string semanticRejection = """
+            {"schema_version":"1.0","verdict":"insufficient_evidence","findings":[{"rule_id":"SV-01",
+             "claim_ref":"claim-1","reason_fa":"شواهد کافی نیست","evidence_ids":[]}]}
+            """;
+        var semanticReviewCall = await CompleteFixtureCallAsync("semantic-review-v1/candidate/1", semanticReviewRequest,
+            semanticRejection);
+        var semanticReviewRef = await SaveFixtureCandidateAsync(2, "review", semanticRejectRef, semanticRejection);
+        var semanticRejectionRequest = new AnalysisAcceptanceRequest(reportId, semanticRejectRef, semanticRejectCall,
+            semanticRejectRequest, semanticReviewRef, semanticReviewCall, semanticReviewRequest);
+        Check(await validation.AcceptAsync(fence, semanticRejectionRequest, default) is null &&
+            await validation.PrepareCorrectionAsync(fence, semanticRejectionRequest, default) is null,
+            "An exact insufficient evidence review cannot accept or repair the candidate");
+        await using (var rejectedReviewReceipt = fixture.CreateCommand("""
+            SELECT count(*) = 1 AND bool_and(status = 'rejected' AND deterministic_pass
+                AND failed_rules = '[]'::jsonb AND semantic_status = 'reject'
+                AND semantic_reason = 'insufficient_evidence' AND review_call_id = @review
+                AND jsonb_array_length(findings) = 1)
+            FROM report_analysis.validation_receipts WHERE job_id = @job
+            """))
+        {
+            rejectedReviewReceipt.Parameters.AddWithValue("job", fence.JobId);
+            rejectedReviewReceipt.Parameters.AddWithValue("review", semanticReviewCall);
+            Check(await rejectedReviewReceipt.ExecuteScalarAsync() is true,
+                "Semantic rejection preserves the exact review receipt and findings once");
+        }
+        await using (var settleSemanticRejection = fixture.CreateCommand(
+            "SELECT agent_jobs.fail(@job,@attempt,@token,'validation-rejected',false)"))
+        {
+            settleSemanticRejection.Parameters.AddWithValue("job", fence.JobId);
+            settleSemanticRejection.Parameters.AddWithValue("attempt", fence.AttemptNumber);
+            settleSemanticRejection.Parameters.AddWithValue("token", fence.LeaseToken);
+            Check(await settleSemanticRejection.ExecuteScalarAsync() is true,
+                "Semantic rejection settles without publishing analysis");
         }
 
         var sealBase = await StartCorrectionFixtureAsync("-sealed-supplementary");

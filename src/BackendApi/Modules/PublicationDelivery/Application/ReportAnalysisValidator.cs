@@ -121,7 +121,17 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
 
         if (issues.Count != 0)
         {
-            return new(new(issues.Any(issue => issue.HardRejection) ? "rejected" : "needs-correction", issues), input, generation);
+            var result = new AnalysisValidationResult(
+                issues.Any(issue => issue.HardRejection) ? "rejected" : "needs-correction", issues);
+            if ((result.Status == "rejected" || generation.Revision > 1) &&
+                !await acceptance.RecordRejectionAsync(fence,
+                    new(reportId, candidateRef, generationCall, generationRequest, null, null, null),
+                    input, result, cancellationToken))
+            {
+                return InvalidContext();
+            }
+
+            return new(result, input, generation);
         }
 
         var reviewInput = ReportSemanticReviewBuilder.ForAnalysis(candidateRef, input.Input.InputJson, generation.CandidatePayload,
@@ -156,12 +166,19 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
             return InvalidContext();
         }
 
-        return new(new(review.Verdict switch
+        var result = new AnalysisValidationResult(review.Verdict switch
         {
             "pass" => "review-passed",
             "needs_correction" => "needs-correction",
             _ => "rejected"
-        }, [], Review: review), input, gate.Generation);
+        }, [], Review: review);
+        if ((result.Status == "rejected" || result.Status == "needs-correction" && gate.Generation!.Revision > 1) &&
+            !await acceptance.RecordRejectionAsync(fence, request, input, result, cancellationToken))
+        {
+            return InvalidContext();
+        }
+
+        return new(result, input, gate.Generation);
     }
 
     private static Gate InvalidContext() =>
