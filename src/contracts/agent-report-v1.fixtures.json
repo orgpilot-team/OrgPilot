@@ -1549,5 +1549,192 @@
         "data_issues": []
       }
     }
+  },
+  {
+    "message_type": "SemanticReviewInput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "candidate_type": "analyzer",
+      "candidate_ref": "candidate",
+      "claims": [
+        {
+          "claim_ref": "c",
+          "field_path": "/summary",
+          "text_fa": "شواهد",
+          "evidence_ids": [
+            "N1"
+          ],
+          "uncertainty_fa": null
+        }
+      ],
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "validation_rules": [
+        {
+          "rule_id": "SV-01",
+          "rubric": "Support",
+          "version": "1"
+        }
+      ],
+      "supplementary_results": [
+        {
+          "schema_version": "1.0",
+          "request_id": "r",
+          "status": "data_unavailable",
+          "evidence": [],
+          "evidence_refs": [],
+          "truncated": false,
+          "message_fa": null
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "SemanticReviewInput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "candidate_type": "writer",
+      "candidate_ref": "candidate",
+      "claims": [
+        {
+          "claim_ref": "c",
+          "field_path": "/summary",
+          "text_fa": "شواهد",
+          "evidence_ids": [],
+          "uncertainty_fa": null
+        }
+      ],
+      "evidence": [],
+      "validation_rules": [
+        {
+          "rule_id": "SV-01",
+          "rubric": "Support",
+          "version": "1"
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "SemanticReviewInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "candidate_type": "analyzer",
+      "candidate_ref": "candidate",
+      "claims": [
+        {
+          "claim_ref": "c",
+          "field_path": "/summary",
+          "text_fa": "شواهد",
+          "evidence_ids": [
+            "N1"
+          ],
+          "uncertainty_fa": null
+        }
+      ],
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "validation_rules": [
+        {
+          "rule_id": "SV-01",
+          "rubric": "Support",
+          "version": "1"
+        }
+      ],
+      "supplementary_results": [
+        {
+          "schema_version": "1.0",
+          "request_id": "r",
+          "status": "data_unavailable",
+          "evidence": [],
+          "evidence_refs": [
+            "unapproved"
+          ],
+          "truncated": false,
+          "message_fa": null
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "SemanticReviewInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "candidate_type": "writer",
+      "candidate_ref": "candidate",
+      "claims": [
+        {
+          "claim_ref": "c",
+          "field_path": "/summary",
+          "text_fa": "شواهد",
+          "evidence_ids": [],
+          "uncertainty_fa": null
+        }
+      ],
+      "evidence": [],
+      "validation_rules": [
+        {
+          "rule_id": "SV-01",
+          "rubric": "Support",
+          "version": "1"
+        }
+      ],
+      "supplementary_results": [
+        {
+          "schema_version": "1.0",
+          "request_id": "r",
+          "status": "data_unavailable",
+          "evidence": [],
+          "evidence_refs": [],
+          "truncated": false,
+          "message_fa": null
+        }
+      ]
+    }
   }
 ]

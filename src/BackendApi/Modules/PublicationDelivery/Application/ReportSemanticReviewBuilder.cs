@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
@@ -20,7 +21,8 @@ internal static class ReportSemanticReviewBuilder
         ("SV-08", "Do not increase certainty, remove material caveats or misrepresent the approved analysis.")
     ];
 
-    internal static string? ForAnalysis(string candidateRef, string authorizedInput, string candidate)
+    internal static string? ForAnalysis(string candidateRef, string authorizedInput, string candidate,
+        string? modelInputJson = null)
     {
         RequireSchema("AnalysisInput", authorizedInput);
         RequireSchema("AnalysisOutput", candidate);
@@ -67,7 +69,21 @@ internal static class ReportSemanticReviewBuilder
         }
 
         // Include the complete authorized model-visible evidence, not just cited rows.
-        return Serialize(candidateRef, "analyzer", claims, input.RootElement.GetProperty("evidence"), Rules.Take(6));
+        JsonElement? outcomes = null;
+        if (modelInputJson is not null)
+        {
+            RequireSchema("AnalyzerModelInput", modelInputJson);
+            using var modelInput = JsonDocument.Parse(modelInputJson);
+            if (!JsonElement.DeepEquals(modelInput.RootElement.GetProperty("analysis_input"), input.RootElement))
+            {
+                throw new InvalidDataException("Review input does not match the actual Analyzer context.");
+            }
+
+            outcomes = modelInput.RootElement.GetProperty("supplementary_results").Clone();
+        }
+
+        return Serialize(candidateRef, "analyzer", claims, input.RootElement.GetProperty("evidence"), Rules.Take(6),
+            outcomes);
     }
 
     internal static string ForWriter(string candidateRef, string authorizedInput, string candidate)
@@ -180,7 +196,7 @@ internal static class ReportSemanticReviewBuilder
     }
 
     private static string Serialize(string candidateRef, string type, List<Claim> claims, object evidence,
-        IEnumerable<(string Id, string Rubric)> rules)
+        IEnumerable<(string Id, string Rubric)> rules, JsonElement? supplementaryResults = null)
     {
         var result = JsonSerializer.Serialize(new
         {
@@ -191,6 +207,15 @@ internal static class ReportSemanticReviewBuilder
             evidence,
             validation_rules = rules.Select(rule => new { rule_id = rule.Id, rubric = rule.Rubric, version = RuleVersion })
         });
+        if (supplementaryResults is { } outcomes)
+        {
+            // These are read limitations, not new witnesses. Keep the original
+            // evidence identity space and do not expose model or query receipts.
+            var projection = JsonNode.Parse(result)!.AsObject();
+            projection["supplementary_results"] = JsonNode.Parse(outcomes.GetRawText());
+            result = projection.ToJsonString();
+        }
+
         RequireSchema("SemanticReviewInput", result);
         return result;
     }

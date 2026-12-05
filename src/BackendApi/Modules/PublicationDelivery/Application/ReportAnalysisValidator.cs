@@ -69,7 +69,7 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
         }
 
         var projection = gate.Result.Review is null ? null : ReportSemanticReviewBuilder.ForAnalysis(
-            request.CandidateRef, input.Input.InputJson, generation.CandidatePayload);
+            request.CandidateRef, input.Input.InputJson, generation.CandidatePayload, input.ModelInputJson);
         var prompt = ReportCorrectionPrompt.ForAnalysis(gate.Result.Issues, gate.Result.Review, projection,
             input.ModelInputJson is not null);
         if (prompt is null) return null;
@@ -124,7 +124,8 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
             return new(new(issues.Any(issue => issue.HardRejection) ? "rejected" : "needs-correction", issues), input, generation);
         }
 
-        var reviewInput = ReportSemanticReviewBuilder.ForAnalysis(candidateRef, input.Input.InputJson, generation.CandidatePayload);
+        var reviewInput = ReportSemanticReviewBuilder.ForAnalysis(candidateRef, input.Input.InputJson, generation.CandidatePayload,
+            input.ModelInputJson);
         if (await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
         {
             return InvalidContext();
@@ -149,7 +150,7 @@ internal sealed class ReportAnalysisValidator(IAgentJobRepository jobs, ReportAn
         if (!request.HasReview ||
             await reviews.ReadAsync(fence, request.CandidateRef, request.ReviewRef!, request.ReviewCall!.Value,
                 cancellationToken) is not { } stored ||
-            ReportReviewBinding.Verify(stored, input.Input.InputJson, request.ReviewRequest!) is not { } review ||
+            ReportReviewBinding.Verify(stored, input.Input.InputJson, request.ReviewRequest!, input.ModelInputJson) is not { } review ||
             await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
         {
             return InvalidContext();

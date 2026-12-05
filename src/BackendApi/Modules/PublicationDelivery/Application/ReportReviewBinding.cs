@@ -16,7 +16,7 @@ internal static class ReportReviewBinding
     private static readonly Lazy<string> Prompt = new(() => ReportModelRequestBinding.LoadPrompt("semantic-review-v1.txt"));
 
     internal static BoundReview? Verify(StoredReviewBinding binding, string reauthorizedInput,
-        string actualRequestJson)
+        string actualRequestJson, string? modelInputJson = null)
     {
         var inputType = binding.JobType switch
         {
@@ -25,7 +25,8 @@ internal static class ReportReviewBinding
             _ => null
         };
         var outputType = binding.JobType == "AnalyzeSignal" ? "AnalysisOutput" : "WriterOutput";
-        if (inputType is null || !ReportMessageSchema.IsValid(inputType, reauthorizedInput)
+        if (inputType is null || (binding.JobType != "AnalyzeSignal" && modelInputJson is not null)
+            || !ReportMessageSchema.IsValid(inputType, reauthorizedInput)
             || !ReportMessageSchema.IsValid(inputType, binding.InputJson)
             || !ReportMessageSchema.IsValid(outputType, binding.CandidatePayload)
             || !ReportMessageSchema.IsValid("SemanticReviewOutput", binding.ReviewPayload)
@@ -50,7 +51,8 @@ internal static class ReportReviewBinding
             }
 
             var projection = binding.JobType == "AnalyzeSignal"
-                ? ReportSemanticReviewBuilder.ForAnalysis(binding.CandidateRef, binding.InputJson, binding.CandidatePayload)
+                ? ReportSemanticReviewBuilder.ForAnalysis(binding.CandidateRef, binding.InputJson, binding.CandidatePayload,
+                    modelInputJson)
                 : ReportSemanticReviewBuilder.ForWriter(binding.CandidateRef, binding.InputJson, binding.CandidatePayload);
             if (projection is null)
             {

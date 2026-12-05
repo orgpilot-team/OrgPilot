@@ -2259,6 +2259,9 @@
             ]
           }
         },
+        "supplementary_results": {
+          "$ref": "#/$defs/AnalyzerModelInput/properties/supplementary_results"
+        },
         "validation_rules": {
           "type": "array",
           "items": {
@@ -2297,6 +2300,7 @@
           },
           "else": {
             "properties": {
+              "supplementary_results": false,
               "evidence": {
                 "type": "array",
                 "items": {

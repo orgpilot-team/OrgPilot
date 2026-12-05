@@ -583,6 +583,13 @@ internal static class ExtendedEvidenceChecks
             (await validation.PrepareReviewAsync(fence with { LeaseToken = Guid.NewGuid() }, reportId,
                 candidateRef, generationCall, generationRequest, default)).Status == "rejected",
             "Invalid generation request or lease cannot reach semantic review");
+        using (var reviewProjection = JsonDocument.Parse(reviewGate.ReviewInput!))
+        using (var modelEnvelope = JsonDocument.Parse(analysisModelInput.ModelInputJson!))
+        {
+            Check(JsonElement.DeepEquals(reviewProjection.RootElement.GetProperty("supplementary_results"),
+                    modelEnvelope.RootElement.GetProperty("supplementary_results")),
+                "Semantic reviewer sees the same read limitations without treating them as evidence");
+        }
         const string reviewJson = """{"schema_version":"1.0","verdict":"pass","findings":[]}""";
         var reviewRequest = RequestJson("semantic-review-v1.txt", reviewGate.ReviewInput!);
         var reviewCall = await CompleteFixtureCallAsync("semantic-review-v1/candidate/1", reviewRequest, reviewJson);
