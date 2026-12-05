@@ -22,7 +22,7 @@ internal sealed record AuthorizedDecisionReview(string DecisionId, string ScopeI
     DecisionReviewAction Action, string AuthorizationReceiptRef);
 
 internal sealed record DecisionReviewReceipt(DecisionReviewCommand Command, string ActorId,
-    string AuthorizationReceiptRef, DateOnly ReviewedOn);
+    string AuthorizationReceiptRef, DateOnly ReviewedOn, DateTimeOffset? RecordedAt = null);
 
 internal sealed record DecisionReviewState(ReviewableDecisionCard Card, DecisionReviewStatus Status,
     DecisionReviewReceipt? Receipt = null);
@@ -32,7 +32,7 @@ internal static class DecisionReview
     // The caller commits this immutable transition against the reviewed card version. Creating a new
     // card revision and recording actual human execution are separate operations.
     internal static DecisionReviewState Apply(DecisionReviewState current, DecisionReviewCommand command,
-        AuthorizedDecisionReview authorization, DateOnly businessDate)
+        AuthorizedDecisionReview authorization, DateOnly businessDate, DateTimeOffset? recordedAt = null)
     {
         var card = current.Card;
         if (authorization.DecisionId != card.DecisionId || authorization.ScopeId != card.ScopeId ||
@@ -76,7 +76,7 @@ internal static class DecisionReview
         return current with
         {
             Status = next,
-            Receipt = new(command, authorization.ActorId, authorization.AuthorizationReceiptRef, businessDate)
+            Receipt = new(command, authorization.ActorId, authorization.AuthorizationReceiptRef, businessDate, recordedAt)
         };
     }
 

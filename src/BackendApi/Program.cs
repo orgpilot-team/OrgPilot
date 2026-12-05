@@ -66,6 +66,8 @@ if (migrate)
     builder.Services.AddDbContext<ReplayDbContext>(options => ReplayDbContext.Configure(options, productConnection));
     builder.Services.AddDbContext<AccessDbContext>(options => AccessDbContext.Configure(options, productConnection));
     builder.Services.AddDbContext<AgentJobDbContext>(options => AgentJobDbContext.Configure(options, productConnection));
+    builder.Services.AddDbContext<DecisionFollowUpDbContext>(options =>
+        DecisionFollowUpDbContext.Configure(options, productConnection));
     await using var migrationApp = builder.Build();
     await using var scope = migrationApp.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<FoundationDbContext>();
@@ -74,6 +76,7 @@ if (migrate)
     await scope.ServiceProvider.GetRequiredService<ReplayDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<AccessDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<AgentJobDbContext>().Database.MigrateAsync();
+    await scope.ServiceProvider.GetRequiredService<DecisionFollowUpDbContext>().Database.MigrateAsync();
     migrationApp.Logger.LogInformation("Foundation migrations are applied.");
     return 0;
 }
@@ -88,8 +91,12 @@ builder.Services.AddHostedService<AgentJobReconciler>();
 
 builder.Services.AddProtectedArchive(builder.Configuration);
 builder.Services.AddScoped<ArchivedDocumentParser>();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AccessPolicy>();
 builder.Services.AddKeyedSingleton("scoped-evidence", (_, _) => NpgsqlDataSource.Create(productConnection));
+builder.Services.AddScoped(services => new PostgreSqlDecisionFollowUpStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+builder.Services.AddScoped<DecisionFollowUpService>();
 builder.Services.AddScoped(services =>
     new PostgreSqlScopedQuery(services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
 builder.Services.AddScoped<IScopedQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());

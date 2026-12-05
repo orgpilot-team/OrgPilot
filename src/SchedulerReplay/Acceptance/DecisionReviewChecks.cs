@@ -1,4 +1,5 @@
 using OrgPilot.BackendApi.Modules.ManagerInteraction;
+using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.Acceptance;
 
@@ -47,6 +48,58 @@ internal static class DecisionReviewChecks
             Rejects(() => DecisionReview.Apply(rejected, confirm, allowed, today)),
             "A rejected version cannot be reused to confirm or execute a decision");
 
+        var org = new OrganizationRevision(
+            [new("root", null, "senior"), new("unit-a", "root", "unit-manager"),
+                new("unit-b", "root", "other-manager")],
+            [new("team-a", "unit-a", "supervisor")],
+            [new("senior", "root"), new("unit-manager", "unit-a"), new("other-manager", "unit-b"),
+                new("supervisor", "team-a")], []);
+        Check(DecisionFollowUpPolicy.ResolveAuthority(org, ["unit-a", "team-a"])?.ManagerId == "unit-manager" &&
+            DecisionFollowUpPolicy.ResolveAuthority(org, ["team-a", "unit-b"])?.ManagerId == "senior" &&
+            DecisionFollowUpPolicy.ResolveAuthority(org, ["team-a", "missing"]) is null,
+            "The full affected set routes a same-unit decision and a cross-unit decision to different authorities");
+
+        var now = new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.Zero);
+        var prepare = new DecisionTaskPlan(Guid.NewGuid(), "Release shift capacity", "team-a", "supervisor",
+            now.AddHours(1), null, false);
+        var apply = new DecisionTaskPlan(Guid.NewGuid(), "Publish updated roster", "unit-b", "other-manager",
+            now.AddHours(2), prepare.Id, true);
+        var plan = DecisionFollowUpPolicy.Schedule(org, ["team-a", "unit-b"], [prepare, apply], now);
+        Check(plan.Length == 2 && plan.All(task => task.Status == FollowUpTaskStatus.Scheduled) &&
+            !DecisionFollowUpPolicy.MayExecute(org, prepare, "unit-manager") &&
+            DecisionFollowUpPolicy.MayExecute(org, prepare, "supervisor") &&
+            Denied(() => DecisionFollowUpPolicy.Schedule(org, ["team-a", "unit-b"],
+                [prepare with { PrerequisiteId = apply.Id, DueAt = apply.DueAt }, apply], now)),
+            "Task plans enforce assignment and reject cyclic dependencies");
+
+        var execute = new DecisionTaskUpdate(Guid.NewGuid(), FollowUpTaskStatus.Executed, now.AddMinutes(30), "roster");
+        Check(Denied(() => DecisionFollowUpPolicy.Record(plan[1], execute, plan[0], "other-manager",
+                now.AddHours(1))) &&
+            Denied(() => DecisionFollowUpPolicy.Record(plan[0], execute, null, "supervisor", now)),
+            "Execution requires both a completed prerequisite and an actual past execution time");
+
+        plan[0] = DecisionFollowUpPolicy.Record(plan[0], execute, null, "supervisor", now.AddHours(1));
+        Check(ReferenceEquals(plan[0], DecisionFollowUpPolicy.Record(plan[0], execute, null, "supervisor",
+            now.AddHours(2))), "An identical execution retry preserves the original execution record");
+
+        var realCard = card with { DecisionId = Guid.NewGuid().ToString(), ScopeId = "root" };
+        var decision = new DecisionFollowUp(confirmed with { Card = realCard }, "senior", "org-v1",
+            ["team-a", "unit-b"], plan);
+        var executive = new DecisionActor("senior", "root", org, "org-v1", 1, today, now.AddHours(3));
+        var supervisor = executive with { Id = "supervisor", ScopeId = "team-a" };
+        Check(decision.MeasurementStartsAt is null &&
+            DecisionFollowUpService.Project(executive, decision) is { Tasks.Count: 2 } seniorItem &&
+            seniorItem.Tasks[1] is { Overdue: true, PrerequisiteId: not null } &&
+            DecisionFollowUpService.Project(supervisor, decision) is { Action: null, AffectedScopes: null, Tasks.Count: 1 } &&
+            DecisionFollowUpService.Project(executive with { Id = "unit-manager", ScopeId = "unit-a" }, decision) is null,
+            "Senior worklist exposes the chain while other managers receive only authorized assignments");
+
+        var applyTime = now.AddMinutes(45);
+        plan[1] = DecisionFollowUpPolicy.Record(plan[1], execute with { CommandId = Guid.NewGuid(), ExecutedAt = applyTime },
+            plan[0], "other-manager", now.AddHours(1));
+        Check(decision.MeasurementStartsAt == applyTime,
+            "Effect measurement takes its timestamp from the designated actual execution");
+
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
         return;
 
@@ -55,6 +108,19 @@ internal static class DecisionReviewChecks
             try
             {
                 _ = transition();
+                return false;
+            }
+            catch (InvalidOperationException)
+            {
+                return true;
+            }
+        }
+
+        static bool Denied(Action action)
+        {
+            try
+            {
+                action();
                 return false;
             }
             catch (InvalidOperationException)

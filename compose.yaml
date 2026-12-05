@@ -58,6 +58,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: 8080
       ConnectionStrings__Product: "Host=postgresql;Database=orgpilot;Username=orgpilot_api;Password=${ORGPILOT_API_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
+      DecisionFollowUp__FirstBusinessDay: ${ORGPILOT_FIRST_BUSINESS_DAY:-}
       Archive__RootPath: /archive
       DATA_DIR: /data
       Replay__ControlKey: ${ORGPILOT_REPLAY_CONTROL_KEY:-}
