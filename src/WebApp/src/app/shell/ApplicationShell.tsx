@@ -56,7 +56,7 @@ export function ApplicationShell({ visiblePaths, sidebarActions }: {
 
   return (
     <div className="didrah-application-shell">
-      <div className="didrah-application-sidebar didrah-scrollbar">
+      <div className="didrah-application-sidebar">
         <PrimaryNavigationMenu
           items={visibleItems}
           activeItemId={activeItemId}
@@ -68,7 +68,9 @@ export function ApplicationShell({ visiblePaths, sidebarActions }: {
         />
       </div>
       <main className="didrah-application-content">
-        <Outlet />
+        <div key={pathname} className="didrah-application-page-scroll didrah-scrollbar didrah-scrollbar--inset">
+          <Outlet />
+        </div>
       </main>
     </div>
   )

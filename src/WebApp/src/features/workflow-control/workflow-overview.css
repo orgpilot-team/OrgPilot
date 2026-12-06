@@ -1,9 +1,12 @@
+.didrah-application-content:has(> .didrah-application-page-scroll > .workflow-overview) {
+  --application-content-padding-start: 14px;
+
+  background-color: var(--application-panel-surface);
+}
+
 .workflow-overview {
   container: workflow-overview / inline-size;
-  margin: calc(-1 * var(--didrah-space-panel)) calc(-1 * var(--didrah-space-panel)) 0;
-  padding: 14px var(--didrah-space-panel) 20px;
-  border-radius: var(--didrah-radius-panel);
-  background: var(--application-panel-surface, var(--didrah-color-surface-base));
+  padding-block-end: 20px;
   color: var(--didrah-color-text-primary);
 }
 

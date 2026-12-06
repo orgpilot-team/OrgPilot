@@ -1,16 +1,11 @@
-.didrah-application-content:has(> .senior-dashboard),
-.didrah-application-content:has(> .scoped-dashboard) {
-  box-sizing: border-box;
-  min-block-size: var(--application-panel-height);
-  border-radius: var(--didrah-radius-panel);
+.didrah-application-content:has(> .didrah-application-page-scroll > :is(.senior-dashboard, .scoped-dashboard)) {
   background-color: var(--didrah-color-surface-base);
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--didrah-color-border-subtle) 72%, transparent),
     var(--application-panel-shadow);
 }
 
-[data-theme='dark'] .didrah-application-content:has(> .senior-dashboard),
-[data-theme='dark'] .didrah-application-content:has(> .scoped-dashboard) {
+[data-theme='dark'] .didrah-application-content:has(> .didrah-application-page-scroll > :is(.senior-dashboard, .scoped-dashboard)) {
   background-color: var(--didrah-color-canvas);
 }
 

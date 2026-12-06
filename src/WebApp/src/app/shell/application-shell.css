@@ -1,17 +1,17 @@
 .didrah-application-shell {
-  --application-panel-height: calc(100dvh - 2 * (var(--didrah-space-inset) + var(--didrah-space-gap)));
   --application-panel-surface: var(--didrah-color-surface-base);
   --application-panel-shadow: 0 2px 8px color-mix(in srgb, var(--didrah-color-text-primary) 9%, transparent);
   --didrah-welcome-profile-shadow: 0 1px 4px color-mix(in srgb, var(--didrah-color-text-primary) 8%, transparent);
 
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
+  grid-template-rows: minmax(0, 1fr);
   box-sizing: border-box;
   gap: var(--didrah-space-gap);
-  min-block-size: calc(100dvh - 2 * var(--didrah-space-inset));
+  block-size: calc(100dvh - 2 * var(--didrah-space-inset));
   margin: var(--didrah-space-inset);
   padding: var(--didrah-space-gap);
+  overflow: clip;
   border-radius: var(--didrah-radius-panel);
   background-color: var(--didrah-color-surface-raised);
 }
@@ -31,15 +31,35 @@
   --didrah-primary-nav-height: 100%;
   --didrah-primary-nav-panel-surface: var(--application-panel-surface);
 
-  position: sticky;
-  inset-block-start: calc(var(--didrah-space-inset) + var(--didrah-space-gap));
-  block-size: var(--application-panel-height);
-  overflow: auto;
+  min-block-size: 0;
+  overflow: clip;
   border-radius: var(--didrah-radius-panel);
   box-shadow: var(--application-panel-shadow);
 }
 
 .didrah-application-content {
+  --application-content-padding-start: var(--didrah-space-panel);
+
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-block-size: 0;
   min-inline-size: 0;
-  padding: var(--didrah-space-panel);
+  overflow: clip;
+  border-radius: var(--didrah-radius-panel);
+}
+
+.didrah-application-page-scroll {
+  --application-scroll-inset: var(--didrah-space-compact);
+
+  min-block-size: 0;
+  min-inline-size: 0;
+  margin-block: var(--application-scroll-inset);
+  margin-inline-end: var(--application-scroll-inset);
+  padding-block-start: calc(var(--application-content-padding-start) - var(--application-scroll-inset));
+  padding-block-end: calc(var(--didrah-space-panel) - var(--application-scroll-inset));
+  padding-inline: var(--didrah-space-panel) calc(var(--didrah-space-panel) - var(--application-scroll-inset));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
 }
