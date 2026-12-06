@@ -101,6 +101,12 @@ Give history and transcript separate scroll regions. Keep expanded decision deta
 - **Workflow and 2D infographics.** Preserve Backend-supplied workflow meaning and evidence. Provide an accessible alternative. Keep CSS and SVG labels safe for untrusted data. The Lab uses React Flow as a specimen. The production renderer remains open. [Workflow architecture](09-web-application-components.md#workflow-control-room-ui)
 - **Future 3D scenes.** Use the shared visual language and a complete Classic fallback. Keep required content and actions available. [Modern Mode](09-web-application-components.md#modern-mode)
 
+### Workflow Control Room interaction
+
+Keep the process central to the experience. Start with Workflow Overview, reveal process relationships during Process Exploration, and show operational detail during Stage Investigation. Offer the Assistant handoff when it supports the manager's task and the context is authorized. These levels guide disclosure within the feature. Apply the [approved product scope](../../FRONTEND_DEVELOPMENT_STAGES.md#workflow-control-room-wc-03).
+
+Use Classic Mode for the initial production presentation. Use the existing Design System in Persian RTL and support both themes. Keep each level focused on the manager's task. Identify bottlenecks with explicit status cues and provide an accessible alternative to the process visualization. Follow the shared [rendering and motion](#rendering-and-motion) and [accessibility](#accessibility-and-desktop-scope) rules.
+
 ## Rendering and motion
 
 Use motion to communicate state, relationships, focus, or hierarchy. Keep motion finite and purposeful. Stop nonessential animation when content is hidden. Preserve focus and provide reduced-motion alternatives. Use cues other than motion for status and changes. Dispose of renderer resources when they are no longer required. [Quality attributes](07-quality-attributes.md) · [Component workflow](../../../.agents/skills/didrah-component-workflow/SKILL.md)

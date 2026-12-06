@@ -138,7 +138,9 @@ Use the authorized KPI results and metadata for each manager. A composition can 
 
 ### Workflow Control Room UI
 
-Present Backend-supplied WF1–WF3 state, dependencies, stage SLA, bottlenecks, escalation information, and dedicated Workflow KPIs for the Senior Manager. Use repeatable reads for authorized drill-downs. Show explicit unavailable or forbidden states and clear stale scoped data. Workflow reconstruction and calculations remain with the Backend and Worker. React Flow or custom 2D presentation can be used when suitable. The production renderer remains open. [Backend API](10-backend-api-components.md) · [Background Worker](11-background-worker-components.md) · [Open decisions](08-risks-and-open-issues.md#open-decisions)
+Present authorized aggregate workflow and stage data from the Report and Dashboard API. Use repeatable reads tied to the selected snapshot and its effective configuration. Follow the browser scope rules for denied access and scope invalidation. The Backend authorizes each read. The Worker supplies deterministic workflow and signal observations. Core monitoring uses those observations independently of Agent Runtime and report publication. [Backend API](10-backend-api-components.md#report-and-dashboard-api) · [Worker ownership](11-background-worker-components.md#workflow-engine) · [Browser scope rules](04-security-and-trust.md#browser-session-and-scope-isolation)
+
+Use the existing Assistant feature for the optional handoff. The destination reauthorizes the transferred workflow, stage, and temporal context before using it. The manager submits the request explicitly. The production handoff contract and workflow renderer remain open. [Approved scope and dependencies](../../FRONTEND_DEVELOPMENT_STAGES.md#workflow-control-room-wc-03) · [Workflow interaction](18-ux-and-design-system.md#workflow-control-room-interaction)
 
 <a id="management-center-ui"></a>
 
