@@ -19,8 +19,7 @@ const configFile = fileURLToPath(new URL('../../vite.config.ts', import.meta.url
 const fixtureFile = fileURLToPath(new URL(
   '../../src/features/workflow-control/fixtures/workflow-reference-data.json', import.meta.url))
 const visibleScopes = [
-  ['ORG', null], ['U_SAL', 'ORG'], ['U_SUP', 'ORG'], ['U_OPS', 'ORG'], ['T_WH', 'U_OPS'],
-  ['T_SHP', 'U_OPS'], ['T_RSP', 'U_SUP'], ['T_CMP', 'U_SUP'], ['T_ENT', 'U_SAL'], ['T_DIG', 'U_SAL'],
+  ['ORG', null], ['U_OPS', 'ORG'], ['U_SAL', 'ORG'], ['U_SUP', 'ORG'],
 ].map(([id, parentId]) => ({ id, parentId }))
 
 function account(overrides = {}) {
@@ -35,12 +34,12 @@ function account(overrides = {}) {
   }
 }
 
-function endpoint(t) {
+function endpoint(t, fixtureUrl) {
   let session = account()
   let cookie = testCookie
   let backendStatus
   let handler
-  mockWorkflowControl(backendOrigin).configureServer({
+  mockWorkflowControl(backendOrigin, fixtureUrl).configureServer({
     config: { logger: { error: assert.fail } },
     middlewares: { use(path, middleware) {
       assert.equal(path, workflowMockPath)
@@ -182,7 +181,7 @@ test('synthetic states require explicit selection and keep all assessment dimens
   assert.equal(noScenario.kind, 'missing')
 })
 
-test('every mock read relies on the Backend session and denies cookies, capabilities and scopes that fail the gate', async (t) => {
+test('workflow mock authorizes the observed organization session and denies missing credentials, permissions or scope', async (t) => {
   const server = endpoint(t)
   const adapter = createWorkflowMockAdapter()
   const response = await server.request()
@@ -190,14 +189,16 @@ test('every mock read relies on the Backend session and denies cookies, capabili
   assert.equal(response.headers.get('cache-control'), 'no-store')
   server.setCookie('')
   assert.equal((await adapter.read({}, signal)).kind, 'unauthenticated')
-  assert.equal(await (await server.request('/?scenario=display-states')).text(), '')
+  const unauthenticated = await server.request('/?scenario=display-states')
+  assert.equal(unauthenticated.status, 401)
+  assert.equal(await unauthenticated.text(), '')
   server.setCookie(testCookie)
   const dashboard = account().dashboard
   for (const session of [account({ capabilities: ['dashboard'] }),
+    account({ dashboard: { ...dashboard, role: 'unitManager' } }),
     account({ dashboard: { ...dashboard, role: 'unitManager', managedScopeType: 'unit', scopeId: 'U_OPS' } }),
     account({ dashboard: { ...dashboard, role: 'teamSupervisor', managedScopeType: 'team', scopeId: 'T_WH' } }),
     account({ dashboard: { ...dashboard, scopeId: 'OTHER' } }),
-    account({ dashboard: { ...dashboard, visibleScopes: visibleScopes.filter(({ id }) => id !== 'T_DIG') } }),
     account({ managerId: null, dashboard: null, pageAccess: 'forbidden', capabilities: [] })]) {
     server.setSession(session)
     assert.equal((await adapter.read({}, signal)).kind, 'unauthorized')
@@ -213,6 +214,28 @@ test('every mock read relies on the Backend session and denies cookies, capabili
   assert.equal((await adapter.read({}, signal)).kind, 'unavailable')
   server.setBackendStatus(403)
   assert.equal((await adapter.read({}, signal)).kind, 'unauthorized')
+})
+
+test('workflow mock rejects a projection from another organization and excludes its snapshot from the history', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'didrah-workflow-scope-test-'))
+  const file = join(folder, 'workflow-reference-data.json')
+  t.after(async () => {
+    await rm(file, { force: true })
+    await rmdir(folder)
+  })
+  const fixture = JSON.parse(await readFile(fixtureFile, 'utf8'))
+  const unrelated = fixture.snapshots.at(-1)
+  const authorized = fixture.snapshots.at(-2)
+  unrelated.organizationScopeId = 'OTHER'
+  await writeFile(file, JSON.stringify(fixture))
+
+  const server = endpoint(t, pathToFileURL(file))
+  assert.equal((await server.request()).status, 403)
+  const response = await server.request(`/?snapshot=${authorized.snapshot.id}`)
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  assert.equal(body.selection.organizationScopeId, 'ORG')
+  assert.ok(!body.availableSnapshots.some(({ id }) => id === unrelated.snapshot.id))
 })
 
 test('mock boundary rejects extra scope, invalid date, duplicate filters and other methods', async (t) => {
@@ -354,6 +377,19 @@ test('the local Vite HTTP server denies raw fixture and module requests', async 
     assert.equal(response.status, 403, request)
     assert.doesNotMatch(await response.text(), /arka-workflow-|synthetic-display-states/)
   }
+})
+
+test('Vite applies separate authorization to workflow and Dashboard reads', async (t) => {
+  enableMock(t)
+  mockAccountFetch(t)
+  const origin = await startVite(t, { configFile, logLevel: 'silent' })
+  const get = (path, cookie) => fetch(origin + path, { headers: { Cookie: cookie } })
+
+  assert.equal((await get(workflowMockPath, testCookie)).status, 200)
+  assert.equal((await get(workflowMockPath, 'test-session=dashboard')).status, 403)
+  assert.equal((await get(dashboardMockPath, 'test-session=dashboard')).status, 200)
+  assert.equal((await get(dashboardMockPath, '')).status, 401)
+  assert.equal((await get(`${dashboardMockPath}?scope=T_WH`, testCookie)).status, 403)
 })
 
 test('missing, malformed and invalid Workflow fixtures do not disable the Dashboard mock', async (t) => {

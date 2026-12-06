@@ -2,19 +2,8 @@ import { readFile } from 'node:fs/promises'
 import type { Connect, Logger, Plugin } from 'vite'
 import { readAccountSession } from '../../../shared/session/account-session.ts'
 import { workflowMockPath } from '../workflow-control-api.ts'
-import type { Ownership, WorkflowRead, WorkflowSnapshot } from '../workflow-control-model.ts'
+import type { WorkflowRead } from '../workflow-control-model.ts'
 import { isObservationDate, isWorkflowSnapshot } from '../workflow-control-validation.ts'
-
-function ownerScopes(owner: Ownership): readonly string[] {
-  return owner.kind === 'assigned' ? [owner.scopeId] : owner.candidateScopeIds
-}
-
-function requiredScopes(selection: WorkflowSnapshot) {
-  return new Set([selection.organizationScopeId, ...selection.workflows.flatMap((workflow) => [
-    ...workflow.scopeIds, ...ownerScopes(workflow.ownership),
-    ...workflow.stages.flatMap((stage) => ownerScopes(stage.ownership)),
-  ])])
-}
 
 async function loadWorkflowFixture(url: URL, logger: Logger) {
   const source = await readFile(url, 'utf8').catch(() => null)
@@ -108,13 +97,14 @@ function readWorkflowMock(accountSessionUrl: URL, getFixture: () => ReturnType<t
         response.writeHead(404).end()
         return
       }
-      const visible = new Set(projection.visibleScopes.map(({ id }) => id))
-      if ([...requiredScopes(selection)].some((scope) => !visible.has(scope))) {
+      if (selection.organizationScopeId !== projection.scopeId) {
         response.writeHead(403).end()
         return
       }
 
-      const body: WorkflowRead = { selection, availableSnapshots: history.map(({ snapshot }) => snapshot) }
+      const availableSnapshots = history.filter(({ organizationScopeId }) => organizationScopeId === projection.scopeId)
+        .map(({ snapshot }) => snapshot)
+      const body: WorkflowRead = { selection, availableSnapshots }
       response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(body))
     } catch {
       response.writeHead(503).end()

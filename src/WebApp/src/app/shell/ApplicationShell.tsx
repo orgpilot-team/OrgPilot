@@ -44,7 +44,10 @@ function NavigationIcon({ path, filled = false }: { path: string; filled?: boole
   )
 }
 
-export function ApplicationShell({ visiblePaths, actions }: { visiblePaths: readonly string[]; actions?: ReactNode }) {
+export function ApplicationShell({ visiblePaths, sidebarActions }: {
+  visiblePaths: readonly string[]
+  sidebarActions?: ReactNode
+}) {
   const [welcomeDate] = useState(() => new Date())
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -61,11 +64,11 @@ export function ApplicationShell({ visiblePaths, actions }: { visiblePaths: read
             if (path !== activeItemId) void navigate(path)
           }}
           headerContent={<WelcomeProfileCard date={welcomeDate} />}
+          footerContent={sidebarActions}
         />
       </div>
       <main className="didrah-application-content">
         <Outlet />
-        {actions && <footer style={{ marginBlockStart: 'var(--didrah-space-panel)' }}>{actions}</footer>}
       </main>
     </div>
   )

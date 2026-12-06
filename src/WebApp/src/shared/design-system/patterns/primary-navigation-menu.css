@@ -69,7 +69,7 @@
 }
 
 .didrah-primary-nav-header,
-.didrah-primary-nav-sidebar::after {
+.didrah-primary-nav-footer {
   flex: none;
   padding-inline: var(--primary-nav-inset);
   background-color: var(--didrah-primary-nav-panel-surface, var(--primary-nav-surface));
@@ -258,11 +258,10 @@
   cursor: not-allowed;
 }
 
-.didrah-primary-nav-sidebar::after {
+.didrah-primary-nav-footer {
   padding-block: 0.8125rem var(--primary-nav-inset);
   border-end-start-radius: var(--primary-nav-panel-radius);
   border-end-end-radius: var(--primary-nav-panel-radius);
-  content: '';
 }
 
 @media (prefers-reduced-motion: reduce) {

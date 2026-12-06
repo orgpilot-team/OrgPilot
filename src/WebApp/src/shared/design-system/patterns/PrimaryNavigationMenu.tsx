@@ -17,6 +17,7 @@ export type PrimaryNavigationMenuProps = Readonly<{
   collapsed?: boolean
   ariaLabel?: string
   headerContent?: ReactNode
+  footerContent?: ReactNode
 }>
 
 function ActiveNavigationDetail() {
@@ -63,7 +64,7 @@ function ActiveNavigationDetail() {
 }
 
 export function PrimaryNavigationMenu({
-  items, activeItemId, onNavigate, collapsed = false, ariaLabel = 'ناوبری اصلی', headerContent,
+  items, activeItemId, onNavigate, collapsed = false, ariaLabel = 'ناوبری اصلی', headerContent, footerContent,
 }: PrimaryNavigationMenuProps) {
   const activeIndex = items.findIndex((item) => item.id === activeItemId)
 
@@ -105,6 +106,7 @@ export function PrimaryNavigationMenu({
           </div>
         </div>
       </div>
+      <div className="didrah-primary-nav-footer">{footerContent}</div>
     </nav>
   )
 }
