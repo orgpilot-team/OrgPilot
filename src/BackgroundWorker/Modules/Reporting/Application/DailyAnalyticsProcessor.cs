@@ -44,9 +44,14 @@ public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpi
         CancellationToken cancellationToken = default) =>
         BuildCoreAsync(projection, runs, predecessorId, followUps, false, cancellationToken);
 
+    internal Task<DailyAnalyticsResult> BuildReplayAsync(ProjectionData projection,IReadOnlyList<KpiRun> runs,
+        string? predecessorId,string replayId,CancellationToken token) =>
+        BuildCoreAsync(projection,runs,predecessorId,[],true,token,replayId);
+
     private async Task<DailyAnalyticsResult> BuildCoreAsync(
         ProjectionData projection, IReadOnlyList<KpiRun> runs, string? predecessorId,
-        IReadOnlyList<ApprovedFollowUpFact> followUps, bool readProductExecutions, CancellationToken cancellationToken)
+        IReadOnlyList<ApprovedFollowUpFact> followUps, bool readProductExecutions, CancellationToken cancellationToken,
+        string? replayId = null)
     {
         var snapshot = projection.Snapshot;
         var byKpi = runs.ToDictionary(run => run.KpiId, StringComparer.Ordinal);
@@ -58,7 +63,7 @@ public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpi
         // Evaluation replay supplies its own frozen follow-ups. The product
         // analytics entry point reads actual execution records as of the cutoff.
         var approvedEffects = readProductExecutions
-            ? await effects.EvaluateAsync(projection, runs, definitions, input.Organization, cancellationToken)
+            ? await effects.EvaluateAsync(projection, runs, definitions, input.Organization, cancellationToken,replayId)
             : followUps;
         var orderedFollowUps = approvedEffects
             .OrderBy(fact => fact.Id, StringComparer.Ordinal)

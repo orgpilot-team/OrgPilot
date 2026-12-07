@@ -37,7 +37,9 @@ internal sealed class ReplayStageExecutor(IngestionCoordinator intake, IIngestio
                     throw new InvalidDataException("The persisted KPI runs differ from the job receipt.");
                 }
 
-                var evidence = await analytics.BuildAsync(stored, results, run.PreviousAnalyticsId, [], cancellationToken);
+                var evidence = run.RequiresManagerInteractions
+                    ? await analytics.BuildReplayAsync(stored,results,run.PreviousAnalyticsId,run.ReplayId,cancellationToken)
+                    : await analytics.BuildAsync(stored, results, run.PreviousAnalyticsId, [], cancellationToken);
                 if (run.RequiresManagerInteractions)
                     await restatements.RebuildAsync(run, claim.Results[ReplayStages.Intake], cancellationToken);
                 return evidence.Id;

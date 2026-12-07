@@ -22,6 +22,12 @@ public interface IDecisionEffectStore
     Task<IReadOnlyList<ExecutedDecisionEvidence>> ReadAsync(string snapshotId, DateTimeOffset before,
         CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<ExecutedDecisionEvidence>> ReadReplayAsync(string replayId,string snapshotId,DateTimeOffset before,
+        CancellationToken token) => throw new NotSupportedException("Replay effects require isolated evaluation storage.");
+
+    Task SaveReplayAsync(string replayId, ExecutedDecisionEvidence source, string assessmentId,string status,
+        EffectAssessment assessment,CancellationToken token) => throw new NotSupportedException("Replay effects require isolated evaluation storage.");
+
     Task SaveAsync(ExecutedDecisionEvidence source, string assessmentId, string status, EffectAssessment assessment,
         CancellationToken cancellationToken);
 }
@@ -30,13 +36,14 @@ public sealed class DecisionEffectRun(IDecisionEffectStore store, IConfiguration
 {
     internal async Task<IReadOnlyList<ApprovedFollowUpFact>> EvaluateAsync(ProjectionData projection,
         IReadOnlyList<KpiRun> runs, IReadOnlyDictionary<string, KpiDefinition> definitions,
-        ReportOrganization organization, CancellationToken cancellationToken)
+        ReportOrganization organization, CancellationToken cancellationToken,string? replayId = null)
     {
         var snapshot = projection.Snapshot;
         var zone = TimeZoneInfo.FindSystemTimeZoneById(configuration["DecisionFollowUp:TimeZone"] ?? "Asia/Tehran");
         var nextDay = snapshot.Cutoff.AddDays(1).ToDateTime(TimeOnly.MinValue);
         var before = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(nextDay, zone), TimeSpan.Zero);
-        var decisions = await store.ReadAsync(snapshot.Id, before, cancellationToken);
+        var decisions = replayId is null ? await store.ReadAsync(snapshot.Id,before,cancellationToken) :
+            await store.ReadReplayAsync(replayId,snapshot.Id,before,cancellationToken);
         var byDefinition = runs.ToDictionary(run => run.DefinitionId, StringComparer.Ordinal);
         var facts = new List<ApprovedFollowUpFact>();
         foreach (var execution in decisions)
@@ -54,7 +61,8 @@ public sealed class DecisionEffectRun(IDecisionEffectStore store, IConfiguration
                     definitions, byDefinition, organization, decisions, zone));
             var status = ToReportStatus(result);
             var id = IntakeFingerprint.Of(new { execution.ExecutionRef, result, Evaluator = "decision-effect-v1" });
-            await store.SaveAsync(execution, id, status, result, cancellationToken);
+            if (replayId is null) await store.SaveAsync(execution,id,status,result,cancellationToken);
+            else await store.SaveReplayAsync(replayId,execution,id,status,result,cancellationToken);
             facts.Add(new(id, execution.ScopeId, result.DecisionId, result.TargetQueryId,
                 execution.Criterion.Target.KpiId, status, result.Guardrail is { } guardrail
                     ? new(guardrail.KpiId, guardrail.QueryId, guardrail.ObservedOn, guardrail.Value, guardrail.Limit,

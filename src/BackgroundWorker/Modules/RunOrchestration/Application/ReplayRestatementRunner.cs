@@ -54,7 +54,7 @@ internal sealed class ReplayRestatementRunner(NpgsqlDataSource data, IIngestionB
             token.ThrowIfCancellationRequested();
             var restored = await kpis.RestateAsync(row.Snapshot, history, token);
             var results = await kpis.CalculateAsync(restored, token);
-            var rebuilt = await analytics.BuildAsync(restored, results, predecessor ?? row.Previous, [], token);
+            var rebuilt = await analytics.BuildReplayAsync(restored, results, predecessor ?? row.Previous,run.ReplayId,token);
             var reason = $"late-or-corrected-source:{affectedFrom:yyyy-MM-dd}:knowledge-drop-{run.DropDay}";
             await using var save = data.CreateCommand("""
                 INSERT INTO run_control.restatement_results(run_id,original_run_id,result_id,original_snapshot_id,reason)
