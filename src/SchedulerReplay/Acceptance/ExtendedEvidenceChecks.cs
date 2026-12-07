@@ -502,6 +502,68 @@ internal static class ExtendedEvidenceChecks
         var owners = await reports.ReadDecisionOwnerScopesAsync(new("M1"), snapshot, default);
         Check(owners is not null && owners.Contains("ORG") && !owners.Contains("T1"),
             "Decision proposal owners are actual managed entities within the pinned recipient scope");
+        // Human-authored model simulation (ChatGPT): reasoning is tied to the exact
+        // PostgreSQL acceptance fixture, not a generic response or a live provider.
+        // Fail if the underlying evidence changes; only bind opaque evidence IDs at runtime.
+        using var authoredInput = JsonDocument.Parse(analysisModelInput.InputJson);
+        var authoredRoot = authoredInput.RootElement;
+        var authoredEvidence = authoredRoot.GetProperty("evidence").EnumerateArray().ToArray();
+        var authoredSignal = authoredRoot.GetProperty("signal");
+        var authoredDefinition = authoredRoot.GetProperty("kpi_definition");
+        string BoundNumber(string id, decimal expected)
+        {
+            var evidence = authoredEvidence.Single(e => e.GetProperty("id").GetString() == id);
+            if (evidence.GetProperty("payload").GetProperty("value").GetDecimal() != expected)
+                throw new InvalidDataException("The authored analysis must be reconsidered for changed evidence.");
+            return id;
+        }
+        var observedRef = BoundNumber(authoredSignal.GetProperty("value_ref").GetString()!, 17m);
+        var targetRef = BoundNumber(authoredDefinition.GetProperty("target_ref").GetString()!, 20m);
+        var warningRef = BoundNumber(authoredDefinition.GetProperty("warn_ref").GetString()!, 18m);
+        var criticalRef = BoundNumber(authoredDefinition.GetProperty("crit_ref").GetString()!, 15m);
+        var priorRef = BoundNumber(authoredEvidence.Single(e =>
+            e.GetProperty("kind").GetString() == "metric" &&
+            e.GetProperty("period_end").GetString() == "2026-11-29" &&
+            e.GetProperty("payload").GetProperty("query_id").GetString() == "query-org")
+            .GetProperty("id").GetString()!, 13m);
+        var issueRef = authoredRoot.GetProperty("data_issues").EnumerateArray().Single().GetString()!;
+        Check(authoredSignal.GetProperty("severity").GetString() == "warning" &&
+            authoredDefinition.GetProperty("direction").GetInt32() == 1 &&
+            authoredEvidence.Single(e => e.GetProperty("id").GetString() == issueRef)
+                .GetProperty("payload").GetProperty("type").GetString() == "late_arrival",
+            "Authored analysis is pinned to the observed warning, direction and late-arrival limitation");
+        string Number(string id) => "{{number:" + id + "}}";
+        var authoredCandidate = JsonSerializer.Serialize(new
+        {
+            schema_version = "1.0",
+            analysis_status = "insufficient_evidence",
+            summary = new
+            {
+                text_fa = $"شاخص از {Number(priorRef)} به {Number(observedRef)} رسیده است؛ مقدار فعلی بالاتر از آستانه بحرانی {Number(criticalRef)} اما پایین‌تر از آستانه هشدار {Number(warningRef)} و هدف {Number(targetRef)} است.",
+                evidence_ids = new[] { priorRef, observedRef, criticalRef, warningRef, targetRef }
+            },
+            impact = Array.Empty<object>(),
+            probable_causes = Array.Empty<object>(),
+            alternative_causes = Array.Empty<object>(),
+            decision_options = Array.Empty<object>(),
+            limitations = new[]
+            {
+                new
+                {
+                    reason = "missing_data",
+                    text_fa = "تأخیر ورود داده‌ها و نبود شواهد مستقل برای تعیین علت، انتساب بهبود به یک اقدام مشخص را نامعتبر می‌کند.",
+                    evidence_ids = new[] { issueRef, priorRef, observedRef }
+                },
+                new
+                {
+                    reason = "insufficient_evidence",
+                    text_fa = "شواهد کافی نیست",
+                    evidence_ids = Array.Empty<string>()
+                }
+            }
+        });
+        // Preserve the original minimal response for the existing negative and correction
+        // fixtures: some deliberately run without retained historical evidence.
         const string candidateJson = """
             {"schema_version":"1.0","analysis_status":"insufficient_evidence","summary":null,"impact":[],
              "probable_causes":[],"alternative_causes":[],"decision_options":[],
@@ -571,8 +633,8 @@ internal static class ExtendedEvidenceChecks
             return (string)(await command.ExecuteScalarAsync() ?? throw new InvalidDataException("Missing candidate"));
         }
 
-        var generationCall = await CompleteFixtureCallAsync("report-v1/generation/1", generationRequest, candidateJson);
-        var candidateRef = await SaveFixtureCandidateAsync(1, "generation", null, candidateJson);
+        var generationCall = await CompleteFixtureCallAsync("report-v1/generation/1", generationRequest, authoredCandidate);
+        var candidateRef = await SaveFixtureCandidateAsync(1, "generation", null, authoredCandidate);
         var reviewGate = await validation.PrepareReviewAsync(fence, reportId, candidateRef, generationCall,
             generationRequest, default);
         Check(reviewGate is { Status: "review-required", Issues.Count: 0, ReviewInput: not null } &&
@@ -694,9 +756,11 @@ internal static class ExtendedEvidenceChecks
                 AND i.result_id = @snapshot AND i.episode_id = 'fixture-episode'
                 AND b.input_context_ref = @context AND v.input_context_ref = @context
                 AND b.version = 1 AND b.analysis_output->>'analysis_status' = 'insufficient_evidence'
+                AND b.analysis_output = CAST(@authored AS jsonb)
             """))
         {
             verifyAcceptance.Parameters.AddWithValue("job", jobId);
+            verifyAcceptance.Parameters.AddWithValue("authored", authoredCandidate);
             verifyAcceptance.Parameters.AddWithValue("review", reviewCall);
             verifyAcceptance.Parameters.AddWithValue("context", analysisModelInput.ContextRef);
             verifyAcceptance.Parameters.AddWithValue("snapshot", snapshot.Id);
