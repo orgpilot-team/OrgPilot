@@ -49,7 +49,22 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
             }
         }
 
-        if (published == reports.Count && published == reports[0].ExpectedManagers)
+        var restatements = await store.ReadRestatementsAsync(status.RunId,cancellationToken);
+        var restated = 0;
+        foreach (var historical in restatements)
+        {
+            try
+            {
+                if (historical.Report.Exported || await CompleteRestatementAsync(status.RunId,historical,cancellationToken))
+                    restated++;
+            }
+            catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or Npgsql.PostgresException)
+            {
+                logger.LogWarning("Historical report {ReportId} could not be restated.", historical.Report.Id);
+            }
+        }
+
+        if (published == reports.Count && published == reports[0].ExpectedManagers && restated == restatements.Count)
         {
             return status;
         }
@@ -132,6 +147,29 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
         {
             return false;
         }
+    }
+
+    private async Task<bool> CompleteRestatementAsync(string runId,ScheduledRestatement historical,CancellationToken token)
+    {
+        var report = historical.Report;
+        if (time.GetUtcNow() >= report.Deadline) return false;
+        var read = await evidence.ReadForActorAsync(new(report.ActorId),report.Snapshot,report.ScopeId,
+            report.Id,null,token,includeCanonical:true);
+        if (read.Canonical is not { } source) return false;
+        var context = new TrustedAgentJobContext(report.ActorId,"report-package","monitor-performance",report.ScopeId,
+            ReportAnalysisProjection.ScopeFingerprint(report.Snapshot,report.ScopeId,source.VisibleScopeIds),
+            report.Snapshot.Id,report.Snapshot.OrganizationVersion,report.Snapshot.PolicyVersion,
+            report.ConfigurationVersion,"1.0","report-v1",[report.Id],report.Id);
+        var request = MakeJob("WriteManagerReport",runId,report.Id,context,new DateTimeOffset(report.Deadline,TimeSpan.Zero),[]);
+        var job = new LeasedAgentContext(AgentRuntimeGateway.GetJobId(request),request.JobType,request.InputContextRef,
+            context,Activity.Current?.TraceId.ToHexString() ?? ActivityTraceId.CreateRandom().ToHexString());
+        var projection = ReportWriterProjection.Build(job,read,[]);
+        if (projection is null || !await VerifyNumbersAsync(report,projection,token)) return false;
+        // A rebuilt report has fresh validated deterministic evidence. An earlier narrative
+        // is not automatically transferred, and the original formal export is never overwritten.
+        var payload = FormalReportRenderer.Render(projection,null);
+        await publisher.PublishAsync(runId,report,payload,job.TraceId,projection.Evidence.Numbers,token,historical.PreviousRef);
+        return true;
     }
 
     private async Task<bool> VerifyNumbersAsync(ScheduledReport report, PreparedWriterInput projection,

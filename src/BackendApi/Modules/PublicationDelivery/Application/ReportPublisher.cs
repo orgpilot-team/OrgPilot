@@ -37,9 +37,9 @@ internal sealed class ReportPublisher(NpgsqlDataSource source, SubmissionSchemas
             throw new InvalidDataException("A report must satisfy its formal identity and evidence before publication.");
         }
 
-        await using var command = source.CreateCommand("""
-            SELECT * FROM report_analysis.publish_report_version(@run,@report,@previous,@payload,@hash,@trace)
-            """);
+        var function = predecessorRef is null ? "publish_report_version" : "publish_restated_report";
+        await using var command = source.CreateCommand(
+            $"SELECT * FROM report_analysis.{function}(@run,@report,@previous,@payload,@hash,@trace)");
         command.Parameters.AddWithValue("run", runId);
         command.Parameters.AddWithValue("report", report.Id);
         command.Parameters.AddWithValue("previous", NpgsqlDbType.Text, (object?)predecessorRef ?? DBNull.Value);

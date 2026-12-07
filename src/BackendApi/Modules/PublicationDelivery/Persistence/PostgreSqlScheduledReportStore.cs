@@ -7,6 +7,8 @@ namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 internal sealed record ScheduledReport(string Id, string ActorId, string ScopeId, EvidenceSnapshot Snapshot,
     string ConfigurationVersion, int ReportDay, DateTime Deadline, bool Exported, int ExpectedManagers);
 
+internal sealed record ScheduledRestatement(ScheduledReport Report,string PreviousRef,string OriginalRef,string Reason);
+
 internal sealed record SettledWriter(string State, string? Input, string? Narrative,
     IReadOnlyList<AcceptedWriterInsight> Insights);
 
@@ -28,6 +30,22 @@ internal sealed class PostgreSqlScheduledReportStore(NpgsqlDataSource source)
         }
 
         return reports;
+    }
+
+    internal async Task<IReadOnlyList<ScheduledRestatement>> ReadRestatementsAsync(string runId,CancellationToken token)
+    {
+        await using var command = source.CreateCommand("SELECT * FROM report_analysis.read_restatement_reports(@run)");
+        command.Parameters.AddWithValue("run",runId);
+        var results = new List<ScheduledRestatement>();
+        await using var reader = await command.ExecuteReaderAsync(token);
+        while (await reader.ReadAsync(token))
+        {
+            var report = new ScheduledReport(reader.GetString(0),reader.GetString(1),reader.GetString(2),
+                new(reader.GetString(3),reader.GetString(4),reader.GetString(5)),reader.GetString(6),
+                reader.GetInt32(7),reader.GetDateTime(8),reader.GetBoolean(9),reader.GetInt32(10));
+            results.Add(new(report,reader.GetString(11),reader.GetString(12),reader.GetString(13)));
+        }
+        return results;
     }
 
     internal async Task<SettledWriter?> ReadWriterAsync(string runId, string jobId, CancellationToken token)
