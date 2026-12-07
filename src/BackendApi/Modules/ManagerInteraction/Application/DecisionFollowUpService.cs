@@ -254,7 +254,30 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
             metrics.Add(metric with { DefinitionId = reference.DefinitionId });
         }
 
-        return new(metrics[0], criterion.MeasurementDays, metrics[1]);
+        DecisionComparisonPlan? comparison = null;
+        if (criterion.ComparisonPlan is { } plan)
+        {
+            if (plan.Method is not ("workload" or "comparable") ||
+                !DecisionFollowUpPolicy.HasText(plan.KpiId, 100) ||
+                !DecisionFollowUpPolicy.HasText(plan.EntityId, 100) ||
+                plan.KpiId == metrics[0].KpiId ||
+                !DecisionFollowUpPolicy.Covers(actor.Organization, actor.ScopeId, plan.EntityId) ||
+                !scopes.Any(scope => DecisionFollowUpPolicy.Covers(actor.Organization, scope, plan.EntityId)) ||
+                (plan.Method == "workload" && plan.EntityId != metrics[0].EntityId) ||
+                (plan.Method == "comparable" && (DecisionFollowUpPolicy.Covers(actor.Organization, plan.EntityId, metrics[0].EntityId) ||
+                    DecisionFollowUpPolicy.Covers(actor.Organization, metrics[0].EntityId, plan.EntityId))) ||
+                references.KpiVersions.SingleOrDefault(kpi => kpi.KpiId == plan.KpiId) is not { } reference ||
+                requireReportRevision && plan.DefinitionId != reference.DefinitionId ||
+                await catalog.FindEligibleAsync(reference.DefinitionId, null, cancellationToken) is not { } definition ||
+                definition.KpiId != plan.KpiId || definition.EntityId != plan.EntityId)
+            {
+                return null;
+            }
+
+            comparison = plan with { DefinitionId = reference.DefinitionId };
+        }
+
+        return new(metrics[0], criterion.MeasurementDays, metrics[1], comparison);
     }
 
     private static bool Compatible(int direction, DecisionMetricComparison comparison) => direction switch

@@ -9,8 +9,10 @@ namespace OrgPilot.BackgroundWorker.Modules.DecisionEffects;
 public sealed record ConfirmedEffectMetric(string KpiId, string EntityId, decimal Value,
     EffectComparison Comparison, string? DefinitionId);
 
+public sealed record ConfirmedComparisonPlan(string Method, string KpiId, string EntityId, string? DefinitionId);
+
 public sealed record ConfirmedEffectCriterion(ConfirmedEffectMetric Target, int MeasurementDays,
-    ConfirmedEffectMetric Guardrail);
+    ConfirmedEffectMetric Guardrail, ConfirmedComparisonPlan? ComparisonPlan = null);
 
 public sealed record ExecutedDecisionEvidence(Guid DecisionId, string ScopeId, string ExecutionRef,
     DateTimeOffset ExecutedAt, ConfirmedEffectCriterion Criterion);
@@ -48,7 +50,8 @@ public sealed class DecisionEffectRun(IDecisionEffectStore store, IConfiguration
 
             var start = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(execution.ExecutedAt, zone).DateTime);
             var result = Assess(execution, start, snapshot.Id, snapshot.Cutoff, projection.Hash,
-                definitions, byDefinition);
+                definitions, byDefinition, DecisionComparisonEvidence.Select(execution, start, projection,
+                    definitions, byDefinition, organization, decisions, zone));
             var status = ToReportStatus(result);
             var id = IntakeFingerprint.Of(new { execution.ExecutionRef, result, Evaluator = "decision-effect-v1" });
             await store.SaveAsync(execution, id, status, result, cancellationToken);
@@ -64,7 +67,7 @@ public sealed class DecisionEffectRun(IDecisionEffectStore store, IConfiguration
 
     public static EffectAssessment Assess(ExecutedDecisionEvidence execution, DateOnly start, string snapshotId,
         DateOnly cutoff, string projectionHash, IReadOnlyDictionary<string, KpiDefinition> definitions,
-        IReadOnlyDictionary<string, KpiRun> runs)
+        IReadOnlyDictionary<string, KpiRun> runs, EffectComparisonContext? comparison = null)
     {
         var criterion = execution.Criterion;
         var plan = new DecisionEffectPlan(execution.DecisionId.ToString(), start, criterion.MeasurementDays,
@@ -72,7 +75,7 @@ public sealed class DecisionEffectRun(IDecisionEffectStore store, IConfiguration
         // An absent approved comparison does not establish that no campaign,
         // staffing change, or untreated-case difference affected the period.
         return DecisionEffectEvaluator.Evaluate(plan, snapshotId, projectionHash, cutoff, runs,
-            new(false, [], null, null));
+            comparison ?? new(false, [], null, null));
 
         EffectCriterion Build(ConfirmedEffectMetric metric)
         {

@@ -7,8 +7,14 @@ internal enum DecisionMetricComparison { GreaterThan, AtLeast, LessThan, AtMost 
 internal sealed record DecisionMetricCriterion(string KpiId, string EntityId, decimal Value,
     DecisionMetricComparison Comparison, string? DefinitionId = null);
 
+// A comparison is part of the reviewed card, not an inference made by the model.
+internal sealed record DecisionComparisonPlan(string Method, string KpiId, string EntityId,
+    string? DefinitionId = null);
+
 internal sealed record DecisionSuccessCriterion(DecisionMetricCriterion Target, int MeasurementDays,
-    DecisionMetricCriterion Guardrail);
+    DecisionMetricCriterion Guardrail,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    DecisionComparisonPlan? ComparisonPlan = null);
 
 // Only the Output Validator may supply a card for human review. The card hash covers the exact proposed content.
 internal sealed record ReviewableDecisionCard(string DecisionId, int CardVersion, string ScopeId, string CardHash,
