@@ -41,7 +41,8 @@ internal sealed class ReplayDataset(IConfiguration configuration, IProtectedFile
                     parsed.Add(new ScriptedInput(
                     Required(entry, "input_id"), entry.GetProperty("day").GetInt32(),
                     entry.GetProperty("date").Deserialize<DateOnly>(), Required(entry, "manager_id"),
-                    kind, parsed.Count, Required(entry, "content_fa"), attachment, attachmentName));
+                    kind, parsed.Count, Required(entry, "content_fa"), attachment, attachmentName,
+                    kind == "decision" ? Required(entry, "decision_id") : null));
                 }
                 events = parsed.ToArray();
                 if (events.Select(entry => entry.Id).Distinct(StringComparer.Ordinal).Count() != events.Length)
@@ -110,7 +111,7 @@ internal sealed class ReplayDataset(IConfiguration configuration, IProtectedFile
 }
 
 internal sealed record ScriptedInput(string Id, int Day, DateOnly Date, string ManagerId, string Kind, int Position,
-    string? Content = null, ArchiveReference? Attachment = null, string? AttachmentName = null);
+    string? Content = null, ArchiveReference? Attachment = null, string? AttachmentName = null, string? DecisionId = null);
 
 internal sealed record EvaluationInputs(string Root, ReplayCalendar Calendar, SnapshotInputReferences Sources,
     ArchiveReference? Script, IReadOnlyList<ScriptedInput> Events, ReplayCommandProfile? CommandProfile, bool RequiresManagerInteractions = false);

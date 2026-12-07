@@ -24,6 +24,7 @@ internal static class ReplayEndpoints
         builder.Services.AddScoped<ReplayOrganization>();
         builder.Services.AddScoped<EligibleWarningReader>();
         builder.Services.AddScoped<ScriptedConfiguration>();
+        builder.Services.AddScoped<ReplayDecisionInputs>();
         builder.Services.AddScoped<ReplayInteractionStore>();
         builder.Services.AddScoped<ReplayInteractionCompletion>();
     }

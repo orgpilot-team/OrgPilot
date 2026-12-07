@@ -36,7 +36,8 @@ internal sealed class ReplayInteractionCompletion(IReplayRunStore runs, PostgreS
             try
             {
                 if (entry.Kind == "decision")
-                    result = new("failed", null, "confirmed-decision-criteria-required");
+                    result = status.Inputs.Any(input => input.Id == entry.Id && input.State == "applied" && input.CandidateId is not null)
+                        ? new("applied", null, null) : new("failed", null, "confirmed-decision-criteria-required");
                 else if (current.Count == 0 || previous.SingleOrDefault(x => x.ActorId == entry.ManagerId) is not { } report ||
                     await query.ReadProjectionAsync(report.Snapshot.Id, token) is not { } projection ||
                     projection.Snapshot != report.Snapshot ||

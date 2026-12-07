@@ -5,7 +5,7 @@ using OrgPilot.Foundation.Replay;
 namespace OrgPilot.BackendApi.Modules.RunControl;
 
 internal sealed class RunCoordinator(IReplayRunStore store, ConfigurationVersionReader configuration,
-    IProtectedFileArchive archive, ScriptedConfiguration scripted)
+    IProtectedFileArchive archive, ScriptedConfiguration scripted, ReplayDecisionInputs decisions)
 {
     public Task<ReplayStatus> StartAsync(EvaluationInputs inputs, int dropDay, CancellationToken cancellationToken) =>
         store.ExecuteStartAsync(inputs.Calendar.ReplayId, token => StartPinnedDayAsync(inputs, dropDay, token),
@@ -27,6 +27,12 @@ internal sealed class RunCoordinator(IReplayRunStore store, ConfigurationVersion
         var pinned = await PinnedDrop.PinAsync(inputs.Root, dropDay, archive, cancellationToken);
         var inputReceipts = dropDay == 0 ? [] : await scripted.ApplyAsync(inputs, dropDay,
             await configuration.ResolveAsync(dropDay, replayId, cancellationToken), cancellationToken);
+        if (inputs.RequiresManagerInteractions && dropDay > 0)
+        {
+            var applied = await decisions.ApplyAsync(inputs,dropDay,cancellationToken);
+            inputReceipts = inputReceipts.Select(input => applied.TryGetValue(input.Id,out var decision)
+                ? input with { State = "applied", CandidateId = decision } : input).ToArray();
+        }
         var active = ConfigurationVersionReader.References(
             await configuration.ResolveAsync(reportDay, replayId, cancellationToken));
         var run = new ReplayRun("", replayId, dropDay, cutoff, cutoff.AddDays(1), pinned, inputs.Sources, active,
