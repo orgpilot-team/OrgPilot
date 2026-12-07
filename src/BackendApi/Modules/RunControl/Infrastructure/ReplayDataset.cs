@@ -32,10 +32,18 @@ internal sealed class ReplayDataset(IConfiguration configuration, IProtectedFile
                 script = await PinnedDrop.StoreAsync(scriptPath, archive, cancellationToken);
                 await using var scriptStream = await archive.OpenVerifiedAsync(script, cancellationToken);
                 using var document = await JsonDocument.ParseAsync(scriptStream, cancellationToken: cancellationToken);
-                events = document.RootElement.EnumerateArray().Select((entry, position) => new ScriptedInput(
+                var parsed = new List<ScriptedInput>();
+                foreach (var entry in document.RootElement.EnumerateArray())
+                {
+                    var kind = Required(entry, "type");
+                    var attachmentName = kind == "upload" ? Required(entry, "attachment") : null;
+                    var attachment = attachmentName is null ? null : await PinAttachmentAsync(root, attachmentName, cancellationToken);
+                    parsed.Add(new ScriptedInput(
                     Required(entry, "input_id"), entry.GetProperty("day").GetInt32(),
                     entry.GetProperty("date").Deserialize<DateOnly>(), Required(entry, "manager_id"),
-                    Required(entry, "type"), position)).ToArray();
+                    kind, parsed.Count, Required(entry, "content_fa"), attachment, attachmentName));
+                }
+                events = parsed.ToArray();
                 if (events.Select(entry => entry.Id).Distinct(StringComparer.Ordinal).Count() != events.Length)
                 {
                     throw new InvalidDataException("Scripted event IDs must be unique.");
@@ -53,14 +61,16 @@ internal sealed class ReplayDataset(IConfiguration configuration, IProtectedFile
                 }
             }
 
-            var id = ConfigurationFingerprint.Of(new
+            var identity = new
             {
                 Name = configuration["Replay:Name"] ?? "evaluation",
                 Version = "durable-replay-v1",
                 sources,
                 script,
                 profileReference
-            });
+            };
+            var attachments = events.Where(x => x.Attachment is not null).Select(x => new { x.Id, x.Attachment }).ToArray();
+            var id = attachments.Length == 0 ? ConfigurationFingerprint.Of(identity) : ConfigurationFingerprint.Of(new { identity, attachments });
             await using var calendarStream = await archive.OpenVerifiedAsync(sources.Calendar, cancellationToken);
             var calendar = ReplayCalendar.Read(id, calendarStream);
             if (events.Any(entry => entry.Day < 1 || entry.Day > calendar.LastDropDay ||
@@ -69,7 +79,7 @@ internal sealed class ReplayDataset(IConfiguration configuration, IProtectedFile
                 throw new InvalidDataException("A scripted event date differs from the pinned calendar.");
             }
 
-            _inputs = new(root, calendar, sources, script, events, profile);
+            _inputs = new(root, calendar, sources, script, events, profile, configuration.GetValue<bool>("AgentReports:Enabled"));
             return _inputs;
         }
         finally
@@ -78,12 +88,29 @@ internal sealed class ReplayDataset(IConfiguration configuration, IProtectedFile
         }
     }
 
+    private async Task<ArchiveReference> PinAttachmentAsync(string root, string name, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(name) || Path.IsPathRooted(name) || name.Contains('\\') || name.Contains(':') ||
+            name.Split('/').Any(part => part is "." or ".." or "") || name.Any(char.IsControl))
+            throw new InvalidDataException("Invalid attachment path.");
+        var segments = name.Split('/');
+        if (segments.Length != 2 || segments[0] != "uploads")
+            throw new InvalidDataException("Attachments must be in the uploads directory.");
+        var directory = Path.Combine(root, segments[0]);
+        var file = Path.Combine(directory, segments[1]);
+        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0 ||
+            (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0 || new FileInfo(file).Length > 1024 * 1024)
+            throw new InvalidDataException("Attachment is not an eligible regular file.");
+        return await PinnedDrop.StoreAsync(file, archive, token);
+    }
+
     private static string Required(JsonElement element, string name) =>
         element.GetProperty(name).GetString() is { Length: > 0 } text
             ? text : throw new InvalidDataException($"A scripted event is missing {name}.");
 }
 
-internal sealed record ScriptedInput(string Id, int Day, DateOnly Date, string ManagerId, string Kind, int Position);
+internal sealed record ScriptedInput(string Id, int Day, DateOnly Date, string ManagerId, string Kind, int Position,
+    string? Content = null, ArchiveReference? Attachment = null, string? AttachmentName = null);
 
 internal sealed record EvaluationInputs(string Root, ReplayCalendar Calendar, SnapshotInputReferences Sources,
-    ArchiveReference? Script, IReadOnlyList<ScriptedInput> Events, ReplayCommandProfile? CommandProfile);
+    ArchiveReference? Script, IReadOnlyList<ScriptedInput> Events, ReplayCommandProfile? CommandProfile, bool RequiresManagerInteractions = false);

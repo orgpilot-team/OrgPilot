@@ -30,7 +30,7 @@ internal sealed class RunCoordinator(IReplayRunStore store, ConfigurationVersion
         var active = ConfigurationVersionReader.References(
             await configuration.ResolveAsync(reportDay, replayId, cancellationToken));
         var run = new ReplayRun("", replayId, dropDay, cutoff, cutoff.AddDays(1), pinned, inputs.Sources, active,
-            history.BatchIds, history.AnalyticsId, inputs.Script, inputReceipts);
+            history.BatchIds, history.AnalyticsId, inputs.Script, inputReceipts, inputs.RequiresManagerInteractions);
         run = run with
         {
             Id = ConfigurationFingerprint.Of(run)
