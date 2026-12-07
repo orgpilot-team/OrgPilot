@@ -30,6 +30,16 @@ internal static class DecisionFollowUpEndpoints
             DecisionFollowUpService service, CancellationToken cancellationToken) =>
             WriteAsync(http, antiforgery, service, actor => service.AdoptProposalAsync(actor, request, cancellationToken),
                 cancellationToken));
+        group.MapPost("/signals/close", (SignalDispositionRequest request, HttpContext http,
+            IAntiforgery antiforgery, DecisionFollowUpService service, SignalDispositionService dispositions,
+            CancellationToken cancellationToken) =>
+            WriteAsync(http, antiforgery, service, actor => dispositions.ApplyAsync(actor, request,
+                SignalDispositionAction.Close, cancellationToken), cancellationToken));
+        group.MapPost("/signals/refer", (SignalDispositionRequest request, HttpContext http,
+            IAntiforgery antiforgery, DecisionFollowUpService service, SignalDispositionService dispositions,
+            CancellationToken cancellationToken) =>
+            WriteAsync(http, antiforgery, service, actor => dispositions.ApplyAsync(actor, request,
+                SignalDispositionAction.Refer, cancellationToken), cancellationToken));
         group.MapPost("/{id:guid}/review", (Guid id, DecisionReviewRequest request, HttpContext http,
             IAntiforgery antiforgery, DecisionFollowUpService service, CancellationToken cancellationToken) =>
             WriteAsync(http, antiforgery, service, actor => service.ReviewAsync(actor, id, request, cancellationToken),
