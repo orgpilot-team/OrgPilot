@@ -97,6 +97,27 @@ internal static class DecisionReviewChecks
             DecisionFollowUpService.Project(executive with { Id = "unit-manager", ScopeId = "unit-a" }, decision) is null,
             "Senior worklist exposes the chain while other managers receive only authorized assignments");
 
+        var close = new SignalDispositionCommand(Guid.NewGuid(), SignalDispositionAction.Close, null);
+        var refer = new SignalDispositionCommand(Guid.NewGuid(), SignalDispositionAction.Refer, "supervisor");
+        Check(SignalDispositionPolicy.Authorize(executive, "episode-a", "team-a", close) is
+                { Action: SignalDispositionAction.Close, ActorId: "senior", RecipientId: null } &&
+            SignalDispositionPolicy.Authorize(executive, "episode-a", "team-a", refer) is
+                { Action: SignalDispositionAction.Refer, RecipientId: "supervisor", ScopeId: "team-a",
+                    OrganizationVersion: "org-v1" },
+            "Senior manager can record a close or scoped referral without changing signal ownership");
+        Check(Unauthorized(() => SignalDispositionPolicy.Authorize(supervisor, "episode-a", "team-a", close)) &&
+            Unauthorized(() => SignalDispositionPolicy.Authorize(executive, "episode-a", "team-a",
+                refer with { RecipientId = "other-manager" })) &&
+            Unauthorized(() => SignalDispositionPolicy.Authorize(executive, "episode-a", "missing", close)),
+            "Signal disposition denies non-senior actors, cross-scope recipients and unknown scopes");
+        Check(Denied(() => SignalDispositionPolicy.Authorize(executive, "episode-a", "team-a",
+                close with { RecipientId = "supervisor" })) &&
+            Denied(() => SignalDispositionPolicy.Authorize(executive, "episode-a", "team-a",
+                refer with { RecipientId = null })) &&
+            Denied(() => SignalDispositionPolicy.Authorize(executive, "episode-a", "team-a",
+                close with { CommandId = Guid.Empty })),
+            "Signal disposition rejects malformed commands");
+
         var applyTime = now.AddMinutes(45);
         plan[1] = DecisionFollowUpPolicy.Record(plan[1], execute with { CommandId = Guid.NewGuid(), ExecutedAt = applyTime },
             plan[0], "other-manager", now.AddHours(1));
@@ -159,6 +180,19 @@ internal static class DecisionReviewChecks
                 return false;
             }
             catch (InvalidOperationException)
+            {
+                return true;
+            }
+        }
+
+        static bool Unauthorized(Action action)
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (UnauthorizedAccessException)
             {
                 return true;
             }
