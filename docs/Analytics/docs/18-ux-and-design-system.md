@@ -103,7 +103,7 @@ Give history and transcript separate scroll regions. Keep expanded decision deta
 
 ### Workflow Control Room interaction
 
-Keep the process central to the experience. Start with Workflow Overview, reveal process relationships during Process Exploration, and show operational detail during Stage Investigation. Offer the Assistant handoff when it supports the manager's task and the context is authorized. These levels guide disclosure within the feature. Apply the [approved product scope](../../FRONTEND_DEVELOPMENT_STAGES.md#workflow-control-room-wc-03).
+Keep the process central to the experience. Use Workflow Overview, Process Exploration, and Stage Investigation to navigate aggregate analytical information in Level 1. Preserve the existing overview and investigation structure where it supports that interaction. Level 2 opens only the authorized supporting records of the selected analytical metric. Exclude a third-level record-detail page and AI-generated narrative beside analytical rows. Offer the Assistant handoff as an explicit action with authorized context. [Approved presentation and delivery gates](../../FRONTEND_DEVELOPMENT_STAGES.md#wc-062--investigation-and-analytical-rows) · [Supporting-record access requirement](../../WORKFLOW_CONTROL_ROOM.md#5-shared-data-contract-and-drill-down)
 
 Use Classic Mode for the initial production presentation. Use the existing Design System in Persian RTL and support both themes. Keep each level focused on the manager's task. Identify bottlenecks with explicit status cues and provide an accessible alternative to the process visualization. Follow the shared [rendering and motion](#rendering-and-motion) and [accessibility](#accessibility-and-desktop-scope) rules.
 
