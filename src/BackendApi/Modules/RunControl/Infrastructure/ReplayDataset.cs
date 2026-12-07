@@ -72,6 +72,11 @@ internal sealed class ReplayDataset(IConfiguration configuration, IProtectedFile
             };
             var attachments = events.Where(x => x.Attachment is not null).Select(x => new { x.Id, x.Attachment }).ToArray();
             var id = attachments.Length == 0 ? ConfigurationFingerprint.Of(identity) : ConfigurationFingerprint.Of(new { identity, attachments });
+            var requiresInteractions = configuration.GetValue<bool>("AgentReports:Enabled");
+            if (requiresInteractions)
+            {
+                id = ConfigurationFingerprint.Of(new { pinnedReplay = id, requiresInteractions });
+            }
             await using var calendarStream = await archive.OpenVerifiedAsync(sources.Calendar, cancellationToken);
             var calendar = ReplayCalendar.Read(id, calendarStream);
             if (events.Any(entry => entry.Day < 1 || entry.Day > calendar.LastDropDay ||
@@ -80,7 +85,7 @@ internal sealed class ReplayDataset(IConfiguration configuration, IProtectedFile
                 throw new InvalidDataException("A scripted event date differs from the pinned calendar.");
             }
 
-            _inputs = new(root, calendar, sources, script, events, profile, configuration.GetValue<bool>("AgentReports:Enabled"));
+            _inputs = new(root, calendar, sources, script, events, profile, requiresInteractions);
             return _inputs;
         }
         finally

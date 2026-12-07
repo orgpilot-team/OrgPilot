@@ -199,7 +199,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         string runId, string jobId, CancellationToken token)
     {
         var saved = await store.ReadStatusAsync(jobId, actor.Id, snapshot.OrganizationVersion, snapshot.PolicyVersion, token);
-        return saved?.Context.QuestionRunId == runId && saved.Context.SnapshotId == snapshot.Id &&
+        return saved is not null && saved.Context.QuestionRunId == runId && saved.Context.SnapshotId == snapshot.Id &&
             await ResolveAsync(saved.Context, token) is not null ? saved.State : null;
     }
 

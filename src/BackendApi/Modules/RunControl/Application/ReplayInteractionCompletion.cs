@@ -103,7 +103,7 @@ internal sealed class ReplayInteractionCompletion(IReplayRunStore runs, PostgreS
         if (artifactFailed) stages.Add(new("qa-export", "failed", null, "qa-coverage-incomplete", 0));
         return status with { State = pending ? "queued" : failed || artifactFailed ? "incomplete" : "succeeded",
             Stages = stages, Inputs = status.Inputs.Select(x => results.TryGetValue(x.Id, out var r)
-                ? x with { State = r.State, CandidateId = r.JobId } : x).ToArray() };
+                ? x with { State = r.State, CandidateId = r.JobId ?? x.CandidateId } : x).ToArray() };
     }
 
     private ReplayInteractionReceipt PendingOrFailed(string? state, string? job, DateTimeOffset deadline) =>
