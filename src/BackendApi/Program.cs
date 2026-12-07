@@ -97,6 +97,9 @@ builder.Services.AddKeyedSingleton("scoped-evidence", (_, _) => NpgsqlDataSource
 builder.Services.AddScoped(services => new PostgreSqlDecisionFollowUpStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
 builder.Services.AddScoped<DecisionFollowUpService>();
+builder.Services.AddScoped(services => new PostgreSqlSignalDispositionStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+builder.Services.AddScoped<SignalDispositionService>();
 builder.Services.AddScoped<IReportDecisionProposals>(services => new ReportDecisionProposals(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs"),
     services.GetRequiredService<ReportEvidenceService>()));
