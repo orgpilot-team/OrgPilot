@@ -140,6 +140,9 @@ builder.Services.AddScoped<ReportWriterService>();
 builder.Services.AddScoped<WriterEvidenceAuthorization>();
 builder.Services.AddScoped(services => new PostgreSqlScheduledReportStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped(services => new ReportPublisher(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs"),
+    services.GetRequiredService<SubmissionSchemas>()));
 builder.Services.AddScoped<ScheduledReportCompletion>();
 builder.Services.AddSingleton<SubmissionSchemas>(_ => new(builder.Configuration["DATA_DIR"]
     ?? throw new InvalidOperationException("DATA_DIR is required for submission export.")));

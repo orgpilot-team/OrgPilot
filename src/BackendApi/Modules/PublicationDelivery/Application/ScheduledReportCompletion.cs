@@ -12,7 +12,7 @@ namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore store,
     ReportEvidenceService evidence, AgentRuntimeGateway gateway, SubmissionExporter exporter,
     IConfiguration configuration, TimeProvider time, ILogger<ScheduledReportCompletion> logger,
-    WriterEvidenceAuthorization writerEvidence)
+    WriterEvidenceAuthorization writerEvidence, ReportPublisher publisher)
 {
     internal async Task<ReplayStatus> ApplyAsync(ReplayStatus status, CancellationToken cancellationToken)
     {
@@ -43,7 +43,7 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
                     published++;
                 }
             }
-            catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException)
+            catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or Npgsql.PostgresException)
             {
                 logger.LogWarning("Scheduled report {ReportId} could not be published.", report.Id);
             }
@@ -121,8 +121,11 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
         using var delivery = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
         try
         {
+            var published = await publisher.ReadAsync(runId, report.Id, delivery.Token)
+                ?? await publisher.PublishAsync(runId, report, brief, job.TraceId, projection.Evidence.Numbers,
+                    delivery.Token);
             _ = await exporter.ExportBriefAsync("canonical-report/" + report.Id, report.ReportDay, report.ActorId,
-                brief, job.TraceId, projection.Evidence.Numbers, delivery.Token);
+                published.Payload, published.TraceId, projection.Evidence.Numbers, delivery.Token);
             return time.GetUtcNow() <= report.Deadline;
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
