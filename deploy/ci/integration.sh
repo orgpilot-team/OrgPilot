@@ -10,7 +10,7 @@ identity config --quiet
 product build backend-api database-migrate background-worker worker-database-migrate web-app scheduler-replay analytics-acceptance agent-runtime
 # Exercise the Python runner contract without a model provider or product data.
 docker build -f deploy/Dockerfile.agent --target tests -t orgpilot-agent-tests:ci .
-docker run --rm orgpilot-agent-tests:ci
+docker run --rm --network none orgpilot-agent-tests:ci
 product up -d --wait --wait-timeout 240 backend-api background-worker web-app scheduler-replay agent-runtime
 # Existing administrator provisioning, after the owning migrations have created the views.
 product exec -T postgresql psql -U orgpilot_admin -d orgpilot < deploy/postgresql/scoped-evidence-reader.sql
@@ -30,6 +30,17 @@ acceptance --check-agent-job-gateway --isolated-empty-database
 acceptance --check-manager-identity
 acceptance --check-command-authorization
 acceptance --check-account-provisioning
+
+# Stage 6 deterministic component gates. No model endpoint or credentials are required.
+acceptance --check-report-writer
+acceptance --check-decision-review
+acceptance --check-decision-effects
+acceptance --check-document-parser
+# Only these schema checks require the checked-in, read-only development dataset.
+for check in --check-question-answer --check-submission-export; do
+  product run --rm --no-deps -v "$PWD/docs/arka_dataset:/stage6-data:ro" \
+    -e DATA_DIR=/stage6-data analytics-acceptance "$check"
+done
 
 # The existing supported login topology is host Backend + separate Keycloak.
 # Do not assume the Compose Backend can reach a host-loopback issuer.
@@ -78,6 +89,7 @@ echo "PASS fresh Compose deployment, migration reconciliation, authorization, pr
   echo '- Fresh isolated PostgreSQL and separate Keycloak; no Replay/dataset mounts.'
   echo '- API, Worker, Scheduler and Web images built; readiness and Web route checked.'
   echo '- Migration, identity, authorization, provisioning, first-install storage, interrupted-provider recovery, current-organization configuration authority, D+1 and restricted grant checks passed.'
+  echo '- Stage 6 offline model transport, Writer, decision, document, QA and submission component checks passed.'
   echo '- Actual host Backend OIDC challenge and anonymous session denial checked.'
   echo '- Browser sign-in and the new Bootstrap HTTP flow are not yet certified.'
 } >> "$GITHUB_STEP_SUMMARY"
