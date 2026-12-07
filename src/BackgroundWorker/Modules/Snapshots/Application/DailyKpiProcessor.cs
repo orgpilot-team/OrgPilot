@@ -72,6 +72,26 @@ public sealed class DailyKpiProcessor(IngestionCoordinator intake, IIngestionBat
         return new(await ProjectAsync(restored, cancellationToken), definitions);
     }
 
+    internal async Task<ProjectionData> RestateAsync(string originalId, IReadOnlyList<IngestionBatch> history,
+        CancellationToken token)
+    {
+        var original = await snapshots.ReadAsync(originalId, token);
+        if (original.Versions.Restatement is not null || history.Count <= original.BatchIds.Count ||
+            !history.OrderBy(batch => batch.Drop.DropDay).Take(original.BatchIds.Count)
+                .Select(batch => batch.Id).SequenceEqual(original.BatchIds))
+            throw new InvalidDataException("Restatement history must extend the original immutable snapshot.");
+        var pins = original.Versions with
+        {
+            Restatement = new(original.Id, history.Max(batch => batch.Drop.DropDay))
+        };
+        var snapshot = SnapshotBuilder.Build(original.ReportDay, original.Cutoff, pins, history);
+        await snapshots.SaveAsync(snapshot, token);
+        var restored = await snapshots.ReadAsync(snapshot.Id, token);
+        if (IntakeFingerprint.Of(snapshot) != IntakeFingerprint.Of(restored))
+            throw new InvalidDataException("Restated snapshot differs from its pinned reconstruction.");
+        return await ProjectAsync(restored, token);
+    }
+
     /// <summary>Reopens a stored snapshot and rebuilds its projection from pinned archive inputs.</summary>
     public async Task<ProjectionData> ReloadAsync(string snapshotId, CancellationToken cancellationToken = default) =>
         await ProjectAsync(await snapshots.ReadAsync(snapshotId, cancellationToken), cancellationToken);

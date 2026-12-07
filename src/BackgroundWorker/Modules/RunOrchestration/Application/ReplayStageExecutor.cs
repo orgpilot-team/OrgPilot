@@ -7,7 +7,7 @@ using OrgPilot.Foundation.Replay;
 namespace OrgPilot.BackgroundWorker.Modules.RunOrchestration;
 
 internal sealed class ReplayStageExecutor(IngestionCoordinator intake, IIngestionBatchStore batches,
-    DailyKpiProcessor kpis, IKpiRegistry registry, DailyAnalyticsProcessor analytics)
+    DailyKpiProcessor kpis, IKpiRegistry registry, DailyAnalyticsProcessor analytics, ReplayRestatementRunner restatements)
 {
     public async Task<string> ExecuteAsync(ReplayClaim claim, CancellationToken cancellationToken)
     {
@@ -38,6 +38,8 @@ internal sealed class ReplayStageExecutor(IngestionCoordinator intake, IIngestio
                 }
 
                 var evidence = await analytics.BuildAsync(stored, results, run.PreviousAnalyticsId, [], cancellationToken);
+                if (run.RequiresManagerInteractions)
+                    await restatements.RebuildAsync(run, claim.Results[ReplayStages.Intake], cancellationToken);
                 return evidence.Id;
             default:
                 throw new InvalidDataException("The run contains an unsupported stage.");
