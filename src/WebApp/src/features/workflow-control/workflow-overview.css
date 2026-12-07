@@ -32,6 +32,13 @@
   font: var(--didrah-type-body);
 }
 
+.workflow-overview__header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: var(--didrah-space-compact);
+}
+
 .workflow-overview__header .didrah-ant-button {
   min-inline-size: 202px;
   margin-block-start: 9px;
@@ -62,6 +69,7 @@
 
   box-sizing: border-box;
   container-type: inline-size;
+  position: relative;
   display: grid;
   grid-template-rows: 1fr auto;
   gap: 8px;
@@ -83,6 +91,21 @@
   background: linear-gradient(to right,
     var(--didrah-color-surface-raised),
     color-mix(in srgb, var(--workflow-feature-accent) 7%, var(--didrah-color-surface-raised)));
+}
+
+.workflow-identity__open {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.workflow-identity__open:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: 2px;
 }
 
 [data-theme='dark'] .workflow-identity {

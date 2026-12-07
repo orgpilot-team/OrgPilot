@@ -75,7 +75,7 @@ const productPages: readonly ProductPage[] = [
   {
     path: '/workflow-control',
     capability: 'workflow-control',
-    load: async () => (await import('../features/workflow-control/WorkflowOverviewPage')).WorkflowOverviewPage,
+    load: async () => (await import('../features/workflow-control/WorkflowControlPage')).WorkflowControlPage,
   },
 ]
 

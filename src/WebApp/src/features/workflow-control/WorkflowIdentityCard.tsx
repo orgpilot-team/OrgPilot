@@ -59,7 +59,10 @@ function WorkflowSummary({ workflow }: { workflow: Workflow }) {
   )
 }
 
-export function WorkflowIdentityCard({ workflow }: { workflow: Workflow }) {
+export function WorkflowIdentityCard({ workflow, onInvestigate }: {
+  workflow: Workflow
+  onInvestigate: () => void
+}) {
   const { id, kpi, bottleneckCount } = workflow
   const featured = id === 'WF1'
   const titleId = useId()
@@ -99,6 +102,8 @@ export function WorkflowIdentityCard({ workflow }: { workflow: Workflow }) {
         </div>
       </div>
       <WorkflowSummary workflow={workflow} />
+      <button type="button" className="workflow-identity__open" onClick={onInvestigate}
+        aria-label={`بررسی مراحل فرایند ${title}`} />
     </article>
   )
 }
