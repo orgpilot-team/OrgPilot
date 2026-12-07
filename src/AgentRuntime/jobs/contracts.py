@@ -40,6 +40,7 @@ class TrustedContext(StoredContract):
     prompt_version: NonEmpty
     evidence_refs: list[NonEmpty]
     subject_ref: NonEmpty | None = None
+    conversation_ref: NonEmpty | None = None
 
 
 class Claim(StoredContract):
