@@ -103,6 +103,9 @@ builder.Services.AddScoped<SignalDispositionService>();
 builder.Services.AddScoped(services => new PostgreSqlQuestionStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
 builder.Services.AddScoped<InteractiveQuestionService>();
+builder.Services.AddScoped(services => new PostgreSqlDocumentStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<DocumentProcessingRunner>();
 builder.Services.AddScoped<IReportDecisionProposals>(services => new ReportDecisionProposals(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs"),
     services.GetRequiredService<ReportEvidenceService>()));
@@ -215,6 +218,7 @@ if (app.Environment.IsDevelopment())
 app.MapReportAnalysis();
 app.MapReportWriter();
 app.MapQuestionRuntime();
+app.MapDocumentRuntime();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 
