@@ -195,6 +195,14 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             stored.PayloadJson is { } payload ? JsonSerializer.Deserialize<JsonElement>(payload) : null);
     }
 
+    internal async Task<string?> ReplayStateAsync(AuthenticatedManager actor, EvidenceSnapshot snapshot,
+        string runId, string jobId, CancellationToken token)
+    {
+        var saved = await store.ReadStatusAsync(jobId, actor.Id, snapshot.OrganizationVersion, snapshot.PolicyVersion, token);
+        return saved?.Context.QuestionRunId == runId && saved.Context.SnapshotId == snapshot.Id &&
+            await ResolveAsync(saved.Context, token) is not null ? saved.State : null;
+    }
+
     // Export is independently recoverable after atomic acceptance. A failed file write
     // must not replace the validated answer or create a second conversation turn.
     internal async Task<ExportReceipt?> ExportForReplayAsync(AuthenticatedManager actor, EvidenceSnapshot snapshot,

@@ -44,7 +44,8 @@ internal sealed class ReplayCommand(RunStatusClient client, TimeProvider time, I
                 if (status.State == "incomplete")
                 {
                     var failure = status.Stages.FirstOrDefault(stage => stage.State == "failed");
-                    if (failure?.Stage == "report-publication" &&
+                    if (failure is not null && status.Stages.Where(stage => stage.State == "failed")
+                        .All(stage => stage.Stage is "report-publication" or "qa-export") &&
                         status.Stages.Any(stage => stage.Stage == ReplayStages.ReportEvidence && stage.State == "succeeded"))
                     {
                         missingReportCoverage = true;

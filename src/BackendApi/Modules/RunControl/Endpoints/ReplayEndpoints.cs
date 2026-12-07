@@ -24,6 +24,8 @@ internal static class ReplayEndpoints
         builder.Services.AddScoped<ReplayOrganization>();
         builder.Services.AddScoped<EligibleWarningReader>();
         builder.Services.AddScoped<ScriptedConfiguration>();
+        builder.Services.AddScoped<ReplayInteractionStore>();
+        builder.Services.AddScoped<ReplayInteractionCompletion>();
     }
 
     public static void MapReplayControl(this WebApplication app)
@@ -50,7 +52,7 @@ internal static class ReplayEndpoints
         }
 
         var status = await store.ReadAsync(replayId, day, cancellationToken);
-        return status is null ? Results.NotFound() : Results.Ok(await CompleteReportsAsync(status, http,
+        return status is null ? Results.NotFound() : Results.Ok(await CompleteDayAsync(inputs, status, http,
             configuration, cancellationToken));
     }
 
@@ -67,7 +69,7 @@ internal static class ReplayEndpoints
         try
         {
             var status = await coordinator.StartAsync(inputs, day, cancellationToken);
-            return Results.Ok(await CompleteReportsAsync(status, http, configuration, cancellationToken));
+            return Results.Ok(await CompleteDayAsync(inputs, status, http, configuration, cancellationToken));
         }
         catch (ReplayPredecessorException)
         {
@@ -87,10 +89,15 @@ internal static class ReplayEndpoints
     private static bool Allows(ReplayCalendar calendar, string replayId, int day) =>
         replayId == calendar.ReplayId && day >= 0 && day <= calendar.LastDropDay;
 
-    private static Task<ReplayStatus> CompleteReportsAsync(ReplayStatus status, HttpContext context,
-        IConfiguration configuration, CancellationToken cancellationToken) =>
-        configuration.GetValue<bool>("AgentReports:Enabled") && status.State == "succeeded"
-            ? context.RequestServices.GetRequiredService<ScheduledReportCompletion>()
-                .ApplyAsync(status, cancellationToken)
-            : Task.FromResult(status);
+    private static async Task<ReplayStatus> CompleteDayAsync(EvaluationInputs inputs, ReplayStatus status,
+        HttpContext context, IConfiguration configuration, CancellationToken token)
+    {
+        if (!configuration.GetValue<bool>("AgentReports:Enabled") || status.State != "succeeded")
+            return status;
+        var reports = await context.RequestServices.GetRequiredService<ScheduledReportCompletion>().ApplyAsync(status, token);
+        var interactions = await context.RequestServices.GetRequiredService<ReplayInteractionCompletion>().ApplyAsync(inputs, status, token);
+        var state = reports.State == "queued" || interactions.State == "queued" ? "queued"
+            : reports.State == "incomplete" || interactions.State == "incomplete" ? "incomplete" : "succeeded";
+        return interactions with { State = state, Stages = [.. reports.Stages, .. interactions.Stages.Skip(status.Stages.Count)] };
+    }
 }
