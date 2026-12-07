@@ -36,7 +36,10 @@ acceptance --check-report-writer
 acceptance --check-decision-review
 acceptance --check-decision-effects
 acceptance --check-document-parser
-# Only these schema checks require the checked-in, read-only development dataset.
+# Sparse CI checkout intentionally excludes the dataset. Materialize only its public contract schemas.
+git sparse-checkout add docs/arka_dataset/output_contract
+test -f docs/arka_dataset/output_contract/qa_answer_schema.json
+test -f docs/arka_dataset/output_contract/brief_schema.json
 for check in --check-question-answer --check-submission-export; do
   product run --rm --no-deps -v "$PWD/docs/arka_dataset:/stage6-data:ro" \
     -e DATA_DIR=/stage6-data analytics-acceptance "$check"
