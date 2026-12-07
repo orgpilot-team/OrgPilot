@@ -6,6 +6,8 @@ import signal
 
 import httpx
 
+from graphs.interactive_question import InteractiveQuestionGraph
+from graphs.question_backend import QuestionBackend
 from graphs.report_analysis import ReportAnalysisGraph
 from graphs.report_backend import AnalysisBackend, WriterBackend
 from graphs.report_generation import ReportGenerationNode
@@ -42,9 +44,11 @@ async def run(check: bool) -> int:
             writer = ReportWriterGraph(WriterBackend(backend_client), repository, generation, reviewer, reserve)
             analyzer = ReportAnalysisGraph(AnalysisBackend(backend_client), repository, generation, reviewer, gateway,
                                            reserve)
+            questions = InteractiveQuestionGraph(QuestionBackend(backend_client), repository, gateway, reserve)
             await JobRunner(repository, {
                 "AnalyzeSignal": analyzer.workload(),
                 "WriteManagerReport": writer.workload(),
+                "AnswerManagerQuestion": questions.workload(),
             }, policy, parallelism).run(stop)
     return 0
 

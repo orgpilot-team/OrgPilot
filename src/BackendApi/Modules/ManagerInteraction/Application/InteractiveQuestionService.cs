@@ -1,0 +1,303 @@
+using System.Globalization;
+using System.Text.Json;
+using OrgPilot.BackendApi.Modules.AnalysisCoordination;
+using OrgPilot.BackendApi.Modules.Configuration;
+using OrgPilot.BackendApi.Modules.IdentityAccess;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
+using OrgPilot.Foundation.Configuration;
+
+namespace OrgPilot.BackendApi.Modules.ManagerInteraction;
+
+internal sealed record ManagerQuestionRequest(string? QuestionId, string? ConversationId,
+    string? Text, string? ScopeId, string? Resource, string? Mode, string? Measure);
+
+internal sealed record QuestionInput(string QuestionId, string Text, string Mode, string Resource,
+    string ScopeId, string? Measure, string Cutoff);
+
+internal sealed record QuestionStatusView(string State, string? ResultRef, string? ValidationReceiptRef,
+    string? FailureCode, JsonElement? Answer);
+
+internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IAgentJobRepository jobs,
+    PostgreSqlQuestionStore store, PostgreSqlScopedQuery query, AccessPolicy policy,
+    ConfigurationVersionReader versions, IConfiguration configuration, TimeProvider time,
+    ScopedEvidenceService registered, AdHocEvidenceService adHoc, SubmissionSchemas schemas,
+    SubmissionExporter exporter)
+{
+    internal const string JobType = "AnswerManagerQuestion";
+    internal const string PromptVersion = "interactive-question-v1";
+    internal const string ContractVersion = "1.0";
+
+    internal async Task<string> SubmitAsync(DecisionActor actor, ManagerQuestionRequest request,
+        CancellationToken cancellationToken)
+    {
+        var projection = await query.ReadLatestProjectionAsync(cancellationToken);
+        if (projection is null || projection.Snapshot.OrganizationVersion != actor.OrganizationVersion)
+        {
+            throw new UnauthorizedAccessException("No current authorized evidence projection is available.");
+        }
+
+        var configurationVersion = actor.BusinessDay is { } day
+            ? (await versions.ResolveAsync(day, cancellationToken)).Version
+            : ConfigurationFingerprint.Of(new[] { actor.OrganizationVersion });
+        // Operational deadline only. Business evidence remains pinned to the snapshot.
+        return await AdmitAsync(new(actor.Id), projection, request, null, configurationVersion,
+            time.GetUtcNow().AddMinutes(5), cancellationToken);
+    }
+
+    // Trusted replay callers can supply the actual run, pinned projection and day deadline.
+    // Product HTTP requests cannot choose these references.
+    internal async Task<string> AdmitAsync(AuthenticatedManager actor, EvidenceProjection projection,
+        ManagerQuestionRequest request, string? runId, string configurationVersion, DateTimeOffset deadline,
+        CancellationToken cancellationToken)
+    {
+        if (!IsId(request.QuestionId) || !IsId(request.ConversationId) ||
+            !DecisionFollowUpPolicy.HasText(request.Text, 4000) || request.Text!.Contains('\0') ||
+            string.IsNullOrWhiteSpace(configurationVersion) ||
+            projection.Snapshot.PolicyVersion != EvidenceProjectionVersion.Current)
+        {
+            throw new InvalidOperationException("A question needs a bounded text and valid question and session references.");
+        }
+
+        if (policy.DescribeDashboardAccess(actor, projection) is not { } access)
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        var mode = request.Mode ?? (request.Measure is null ? "adhoc" : "registered");
+        var resource = request.Resource ?? "metrics";
+        var scope = request.ScopeId ?? access.ScopeId;
+        var measure = request.Measure;
+        if (mode is not ("registered" or "adhoc") ||
+            !DecisionFollowUpPolicy.HasText(scope, 100) || scope.Contains('\0') ||
+            measure is not null && (!DecisionFollowUpPolicy.HasText(measure, 100) || measure.Contains('\0') ||
+                mode != "registered" || resource != "metrics"))
+        {
+            throw new InvalidOperationException("Invalid question scope or query mode.");
+        }
+
+        if (resource == "individual-data")
+        {
+            // Individual performance data is not an approved evidence resource.
+            mode = "refused-individual";
+            resource = "metrics";
+            scope = access.ScopeId;
+            measure = null;
+        }
+
+        var requested = Request(resource, scope, measure)
+            ?? throw new InvalidOperationException("Unsupported evidence resource.");
+        var purpose = Purpose(requested.Resource);
+        if (mode != "refused-individual" && policy.Authorize(actor, projection, requested) is null)
+        {
+            mode = "refused";
+        }
+
+        var snapshot = projection.Snapshot;
+        var fingerprint = Fingerprint(actor.Id, snapshot, scope, resource, purpose, runId, mode);
+        var context = new TrustedAgentJobContext(actor.Id, resource, purpose, scope, fingerprint,
+            snapshot.Id, snapshot.OrganizationVersion, snapshot.PolicyVersion, configurationVersion,
+            ContractVersion, PromptVersion, [], request.QuestionId, request.ConversationId, request.Text,
+            mode, measure, runId);
+        var inputRef = "question/" + ConfigurationFingerprint.Of(context);
+        var committed = await gateway.CommitAsync([new(JobType, request.QuestionId!, runId, inputRef,
+            context, deadline, [])], cancellationToken);
+        return committed.Single();
+    }
+
+    internal async Task<QuestionInput?> InputAsync(AgentJobFence fence, CancellationToken cancellationToken)
+    {
+        var leased = await jobs.ReadLeasedContextAsync(fence, cancellationToken);
+        if (leased?.JobType != JobType ||
+            await ResolveAsync(leased.Context, cancellationToken) is not { } authorized ||
+            await query.ReadCutoffAsync(authorized.Projection.Snapshot.Id, cancellationToken) is not { } cutoff ||
+            await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
+        {
+            return null;
+        }
+
+        var ctx = leased.Context;
+        return new(ctx.SubjectRef!, ctx.QuestionText!, ctx.QuestionMode!, ctx.Resource, ctx.ScopeId,
+            ctx.QuestionMeasure, cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+    }
+
+    internal async Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef,
+        CancellationToken cancellationToken)
+    {
+        var leased = await jobs.ReadLeasedContextAsync(fence, cancellationToken);
+        if (leased is null)
+        {
+            // A lost response after commit can recover the original receipt, not install another answer.
+            return await store.ReadAcceptedAsync(fence, candidateRef, cancellationToken);
+        }
+
+        if (leased.JobType != JobType ||
+            await ResolveAsync(leased.Context, cancellationToken) is not { } authorized ||
+            await store.ReadCandidateAsync(fence, candidateRef, cancellationToken) is not { } stored ||
+            QuestionCandidateRules.Parse(leased.Context.QuestionMode!, stored.PayloadJson, stored.ModelCompletion)
+                is not { } candidate)
+        {
+            return null;
+        }
+
+        var ctx = leased.Context;
+        var actor = new AuthenticatedManager(ctx.ActorId);
+        Guid? queryId = null;
+        ScopedQuestionAnswer answer;
+        if (candidate.Kind == "clarification")
+        {
+            answer = new(ctx.SubjectRef!, actor.Id, "clarification_requested",
+                "لطفاً شاخص، بازه زمانی یا محدوده مورد نظر را مشخص کنید.", null);
+        }
+        else if (candidate.Kind == "refused-individual")
+        {
+            answer = new(ctx.SubjectRef!, actor.Id, "refused_individual_data",
+                "ارائه اطلاعات عملکرد فردی در این محدوده مجاز نیست.", null);
+        }
+        else
+        {
+            var snapshot = authorized.Projection.Snapshot;
+            var read = candidate.Kind == "adhoc"
+                ? await adHoc.ReadForActorAsync(actor, snapshot, authorized.Request, ctx.SubjectRef!,
+                    candidate.Sql!, cancellationToken, fence)
+                : await registered.ReadForActorAsync(actor, snapshot, authorized.Request, cancellationToken, fence);
+            queryId = read.QueryId;
+            answer = ScopedQuestionAnswerService.FromAuthorizedRead(ctx.SubjectRef!, actor, read);
+            if ((candidate.Kind == "refused") != (answer.AnswerStatus == "refused_out_of_scope"))
+            {
+                return null;
+            }
+        }
+
+        // Reauthorize before acceptance. The model never supplies numbers, recipients or answer prose.
+        var payload = JsonSerializer.SerializeToElement(answer);
+        if (!schemas.IsValid("qa_answer_schema.json", payload) ||
+            await ResolveAsync(ctx, cancellationToken) is null ||
+            await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
+        {
+            return null;
+        }
+
+        return await store.AcceptAsync(fence, candidateRef, queryId, payload.GetRawText(), cancellationToken);
+    }
+
+    internal async Task<QuestionStatusView?> ReadStatusAsync(DecisionActor actor, string jobId,
+        CancellationToken cancellationToken)
+    {
+        if (!DecisionFollowUpPolicy.HasText(jobId, 200) ||
+            await store.ReadStatusAsync(jobId, actor.Id, actor.OrganizationVersion,
+                EvidenceProjectionVersion.Current, cancellationToken) is not { } stored ||
+            stored.Context.QuestionRunId is not null || await ResolveAsync(stored.Context, cancellationToken) is null)
+        {
+            return null;
+        }
+
+        return new(stored.State, stored.ResultRef, stored.ValidationReceiptRef, stored.FailureCode,
+            stored.PayloadJson is { } payload ? JsonSerializer.Deserialize<JsonElement>(payload) : null);
+    }
+
+    // Export is independently recoverable after atomic acceptance. A failed file write
+    // must not replace the validated answer or create a second conversation turn.
+    internal async Task<ExportReceipt?> ExportForReplayAsync(AuthenticatedManager actor, EvidenceSnapshot snapshot,
+        string runId, string jobId, CancellationToken cancellationToken)
+    {
+        if (await store.ReadStatusAsync(jobId, actor.Id, snapshot.OrganizationVersion, snapshot.PolicyVersion,
+                cancellationToken) is not { State: "succeeded", ResultRef: { } result, PayloadJson: { } payload } stored ||
+            stored.Context.QuestionRunId != runId || stored.Context.SnapshotId != snapshot.Id ||
+            await ResolveAsync(stored.Context, cancellationToken) is null)
+        {
+            return null;
+        }
+
+        return await exporter.ExportAnswerAsync(result, stored.Context.SubjectRef!, payload,
+            stored.TraceId, cancellationToken);
+    }
+
+    private async Task<(EvidenceProjection Projection, EvidenceRequest Request)?> ResolveAsync(
+        TrustedAgentJobContext ctx, CancellationToken cancellationToken)
+    {
+        if (ctx.ContractVersion != ContractVersion || ctx.PromptVersion != PromptVersion ||
+            ctx.QuestionMode is not ("registered" or "adhoc" or "refused" or "refused-individual") ||
+            !IsId(ctx.SubjectRef) || !IsId(ctx.ConversationRef) ||
+            !DecisionFollowUpPolicy.HasText(ctx.QuestionText, 4000) ||
+            ctx.SnapshotId is not { } snapshotId || ctx.PolicyVersion != EvidenceProjectionVersion.Current ||
+            await query.ReadProjectionAsync(snapshotId, cancellationToken) is not { } projection ||
+            projection.Snapshot != new EvidenceSnapshot(snapshotId, ctx.OrganizationVersion, ctx.PolicyVersion) ||
+            Request(ctx.Resource, ctx.ScopeId, ctx.QuestionMeasure) is not { } request ||
+            ctx.Purpose != Purpose(request.Resource) ||
+            ctx.ScopeFingerprint != Fingerprint(ctx.ActorId, projection.Snapshot, ctx.ScopeId,
+                ctx.Resource, ctx.Purpose, ctx.QuestionRunId, ctx.QuestionMode))
+        {
+            return null;
+        }
+
+        var actor = new AuthenticatedManager(ctx.ActorId);
+        if (policy.DescribeDashboardAccess(actor, projection) is not { } access ||
+            ctx.QuestionRunId is null && !await IsCurrentProductOrganizationAsync(ctx.OrganizationVersion, cancellationToken))
+        {
+            return null;
+        }
+
+        var grant = policy.Authorize(actor, projection, request);
+        var authorized = ctx.QuestionMode switch
+        {
+            "refused" => grant is null,
+            "refused-individual" => ctx.ScopeId == access.ScopeId && ctx.Resource == "metrics" && ctx.QuestionMeasure is null,
+            "adhoc" => grant is not null && ctx.QuestionMeasure is null,
+            "registered" => grant is not null,
+            _ => false
+        };
+        return authorized ? (projection, request) : null;
+    }
+
+    private async Task<bool> IsCurrentProductOrganizationAsync(string version, CancellationToken cancellationToken)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(configuration["DecisionFollowUp:TimeZone"] ?? "Asia/Tehran");
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
+        var day = configuration.GetValue<DateOnly?>("DecisionFollowUp:FirstBusinessDay") is { } first
+            ? today.DayNumber - first.DayNumber + 1 : (int?)null;
+        return (await versions.ReadCurrentOrganizationAsync(day, cancellationToken))?.Id == version;
+    }
+
+    private static bool IsId(string? value) =>
+        value is { Length: >= 1 and <= 100 } && value.All(character =>
+            char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+
+    private static string Purpose(EvidenceResource resource) => resource switch
+    {
+        EvidenceResource.Workflow => "monitor-workflows",
+        EvidenceResource.Workload => "manage-workload",
+        _ => "monitor-performance"
+    };
+
+    private static EvidenceRequest? Request(string resource, string scope, string? measure)
+    {
+        var kind = resource switch
+        {
+            "metrics" => EvidenceResource.Metrics,
+            "workflow" => EvidenceResource.Workflow,
+            "workload" => EvidenceResource.Workload,
+            "workload-totals" => EvidenceResource.WorkloadTotals,
+            "sales-target" => EvidenceResource.SalesTarget,
+            _ => (EvidenceResource?)null
+        };
+        if (kind is null || measure is not null && kind != EvidenceResource.Metrics)
+        {
+            return null;
+        }
+
+        var purpose = kind switch
+        {
+            EvidenceResource.Workflow => EvidencePurpose.MonitorWorkflows,
+            EvidenceResource.Workload => EvidencePurpose.ManageWorkload,
+            _ => EvidencePurpose.MonitorPerformance
+        };
+        return new(kind.Value, purpose, scope, measure);
+    }
+
+    private static string Fingerprint(string actor, EvidenceSnapshot snapshot, string scope, string resource,
+        string purpose, string? runId, string mode) => ConfigurationFingerprint.Of(new
+        {
+            actor, scope, resource, purpose, snapshot.OrganizationVersion, snapshot.PolicyVersion, runId,
+            Access = mode.StartsWith("refused", StringComparison.Ordinal) ? mode : "authorized"
+        });
+}

@@ -14,8 +14,10 @@ internal sealed class PostgreSqlAgentJobRepository(NpgsqlDataSource dataSource) 
         var committed = new List<string>(jobs.Count);
         foreach (var job in jobs)
         {
-            await using var command = new NpgsqlCommand("""
-                SELECT agent_jobs.enqueue(@job_id, @job_type, @run_id, @logical_key, @input_ref,
+            var enqueue = job.JobType == "AnswerManagerQuestion"
+                ? "agent_jobs.enqueue_question" : "agent_jobs.enqueue";
+            await using var command = new NpgsqlCommand($"""
+                SELECT {enqueue}(@job_id, @job_type, @run_id, @logical_key, @input_ref,
                     @context, @deadline, @trace_id, @dependencies)
                 """, connection, transaction);
             command.Parameters.AddWithValue("job_id", job.JobId);

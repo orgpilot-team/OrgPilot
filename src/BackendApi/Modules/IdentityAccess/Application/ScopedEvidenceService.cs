@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
@@ -27,7 +28,7 @@ internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities,
             cancellationToken);
 
     internal async Task<EvidenceRead> ReadForActorAsync(AuthenticatedManager? actor, EvidenceSnapshot snapshot,
-        EvidenceRequest request, CancellationToken cancellationToken)
+        EvidenceRequest request, CancellationToken cancellationToken, AgentJobFence? fence = null)
     {
         using var audit = new Activity("evidence.read-receipt").SetIdFormat(ActivityIdFormat.W3C).Start();
         var id = Guid.NewGuid();
@@ -64,7 +65,8 @@ internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities,
         };
         var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows)));
         await query.RecordAsync(new(id, actor?.Id ?? "", snapshot, recordedRequest, outcome, hash,
-            audit.TraceId.ToHexString()), cancellationToken);
+            audit.TraceId.ToHexString(), AgentJobId: fence?.JobId, AgentAttemptNumber: fence?.AttemptNumber),
+            cancellationToken);
         await auditService.RecordAsync(new(AuditEventKind.EvidenceRead, actor?.Id ?? "", snapshot.Id,
             snapshot.OrganizationVersion, snapshot.PolicyVersion, ResourceName(request.Resource),
             PurposeName(request.Purpose), recordedRequest.ScopeId, outcome, hash, null, null, null,

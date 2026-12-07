@@ -41,6 +41,10 @@ class TrustedContext(StoredContract):
     evidence_refs: list[NonEmpty]
     subject_ref: NonEmpty | None = None
     conversation_ref: NonEmpty | None = None
+    question_text: NonEmpty | None = None
+    question_mode: NonEmpty | None = None
+    question_measure: NonEmpty | None = None
+    question_run_id: NonEmpty | None = None
 
 
 class Claim(StoredContract):

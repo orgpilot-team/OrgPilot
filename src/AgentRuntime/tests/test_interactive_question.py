@@ -1,0 +1,127 @@
+import json
+import unittest
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+from graphs.interactive_question import InteractiveQuestionGraph, STEP_KEY
+from graphs.question_backend import AcceptedQuestion, QuestionBackend, QuestionInput
+from jobs.contracts import Candidate, Claim, TrustedContext
+from jobs.conversation import ConversationHistory, ConversationScope, ValidatedTurn
+from jobs.repository import JobRepository
+from model_gateway.gateway import ModelGateway, ModelOutcome
+
+
+class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.backend = AsyncMock(spec=QuestionBackend)
+        self.repository = AsyncMock(spec=JobRepository)
+        self.gateway = AsyncMock(spec=ModelGateway)
+        self.graph = InteractiveQuestionGraph(self.backend, self.repository, self.gateway, 2)
+        self.repository.save_candidate.return_value = "candidate-a"
+        self.backend.accept_question.return_value = AcceptedQuestion(
+            result_ref="answer-a", validation_receipt_ref="receipt-a",
+        )
+
+    def fixture(self, mode: str, run: str | None = None) -> Claim:
+        now = datetime.now(UTC)
+        measure = "KPI-A" if mode == "registered" else None
+        context = TrustedContext(
+            actor_id="manager-a", resource="metrics", purpose="monitor-performance",
+            scope_id="unit-a", scope_fingerprint="fingerprint", snapshot_id="snapshot",
+            organization_version="organization", policy_version="policy",
+            configuration_version="configuration", contract_version="1.0",
+            prompt_version="interactive-question-v1", evidence_refs=[],
+            subject_ref="Q01", conversation_ref="session", question_text="مقدار شاخص چیست؟",
+            question_mode=mode, question_measure=measure, question_run_id=run,
+        )
+        claim = Claim(job_id="question-job", job_type="AnswerManagerQuestion", run_id=run,
+                      input_context_ref="context", trusted_context=context,
+                      deadline_at=now + timedelta(seconds=30), lease_until=now + timedelta(seconds=20),
+                      attempt_number=1, lease_token=uuid4(), trace_id="trace")
+        self.backend.question_input.return_value = QuestionInput(
+            question_id="Q01", text=context.question_text, mode=mode, resource="metrics",
+            scope_id="unit-a", measure=measure, cutoff="2026-11-30",
+        )
+        return claim
+
+    async def test_registered_route_needs_no_model(self) -> None:
+        claim = self.fixture("registered")
+        self.assertTrue(await self.graph.authorize(claim))
+        await self.graph.execute(claim, None, [], self.repository)
+        self.repository.save_candidate.assert_awaited_once_with(
+            claim, 1, "generation", None, '{"kind":"registered"}',
+        )
+        self.backend.accept_question.assert_awaited_once_with(claim, "candidate-a")
+        self.gateway.complete.assert_not_awaited()
+        self.repository.load_conversation.assert_not_awaited()
+        self.repository.fail.assert_not_awaited()
+
+    async def test_refusal_never_calls_model_or_evidence_from_runtime(self) -> None:
+        for mode in ("refused", "refused-individual"):
+            with self.subTest(mode=mode):
+                claim = self.fixture(mode)
+                self.repository.save_candidate.reset_mock()
+                await self.graph.execute(claim, None, [], self.repository)
+                self.assertEqual(json.loads(self.repository.save_candidate.await_args.args[-1]),
+                                 {"kind": mode})
+        self.gateway.complete.assert_not_awaited()
+        self.repository.load_conversation.assert_not_awaited()
+
+    async def test_ad_hoc_uses_scoped_history_and_persisted_model_receipt(self) -> None:
+        claim = self.fixture("adhoc", "run-a")
+        self.repository.load_conversation.return_value = ConversationHistory(
+            scope=ConversationScope.from_claim(claim, "session"),
+            turns=(ValidatedTurn(turn_id="q", validation_receipt_ref="v", role="manager",
+                                 content="شاخص قبلی"),
+                   ValidatedTurn(turn_id="a", validation_receipt_ref="v", role="assistant",
+                                 content='{"answer_fa":"جدول قبلی","rows":[{"value":987654}]}')),
+        )
+        call = uuid4()
+        self.gateway.complete.return_value = ModelOutcome(
+            "completed", call, '{"kind":"adhoc","sql":"SELECT measure,value FROM metrics"}',
+            "sealed-request",
+        )
+        await self.graph.execute(claim, None, [], self.repository)
+        args = self.gateway.complete.await_args.args
+        self.assertEqual(args[1], STEP_KEY)
+        model_context = json.loads(args[3])
+        self.assertEqual(model_context["scope_id"], "unit-a")
+        self.assertEqual(model_context["cutoff"], "2026-11-30")
+        self.assertNotIn("987654", args[3])
+        self.assertEqual(json.loads(self.repository.save_candidate.await_args.args[-1]), {
+            "kind": "adhoc", "sql": "SELECT measure,value FROM metrics", "model_call_id": str(call),
+        })
+        self.backend.accept_question.assert_awaited_once_with(claim, "candidate-a")
+
+    async def test_product_ad_hoc_cannot_bypass_budget(self) -> None:
+        claim = self.fixture("adhoc")
+        await self.graph.execute(claim, None, [], self.repository)
+        self.repository.fail.assert_awaited_once_with(claim, "budget-context-unavailable", False)
+        self.gateway.complete.assert_not_awaited()
+        self.repository.save_candidate.assert_not_awaited()
+
+    async def test_recovery_reuses_persisted_candidate(self) -> None:
+        claim = self.fixture("registered")
+        candidate = Candidate(candidate_ref="old-candidate", attempt_number=1,
+                              candidate_kind="generation", revision=1, predecessor_ref=None,
+                              input_context_ref="context", payload_json='{"kind":"registered"}',
+                              payload_hash="a" * 64)
+        await self.graph.execute(claim, None, [candidate], self.repository)
+        self.backend.accept_question.assert_awaited_once_with(claim, "old-candidate")
+        self.repository.save_candidate.assert_not_awaited()
+        self.gateway.complete.assert_not_awaited()
+
+    async def test_changed_authorized_scope_prevents_execution(self) -> None:
+        claim = self.fixture("registered")
+        self.backend.question_input.return_value = self.backend.question_input.return_value.model_copy(
+            update={"scope_id": "unit-b"},
+        )
+        self.assertFalse(await self.graph.authorize(claim))
+        await self.graph.execute(claim, None, [], self.repository)
+        self.repository.fail.assert_awaited_once_with(claim, "authorization-denied", False)
+        self.repository.save_candidate.assert_not_awaited()
+
+
+if __name__ == "__main__":
+    unittest.main()

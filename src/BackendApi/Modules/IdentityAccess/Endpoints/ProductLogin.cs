@@ -125,6 +125,7 @@ internal static class ProductLogin
         var logoutReturn = frontend?.AbsoluteUri ?? SessionPath;
         var accounts = app.MapGroup(AccountPath);
         accounts.MapDecisionFollowUp();
+        accounts.MapManagerQuestions();
         accounts.MapGet("/login", () => Results.Challenge(
             new AuthenticationProperties { RedirectUri = loginReturn }, [LoginScheme]));
         accounts.MapGet("/session", ReadSessionAsync)

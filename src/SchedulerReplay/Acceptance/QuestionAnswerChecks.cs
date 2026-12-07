@@ -37,6 +37,20 @@ internal static class QuestionAnswerChecks
             IsRejected(new(query, "available", [forged.RootElement])),
             "Failed execution, leaked rows and fake query IDs never produce a QA response");
 
+        const string modelSql = "SELECT measure,value FROM metrics";
+        var completion = JsonSerializer.Serialize(new { kind = "adhoc", sql = modelSql });
+        var candidate = JsonSerializer.Serialize(new { kind = "adhoc", sql = modelSql, model_call_id = Guid.NewGuid() });
+        Check(QuestionCandidateRules.Parse("registered", """{"kind":"registered"}""", null)?.Kind == "registered" &&
+            QuestionCandidateRules.Parse("registered", """{"kind":"registered","value":999}""", null) is null,
+            "Registered question routes cannot supply fabricated evidence");
+        Check(QuestionCandidateRules.Parse("adhoc", candidate, completion)?.Sql == modelSql &&
+            QuestionCandidateRules.Parse("adhoc", candidate, null) is null &&
+            QuestionCandidateRules.Parse("adhoc", candidate, """{"kind":"adhoc","sql":"SELECT value FROM metrics"}""") is null,
+            "Ad-hoc routes must match the persisted model completion");
+        Check(QuestionCandidateRules.Parse("refused", """{"kind":"registered"}""", null) is null &&
+            QuestionCandidateRules.Parse("adhoc", """{"kind":"adhoc","kind":"clarification","sql":null}""", completion) is null,
+            "Question routes cannot override authorization or contain ambiguous fields");
+
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
         return;
 
