@@ -259,6 +259,9 @@ Select the Python PostgreSQL driver. Define the detailed LangGraph contracts for
 
 **Free-model follow-up (2026-12-06).** An ERNIE replay reached live semantic review after the prompt-binding fix. Every free-model replay preserved the expected deterministic briefs at zero model charges. Publication of a validated model narrative remains open. [Free-model verification](verification/stage6-component-verification-20261205.md#free-model-verification--2026-12-06)
 
+**Project lead decision (2026-12-07):** Complete Stage 6 implementation and deterministic integration with simulated model responses. Do not require paid API access or a successful live-model narrative for Stage 6 implementation closure. Live-provider output quality, semantic-review accuracy, actual latency/publication reserve and charged cost reconciliation are **deferred, not passed**, to Stage 8. This does not waive implementation of the conversation, document, decision/signal or replay paths, or their model-independent verification. Preserve the existing HTTPS Preview Gateway exception; do not disable its test. The additional offline Writer and component CI checks have been submitted for verification, not yet certified.
+
+
 ## 7. Backend presentation and product API contracts
 
 **Required decisions before finalizing the wire contract:** Approve the Shared Chart Presentation Library location and contract, initial semantic chart allowlist and versioned report chart policy, maximum charts/series/points/categories/targets/lineage/label and response limits, numeric display semantics, exact OpenAPI schema and artifact path, schema version and compatibility policy. Complete any remaining authentication session and production browser-boundary decisions needed for real API integration (docs 04, 09 and 17). Do not select an unapproved chart type, limit, or client credential strategy.
