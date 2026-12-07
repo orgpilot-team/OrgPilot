@@ -257,6 +257,8 @@ Select the Python PostgreSQL driver. Define the detailed LangGraph contracts for
 
 **Local Compose verification (2026-12-06).** Deterministic report publication passed on the first three development drops. A subsequent OpenRouter replay measured latency and cost and preserved all 10 deterministic briefs after a prompt-binding failure. The binding regression passed after the fix. Live validation of the fix and the signal close/refer commands remain open. [Verification record](verification/stage6-component-verification-20261205.md#openrouter-replay--2026-12-06)
 
+**Free-model follow-up (2026-12-06).** An ERNIE replay reached live semantic review after the prompt-binding fix. Every free-model replay preserved the expected deterministic briefs at zero model charges. Publication of a validated model narrative remains open. [Free-model verification](verification/stage6-component-verification-20261205.md#free-model-verification--2026-12-06)
+
 ## 7. Backend presentation and product API contracts
 
 **Required decisions before finalizing the wire contract:** Approve the Shared Chart Presentation Library location and contract, initial semantic chart allowlist and versioned report chart policy, maximum charts/series/points/categories/targets/lineage/label and response limits, numeric display semantics, exact OpenAPI schema and artifact path, schema version and compatibility policy. Complete any remaining authentication session and production browser-boundary decisions needed for real API integration (docs 04, 09 and 17). Do not select an unapproved chart type, limit, or client credential strategy.
