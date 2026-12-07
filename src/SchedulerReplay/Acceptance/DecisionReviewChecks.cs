@@ -118,6 +118,30 @@ internal static class DecisionReviewChecks
                 close with { CommandId = Guid.Empty })),
             "Signal disposition rejects malformed commands");
 
+        using var candidate = JsonDocument.Parse("""
+            {"Items":[{"EpisodeIds":["episode-a"]}]}
+            """);
+        using var signalEvidence = JsonDocument.Parse("""
+            {"Signals":[{"EpisodeId":"episode-a","Condition":{"ScopeId":"team-a","OwnerId":"supervisor"}},
+                        {"EpisodeId":"episode-b","Condition":{"ScopeId":"unit-b"}}]}
+            """);
+        var canonical = new AgentCanonicalSource(new("result-a", 1, today,
+            candidate.RootElement, signalEvidence.RootElement), new HashSet<string> { "team-a", "unit-b" });
+        Check(SignalDispositionService.ResolveScope(canonical, "episode-a") == "team-a" &&
+            SignalDispositionService.ResolveScope(canonical, "episode-b") is null &&
+            SignalDispositionService.ResolveScope(canonical, "invented") is null &&
+            SignalDispositionService.ResolveScope(canonical with { VisibleScopeIds = new HashSet<string> { "unit-b" } },
+                "episode-a") is null,
+            "Disposition scope must originate from a visible signal selected in the authorized canonical report");
+
+        using var ambiguous = JsonDocument.Parse("""
+            {"Signals":[{"EpisodeId":"episode-a","Condition":{"ScopeId":"team-a"}},
+                        {"EpisodeId":"episode-a","Condition":{"ScopeId":"unit-b"}}]}
+            """);
+        Check(SignalDispositionService.ResolveScope(canonical with
+            { Report = canonical.Report with { Evidence = ambiguous.RootElement } }, "episode-a") is null,
+            "Ambiguous persisted signal references fail closed");
+
         var applyTime = now.AddMinutes(45);
         plan[1] = DecisionFollowUpPolicy.Record(plan[1], execute with { CommandId = Guid.NewGuid(), ExecutedAt = applyTime },
             plan[0], "other-manager", now.AddHours(1));
