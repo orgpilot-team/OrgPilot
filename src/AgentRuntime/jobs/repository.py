@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
 from .contracts import Candidate, Checkpoint, Claim, LifecyclePolicy
+from .conversation import ConversationHistory, ConversationScope, ValidatedTurn, MAX_HISTORY_TURNS
 
 
 class LeaseLost(Exception):
@@ -70,6 +71,21 @@ class JobRepository:
     async def fail(self, claim: Claim, reason: str, transient: bool) -> bool:
         return await self._scalar("SELECT agent_jobs.fail(%s, %s, %s, %s, %s)",
                                   (*claim.fence, reason, transient))
+
+    async def load_conversation(self, claim: Claim, limit: int = MAX_HISTORY_TURNS) -> ConversationHistory:
+        session_id = claim.trusted_context.conversation_ref
+        if claim.job_type != "AnswerManagerQuestion" or session_id is None:
+            raise PermissionError("No authorized conversation context")
+        if type(limit) is not int or not 1 <= limit <= MAX_HISTORY_TURNS:
+            raise ValueError("Invalid conversation history limit")
+        rows = await self._rows(
+            "SELECT * FROM agent_jobs.load_conversation(%s, %s, %s, %s)",
+            (*claim.fence, limit),
+        )
+        return ConversationHistory(
+            scope=ConversationScope.from_claim(claim, session_id),
+            turns=tuple(ValidatedTurn.model_validate(row) for row in rows),
+        )
 
     async def load_checkpoint(self, claim: Claim) -> Checkpoint | None:
         rows = await self._rows("SELECT * FROM agent_jobs.load_checkpoint(%s, %s, %s)", claim.fence)
