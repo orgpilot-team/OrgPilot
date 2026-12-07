@@ -36,12 +36,15 @@ acceptance --check-report-writer
 acceptance --check-decision-review
 acceptance --check-decision-effects
 acceptance --check-document-parser
-# Sparse CI checkout intentionally excludes the dataset. Materialize only its public contract schemas.
+# Sparse CI checkout excludes the dataset. Copy only the two contract schemas to a readable fixture directory.
 git sparse-checkout add docs/arka_dataset/output_contract
 test -f docs/arka_dataset/output_contract/qa_answer_schema.json
 test -f docs/arka_dataset/output_contract/brief_schema.json
+schema_dir="${RUNNER_TEMP}/orgpilot-stage6-schemas"
+install -d -m 755 "$schema_dir" "$schema_dir/output_contract"
+install -m 644 docs/arka_dataset/output_contract/{qa_answer_schema,brief_schema}.json "$schema_dir/output_contract/"
 for check in --check-question-answer --check-submission-export; do
-  product run --rm --no-deps -v "$PWD/docs/arka_dataset:/stage6-data:ro" \
+  product run --rm --no-deps -v "$schema_dir:/stage6-data:ro" \
     -e DATA_DIR=/stage6-data analytics-acceptance "$check"
 done
 
