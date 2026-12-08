@@ -96,20 +96,7 @@ public sealed class DailyAnalyticsDbContext(DbContextOptions<DailyAnalyticsDbCon
             entity.ToTable("report_chart_sets", table =>
             {
                 table.HasCheckConstraint("CK_report_chart_sets_VersionRef", "\"VersionRef\" = 'report-version/' || \"ReportId\"");
-                table.HasCheckConstraint("CK_report_chart_sets_ContentHash", "\"ContentHash\" ~ '^[0-9a-f]{64}
-        {
-            entity.ToTable("internal_reports", table => table.HasCheckConstraint("CK_internal_reports_TraceId",
-                "\"TraceId\" IS NOT NULL AND \"TraceId\" ~ '^[0-9a-f]{32}$' AND \"TraceId\" <> repeat('0', 32)"));
-            entity.HasKey(x => new { x.ResultId, x.ManagerId });
-            entity.HasIndex(x => x.ReportId).IsUnique();
-            entity.HasIndex(x => x.EvidenceId).IsUnique();
-            entity.Property(x => x.Candidate).HasColumnType("jsonb");
-            entity.Property(x => x.Evidence).HasColumnType("jsonb");
-            entity.HasOne<StoredDailyAnalyticsRun>().WithMany().HasForeignKey(x => x.ResultId);
-        });
-    }
-}
-");
+                table.HasCheckConstraint("CK_report_chart_sets_ContentHash", "\"ContentHash\" ~ '^[0-9a-f]{64}$'");
             });
             entity.HasKey(x => new { x.ResultId, x.ManagerId });
             entity.HasIndex(x => x.VersionRef).IsUnique();
