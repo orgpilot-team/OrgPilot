@@ -107,6 +107,12 @@ if (args is ["--check-audit-trail"])
     return 0;
 }
 
+if (args is ["--check-schema-adoption-upgrade", "--isolated-empty-database"])
+{
+    await MigrationReconciliationChecks.RunAsync(Required("ConnectionStrings__SchemaUpgrade"), adoptionUpgrade: true);
+    return 0;
+}
+
 if (args is ["--check-migrations"])
 {
     await MigrationReconciliationChecks.RunAsync(Required("ConnectionStrings__Parity"));
@@ -163,7 +169,8 @@ if (args is not ["--report-day", var reportDayText, "--cutoff", var cutoffText] 
         + "--check-manager-identity | --check-account-provisioning | --check-extended-evidence | "
         + "--check-first-install-storage --isolated-empty-database | "
         + "--check-first-install-recovery --isolated-empty-database | "
-        + "--check-migrations | --check-command-authorization | --check-audit-trail | "
+        + "--check-migrations | --check-schema-adoption-upgrade --isolated-empty-database | "
+        + "--check-command-authorization | --check-audit-trail | "
         + "--check-scoped-evidence SALES_SNAPSHOT WORKLOAD_SNAPSHOT LATEST_SNAPSHOT | "
         + "--check-performance SNAPSHOT_ID");
     return 2;

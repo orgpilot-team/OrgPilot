@@ -23,7 +23,7 @@ namespace OrgPilot.Acceptance;
 // cannot drift from how migrations are actually applied.
 internal static class MigrationReconciliationChecks
 {
-    internal static async Task RunAsync(string connection)
+    internal static async Task RunAsync(string connection, bool adoptionUpgrade = false)
     {
         var passed = 0;
         var configuration = new ConfigurationBuilder()
@@ -57,6 +57,12 @@ internal static class MigrationReconciliationChecks
             ("DecisionFollowUpDbContext", scope.ServiceProvider.GetRequiredService<DecisionFollowUpDbContext>()),
             ("InsightBriefDbContext", scope.ServiceProvider.GetRequiredService<InsightBriefDbContext>())
         };
+
+        if (adoptionUpgrade)
+        {
+            await SchemaAdoptionUpgradeChecks.RunAsync(connection, contexts.Select(c => c.Context).ToArray());
+            return;
+        }
 
         var total = 0;
         foreach (var (name, context) in contexts)

@@ -1,9 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using OrgPilot.BackgroundWorker.Modules.Reporting;
 using OrgPilot.BackgroundWorker.Modules.RunOrchestration;
@@ -39,22 +36,7 @@ if (migrate)
 {
     await using var migrationScope = host.Services.CreateAsyncScope();
     await migrationScope.ServiceProvider.GetRequiredService<SnapshotKpiDbContext>().Database.MigrateAsync();
-    var analytics = migrationScope.ServiceProvider.GetRequiredService<DailyAnalyticsDbContext>();
-    if (analytics.Database.HasPendingModelChanges())
-    {
-        var snapshot = analytics.GetService<IMigrationsAssembly>().ModelSnapshot
-            ?? throw new InvalidOperationException("Daily analytics migration snapshot is missing.");
-        var before = analytics.GetService<IModelRuntimeInitializer>().Initialize(snapshot.Model, designTime: true);
-        var after = analytics.GetService<IDesignTimeModel>().Model;
-        var differences = analytics.GetService<IMigrationsModelDiffer>()
-            .GetDifferences(before.GetRelationalModel(), after.GetRelationalModel());
-        foreach (var command in analytics.GetService<IMigrationsSqlGenerator>().Generate(differences, after))
-        {
-            Console.Error.WriteLine("PENDING MODEL SQL (diagnostic only): " + command.CommandText);
-        }
-    }
-
-    await analytics.Database.MigrateAsync();
+    await migrationScope.ServiceProvider.GetRequiredService<DailyAnalyticsDbContext>().Database.MigrateAsync();
     return;
 }
 if (report)

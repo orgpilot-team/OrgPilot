@@ -26,6 +26,24 @@ acceptance() {
   product run --rm --no-deps analytics-acceptance "$@"
 }
 acceptance --check-migrations
+
+# Exercise an existing installation's schema adoption separately from the fresh product stack.
+# Only the disposable GitHub-hosted database is used; the main acceptance data is untouched.
+product exec -T postgresql psql -U orgpilot_admin -d orgpilot -v ON_ERROR_STOP=1 <<'SQL'
+CREATE DATABASE orgpilot_schema_upgrade;
+REVOKE CONNECT, TEMPORARY ON DATABASE orgpilot_schema_upgrade FROM PUBLIC;
+GRANT CONNECT, CREATE ON DATABASE orgpilot_schema_upgrade TO orgpilot_migrator;
+GRANT CONNECT ON DATABASE orgpilot_schema_upgrade TO orgpilot_api, orgpilot_worker;
+SQL
+product exec -T postgresql psql -U orgpilot_admin -d orgpilot_schema_upgrade -v ON_ERROR_STOP=1 <<'SQL'
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+CREATE SCHEMA foundation AUTHORIZATION orgpilot_migrator;
+SQL
+product run --rm --no-deps \
+  -e "ConnectionStrings__SchemaUpgrade=Host=postgresql;Database=orgpilot_schema_upgrade;Username=orgpilot_migrator;Password=$ORGPILOT_MIGRATOR_PASSWORD;Timeout=5;GSS Encryption Mode=Disable" \
+  analytics-acceptance --check-schema-adoption-upgrade --isolated-empty-database
+product exec -T postgresql psql -U orgpilot_admin -d orgpilot -v ON_ERROR_STOP=1 \
+  -c 'DROP DATABASE orgpilot_schema_upgrade WITH (FORCE)'
 acceptance --check-agent-job-gateway --isolated-empty-database
 acceptance --check-manager-identity
 acceptance --check-command-authorization
