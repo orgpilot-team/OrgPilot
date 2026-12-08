@@ -27,11 +27,43 @@ internal static class ExtendedEvidenceChecks
         await using var api = NpgsqlDataSource.Create(apiConnection);
         await using var fixture = NpgsqlDataSource.Create(fixtureConnection);
         var fixtureId = Guid.NewGuid().ToString("N");
-        var snapshot = new EvidenceSnapshot(fixtureId, "fixture-org", EvidenceProjectionVersion.Current);
+        // The disposable CI database gets an explicit test-only product organization revision.
+        // This lets product questions and revisions use the real current-organization checks.
+        var productOptions = new DbContextOptionsBuilder<ConfigurationDbContext>();
+        ConfigurationDbContext.Configure(productOptions, apiConnection);
+        await using var productConfiguration = new ConfigurationDbContext(productOptions.Options);
+        var productOrganization = new OrganizationRevision(
+            [new("ORG", null, "M1"), new("U1", "ORG", "M3")],
+            [new("T1", "U1", "M2")], [new("M1", "ORG"), new("M2", "T1")], []);
+        const int productDay = 1001;
+        var candidateOrganization = new ConfigurationCandidate("", CandidateKind.Organization, "ORG",
+            productDay - 2, productDay - 1, "M1", "acceptance:" + fixtureId,
+            JsonSerializer.Serialize(productOrganization));
+        candidateOrganization = candidateOrganization with { Id = ConfigurationFingerprint.Of(candidateOrganization) };
+        var productStore = new ConfigurationStore(productConfiguration);
+        await productStore.SaveCandidateAsync(candidateOrganization, default);
+        await productStore.SaveApprovalAsync(new(candidateOrganization.Id, "M1",
+            productDay - 2, "synthetic-acceptance-organization"), default);
+        var productVersions = new ConfigurationVersionReader(productConfiguration);
+        var fixtureConfiguration = (await productVersions.ResolveAsync(productDay, default)).Version;
+        var snapshot = new EvidenceSnapshot(fixtureId, candidateOrganization.Id, EvidenceProjectionVersion.Current);
+        var productNow = TimeProvider.System.GetUtcNow();
+        var productToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(productNow,
+            TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran")).DateTime);
+        var productSettings = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["DecisionFollowUp:FirstBusinessDay"] = productToday.AddDays(1 - productDay).ToString("yyyy-MM-dd",
+                    System.Globalization.CultureInfo.InvariantCulture)
+            }).Build();
+        var productActor = new DecisionActor("M1", "ORG", productOrganization, snapshot.OrganizationVersion,
+            productDay, productToday, productNow);
+        var productTeam = new DecisionActor("M2", "T1", productOrganization, snapshot.OrganizationVersion,
+            productDay, productToday, productNow);
         var archive = new FileSystemArchive(archiveRoot);
         using var sourceBytes = new MemoryStream("scope evidence fixture"u8.ToArray());
         var sourceReference = await archive.StoreAsync(sourceBytes, default);
-        await SeedAsync(fixture, snapshot, sourceReference);
+        await SeedAsync(fixture, snapshot, sourceReference, fixtureConfiguration);
 
         const string issuer = "https://orgpilot-evaluation.invalid";
         var senior = new VerifiedLogin(issuer, "senior");
@@ -135,7 +167,7 @@ internal static class ExtendedEvidenceChecks
 
         var trustedContext = new TrustedAgentJobContext("M1", "report-package", "monitor-performance", "ORG",
             ReportAnalysisProjection.ScopeFingerprint(snapshot, "ORG", internalRead.Canonical!.VisibleScopeIds),
-            snapshot.Id, snapshot.OrganizationVersion, snapshot.PolicyVersion, "fixture-config", "1.0",
+            snapshot.Id, snapshot.OrganizationVersion, snapshot.PolicyVersion, fixtureConfiguration, "1.0",
             "report-v1", [reportId], "fixture-episode");
         var leased = new LeasedAgentContext("fixture-job", "AnalyzeSignal", "fixture-context", trustedContext,
             new string('1', 32));
@@ -1126,19 +1158,19 @@ internal static class ExtendedEvidenceChecks
         var documentDeadline = DateTimeOffset.UtcNow.AddMinutes(1);
         var documentKey = fixtureId + "-document";
         var admission = await documents.AdmitArchivedAsync(new("M1"), projection, reportId, documentKey,
-            "بررسی مغایرت", documentArchive, DocumentFormat.Markdown, validationRun, "fixture-config",
+            "بررسی مغایرت", documentArchive, DocumentFormat.Markdown, validationRun, fixtureConfiguration,
             documentDeadline, default);
         Check(admission is { ParseStatus: "parsed", JobId: not null },
             "Authorized document is archived, parsed and admitted as a real durable job");
         var duplicateDocument = await documents.AdmitArchivedAsync(new("M1"), projection, reportId, documentKey,
-            "بررسی مغایرت", documentArchive, DocumentFormat.Markdown, validationRun, "fixture-config",
+            "بررسی مغایرت", documentArchive, DocumentFormat.Markdown, validationRun, fixtureConfiguration,
             documentDeadline.AddSeconds(5), default);
         Check(duplicateDocument == admission, "A duplicate document submission preserves the committed job and deadline");
         var conflictingDocument = false;
         try
         {
             await documents.AdmitArchivedAsync(new("M1"), projection, reportId, documentKey,
-                "درخواست متفاوت", documentArchive, DocumentFormat.Markdown, validationRun, "fixture-config",
+                "درخواست متفاوت", documentArchive, DocumentFormat.Markdown, validationRun, fixtureConfiguration,
                 documentDeadline, default);
         }
         catch (InvalidOperationException)
@@ -1150,7 +1182,7 @@ internal static class ExtendedEvidenceChecks
         try
         {
             await documents.AdmitArchivedAsync(new("M2"), projection, reportId, fixtureId + "-denied-document",
-                "بررسی مغایرت", documentArchive, DocumentFormat.Markdown, validationRun, "fixture-config",
+                "بررسی مغایرت", documentArchive, DocumentFormat.Markdown, validationRun, fixtureConfiguration,
                 documentDeadline, default);
         }
         catch (UnauthorizedAccessException)
@@ -1160,7 +1192,7 @@ internal static class ExtendedEvidenceChecks
         Check(unauthorizedDocument, "Another manager cannot admit a document against the senior report");
         var invalidDocument = await documents.AdmitArchivedAsync(new("M1"), projection, reportId,
             fixtureId + "-invalid-document", "بررسی مغایرت", documentArchive, (DocumentFormat)(-1),
-            validationRun, "fixture-config", documentDeadline, default);
+            validationRun, fixtureConfiguration, documentDeadline, default);
         Check(invalidDocument is { ParseStatus: "unsupported_format", JobId: null },
             "An unsupported document persists a failed parse receipt but creates no agent job");
 
@@ -1248,7 +1280,7 @@ internal static class ExtendedEvidenceChecks
             try
             {
                 await questions.AdmitAsync(new("M2"), projection,
-                    questionRequest with { ScopeId = "T1" }, validationRun, "fixture-config",
+                    questionRequest with { ScopeId = "T1" }, validationRun, fixtureConfiguration,
                     questionDeadline, default, admission.JobId);
             }
             catch (InvalidDataException)
@@ -1258,9 +1290,9 @@ internal static class ExtendedEvidenceChecks
             Check(crossManager, "A question cannot attach another manager's accepted document");
 
             var questionJob = await questions.AdmitAsync(new("M1"), projection, questionRequest,
-                validationRun, "fixture-config", questionDeadline, default, admission.JobId);
+                validationRun, fixtureConfiguration, questionDeadline, default, admission.JobId);
             Check(await questions.AdmitAsync(new("M1"), projection, questionRequest, validationRun,
-                    "fixture-config", questionDeadline.AddSeconds(5), default, admission.JobId) == questionJob,
+                    fixtureConfiguration, questionDeadline.AddSeconds(5), default, admission.JobId) == questionJob,
                 "An identical attachment question recovers its original durable identity");
             await using (var claimQuestion = fixture.CreateCommand(
                 "SELECT job_id,attempt_number,lease_token FROM agent_jobs.claim(ARRAY['AnswerManagerQuestion'])"))
@@ -1309,6 +1341,190 @@ internal static class ExtendedEvidenceChecks
                 row.GetProperty("value").GetDecimal() == 17m && row.GetProperty("query_id").TryGetGuid(out _) &&
                 await questions.ExportForReplayAsync(new("M1"), snapshot, validationRun, questionJob, default) == exported,
                 "Formal QA exports only the actual scoped query result, explicit comparison limits and the same hash on retry");
+
+            // Exercise the product (non-Replay) path separately. The registered turn is
+            // model-independent and the next turn's simulated route is based on its actual
+            // accepted conversation history, never on invented KPI values.
+            var productDocuments = new DocumentProcessingRunner(archive, new ArchivedDocumentParser(archive),
+                documentStore, jobGateway, jobRepository, gateway, reports, new AccessPolicy(),
+                productVersions, productSettings, TimeProvider.System);
+            var productQuestions = new InteractiveQuestionService(jobGateway, jobRepository,
+                new PostgreSqlQuestionStore(api), gateway, new AccessPolicy(), productVersions, productSettings,
+                TimeProvider.System, new ScopedEvidenceService(identities, new AccessPolicy(), gateway, auditTrail),
+                queries, schemas, new SubmissionExporter(schemas, new SubmissionDirectory(outputDirectory.FullName),
+                    new PostgreSqlSubmissionReceiptStore(api)), productDocuments);
+            var session = fixtureId + "-product-session";
+            var registeredQuestion = new ManagerQuestionRequest(fixtureId + "-product-first", session,
+                "مقدار شاخص ثبت‌شده چیست؟", "ORG", "metrics", "registered", "KPI");
+            var firstJob = await productQuestions.SubmitAsync(productActor, registeredQuestion, default);
+            await ClaimAsync("AnswerManagerQuestion", firstJob);
+            Check(await productQuestions.InputAsync(fence, default) is { Mode: "registered", Measure: "KPI" } &&
+                (await ReadHistoryAsync(fence, 20)).Count == 0,
+                "A new product conversation starts with no prior validated turns");
+            var followup = new ManagerQuestionRequest(fixtureId + "-product-next", session,
+                "مقدار همین شاخص را دوباره بررسی کن", "ORG", "metrics", "adhoc", null);
+            var pendingBlocked = false;
+            try
+            {
+                await productQuestions.SubmitAsync(productActor, followup, default);
+            }
+            catch (PostgresException exception) when (exception.SqlState == "22023")
+            {
+                pendingBlocked = true;
+            }
+            Check(pendingBlocked, "A pending product question prevents a concurrent turn from changing its history");
+            var registeredCandidate = await SaveFixtureCandidateAsync(1, "generation", null, """{"kind":"registered"}""");
+            var firstAccepted = await productQuestions.AcceptAsync(fence, registeredCandidate, default);
+            var firstStatus = await productQuestions.ReadStatusAsync(productActor, firstJob, default);
+            Check(firstAccepted is not null && firstStatus is { State: "succeeded", Answer: not null } &&
+                firstStatus.Answer.Value.GetProperty("rows")[0].GetProperty("value").GetDecimal() == 17m &&
+                await productQuestions.ReadStatusAsync(productTeam, firstJob, default) is null &&
+                await productQuestions.AcceptAsync(fence, registeredCandidate, default) == firstAccepted,
+                "Product registered answer uses the actual scoped KPI and accepts only once for its manager");
+
+            var followJob = await productQuestions.SubmitAsync(productActor, followup, default);
+            await ClaimAsync("AnswerManagerQuestion", followJob);
+            var history = await ReadHistoryAsync(fence, 20);
+            Check(history.Count == 2 && history[0].Role == "manager" && history[0].Content == registeredQuestion.Text &&
+                history[1].Role == "assistant" && history.All(turn => turn.Receipt == firstAccepted!.ValidationReceiptRef) &&
+                JsonDocument.Parse(history[1].Content).RootElement.GetProperty("question_id").GetString() ==
+                    registeredQuestion.QuestionId &&
+                (await ReadHistoryAsync(fence, 1)).SequenceEqual(history.TakeLast(1)),
+                "A follow-up loads exactly the prior accepted turns, receipt lineage and bounded recent window");
+            var staleHistoryDenied = false;
+            try
+            {
+                await ReadHistoryAsync(fence with { LeaseToken = Guid.NewGuid() }, 20);
+            }
+            catch (PostgresException exception) when (exception.SqlState == "55000")
+            {
+                staleHistoryDenied = true;
+            }
+            Check(staleHistoryDenied, "A stale attempt cannot load durable conversation history");
+            var followInput = await productQuestions.InputAsync(fence, default);
+            var followCompletion = JsonSerializer.Serialize(new { kind = "adhoc", sql });
+            var followCall = await CompleteFixtureCallAsync("question-route-v1",
+                RequestWithPrompt("Re-read the same authorized KPI; previous answer is context, not evidence.",
+                    JsonSerializer.Serialize(new { question = followInput, history })), followCompletion);
+            var followCandidate = await SaveFixtureCandidateAsync(1, "generation", null,
+                JsonSerializer.Serialize(new { kind = "adhoc", sql, model_call_id = followCall }));
+            var followAccepted = await productQuestions.AcceptAsync(fence, followCandidate, default);
+            var followStatus = await productQuestions.ReadStatusAsync(productActor, followJob, default);
+            Check(followAccepted is not null && followStatus is { State: "succeeded", Answer: not null } &&
+                followStatus.Answer.Value.GetProperty("rows")[0].GetProperty("value").GetDecimal() == 17m &&
+                followStatus.Answer.Value.GetProperty("rows")[0].GetProperty("query_id").GetGuid() !=
+                    firstStatus!.Answer!.Value.GetProperty("rows")[0].GetProperty("query_id").GetGuid(),
+                "A simulated follow-up route obtains a fresh authorized query rather than reusing historical result rows");
+
+            var otherQuestion = registeredQuestion with
+            {
+                QuestionId = fixtureId + "-product-other", ScopeId = "T1", Text = "شاخص واحد من چیست؟"
+            };
+            var otherJob = await productQuestions.SubmitAsync(productTeam, otherQuestion, default);
+            await ClaimAsync("AnswerManagerQuestion", otherJob);
+            Check((await ReadHistoryAsync(fence, 20)).Count == 0,
+                "Reusing the same conversation identifier as another manager reveals no historical turns");
+            var otherCandidate = await SaveFixtureCandidateAsync(1, "generation", null, """{"kind":"registered"}""");
+            Check(await productQuestions.AcceptAsync(fence, otherCandidate, default) is not null,
+                "The other manager's own authorized question remains independently usable");
+
+            // The product upload and document revision path must retain the immutable bytes,
+            // original proposal identity and parent link while accepting a new model result.
+            using var productBytes = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+                "شاخص ثبت‌شده ۱۷ و هدف ۲۰ است.\\n\\nکیفیت منبع سند باید بررسی شود."));
+            var file = new Microsoft.AspNetCore.Http.FormFile(productBytes, 0, productBytes.Length,
+                "file", "manager-report.md");
+            var productAdmission = await productDocuments.SubmitAsync(productActor, fixtureId + "-product-document",
+                reportId, "بررسی مغایرت", file, default);
+            Check(productAdmission is { ParseStatus: "parsed", JobId: not null },
+                "The independent product upload uses the real current configuration and authorized report");
+            await ClaimAsync("AnalyzeDocument", productAdmission.JobId!);
+            var originalProductDocument = await CompleteProductDocumentAsync("verify-discrepancy", 1);
+            var originalProductStatus = await productDocuments.StatusAsync(productActor, productAdmission.JobId!, default);
+            Check(originalProductStatus is { State: "succeeded", Result.Draft: not null } &&
+                originalProductStatus.ValidationReceiptRef == originalProductDocument.ValidationReceiptRef &&
+                await productDocuments.StatusAsync(productTeam, productAdmission.JobId!, default) is null,
+                "The product document accepts a scoped draft without granting access to another manager");
+
+            var revisionKey = fixtureId + "-product-revision";
+            const string revisionFeedback = "به جای مغایرت، کیفیت منبع را بررسی کن";
+            var revision = await productDocuments.ReviseAsync(productActor, productAdmission.JobId!,
+                revisionKey, revisionFeedback, default);
+            Check(revision is { ParseStatus: "parsed", JobId: not null } && revision.JobId != productAdmission.JobId &&
+                await productDocuments.ReviseAsync(productActor, productAdmission.JobId!,
+                    revisionKey, revisionFeedback, default) == revision,
+                "Product revision creates a new durable job and a retry recovers the same identity");
+            await ClaimAsync("AnalyzeDocument", revision.JobId!);
+            var revisionReceipt = await documentStore.ReadInputAsync(fence, default);
+            var initialStored = await documentStore.ReadStatusAsync(productAdmission.JobId!, productActor.Id,
+                snapshot.OrganizationVersion, snapshot.PolicyVersion, null, default);
+            Check(revisionReceipt is not null && initialStored is not null &&
+                revisionReceipt.ParentJobId == productAdmission.JobId &&
+                revisionReceipt.RootRef == initialStored.Receipt.RootRef &&
+                revisionReceipt.Parse.Archive == initialStored.Receipt.Parse.Archive &&
+                revisionReceipt.RevisionFeedback == revisionFeedback,
+                "Document revision pins the original verified archive, root identity, parent and manager feedback");
+            var revisedProductDocument = await CompleteProductDocumentAsync("review-quality", 2);
+            var revisedStatus = await productDocuments.StatusAsync(productActor, revision.JobId!, default);
+            var preserved = await productDocuments.StatusAsync(productActor, productAdmission.JobId!, default);
+            Check(revisedStatus is { State: "succeeded", Result.Draft: not null } &&
+                revisedStatus.ValidationReceiptRef == revisedProductDocument.ValidationReceiptRef &&
+                revisedStatus.Result.Draft.Id == originalProductStatus!.Result!.Draft!.Id &&
+                revisedStatus.Result.Draft.Action != originalProductStatus.Result.Draft.Action &&
+                revisedStatus.Result.Fragments.Single().Ordinal == 2 &&
+                preserved?.ValidationReceiptRef == originalProductStatus.ValidationReceiptRef &&
+                preserved?.Result?.Draft?.Action == originalProductStatus.Result.Draft.Action,
+                "Revised model selection changes only the new review draft; original accepted result is preserved");
+
+            async Task ClaimAsync(string type, string expectedJob)
+            {
+                await using var command = fixture.CreateCommand(
+                    "SELECT job_id,attempt_number,lease_token FROM agent_jobs.claim(ARRAY[@type])");
+                command.Parameters.AddWithValue("type", type);
+                await using var reader = await command.ExecuteReaderAsync();
+                if (!await reader.ReadAsync() || reader.GetString(0) != expectedJob)
+                    throw new InvalidDataException("Expected product fixture job was not claimed.");
+                fence = new(reader.GetString(0), reader.GetInt32(1), reader.GetGuid(2));
+            }
+
+            async Task<List<(string Role, string Content, string Receipt)>> ReadHistoryAsync(AgentJobFence current, int limit)
+            {
+                await using var command = fixture.CreateCommand("""
+                    SELECT role,content,validation_receipt_ref FROM agent_jobs.load_conversation(@job,@attempt,@token,@limit)
+                    """);
+                command.Parameters.AddWithValue("job", current.JobId);
+                command.Parameters.AddWithValue("attempt", current.AttemptNumber);
+                command.Parameters.AddWithValue("token", current.LeaseToken);
+                command.Parameters.AddWithValue("limit", limit);
+                var turns = new List<(string Role, string Content, string Receipt)>();
+                await using var reader = await command.ExecuteReaderAsync();
+                while (await reader.ReadAsync())
+                    turns.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+                return turns;
+            }
+
+            async Task<AcceptedQuestion> CompleteProductDocumentAsync(string action, int ordinal)
+            {
+                var input = await productDocuments.InputAsync(fence, default)
+                    ?? throw new InvalidDataException("Missing product document input.");
+                using var inputJson = JsonDocument.Parse(input);
+                var metric = inputJson.RootElement.GetProperty("metrics").EnumerateArray().Single()
+                    .GetProperty("reference").GetString()!;
+                var completion = JsonSerializer.Serialize(new
+                {
+                    kind = "proposal", fragment_ordinals = new[] { ordinal }, action,
+                    target_ref = metric, guardrail_ref = metric, measurement_days = 3, deadline_days = 2
+                });
+                var modelRequest = RequestWithPrompt(ReportModelRequestBinding.LoadPrompt("document-selection-v1.txt"), input);
+                var call = await CompleteFixtureCallAsync("document-selection-v1", modelRequest, completion);
+                var candidate = await SaveFixtureCandidateAsync(1, "generation", null, JsonSerializer.Serialize(new
+                {
+                    model_call_id = call, selection = JsonSerializer.Deserialize<JsonElement>(completion)
+                }));
+                return await productDocuments.AcceptAsync(fence, candidate, modelRequest, default)
+                    ?? throw new InvalidDataException("Product document candidate was rejected.");
+            }
+
         }
         finally
         {
@@ -1471,7 +1687,8 @@ internal static class ExtendedEvidenceChecks
         return variantId;
     }
 
-    private static async Task SeedAsync(NpgsqlDataSource database, EvidenceSnapshot snapshot, ArchiveReference reference)
+    private static async Task SeedAsync(NpgsqlDataSource database, EvidenceSnapshot snapshot, ArchiveReference reference,
+        string fixtureConfiguration)
     {
         var organization = new OrganizationRevision(
             [new("ORG", null, "M1"), new("U1", "ORG", "M3")],
@@ -1504,7 +1721,7 @@ internal static class ExtendedEvidenceChecks
             Id = evidenceId,
             SnapshotId = snapshot.Id,
             Scope = scope,
-            Versions = new { Organization = snapshot.OrganizationVersion, Configuration = "fixture-config" },
+            Versions = new { Organization = snapshot.OrganizationVersion, Configuration = fixtureConfiguration },
             QueryIds = new[] { "query-org", "query-team", "query-channel" },
             WorkflowObservationIds = new[] { "fixture-observation" },
             Signals = new[]
