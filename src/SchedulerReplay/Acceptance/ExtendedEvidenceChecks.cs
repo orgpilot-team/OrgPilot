@@ -22,7 +22,7 @@ namespace OrgPilot.Acceptance;
 internal static class ExtendedEvidenceChecks
 {
     internal static async Task RunAsync(string apiConnection, string fixtureConnection, string archiveRoot,
-        string dataDirectory, string? backendBaseUrl = null)
+        string dataDirectory, string workerConnection, string? backendBaseUrl = null)
     {
         await using var api = NpgsqlDataSource.Create(apiConnection);
         await using var fixture = NpgsqlDataSource.Create(fixtureConnection);
@@ -1571,6 +1571,8 @@ internal static class ExtendedEvidenceChecks
         await RestatementPublicationChecks.RunAsync(api, fixture, snapshot, reports, dataDirectory, Check);
         await ReplayClosureChecks.RunAsync(api, fixture, documentConfiguration, fixtureId, Check);
         await CheckReplayCommandAsync(apiConnection, fixture, gateway, archive, sourceReference, fixtureId, Check);
+        await ReplayDecisionIntegrationChecks.RunAsync(apiConnection, workerConnection, api, fixture,
+            snapshot, reports, archive, sourceReference, productOrganization, Check);
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
 
         void Check(bool success, string name)

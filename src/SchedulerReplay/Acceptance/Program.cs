@@ -98,7 +98,7 @@ if (args is ["--check-extended-evidence"])
 {
     await ExtendedEvidenceChecks.RunAsync(Required("ConnectionStrings__Configuration"),
         Required("ConnectionStrings__EvidenceFixture"), Required("Archive__RootPath"),
-        Required("DATA_DIR"), Environment.GetEnvironmentVariable("Backend__BaseUrl"));
+        Required("DATA_DIR"), Required("ConnectionStrings__Product"), Environment.GetEnvironmentVariable("Backend__BaseUrl"));
     return 0;
 }
 
