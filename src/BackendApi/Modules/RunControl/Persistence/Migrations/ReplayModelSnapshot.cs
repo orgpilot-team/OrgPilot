@@ -7,5 +7,5 @@ namespace OrgPilot.BackendApi.Modules.RunControl.Migrations;
 internal sealed class ReplayModelSnapshot : ModelSnapshot
 {
     // This is the frozen adoption baseline, not the mutable runtime model.
-    protected override void BuildModel(ModelBuilder modelBuilder) => ReplaySchemaModel.BuildBaseline(modelBuilder);
+    protected override void BuildModel(ModelBuilder modelBuilder) => ReplayDependencyConstraintModel.BuildBaseline(modelBuilder);
 }

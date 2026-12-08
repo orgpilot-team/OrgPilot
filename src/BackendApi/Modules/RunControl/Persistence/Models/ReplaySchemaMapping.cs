@@ -54,7 +54,7 @@ internal static class ReplaySchemaMapping
         {
             entity.ToTable("dependencies", "run_control", table =>
             {
-                table.HasCheckConstraint("dependencies_prerequisite_check", "stage <> prerequisite");
+                table.HasCheckConstraint("dependencies_check", "stage <> prerequisite");
             });
             entity.Property(row => row.RunId).HasColumnName("run_id").HasColumnType("text").IsRequired().ValueGeneratedNever();
             entity.Property(row => row.Stage).HasColumnName("stage").HasColumnType("text").IsRequired().ValueGeneratedNever();

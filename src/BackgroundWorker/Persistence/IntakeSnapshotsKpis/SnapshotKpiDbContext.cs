@@ -16,6 +16,7 @@ public sealed class SnapshotKpiDbContext(DbContextOptions<SnapshotKpiDbContext> 
     protected override void OnModelCreating(ModelBuilder model)
     {
         CanonicalIntakeMapping.Configure(model);
+        ReportQueryCheckMapping.Configure(model);
         model.HasDefaultSchema("intake");
         model.Entity<StoredBatch>(e =>
         {
