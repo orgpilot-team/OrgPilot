@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const [assembly, mode] = process.argv.slice(2)
 if (!assembly || !['--write', '--check'].includes(mode)) {
@@ -17,6 +18,7 @@ const backend = spawn('dotnet', [resolve(assembly)], {
     'Logging__LogLevel__Microsoft.Hosting.Lifetime': 'Information',
     ConnectionStrings__Product: 'Host=127.0.0.1;Database=contract;Username=contract',
     Archive__RootPath: tmpdir(),
+    DATA_DIR: fileURLToPath(new URL('../../../docs/arka_dataset/', import.meta.url)),
     Observability__ExportEnabled: 'false',
     Replay__ControlKey: '',
     ProductLogin__Enabled: 'true',
@@ -130,6 +132,17 @@ try {
   }
   const operation = document.paths?.['/api/account/session']?.get
   if (operation?.operationId !== 'GetAccountSession') throw new Error('Account session operation is missing.')
+  const pointTypes = document.components.schemas.ChartPoint.properties.value.type
+  if (!Array.isArray(pointTypes) || pointTypes.length !== 2 ||
+      !pointTypes.includes('null') || !pointTypes.includes('string') ||
+      document.components.schemas.ChartTargetSpec.properties.value.type !== 'string') {
+    throw new Error('Lossless decimal response schemas must use strings (nullable only for points).')
+  }
+  const formalVariants = document.components.schemas.PresentationResponseOfJsonElement.properties.content.oneOf
+  if (!formalVariants?.some(schema => schema.title === 'FormalBriefContent' && schema.required?.includes('report_day')) ||
+      !formalVariants?.some(schema => schema.title === 'FormalAnswerContent' && schema.required?.includes('question_id'))) {
+    throw new Error('The published presentation content must include both canonical formal payload schemas.')
+  }
   const schemas = Object.entries(document.components.schemas).sort(([left], [right]) => left.localeCompare(right))
   const types = schemas.map(([name, schema]) => `export type ${name} = ${renderType(schema)}`)
   await update('web-v1.openapi.json', JSON.stringify(document, null, 2) + '\n')

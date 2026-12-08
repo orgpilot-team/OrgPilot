@@ -21,13 +21,20 @@ internal sealed class SubmissionSchemas(string dataDirectory)
             schema.Evaluate(value, new EvaluationOptions { RequireFormatValidation = true }).IsValid;
     }
 
-    private static JsonSchema Load(string dataDirectory, string file)
+    internal JsonObject ReadWireSchema(string file) => file is "brief_schema.json" or "qa_answer_schema.json"
+        ? ReadSchemaDocument(dataDirectory, file)
+        : throw new ArgumentException("Unknown submission schema.", nameof(file));
+
+    private static JsonSchema Load(string dataDirectory, string file) =>
+        JsonSerializer.Deserialize<JsonSchema>(ReadSchemaDocument(dataDirectory, file))
+            ?? throw new InvalidDataException("Invalid submission schema.");
+
+    private static JsonObject ReadSchemaDocument(string dataDirectory, string file)
     {
         using var stream = File.OpenRead(Path.Combine(dataDirectory, "output_contract", file));
         var document = JsonNode.Parse(stream)?.AsObject() ?? throw new InvalidDataException("Invalid submission schema.");
         CloseDeclaredObjects(document);
-        return JsonSerializer.Deserialize<JsonSchema>(document)
-            ?? throw new InvalidDataException("Invalid submission schema.");
+        return document;
     }
 
     // The evaluation schemas allow additional members by default. Product export admits only their declared fields

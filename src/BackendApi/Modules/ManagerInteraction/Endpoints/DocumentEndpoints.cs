@@ -15,12 +15,12 @@ internal static class DocumentEndpoints
         group.MapPost("/", SubmitAsync).WithName("SubmitManagerDocument")
             .Accepts<DocumentUploadForm>("multipart/form-data")
             .Produces<DocumentAdmission>(202).Produces(400).Produces(401).Produces(403)
-            .Produces<ProductCommandError>(409).Produces(422);
+            .Produces<ProductCommandError>(409).Produces<DocumentAdmission>(422);
         group.MapGet("/{jobId}", StatusAsync).WithName("GetManagerDocumentStatus")
             .Produces<DocumentStatusView>().Produces(401).Produces(403).Produces(404);
         group.MapPost("/{jobId}/revise", ReviseAsync).WithName("ReviseManagerDocument")
             .Produces<DocumentAdmission>(202).Produces(400).Produces(401).Produces(403)
-            .Produces<ProductCommandError>(409).Produces(422);
+            .Produces<ProductCommandError>(409).Produces<DocumentAdmission>(422);
         group.MapPost("/{jobId}/adopt", AdoptAsync).WithName("AdoptManagerDocument")
             .Produces(204).Produces(400).Produces(401).Produces(403)
             .Produces<ProductCommandError>(409).Produces<ProductCommandError>(422);
