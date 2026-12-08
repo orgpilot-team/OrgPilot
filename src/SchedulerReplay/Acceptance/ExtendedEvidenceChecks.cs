@@ -478,6 +478,13 @@ internal static class ExtendedEvidenceChecks
         var productDashboard = new ProductDashboardService(new AccessPolicy(), gateway, reports,
             new ScopedEvidenceService(identities, new AccessPolicy(), gateway, auditTrail));
         var productHistory = await productDashboard.ReadHistoryAsync(productActor, projection, metricSelection, default);
+        if (OpenApiWireChecks.Enabled)
+        {
+            Check(OpenApiWireChecks.Matches("DashboardHistoryResponse", productHistory),
+                "Actual serialized authorized metric history conforms to web-v1.");
+            Check(OpenApiWireChecks.Matches("DashboardHierarchyResponse", productDashboard.ReadHierarchy(productActor, projection)),
+                "Actual serialized configurable hierarchy conforms to web-v1.");
+        }
         Check(productHistory is { Outcome: "available", Truncated: false, Points.Count: 2 } &&
             productHistory.Points.Select(point => decimal.Parse(point.Value, System.Globalization.CultureInfo.InvariantCulture))
                 .SequenceEqual([17m, 13m]) &&
@@ -490,6 +497,9 @@ internal static class ExtendedEvidenceChecks
             productDashboard.ReadHierarchy(productTeam, projection) is { Hierarchy.ManagedLevelId: "team" },
             "Product hierarchy returns current authorized configurable level metadata");
         var productWorkflow = await productDashboard.ReadWorkflowsAsync(productActor, projection, "ORG", default);
+        if (OpenApiWireChecks.Enabled)
+            Check(OpenApiWireChecks.Matches("WorkflowStateResponse", productWorkflow),
+                "Actual serialized authorized workflow state conforms to web-v1.");
         Check(productWorkflow is { Outcome: "available", Stages.Count: 1 } &&
             productWorkflow.Stages[0] is { WorkflowId: "WF1", Backlog: 5, MedianHours: null },
             "Product workflow state preserves scoped facts and unavailable numeric fields");
@@ -1515,6 +1525,9 @@ internal static class ExtendedEvidenceChecks
             var registeredCandidate = await SaveFixtureCandidateAsync(1, "generation", null, """{"kind":"registered"}""");
             var firstAccepted = await productQuestions.AcceptAsync(fence, registeredCandidate, default);
             var firstStatus = await productQuestions.ReadStatusAsync(productActor, firstJob, default);
+            if (OpenApiWireChecks.Enabled)
+                Check(OpenApiWireChecks.Matches("QuestionStatusView", firstStatus),
+                    "Actual serialized question fallback conforms to web-v1.");
             Check(firstAccepted is not null && firstStatus is { State: "succeeded", Answer: not null } &&
                 firstStatus.Answer.Value.GetProperty("rows")[0].GetProperty("value").GetDecimal() == 17m &&
                 await productQuestions.ReadStatusAsync(productTeam, firstJob, default) is null &&
@@ -1574,6 +1587,16 @@ internal static class ExtendedEvidenceChecks
                 JsonSerializer.Serialize(new { kind = "adhoc", sql = chartSql, model_call_id = chartCall }));
             var chartAccepted = await productQuestions.AcceptAsync(fence, chartCandidate, default);
             var chartStatus = await productQuestions.ReadStatusAsync(productActor, chartJob, default);
+            if (OpenApiWireChecks.Enabled)
+            {
+                Check(OpenApiWireChecks.Matches("QuestionStatusView", chartStatus),
+                    "Actual serialized populated question presentation conforms to web-v1.");
+                var wire = JsonSerializer.SerializeToElement(chartStatus, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                Check(wire.GetProperty("presentation").GetProperty("charts")[0].GetProperty("series")[0]
+                    .GetProperty("points").EnumerateArray().All(point =>
+                        point.GetProperty("value").ValueKind == JsonValueKind.String),
+                    "The actual HTTP serialization writes verified chart decimals as strings.");
+            }
             Check(chartAccepted is not null && chartStatus is { State: "succeeded", Presentation.Charts.Length: 1 } &&
                 chartStatus.Presentation.ContentVersion == chartAccepted.ResultRef &&
                 chartStatus.Presentation.Charts[0].Series[0].Points.Select(point => point.Value)
@@ -1597,6 +1620,9 @@ internal static class ExtendedEvidenceChecks
                 await corrupt.ExecuteNonQueryAsync();
             }
             var afterCorruption = await productQuestions.ReadStatusAsync(productActor, chartJob, default);
+            if (OpenApiWireChecks.Enabled)
+                Check(OpenApiWireChecks.Matches("QuestionStatusView", afterCorruption),
+                    "Corrupted optional chart fallback remains conformant to web-v1.");
             Check(afterCorruption is { Presentation.Charts.Length: 0, Presentation.UnavailableCharts.Length: 1 } &&
                 afterCorruption.Answer?.GetRawText() == chartStatus!.Answer?.GetRawText(),
                 "Persisted chart values that disagree with the accepted answer are isolated even with a matching hash.");

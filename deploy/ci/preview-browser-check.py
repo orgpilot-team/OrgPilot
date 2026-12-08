@@ -25,6 +25,19 @@ with sync_playwright() as playwright:
     try:
         require(context.request.get(origin + "/api/account/session").status == 401,
                 "Playwright API client trusts the temporary CA and anonymous session is denied")
+        product_paths = [
+            "/api/account/reports",
+            "/api/account/reports/version?versionRef=report-version/absent",
+            "/api/account/dashboard/hierarchy",
+            "/api/account/dashboard/history?scopeId=ORG&measure=KPI&from=2026-11-29&through=2026-11-30",
+            "/api/account/dashboard/workflows?scopeId=ORG",
+            "/api/account/questions/absent",
+            "/api/account/documents/absent",
+            "/api/account/decisions",
+        ]
+        for route in product_paths:
+            require(context.request.get(origin + route).status == 401,
+                    "Anonymous product read denied: " + route)
         phase = "browser OIDC login"
         # Navigate directly to the supported Backend OIDC entry point through the gateway.
         page.goto(origin + "/api/account/login", wait_until="domcontentloaded")
@@ -44,6 +57,16 @@ with sync_playwright() as playwright:
                 "Account administrator is not a management identity")
         require(session["pageAccess"] == "forbidden" and session["capabilities"] == []
                 and session["dashboard"] is None, "Unbound administrator has no dashboard or evidence grants")
+        phase = "unbound account administrator product denial"
+        for route in product_paths:
+            require(context.request.get(origin + route).status == 403,
+                    "Unbound account administrator cannot read manager product data: " + route)
+        question = {"questionId": "preview-denied-question", "conversationId": "preview-denied-session",
+                    "text": "شاخص را نمایش بده", "scopeId": "ORG", "resource": "metrics",
+                    "mode": "registered", "measure": "KPI"}
+        require(context.request.post(origin + "/api/account/questions", data=question,
+                                      headers={"X-OrgPilot-Antiforgery": session["antiforgeryToken"]}).status == 403,
+                "An authenticated unbound account cannot submit a question even with a valid CSRF token")
         payload = {"username": "unused-manager", "temporaryPassword": secrets.token_hex(24),
                    "managerId": "nonexistent"}
         phase = "missing antiforgery token"

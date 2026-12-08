@@ -124,12 +124,20 @@ internal static class RestatementPublicationChecks
                 new ChartPolicy(), new ConfigurationBuilder().Build());
             var page = await reports.ReadVersionsAsync(actor, currentProjection, 2, null, default);
             var next = await reports.ReadVersionsAsync(actor, currentProjection, 2, page!.NextBeforeVersionRef, default);
+            if (OpenApiWireChecks.Enabled)
+                check(OpenApiWireChecks.Matches("ReportVersionPage", page) &&
+                    OpenApiWireChecks.Matches("ReportVersionPage", next),
+                    "Actual serialized original/restated version pages conform to web-v1.");
             check(page.Items.Count == 2 && page.NextBeforeVersionRef is not null && next is { Items.Count: 1 } &&
                 page.Items.Concat(next.Items).Select(item => item.VersionRef).ToHashSet(StringComparer.Ordinal)
                     .SetEquals([published.VersionRef, version1.VersionRef, version2.VersionRef]),
                 "Authorized report pagination preserves every immutable original and restated version.");
             var originalView = await reports.ReadVersionAsync(actor, currentProjection, published.VersionRef, default);
             var correctionView = await reports.ReadVersionAsync(actor, currentProjection, version1.VersionRef, default);
+            if (OpenApiWireChecks.Enabled)
+                check(OpenApiWireChecks.Matches("ReportVersionView", originalView) &&
+                    OpenApiWireChecks.Matches("ReportVersionView", correctionView),
+                    "Actual serialized immutable report and restatement presentations conform to web-v1.");
             check(originalView is { Presentation.Charts.Length: 1 } &&
                 originalView.Presentation.ContentVersion == published.VersionRef &&
                 originalView.Presentation.Charts[0].Series[0].Points.Select(p => p.Value).SequenceEqual(new decimal?[] { 13m, 17m }) &&
