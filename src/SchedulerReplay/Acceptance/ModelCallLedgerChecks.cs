@@ -87,15 +87,23 @@ internal static class ModelCallLedgerChecks
                     ->>'status' <> 'budget-exhausted' THEN
                     RAISE EXCEPTION 'Product workloads did not share their daily budget';
                 END IF;
-                IF NOT agent_jobs.settle_model_call(q,1,qt,call_id_value,'succeeded',100,100,10,'{}',NULL,false)
-                    OR (SELECT charged_usd FROM agent_jobs.model_calls WHERE call_id=call_id_value) <> 0.3 THEN
+                IF NOT agent_jobs.settle_model_call(q,1,qt,call_id_value,'succeeded',100,100,10,'{}',NULL,false) THEN
+                    RAISE EXCEPTION 'Product question settlement was refused';
+                END IF;
+                -- Read the updated row in a separate SQL statement. A subquery in
+                -- the same expression as a volatile write can see the old snapshot.
+                IF (SELECT charged_usd FROM agent_jobs.model_calls WHERE call_id=call_id_value)
+                    IS DISTINCT FROM 0.3::numeric THEN
                     RAISE EXCEPTION 'Product question usage did not settle to the actual receipt amount';
                 END IF;
                 receipt := agent_jobs.reserve_model_call(d,1,dt,'document',hash,'fixture','model',1000,1000,1500,1500);
                 IF receipt->>'status' <> 'reserved' THEN RAISE EXCEPTION 'Product shared budget was not released'; END IF;
                 call_id_value := (receipt->>'call_id')::uuid;
-                IF NOT agent_jobs.settle_model_call(d,1,dt,call_id_value,'succeeded',100,100,10,'{}',NULL,false)
-                    OR (SELECT sum(charged_usd) FROM agent_jobs.model_calls WHERE job_id IN (q,d) AND run_id IS NULL) <> 0.6 THEN
+                IF NOT agent_jobs.settle_model_call(d,1,dt,call_id_value,'succeeded',100,100,10,'{}',NULL,false) THEN
+                    RAISE EXCEPTION 'Product document settlement was refused';
+                END IF;
+                IF (SELECT sum(charged_usd) FROM agent_jobs.model_calls WHERE job_id IN (q,d) AND run_id IS NULL)
+                    IS DISTINCT FROM 0.6::numeric THEN
                     RAISE EXCEPTION 'Product document receipt or shared charge is incorrect';
                 END IF;
             END
