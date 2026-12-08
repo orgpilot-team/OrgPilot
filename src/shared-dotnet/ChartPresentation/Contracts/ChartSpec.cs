@@ -7,7 +7,7 @@ public sealed record ChartPoint(string CategoryId,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
     decimal? Value, ChartLineage Lineage, string? DisplayText = null);
 
-public sealed record ChartSeries(string Id, string LabelFa, string Unit, ImmutableArray<ChartPoint> Points);
+public sealed record ChartSeries(string Id, string LabelFa, int Order, string Unit, ImmutableArray<ChartPoint> Points);
 
 public sealed record ChartTargetSpec(string Id, string LabelFa,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
@@ -17,7 +17,7 @@ public sealed record ChartTargetSpec(string Id, string LabelFa,
 public sealed record ChartSpec(
     string SchemaVersion, string PolicyVersion, string ChartId,
     string SourceKind, string SourceId, string SourceVersion, string ScopeRef, string SnapshotId,
-    string Type, string TitleFa, string Unit, ChartAxis Axis,
+    string Type, string MeasureRef, string TitleFa, string Unit, ChartAxis Axis,
     ImmutableArray<ChartCategory> Categories, ImmutableArray<ChartSeries> Series,
     ChartTargetSpec? TargetLine, string? EmptyStateFa = null);
 

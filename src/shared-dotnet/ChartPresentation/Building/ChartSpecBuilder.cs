@@ -15,7 +15,9 @@ public static class ChartSpecBuilder
         if (!ChartSpecValidator.Reference(intent.MeasureRef) || intent.MeasureRef != evidence.MeasureRef ||
             intent.From is { } from && intent.Through is { } through && from > through ||
             intent.Grouping is not null && !ChartSpecValidator.Reference(intent.Grouping) ||
-            !ChartSpecValidator.Compatible(intent.Type, evidence.Shape))
+            !ChartSpecValidator.Compatible(intent.Type, evidence.Shape) ||
+            intent.From != evidence.From || intent.Through != evidence.Through ||
+            intent.Grouping != evidence.Grouping || intent.IncludeComparison != evidence.IncludesComparison)
             return Unavailable("incompatible_shape");
         if (evidence.Source is null || evidence.Axis is null ||
             evidence.Categories.IsDefault || evidence.Series.IsDefault ||
@@ -50,17 +52,19 @@ public static class ChartSpecBuilder
                 return Unavailable("incompatible_shape");
             var ordered = categories.Select(c => byCategory[c.Id])
                 .Select(p => new ChartPoint(p.CategoryId, p.Value, p.Lineage, p.DisplayText)).ToImmutableArray();
-            series.Add(new ChartSeries(input.Id, input.LabelFa, input.Unit, ordered));
+            series.Add(new ChartSeries(input.Id, input.LabelFa, input.Order, input.Unit, ordered));
         }
 
+        if (intent.IncludeTarget && evidence.Target is null)
+            return Unavailable("data_unavailable");
         ChartTargetSpec? target = null;
         if (intent.IncludeTarget && evidence.Target is { } approved)
             target = new ChartTargetSpec(approved.Id, approved.LabelFa, approved.Value, approved.Unit,
                 approved.Lineage, approved.DisplayText);
         var source = evidence.Source;
-        var chart = new ChartSpec(ChartSpecValidator.SchemaVersion, policy.Version, evidence.ChartId,
+        var chart = new ChartSpec(ChartSpecValidator.SchemaVersion, policy.EffectiveVersion, evidence.ChartId,
             source.Kind, source.Id, source.Version, source.ScopeRef, source.SnapshotId,
-            intent.Type, evidence.TitleFa, evidence.Axis.Unit, evidence.Axis, categories, series.MoveToImmutable(), target);
+            intent.Type, evidence.MeasureRef, evidence.TitleFa, evidence.Axis.Unit, evidence.Axis, categories, series.MoveToImmutable(), target);
         return ChartSpecValidator.Validate(chart, policy) is { } error
             ? Unavailable(error)
             : new ChartBuildResult("available", chart);

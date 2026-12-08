@@ -58,7 +58,7 @@ internal static class ChartPresentationChecks
             .Code == "invalid_lineage", "Cross-snapshot evidence is rejected.");
         Check(ChartSpecBuilder.Build(intent with { Type = "donut" }, evidence, policy).Code == "incompatible_shape",
             "A time series is not automatically converted to a donut.");
-        var response = new PresentationResponse<string>("1.0", "report", source.Version, source.ScopeRef,
+        var response = new PresentationResponse<string>("1.0", "report", source.Id, source.Version, source.ScopeRef, source.SnapshotId,
             "available", "متن معتبر", [chart], []);
         Check(ChartSpecValidator.ValidateResponse(response, policy) is null, "Valid response passes.");
         Check(ChartSpecValidator.ValidateResponse(response with { ScopeRef = "other" }, policy) == "invalid_response",
@@ -68,6 +68,36 @@ internal static class ChartPresentationChecks
             "Explicit chart failure can preserve validated content.");
         Check(ChartSpecValidator.ValidateResponse(response with { Charts = [chart, chart] }, policy) == "invalid_response",
             "Duplicate chart identifiers are rejected.");
+        Check(ChartSpecBuilder.Build(intent with { From = new DateOnly(2026, 1, 1) }, evidence, policy).Code
+            == "incompatible_shape", "Requested range must match approved typed evidence.");
+        Check(ChartSpecBuilder.Build(intent with { IncludeTarget = true }, evidence, policy).Code == "data_unavailable",
+            "A requested target cannot be invented.");
+        Check(ChartSpecValidator.Validate(chart, policy with { MaxPointsPerSeries = 100 }) == "unsupported_version",
+            "Effective policy bounds are pinned by version.");
+        Check(ChartSpecValidator.ValidateResponse(response with { ContentId = "another-report" }, policy)
+            == "invalid_response", "A chart cannot move to another report.");
+        Check(ChartSpecValidator.ValidateResponse(response with { SnapshotId = "other" }, policy)
+            == "invalid_response", "A chart cannot move to another snapshot.");
+        Check(ChartSpecValidator.ValidateResponse(response with { Status = "forbidden", Charts = [] }, policy)
+            == "invalid_response", "Forbidden responses must not include validated business content.");
+        var completeSeries = series with { Points = [points[0] with { Value = 2m }, points[1]] };
+        var bar = evidence with { Shape = ChartResultShape.CategoryComparison, Series = [completeSeries] };
+        Check(ChartSpecBuilder.Build(intent with { Type = "bar" }, bar, policy).State == "available",
+            "A bounded category comparison is supported.");
+        var pair = ImmutableArray.Create(completeSeries with { Id = "b", Order = 2 }, completeSeries);
+        Check(ChartSpecBuilder.Build(intent with { Type = "grouped_bar" },
+            evidence with { Shape = ChartResultShape.AlignedComparison, Series = pair }, policy)
+            .Chart?.Series[0].Id == "sales", "Grouped series are ordered by approved ordinal.");
+        Check(ChartSpecBuilder.Build(intent with { Type = "stacked_bar" },
+            evidence with { Shape = ChartResultShape.AdditiveComponents, Series = pair }, policy).State == "available",
+            "An approved additive shape is supported.");
+        Check(ChartSpecBuilder.Build(intent with { Type = "donut" },
+            bar with { Shape = ChartResultShape.PartsOfWhole }, policy).State == "available",
+            "A nonnegative approved whole is supported.");
+        Check(ChartSpecBuilder.Build(intent with { Type = "donut" },
+            bar with { Shape = ChartResultShape.PartsOfWhole, Series = [series] }, policy).Code
+            == "incompatible_shape", "A missing component cannot be fabricated into a whole.");
+        ReportChartPolicyChecks.Run();
         Console.WriteLine($"Chart presentation: {count} checks passed.");
     }
 }

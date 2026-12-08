@@ -33,4 +33,5 @@ public enum ChartResultShape
 
 public sealed record ChartEvidence(string ChartId, ChartSource Source, string MeasureRef, string TitleFa,
     ChartAxis Axis, ChartResultShape Shape, ImmutableArray<ChartCategory> Categories,
-    ImmutableArray<ChartSeriesInput> Series, ChartTarget? Target = null);
+    ImmutableArray<ChartSeriesInput> Series, ChartTarget? Target = null,
+    DateOnly? From = null, DateOnly? Through = null, string? Grouping = null, bool IncludesComparison = false);

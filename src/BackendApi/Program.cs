@@ -9,6 +9,7 @@ using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackendApi.Modules.ManagerInteraction;
 using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackendApi.Modules.RunControl;
+using OrgPilot.ChartPresentation.Validation;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;
 using OrgPilot.Foundation.Observability;
@@ -43,6 +44,9 @@ var builder = WebApplication.CreateBuilder(migrate || migrateReportAnalysis ? []
 builder.Services.AddFoundationObservability(builder.Logging, builder.Configuration,
     migrate || migrateReportAnalysis ? "orgpilot-database-migrate" : "orgpilot-backend-api", tracing => tracing.AddAspNetCoreInstrumentation());
 builder.Services.AddFoundationPersistence(builder.Configuration);
+var chartPolicy = builder.Configuration.GetSection("ChartPresentation").Get<ChartPolicy>() ?? new ChartPolicy();
+chartPolicy.Validate();
+builder.Services.AddSingleton(chartPolicy);
 var productConnection = builder.Configuration.GetConnectionString("Product")!;
 builder.Services.AddDbContext<ConfigurationDbContext>(options => ConfigurationDbContext.Configure(options, productConnection));
 builder.Services.AddSingleton<IKpiVersionCatalog>(new PostgreSqlKpiCatalog(productConnection));
