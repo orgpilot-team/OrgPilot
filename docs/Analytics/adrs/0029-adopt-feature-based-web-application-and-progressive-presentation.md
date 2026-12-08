@@ -109,10 +109,16 @@ There is no new service, store, deployment node, or network relationship. Classi
 
 ## Open decisions
 
-- Authentication product, protocol, and credential-storage method.
-- Access Projection Matrix entries.
-- Exact OpenAPI Presentation wire schema.
-- Initial chart allowlist, limits, and numeric display contract.
+- Production identity deployment, session operational settings, Content Security Policy and final Access Projection Matrix entries (see Doc 04).
+- Exact generated OpenAPI Presentation schema, per-type result constraints and validation implementation under the accepted Stage 7 direction (Doc 17).
 - Numeric frontend performance budgets and measurement profile.
 - Approved Design System tokens and detailed component specifications.
 - Modern renderer, hardware profile, asset format, and activation policy.
+
+## Stage 7 amendment (2026-12-08)
+
+**Accepted by the project lead — D02 and D05.** Extend the existing Backend-owned `web-v1` contract and shared Frontend generation workflow; do not create a competing handwritten API contract or a separate contract-generation service. Generate renderer-neutral TypeScript and runtime validation from the same OpenAPI authority. Keep current Account Session consumers compatible; a breaking contract change requires a new major version. See [Doc 17 §11–13](../docs/17-chart-presentation-contract.md#11-openapi-wire-contract-and-typescript-generation).
+
+All three primary interfaces and Management Center consume this shared API layer; feature presentation models remain feature-owned. Keep the approved MVP authentication boundary in [Doc 04](../docs/04-security-and-trust.md#browser-session-and-scope-isolation). Production deployment and final grants remain separately gated.
+
+For organization and Dashboard scope, apply the [ADR-0030 MVP amendment](0030-configure-organization-kpis-and-management-access.md#stage-7-mvp-amendment-2026-12-08). No UI redesign or new level-management interaction is approved by this amendment.

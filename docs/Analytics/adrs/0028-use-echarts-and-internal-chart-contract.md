@@ -60,3 +60,13 @@ The product must add contract validation, point and series limits, chart-policy 
 - PostgreSQL
 - Submission Exporter
 
+## Stage 7 amendment (2026-12-08)
+
+**Accepted by the project lead.** This amendment records decisions D01, D03, D04 and D07 from the Stage 7 design review. The existing semantic and Submission boundaries are unchanged.
+
+- **D01 — Physical library:** use `src/shared-dotnet/ChartPresentation/OrgPilot.ChartPresentation.csproj`, namespace and assembly `OrgPilot.ChartPresentation`, with PascalCase `Contracts/`, `Building/`, `Validation/` and `Serialization/` folders. Backend API and Background Worker reference the library at build time. It has no service, database, network, authorization, model, KPI calculation or rendering dependency. Frontend never references the .NET assembly.
+- **D03 — Semantic chart policy:** accept the initial finite allowlist in [Doc 17 §12](../docs/17-chart-presentation-contract.md#12-chart-type-policy-structures-and-limits). Version the policy independently from the internal chart schema and HTTP contract. Require compatible authorized evidence; no arbitrary renderer options or browser-derived business values. Workflow graph/state is a separate domain read contract, not a statistical chart type.
+- **D04 — Immutable persistence:** reaffirm that Report Evidence Builder constructs and stores charts from pinned evidence before publication and Publisher associates them with the exact immutable report version. Interactive charts use validated intent and persisted scoped results, linked to the exact accepted answer version. Restatements create new records. Do not rebuild historical report charts using current inputs or mutate prior publications. Choose physical tables and migration details within existing store ownership during implementation.
+- **D07 — Exact numeric and failure semantics:** accept [Doc 17 §6–7](../docs/17-chart-presentation-contract.md#6-web-rendering-boundary) and [compatibility rules](../docs/17-chart-presentation-contract.md#13-compatibility-and-unsupported-behavior): preserve authoritative values, units, nulls and lineage; separate display metadata from exact data; isolate chart failures while failing closed for invalid content or authorization. The exact JSON representation is designed and verified in the owning OpenAPI contract, not independently defined here.
+
+See [Stage 7 delivery](../../BACKEND_DEVELOPMENT_STAGES.md#7-backend-presentation-and-product-api-contracts) for implementation order. The accepted choices do not certify implementation or tests.

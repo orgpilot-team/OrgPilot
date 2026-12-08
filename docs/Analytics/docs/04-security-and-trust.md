@@ -83,7 +83,9 @@ OrgPilot stores the verified issuer and stable account subject alongside the man
 
 The local prototype uses Keycloak, OpenID Connect with PKCE, and a Backend-issued session cookie. Account creation uses a dedicated provisioning client and requires the verified account-admin role and antiforgery validation. Production deployment and rules for granting account-administration rights beyond the first administrator remain open. [Prototype login setup](../../verification/prototype-login.md) · [Stage 5 scope](../../BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence)
 
-The frontend uses the Backend session and same-origin account endpoints. Production session and deployment settings require approval before production integration.
+The frontend uses the Backend session and same-origin account endpoints.
+
+**Stage 7 authentication direction (2026-12-08, accepted, D05).** Retain Keycloak, OpenID Connect Authorization Code with PKCE, and the Backend-issued secure HttpOnly session cookie. Retain same-origin browser/API access and antiforgery validation for state-changing browser requests. Preserve the existing prototype session defaults (SameSite=Lax, two-hour absolute lifetime, no sliding expiration or saved provider tokens) unless a separately approved operational policy changes them. Never put provider credentials or tokens in browser storage. Use HTTPS with a Secure cookie in the HTTPS deployment; do not weaken TLS or antiforgery to make integration work. Reauthorize every report, chart, answer, job status, scoped read and command against current identity, audience, purpose, scope and policy. The existing temporarily approved evaluation read projections remain the implementation baseline; this decision does not extend production grants or authorize a public deployment. Final production access matrix, provider deployment, session operational settings and Content Security Policy require their own approval. See [ADR-0029 amendment](../adrs/0029-adopt-feature-based-web-application-and-progressive-presentation.md#stage-7-amendment-2026-12-08).
 
 ### First-install bootstrap authority
 
@@ -165,7 +167,7 @@ This decision does not change browser authentication, the existing signed Replay
 
 A minimal access projection matrix is required before authorization and scoped-query implementation. The current read entries have temporary approval for implementation and evaluation. [Access Projection Matrix](#access-projection-matrix)
 
-The authentication product, protocol, credential-storage method, production Content Security Policy, and final production access policy remain open. These decisions block production session integration and security-sensitive frontend features. They do not block mock-based Design System, RTL, layout, accessibility, or UX work.
+The authentication architecture for Stage 7 is accepted above. Production provider deployment, session operational settings, Content Security Policy and final production access policy remain open and gate production deployment and any newly granted access. They do not block implementation and verification under the accepted evaluation and local HTTPS boundaries or mock-based Design System, RTL, layout, accessibility and UX work.
 
 <a id="access-projection-matrix-draft"></a>
 
