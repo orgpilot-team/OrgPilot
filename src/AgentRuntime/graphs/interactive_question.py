@@ -116,6 +116,7 @@ class InteractiveQuestionGraph:
                 and question.resource == context.resource
                 and question.scope_id == context.scope_id
                 and question.measure == context.question_measure
+                and question.chart_intent == context.question_chart_intent
                 and context.evidence_refs == ([question.document.job_id] if question.document else [])
                 and (question.document is None or
                      (question.mode == "adhoc" and claim.run_id is not None)))
@@ -159,6 +160,10 @@ class InteractiveQuestionGraph:
             history = await self._repository.load_conversation(claim)
             context = self._model_context(question, history)
             prompt = SYSTEM_PROMPT + DOCUMENT_CONTEXT_POLICY if question.document else SYSTEM_PROMPT
+            if question.chart_intent is not None:
+                prompt += (" For the explicit chart intent, use the same scoped read; include measure, period, "
+                           "source_query_id, value and applicable dimension columns. Do not generate extra data "
+                           "or change the authorized scope to satisfy an impossible chart.")
             outcome = await self._gateway.complete(claim, STEP_KEY, prompt, context,
                                                    claim.deadline_at - self._reserve)
             if outcome.status != "completed" or outcome.content is None or outcome.call_id is None:
@@ -208,6 +213,9 @@ class InteractiveQuestionGraph:
             "semantic_views": SEMANTIC_VIEWS[question.resource],
             "history": list(reversed(messages)),
         }
+        if question.chart_intent is not None:
+            # This is a bounded presentation request, not an additional grant.
+            context["chart_intent"] = question.chart_intent.model_dump(by_alias=True)
         if question.document is not None:
             context["untrusted_attachment"] = question.document.model_dump()
         return json.dumps(context, ensure_ascii=False, separators=(",", ":"), allow_nan=False)

@@ -83,6 +83,11 @@ internal static class QuestionEndpoints
         {
             question_id = input.QuestionId, text = input.Text, mode = input.Mode, resource = input.Resource,
             scope_id = input.ScopeId, measure = input.Measure, cutoff = input.Cutoff,
+            chart_intent = input.ChartIntent is { } intent ? new
+            {
+                type = intent.Type, measure_ref = intent.MeasureRef, @from = intent.From, through = intent.Through,
+                grouping = intent.Grouping, include_comparison = intent.IncludeComparison, include_target = intent.IncludeTarget
+            } : null,
             document = input.Document is { } document ? new
             {
                 job_id = document.JobId, receipt_ref = document.ReceiptRef,

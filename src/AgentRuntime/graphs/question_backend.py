@@ -1,7 +1,7 @@
 """Lease-fenced question protocol; the Backend establishes actor and evidence scope."""
 from typing import Literal
 
-from jobs.contracts import Claim, NonEmpty, StoredContract
+from jobs.contracts import Claim, NonEmpty, QuestionChartIntent, StoredContract
 from .report_backend import AnalysisBackend
 
 
@@ -21,6 +21,7 @@ class QuestionInput(StoredContract):
     measure: NonEmpty | None
     cutoff: NonEmpty
     document: QuestionDocumentContext | None = None
+    chart_intent: QuestionChartIntent | None = None
 
 
 class AcceptedQuestion(StoredContract):

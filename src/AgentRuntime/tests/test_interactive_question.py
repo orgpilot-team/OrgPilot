@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from graphs.interactive_question import InteractiveQuestionGraph, STEP_KEY
 from graphs.question_backend import AcceptedQuestion, QuestionBackend, QuestionDocumentContext, QuestionInput
-from jobs.contracts import Candidate, Claim, TrustedContext
+from jobs.contracts import Candidate, Claim, QuestionChartIntent, QuestionChartPolicy, TrustedContext
 from jobs.conversation import ConversationHistory, ConversationScope, ValidatedTurn
 from jobs.repository import JobRepository
 from model_gateway.gateway import ModelGateway, ModelOutcome
@@ -44,6 +44,26 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
             scope_id="unit-a", measure=measure, cutoff="2026-11-30",
         )
         return claim
+
+    async def test_chart_intent_is_pinned_and_matched(self) -> None:
+        claim = self.fixture("adhoc")
+        intent = QuestionChartIntent(type="line", measure_ref="KPI-A", grouping="date")
+        policy = QuestionChartPolicy(version="chart-policy-v1", max_charts=10, max_series=8,
+            max_points_per_series=365, max_points_per_chart=2000, max_categories=365,
+            max_label_length=256, max_chart_response_bytes=2097152,
+            max_lineage_references=2000, report_trend_days=30)
+        claim = claim.model_copy(update={"trusted_context": claim.trusted_context.model_copy(
+            update={"question_chart_intent": intent, "question_chart_policy": policy},
+        )})
+        original = self.backend.question_input.return_value
+        self.backend.question_input.return_value = original.model_copy(update={"chart_intent": intent})
+        self.assertTrue(await self.graph.authorize(claim))
+        history = ConversationHistory(scope=ConversationScope.from_claim(claim, "session"), turns=())
+        context = json.loads(self.graph._model_context(self.backend.question_input.return_value, history))
+        self.assertEqual(context["chart_intent"]["measure_ref"], "KPI-A")
+        self.assertNotIn("value", context["chart_intent"])
+        self.backend.question_input.return_value = original
+        self.assertFalse(await self.graph.authorize(claim))
 
     async def test_registered_route_needs_no_model(self) -> None:
         claim = self.fixture("registered")

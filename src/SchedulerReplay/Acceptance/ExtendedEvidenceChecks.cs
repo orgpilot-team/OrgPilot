@@ -1461,12 +1461,25 @@ internal static class ExtendedEvidenceChecks
                     new PostgreSqlSubmissionReceiptStore(api)), productDocuments);
             var session = fixtureId + "-product-session";
             var registeredQuestion = new ManagerQuestionRequest(fixtureId + "-product-first", session,
-                "مقدار شاخص ثبت‌شده چیست؟", "ORG", "metrics", "registered", "KPI");
+                "مقدار شاخص ثبت‌شده چیست؟", "ORG", "metrics", "registered", "KPI",
+                new ChartIntent("line", "KPI", Grouping: "date"));
             var firstJob = await productQuestions.SubmitAsync(productActor, registeredQuestion, default);
             await ClaimAsync("AnswerManagerQuestion", firstJob);
-            Check(await productQuestions.InputAsync(fence, default) is { Mode: "registered", Measure: "KPI" } &&
+            Check(await productQuestions.InputAsync(fence, default) is { Mode: "registered", Measure: "KPI",
+                    ChartIntent: { Type: "line", MeasureRef: "KPI" } } &&
                 (await ReadHistoryAsync(fence, 20)).Count == 0,
                 "A new product conversation starts with no prior validated turns");
+            var changedIntentDenied = false;
+            try
+            {
+                await productQuestions.SubmitAsync(productActor, registeredQuestion with
+                    { ChartIntent = new ChartIntent("bar", "KPI") }, default);
+            }
+            catch (PostgresException exception) when (exception.SqlState == "22023")
+            {
+                changedIntentDenied = true;
+            }
+            Check(changedIntentDenied, "A retry cannot change the sealed question chart intent.");
             var followup = new ManagerQuestionRequest(fixtureId + "-product-next", session,
                 "مقدار همین شاخص را دوباره بررسی کن", "ORG", "metrics", "adhoc", null);
             var pendingBlocked = false;

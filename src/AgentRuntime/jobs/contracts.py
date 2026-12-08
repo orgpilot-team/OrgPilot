@@ -26,6 +26,29 @@ class LifecyclePolicy(StoredContract):
         return self
 
 
+class QuestionChartIntent(StoredContract):
+    type: Annotated[str, Field(min_length=1, max_length=50)]
+    measure_ref: Annotated[str, Field(min_length=1, max_length=100)]
+    from_: str | None = Field(default=None, alias="from")
+    through: str | None = None
+    grouping: Annotated[str, Field(min_length=1, max_length=100)] | None = None
+    include_comparison: bool = False
+    include_target: bool = False
+
+
+class QuestionChartPolicy(StoredContract):
+    version: Annotated[str, Field(min_length=1, max_length=100)]
+    max_charts: Positive
+    max_series: Positive
+    max_points_per_series: Positive
+    max_points_per_chart: Positive
+    max_categories: Positive
+    max_label_length: Positive
+    max_chart_response_bytes: Positive
+    max_lineage_references: Positive
+    report_trend_days: Annotated[int, Field(ge=1, le=365)]
+
+
 class TrustedContext(StoredContract):
     actor_id: NonEmpty
     resource: NonEmpty
@@ -45,6 +68,14 @@ class TrustedContext(StoredContract):
     question_mode: NonEmpty | None = None
     question_measure: NonEmpty | None = None
     question_run_id: NonEmpty | None = None
+    question_chart_intent: QuestionChartIntent | None = None
+    question_chart_policy: QuestionChartPolicy | None = None
+
+    @model_validator(mode="after")
+    def chart_context_is_paired(self) -> "TrustedContext":
+        if (self.question_chart_intent is None) != (self.question_chart_policy is None):
+            raise ValueError("Chart intent and effective policy must be pinned together")
+        return self
 
 
 class Claim(StoredContract):

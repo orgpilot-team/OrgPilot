@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using OrgPilot.ChartPresentation.Contracts;
+using OrgPilot.ChartPresentation.Validation;
 using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
@@ -9,10 +11,11 @@ using OrgPilot.Foundation.Configuration;
 namespace OrgPilot.BackendApi.Modules.ManagerInteraction;
 
 internal sealed record ManagerQuestionRequest(string? QuestionId, string? ConversationId,
-    string? Text, string? ScopeId, string? Resource, string? Mode, string? Measure);
+    string? Text, string? ScopeId, string? Resource, string? Mode, string? Measure, ChartIntent? ChartIntent = null);
 
 internal sealed record QuestionInput(string QuestionId, string Text, string Mode, string Resource,
-    string ScopeId, string? Measure, string Cutoff, QuestionDocumentContext? Document = null);
+    string ScopeId, string? Measure, string Cutoff, QuestionDocumentContext? Document = null,
+    ChartIntent? ChartIntent = null);
 
 internal sealed record QuestionDocumentContext(string JobId, string ReceiptRef, string ValidationReceiptRef,
     IReadOnlyList<string> Fragments);
@@ -100,6 +103,18 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             mode = "refused";
         }
 
+        // The optional intent is an untrusted presentation request, never a scope or query grant.
+        // Pin the effective policy together with the intent so retries cannot change its meaning.
+        var intent = request.ChartIntent;
+        ChartPolicy? chartPolicy = null;
+        if (intent is not null)
+        {
+            if (!ValidChartIntent(intent))
+                throw new InvalidOperationException("Invalid chart intent.");
+            chartPolicy = configuration.GetSection("ChartPresentation").Get<ChartPolicy>() ?? new ChartPolicy();
+            chartPolicy.Validate();
+        }
+
         var snapshot = projection.Snapshot;
         QuestionDocumentContext? document = null;
         if (replayDocumentJobId is not null && mode is not ("refused" or "refused-individual"))
@@ -121,7 +136,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         var context = new TrustedAgentJobContext(actor.Id, resource, purpose, scope, fingerprint,
             snapshot.Id, snapshot.OrganizationVersion, snapshot.PolicyVersion, configurationVersion,
             ContractVersion, PromptVersion, evidenceRefs, request.QuestionId, request.ConversationId, request.Text,
-            mode, measure, runId);
+            mode, measure, runId, intent, chartPolicy);
         var inputRef = "question/" + ConfigurationFingerprint.Of(context);
         var committed = await gateway.CommitAsync([new(JobType, request.QuestionId!, runId, inputRef,
             context, deadline, dependencies)], cancellationToken);
@@ -141,7 +156,8 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
 
         var ctx = leased.Context;
         return new(ctx.SubjectRef!, ctx.QuestionText!, ctx.QuestionMode!, ctx.Resource, ctx.ScopeId,
-            ctx.QuestionMeasure, cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), authorized.Document);
+            ctx.QuestionMeasure, cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), authorized.Document,
+            ctx.QuestionChartIntent);
     }
 
     internal async Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef,
@@ -263,6 +279,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             ctx.QuestionMode is not ("registered" or "adhoc" or "refused" or "refused-individual") ||
             !IsId(ctx.SubjectRef) || !IsId(ctx.ConversationRef) ||
             !DecisionFollowUpPolicy.HasText(ctx.QuestionText, 4000) ||
+            !ValidPinnedChartRequest(ctx.QuestionChartIntent, ctx.QuestionChartPolicy) ||
             ctx.SnapshotId is not { } snapshotId || ctx.PolicyVersion != EvidenceProjectionVersion.Current ||
             await query.ReadProjectionAsync(snapshotId, cancellationToken) is not { } projection ||
             projection.Snapshot != new EvidenceSnapshot(snapshotId, ctx.OrganizationVersion, ctx.PolicyVersion) ||
@@ -338,6 +355,30 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         var day = configuration.GetValue<DateOnly?>("DecisionFollowUp:FirstBusinessDay") is { } first
             ? today.DayNumber - first.DayNumber + 1 : (int?)null;
         return (await versions.ReadCurrentOrganizationAsync(day, cancellationToken))?.Id == version;
+    }
+
+    internal static bool ValidChartIntent(ChartIntent intent) =>
+        DecisionFollowUpPolicy.HasText(intent.Type, 50) && !intent.Type.Any(char.IsControl) &&
+        DecisionFollowUpPolicy.HasText(intent.MeasureRef, 100) && !intent.MeasureRef.Any(char.IsControl) &&
+        (intent.Grouping is null || DecisionFollowUpPolicy.HasText(intent.Grouping, 100) &&
+            !intent.Grouping.Any(char.IsControl)) &&
+        (intent.From is null || intent.Through is null || intent.From <= intent.Through);
+
+    private static bool ValidPinnedChartRequest(ChartIntent? intent, ChartPolicy? chartPolicy)
+    {
+        if (intent is null || chartPolicy is null)
+            return intent is null && chartPolicy is null;
+        if (!ValidChartIntent(intent))
+            return false;
+        try
+        {
+            chartPolicy.Validate();
+            return true;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return false;
+        }
     }
 
     private static bool IsId(string? value) =>
