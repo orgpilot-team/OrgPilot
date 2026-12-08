@@ -99,7 +99,14 @@ product run --rm --no-deps -v "$schema_dir:/stage6-data:ro" \
 # and configuration files; generated late records live in a disposable directory.
 git sparse-checkout add docs/arka_dataset/calendar docs/arka_dataset/config docs/arka_dataset/org \
   docs/arka_dataset/drops/day_000 docs/arka_dataset/drops/day_001
-product run --rm --no-deps -v "$PWD/docs/arka_dataset:/restatement-data:ro" \
+restatement_dir="${RUNNER_TEMP}/orgpilot-restatement-data"
+install -d -m 755 "$restatement_dir" "$restatement_dir/drops"
+for part in calendar config org drops/day_000 drops/day_001; do
+  cp -R "docs/arka_dataset/$part" "$restatement_dir/$(dirname "$part")/"
+done
+find "$restatement_dir" -type d -exec chmod 755 {} +
+find "$restatement_dir" -type f -exec chmod 644 {} +
+product run --rm --no-deps -v "$restatement_dir:/restatement-data:ro" \
   -e DATA_DIR=/restatement-data analytics-acceptance --check-restatement-rebuild
 product stop backend-api
 dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$STATE/host-api"
