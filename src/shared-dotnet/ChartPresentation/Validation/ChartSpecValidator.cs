@@ -98,6 +98,31 @@ public static class ChartSpecValidator
         return null;
     }
 
+    /// <summary>Validate a persisted bundle against caller-supplied, already authorized evidence identity.
+    /// The caller still owns authorization and independent verification of the actual source values.</summary>
+    public static string? ValidateBundle(ChartBundle bundle, ChartSource source, string evidenceRef,
+        IReadOnlySet<string> authorizedQueryIds)
+    {
+        if (bundle.Policy is null || !Reference(evidenceRef))
+            return "invalid_lineage";
+        var response = new PresentationResponse<string?>(SchemaVersion, source.Kind, source.Id,
+            source.Version, source.ScopeRef, source.SnapshotId, "available", null,
+            bundle.Charts, bundle.UnavailableCharts);
+        if (ValidateResponse(response, bundle.Policy) is { } error)
+            return error;
+
+        bool Matches(ChartLineage lineage) => lineage.EvidenceRef == evidenceRef &&
+            authorizedQueryIds.Contains(lineage.QueryId);
+
+        foreach (var chart in bundle.Charts)
+        {
+            if (chart.Series.Any(series => series.Points.Any(point => !Matches(point.Lineage))) ||
+                chart.TargetLine is { } target && !Matches(target.Lineage))
+                return "invalid_lineage";
+        }
+        return null;
+    }
+
     public static string? ValidateResponse<TContent>(PresentationResponse<TContent> response, ChartPolicy policy)
     {
         policy.Validate();

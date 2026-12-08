@@ -97,6 +97,29 @@ internal static class ChartPresentationChecks
         Check(ChartSpecBuilder.Build(intent with { Type = "donut" },
             bar with { Shape = ChartResultShape.PartsOfWhole, Series = [series] }, policy).Code
             == "incompatible_shape", "A missing component cannot be fabricated into a whole.");
+        var bundle = new ChartBundle(policy, [chart], []);
+        var allowedQueries = new HashSet<string>(StringComparer.Ordinal) { "query-1" };
+        Check(ChartSpecValidator.ValidateBundle(bundle, source, "evidence-1", allowedQueries) is null,
+            "A bundle must match the caller's pinned source and authorized query identifiers.");
+        Check(ChartSpecValidator.ValidateBundle(bundle, source, "other-evidence", allowedQueries) == "invalid_lineage",
+            "A chart cannot be attached to another evidence package.");
+        Check(ChartSpecValidator.ValidateBundle(bundle, source, "evidence-1",
+            new HashSet<string>(StringComparer.Ordinal) { "different-query" }) == "invalid_lineage",
+            "Structurally valid charts with an unrelated query are rejected.");
+        Check(ChartSpecValidator.ValidateBundle(bundle, source with { Version = "version-2" },
+            "evidence-1", allowedQueries) == "invalid_response",
+            "A stored bundle cannot be moved to a restated report version.");
+        var invalidTarget = chart with { TargetLine = new ChartTargetSpec("target", "هدف", 5m,
+            chart.Unit, lineage with { QueryId = "foreign-target" }) };
+        Check(ChartSpecValidator.ValidateBundle(bundle with { Charts = [invalidTarget] }, source,
+            "evidence-1", allowedQueries) == "invalid_lineage",
+            "Target references must belong to the same authorized evidence set.");
+        var recovered = ChartSpecSerializer.DeserializeBundle(
+            System.Text.Encoding.UTF8.GetString(ChartSpecSerializer.SerializeBundle(bundle)));
+        Check(ChartSpecValidator.ValidateBundle(recovered, source, "evidence-1", allowedQueries) is null &&
+            recovered.Charts[0].Series[0].Points[0].Value == 9007199254740993.125m &&
+            recovered.Charts[0].Series[0].Points[1].Value is null,
+            "Persisted bundle round-trip retains the exact independent value and missing point.");
         ReportChartPolicyChecks.Run();
         Console.WriteLine($"Chart presentation: {count} checks passed.");
     }

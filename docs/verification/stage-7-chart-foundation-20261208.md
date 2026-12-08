@@ -42,3 +42,11 @@
 - 7.8: execute all exit-gate acceptance, security, architecture and skill-conformance checks. Do not mark Stage 7 complete or merge the draft PR on this evidence.
 
 Tests were executed using repository GitHub Actions, not the user's local system or server. The applicable architecture, .NET, modern C#, EF Core, Docker build, ASP.NET Core, dependency injection, test and review skills informed implementation. No live model calls or Stage 8 work were performed.
+
+## Follow-up checkpoint — bundle identity validation (2026-12-08)
+
+Parent `bb925df`: the Web API contract workflow [48085522697](https://github.com/orgpilot-team/OrgPilot/actions/runs/48085522697) passed; [Product integration 48085522550](https://github.com/orgpilot-team/OrgPilot/actions/runs/48085522550) was in progress when inspected. No result is inferred for the latter.
+
+This increment adds shared `ValidateBundle` and uses it before the Worker stores its immutable report chart set. In addition to the existing schema, policy, bounds and source identity checks, all point and target lineage must refer to the exact pinned evidence package and a query in that package. Invalid optional chart content is isolated by the existing savepoint. Six additional acceptance assertions cover evidence identity, query membership, immutable version binding, target lineage and exact persisted decimal/null round-trip. The checks are included in the existing chart acceptance entry point. CI on this increment is not yet certified.
+
+This is a structural/provenance guard, not independent database verification of point values or a user authorization grant. Backend Output Validator integration, narrow scoped chart reads, Publisher association and independent point-to-persisted-query verification remain open in 7.3. Do not serve a chart solely because its structure or hash is valid. Continue with these before exposing report charts; then 7.4–7.8 as listed above. No new policy, database grant, migration, dependency, UI or formal Submission schema change. Relevant architecture, modern C#, EF Core and code review skill guidance was reviewed for the touched boundary.

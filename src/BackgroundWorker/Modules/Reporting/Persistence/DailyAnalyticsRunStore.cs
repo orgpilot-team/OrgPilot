@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using OrgPilot.ChartPresentation.Contracts;
 using OrgPilot.ChartPresentation.Serialization;
+using OrgPilot.ChartPresentation.Validation;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
@@ -167,8 +168,14 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db, ILogger
                     chartSet.VersionRef != "report-version/" + report.Candidate.Id)
                     throw new InvalidDataException("Chart set identity does not match pinned report.");
 
-                var bytes = ChartSpecSerializer.SerializeBundle(new ChartBundle(chartSet.Policy,
-                    chartSet.Charts, chartSet.UnavailableCharts));
+                var bundle = new ChartBundle(chartSet.Policy, chartSet.Charts, chartSet.UnavailableCharts);
+                var source = new ChartSource("report", report.Candidate.Id, chartSet.VersionRef,
+                    scope.EntityId, report.Evidence.SnapshotId);
+                var queries = report.Evidence.QueryIds.ToHashSet(StringComparer.Ordinal);
+                if (ChartSpecValidator.ValidateBundle(bundle, source, report.Evidence.Id, queries) is not null)
+                    throw new InvalidDataException("Chart bundle does not match pinned report evidence.");
+
+                var bytes = ChartSpecSerializer.SerializeBundle(bundle);
                 db.Add(new StoredReportChartSet(resultId, scope.ManagerId, report.Candidate.Id,
                     chartSet.VersionRef, scope.EntityId, chartSet.SnapshotId, chartSet.EvidenceId,
                     chartSet.Policy.EffectiveVersion, Encoding.UTF8.GetString(bytes),
@@ -178,7 +185,7 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db, ILogger
                 await transaction.ReleaseSavepointAsync("report_chart_set", cancellationToken);
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
-                ex is DbUpdateException or InvalidDataException or JsonException or NpgsqlException)
+                ex is DbUpdateException or InvalidDataException or JsonException or NpgsqlException or ArgumentOutOfRangeException)
             {
                 // Report publication and formal export must not depend on successful chart persistence.
                 // If rollback itself fails the existing report retry path handles the failed transaction.
