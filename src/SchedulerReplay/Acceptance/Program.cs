@@ -15,6 +15,12 @@ using OrgPilot.BackgroundWorker.Persistence;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Replay;
 
+if (args is ["--check-chart-presentation"])
+{
+    ChartPresentationChecks.Run();
+    return 0;
+}
+
 if (args is ["--check-dev-dataset"])
 {
     return await DevDatasetChecks.RunAsync(Required("DATA_DIR"), Required("Archive__RootPath"));
@@ -170,7 +176,7 @@ if (args is not ["--report-day", var reportDayText, "--cutoff", var cutoffText] 
     !int.TryParse(reportDayText, CultureInfo.InvariantCulture, out var reportDay) || reportDay < 2 ||
     !DateOnly.TryParseExact(cutoffText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var cutoff))
 {
-    Console.Error.WriteLine("Usage: --report-day N --cutoff yyyy-MM-dd [--check-configuration] | --check-dev-dataset | "
+    Console.Error.WriteLine("Usage: --report-day N --cutoff yyyy-MM-dd [--check-configuration] | --check-dev-dataset | --check-chart-presentation | "
         + "--check-restatement-rebuild | --check-daily-analytics-rules | --check-submission-export | --check-decision-effects | "
         + "--check-document-parser | --check-question-answer | --check-decision-review | --check-report-writer | "
         + "--check-manager-report-persistence | --check-kpi-sql | "

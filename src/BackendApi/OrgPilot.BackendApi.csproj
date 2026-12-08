@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
     <ProjectReference Include="../Foundation/OrgPilot.Foundation.csproj" />
+    <ProjectReference Include="../shared-dotnet/ChartPresentation/OrgPilot.ChartPresentation.csproj" />
     <PackageReference Include="JsonSchema.Net" />
     <EmbeddedResource Include="../contracts/agent-report-v1.schema.json" LogicalName="agent-report-v1.schema.json" />
     <EmbeddedResource Include="../contracts/semantic-review-v1.txt" LogicalName="semantic-review-v1.txt" />

@@ -51,6 +51,7 @@ acceptance --check-account-provisioning
 
 # Stage 6 deterministic component gates. No model endpoint or credentials are required.
 acceptance --check-report-writer
+acceptance --check-chart-presentation
 acceptance --check-decision-review
 acceptance --check-decision-effects
 acceptance --check-document-parser
