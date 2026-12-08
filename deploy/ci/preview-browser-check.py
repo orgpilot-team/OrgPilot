@@ -59,8 +59,10 @@ with sync_playwright() as playwright:
                 and session["dashboard"] is None, "Unbound administrator has no dashboard or evidence grants")
         phase = "unbound account administrator product denial"
         for route in product_paths:
-            require(context.request.get(origin + route).status == 403,
-                    "Unbound account administrator cannot read manager product data: " + route)
+            denied_response = context.request.get(origin + route, max_redirects=0)
+            require(denied_response.status == 403,
+                    f"Unbound account administrator cannot read manager product data: {route} "
+                    f"(expected 403, received {denied_response.status})")
         question = {"questionId": "preview-denied-question", "conversationId": "preview-denied-session",
                     "text": "شاخص را نمایش بده", "scopeId": "ORG", "resource": "metrics",
                     "mode": "registered", "measure": "KPI"}
