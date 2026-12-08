@@ -88,11 +88,11 @@ internal static class ReplayRestatementChainChecks
         }
 
         var schemas = new SubmissionSchemas(dataDirectory);
-        var publisher = new ReportPublisher(api, schemas);
         var reports = new PostgreSqlScheduledReportStore(api);
         var gateway = new PostgreSqlScopedQuery(api);
         var evidence = new ReportEvidenceService(new ManagerIdentityResolver([]), new AccessPolicy(), gateway,
             new AuditService(new PostgreSqlAuditStore(api)));
+        var publisher = new ReportPublisher(api, schemas, evidence);
         var trace = ActivityTraceId.CreateRandom().ToHexString();
         var output = Directory.CreateTempSubdirectory("orgpilot-restatement-chain-");
         try
