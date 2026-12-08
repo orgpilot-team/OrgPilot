@@ -9,6 +9,139 @@ export type AccountSessionResponse = {
   readonly "dashboard": null | DashboardSessionResponse
 }
 
+export type AdoptReportDecisionRequest = {
+  readonly "sourceRef": null | string
+  readonly "affectedScopes": null | ReadonlyArray<string>
+}
+
+export type AdoptRequest = {
+  readonly "expectedCardVersion": null | number | string
+}
+
+export type ChartAxis = {
+  readonly "unit": string
+  readonly "displayPrecision"?: null | number | string
+}
+
+export type ChartCategory = {
+  readonly "id": string
+  readonly "labelFa": string
+  readonly "order": number | string
+}
+
+export type ChartIntent = {
+  readonly "type": string
+  readonly "measureRef": string
+  readonly "from"?: null | string
+  readonly "through"?: null | string
+  readonly "grouping"?: null | string
+  readonly "includeComparison"?: boolean
+  readonly "includeTarget"?: boolean
+}
+
+export type ChartLineage = {
+  readonly "queryId": string
+  readonly "evidenceRef": string
+  readonly "scopeRef": string
+  readonly "snapshotId": string
+  readonly "sourceVersion": string
+  readonly "measureRef": string
+}
+
+export type ChartPoint = {
+  readonly "categoryId": string
+  readonly "value": null | string
+  readonly "lineage": ChartLineage
+  readonly "displayText"?: null | string
+}
+
+export type ChartSeries = {
+  readonly "id": string
+  readonly "labelFa": string
+  readonly "order": number | string
+  readonly "unit": string
+  readonly "points": ReadonlyArray<ChartPoint>
+}
+
+export type ChartSpec = {
+  readonly "schemaVersion": "1.0"
+  readonly "policyVersion": string
+  readonly "chartId": string
+  readonly "sourceKind": string
+  readonly "sourceId": string
+  readonly "sourceVersion": string
+  readonly "scopeRef": string
+  readonly "snapshotId": string
+  readonly "type": "line" | "bar" | "grouped_bar" | "stacked_bar" | "donut"
+  readonly "measureRef": string
+  readonly "titleFa": string
+  readonly "unit": string
+  readonly "axis": ChartAxis
+  readonly "categories": ReadonlyArray<ChartCategory>
+  readonly "series": ReadonlyArray<ChartSeries>
+  readonly "targetLine": null | ChartTargetSpec
+  readonly "emptyStateFa"?: null | string
+}
+
+export type ChartTargetSpec = {
+  readonly "id": string
+  readonly "labelFa": string
+  readonly "value": string
+  readonly "unit": string
+  readonly "lineage": ChartLineage
+  readonly "displayText"?: null | string
+}
+
+export type ChartUnavailable = {
+  readonly "chartId": string
+  readonly "code": string
+  readonly "messageFa": string
+}
+
+export type DashboardError = {
+  readonly "code": string
+}
+
+export type DashboardHierarchyResponse = {
+  readonly "snapshot": EvidenceSnapshot
+  readonly "scopeId": string
+  readonly "hierarchy": DashboardHierarchyView
+}
+
+export type DashboardHierarchyView = {
+  readonly "managedLevelId": string
+  readonly "presentationClassification": string
+  readonly "levels": ReadonlyArray<OrganizationLevelDefinition>
+  readonly "nodes": ReadonlyArray<OrganizationHierarchyNode>
+}
+
+export type DashboardHistoryResponse = {
+  readonly "snapshot": EvidenceSnapshot
+  readonly "scopeId": string
+  readonly "cutoff": string
+  readonly "from": string
+  readonly "through": string
+  readonly "queryId": string
+  readonly "outcome": string
+  readonly "truncated": boolean
+  readonly "points": ReadonlyArray<DashboardMetricPoint>
+}
+
+export type DashboardMetricPoint = {
+  readonly "id": string
+  readonly "scopeId": string
+  readonly "measure": string
+  readonly "period": string
+  readonly "dimensionType": null | string
+  readonly "dimensionValue": null | string
+  readonly "value": string
+  readonly "sourceQueryId": string
+  readonly "definitionId": string
+  readonly "unit": string
+  readonly "precision": null | number | string
+  readonly "label": string
+}
+
 export type DashboardScope = {
   readonly "id": string
   readonly "parentId": null | string
@@ -22,4 +155,390 @@ export type DashboardSessionResponse = {
   readonly "policyVersion": string
   readonly "snapshotId": string
   readonly "visibleScopes": ReadonlyArray<DashboardScope>
+  readonly "managedLevelId"?: null | string
+  readonly "presentationClassification"?: null | string
+}
+
+export type DecisionComparisonPlan = {
+  readonly "method": string
+  readonly "kpiId": string
+  readonly "entityId": string
+  readonly "definitionId"?: null | string
+}
+
+export type DecisionDraft = {
+  readonly "id": string
+  readonly "action": null | string
+  readonly "affectedScopes": null | ReadonlyArray<string>
+  readonly "deadline": string
+  readonly "criterion": null | DecisionSuccessCriterion
+  readonly "expectedCardVersion"?: null | number | string
+}
+
+export type DecisionEffectView = {
+  readonly "evaluatedThrough": string
+  readonly "status": string
+}
+
+export type DecisionMetricComparison = number
+
+export type DecisionMetricCriterion = {
+  readonly "kpiId": string
+  readonly "entityId": string
+  readonly "value": number | string
+  readonly "comparison": DecisionMetricComparison
+  readonly "definitionId"?: null | string
+}
+
+export type DecisionReviewAction = number
+
+export type DecisionReviewCommand = {
+  readonly "commandId": string
+  readonly "expectedCardVersion": number | string
+  readonly "expectedCardHash": string
+  readonly "action": DecisionReviewAction
+  readonly "editRequest": null | string
+}
+
+export type DecisionReviewRequest = {
+  readonly "review": null | DecisionReviewCommand
+  readonly "tasks": null | ReadonlyArray<DecisionTaskPlan>
+}
+
+export type DecisionSuccessCriterion = {
+  readonly "target": DecisionMetricCriterion
+  readonly "measurementDays": number | string
+  readonly "guardrail": DecisionMetricCriterion
+  readonly "comparisonPlan"?: null | DecisionComparisonPlan
+}
+
+export type DecisionTaskEvent = {
+  readonly "update": DecisionTaskUpdate
+  readonly "actorId": string
+  readonly "recordedAt": string
+}
+
+export type DecisionTaskPlan = {
+  readonly "id": string
+  readonly "action": string
+  readonly "scopeId": string
+  readonly "assigneeId": string
+  readonly "dueAt": string
+  readonly "prerequisiteId": null | string
+  readonly "startsMeasurement": boolean
+}
+
+export type DecisionTaskUpdate = {
+  readonly "commandId": string
+  readonly "status": FollowUpTaskStatus
+  readonly "executedAt": null | string
+  readonly "evidenceReference": null | string
+}
+
+export type DecisionTaskView = {
+  readonly "id": string
+  readonly "action": string
+  readonly "scopeId": string
+  readonly "assigneeId": string
+  readonly "dueAt": string
+  readonly "prerequisiteId": null | string
+  readonly "waitingForPrerequisite": boolean
+  readonly "overdue": boolean
+  readonly "status": string
+  readonly "canUpdate": boolean
+  readonly "history": ReadonlyArray<DecisionTaskEvent>
+}
+
+export type DecisionWorkItem = {
+  readonly "id": string
+  readonly "action": null | string
+  readonly "cardVersion": null | number | string
+  readonly "cardHash": null | string
+  readonly "status": string
+  readonly "affectedScopes": null | ReadonlyArray<string>
+  readonly "criterion": null | DecisionSuccessCriterion
+  readonly "deadline": null | string
+  readonly "approverId": null | string
+  readonly "feedback": null | string
+  readonly "canReview": boolean
+  readonly "canRevise": boolean
+  readonly "measurementStartsAt": null | string
+  readonly "tasks": ReadonlyArray<DecisionTaskView>
+  readonly "effect"?: null | DecisionEffectView
+}
+
+export type DecisionWorklist = {
+  readonly "decisions": ReadonlyArray<DecisionWorkItem>
+  readonly "visibleScopes": ReadonlyArray<string>
+  readonly "assignableManagers": ReadonlyArray<OrganizationManager>
+  readonly "canPropose": boolean
+  readonly "proposals": ReadonlyArray<ReportProposalView>
+}
+
+export type DecisionWorklistResponse = {
+  readonly "worklist": DecisionWorklist
+  readonly "antiforgeryToken": null | string
+}
+
+export type DocumentAdmission = {
+  readonly "receiptRef": string
+  readonly "parseStatus": string
+  readonly "jobId": null | string
+}
+
+export type DocumentAnalysisResult = {
+  readonly "documentRef": string
+  readonly "kind": string
+  readonly "fragments": ReadonlyArray<DocumentFragmentRef>
+  readonly "draft": null | DecisionDraft
+  readonly "limitation": null | string
+}
+
+export type DocumentFragmentRef = {
+  readonly "ordinal": number | string
+  readonly "sha256": string
+}
+
+export type DocumentStatusView = {
+  readonly "state": string
+  readonly "result": null | DocumentAnalysisResult
+  readonly "validationReceiptRef": null | string
+  readonly "failureCode": null | string
+}
+
+export type DocumentUploadForm = {
+  readonly "requestId": string
+  readonly "reportId": string
+  readonly "text": string
+  readonly "file": IFormFile
+}
+
+export type EvidencePurpose = number
+
+export type EvidenceRead = {
+  readonly "queryId": string
+  readonly "outcome": string
+  readonly "rows": ReadonlyArray<unknown>
+}
+
+export type EvidenceResource = number
+
+export type EvidenceSnapshot = {
+  readonly "id": string
+  readonly "organizationVersion": string
+  readonly "policyVersion": string
+}
+
+export type FollowUpTaskStatus = number
+
+export type IFormFile = string
+
+export type ManagerQuestionRequest = {
+  readonly "questionId": null | string
+  readonly "conversationId": null | string
+  readonly "text": null | string
+  readonly "scopeId": null | string
+  readonly "resource": null | string
+  readonly "mode": null | string
+  readonly "measure": null | string
+  readonly "chartIntent"?: null | ChartIntent
+}
+
+export type OrganizationHierarchyNode = {
+  readonly "id": string
+  readonly "parentId": null | string
+  readonly "levelId": string
+  readonly "presentationClassification": string
+}
+
+export type OrganizationLevelDefinition = {
+  readonly "id": string
+  readonly "nameFa": string
+  readonly "order": number | string
+}
+
+export type OrganizationManager = {
+  readonly "id": string
+  readonly "scopeId": string
+}
+
+export type PinnedEvidenceSource = {
+  readonly "reference": string
+  readonly "sha256": string
+}
+
+export type PresentationResponseOfJsonElement = {
+  readonly "schemaVersion": "1.0"
+  readonly "contentType": "report" | "answer"
+  readonly "contentId": string
+  readonly "contentVersion": string
+  readonly "scopeRef": string
+  readonly "snapshotId": string
+  readonly "status": "available"
+  readonly "content": {
+  readonly "report_day": number
+  readonly "manager_id": string
+  readonly "items": ReadonlyArray<{
+  readonly "item_id": string
+  readonly "title_fa"?: string
+  readonly "status": "new" | "escalated" | "ongoing"
+  readonly "kpi_id": string
+  readonly "entity_id": string
+  readonly "dim": string
+  readonly "kpi_date": string
+  readonly "value": null | number
+  readonly "related_series"?: ReadonlyArray<string>
+  readonly "causes": ReadonlyArray<{
+  readonly "text_fa"?: string
+  readonly "confidence"?: number
+}>
+  readonly "escalation_history_fa"?: string
+  readonly "owner_manager_id": string
+  readonly "decision_card"?: null | Readonly<Record<string, unknown>>
+  readonly "evidence"?: ReadonlyArray<{
+  readonly "kpi_id": string
+  readonly "entity_id": string
+  readonly "dim": string
+  readonly "kpi_date": string
+  readonly "value": null | number
+  readonly "query_id"?: string
+}>
+}>
+  readonly "numbers": ReadonlyArray<{
+  readonly "kpi_id": string
+  readonly "entity_id": string
+  readonly "dim": string
+  readonly "kpi_date": string
+  readonly "value": null | number
+  readonly "query_id"?: string
+}>
+  readonly "open_items"?: ReadonlyArray<{
+  readonly "kpi_id"?: string
+  readonly "entity_id"?: string
+  readonly "dim"?: string
+  readonly "since_day"?: number
+}>
+  readonly "data_issues": ReadonlyArray<{
+  readonly "source"?: "orders" | "tickets" | "crm" | "tasks" | "marketing" | "sessions" | "availability"
+  readonly "type"?: "missing" | "late_arrival" | "duplicate" | "schema_change" | "late_correction" | "other"
+  readonly "data_day"?: number
+  readonly "detail_fa"?: string
+}>
+  readonly "decision_followups"?: ReadonlyArray<{
+  readonly "decision_id"?: string
+  readonly "kpi_id"?: string
+  readonly "entity_id"?: string
+  readonly "effect_direction"?: "improved" | "worsened" | "no_change" | "too_early"
+  readonly "detail_fa"?: string
+}>
+  readonly "mentioned_staff_ids"?: ReadonlyArray<string>
+  readonly "text_fa": string
+} | {
+  readonly "question_id": string
+  readonly "manager_id": string
+  readonly "answer_status": "answered" | "refused_out_of_scope" | "refused_individual_data" | "data_unavailable" | "clarification_requested"
+  readonly "rows"?: ReadonlyArray<unknown>
+  readonly "sql"?: string
+  readonly "definition_used_fa"?: string
+  readonly "answer_fa": string
+}
+  readonly "charts": ReadonlyArray<ChartSpec>
+  readonly "unavailableCharts": ReadonlyArray<ChartUnavailable>
+}
+
+export type ProductCommandError = {
+  readonly "code": string
+}
+
+export type ProductReportError = {
+  readonly "code": string
+}
+
+export type QuestionAdmissionView = {
+  readonly "jobId": string
+}
+
+export type QuestionStatusView = {
+  readonly "state": string
+  readonly "resultRef": null | string
+  readonly "validationReceiptRef": null | string
+  readonly "failureCode": null | string
+  readonly "answer": null | {
+  readonly "question_id": string
+  readonly "manager_id": string
+  readonly "answer_status": "answered" | "refused_out_of_scope" | "refused_individual_data" | "data_unavailable" | "clarification_requested"
+  readonly "rows"?: ReadonlyArray<unknown>
+  readonly "sql"?: string
+  readonly "definition_used_fa"?: string
+  readonly "answer_fa": string
+}
+  readonly "presentation"?: null | PresentationResponseOfJsonElement
+}
+
+export type ReportProposalView = {
+  readonly "sourceRef": string
+  readonly "action": string
+  readonly "requiredScopes": ReadonlyArray<string>
+  readonly "deadline": string
+  readonly "criterion": DecisionSuccessCriterion
+}
+
+export type ReportVersionPage = {
+  readonly "snapshotId": string
+  readonly "scopeId": string
+  readonly "items": ReadonlyArray<ScopedPublishedReportVersion>
+  readonly "nextBeforeVersionRef": null | string
+}
+
+export type ReportVersionView = {
+  readonly "version": ScopedPublishedReportVersion
+  readonly "presentation": PresentationResponseOfJsonElement
+}
+
+export type RevisionRequest = {
+  readonly "requestId": null | string
+  readonly "feedback": null | string
+}
+
+export type ScopedPublishedReportVersion = {
+  readonly "versionRef": string
+  readonly "reportId": string
+  readonly "reportDay": number | string
+  readonly "dataThrough": string
+  readonly "scopeId": string
+  readonly "snapshotId": string
+  readonly "organizationVersion": string
+  readonly "policyVersion": string
+  readonly "versionKind": string
+  readonly "predecessorRef": null | string
+  readonly "originalRef": null | string
+  readonly "restatementReason": null | string
+  readonly "publishedAt": string
+}
+
+export type SignalDispositionRequest = {
+  readonly "reportId": null | string
+  readonly "episodeId": null | string
+  readonly "commandId": string
+  readonly "recipientId": null | string
+}
+
+export type WorkflowStageView = {
+  readonly "workflowId": string
+  readonly "stage": number | string
+  readonly "period": string
+  readonly "withinSla": null | number | string
+  readonly "slaPopulation": null | number | string
+  readonly "medianHours": null | string
+  readonly "backlog": null | number | string
+  readonly "bottleneck": boolean
+}
+
+export type WorkflowStateResponse = {
+  readonly "snapshot": EvidenceSnapshot
+  readonly "scopeId": string
+  readonly "cutoff": string
+  readonly "queryId": string
+  readonly "outcome": string
+  readonly "stages": ReadonlyArray<WorkflowStageView>
 }

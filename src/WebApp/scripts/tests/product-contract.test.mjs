@@ -1,0 +1,107 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { assertContractVocabulary, validateComponent, validateOperationResponse,
+  validateFormalContent } from '../../src/shared/api/contract-validation.ts'
+import { readPresentation, readReportVersion, readQuestionStatus } from '../../src/shared/api/presentation-validation.ts'
+
+const expected = {
+  contentType: 'report', managerId: 'M1', contentId: 'report-1',
+  contentVersion: 'report-version/report-1', scopeRef: 'ORG', snapshotId: 'snapshot-1',
+}
+const lineage = {
+  queryId: 'query-1', evidenceRef: 'evidence-1', scopeRef: expected.scopeRef,
+  snapshotId: expected.snapshotId, sourceVersion: expected.contentVersion, measureRef: 'KPI',
+}
+const chart = {
+  schemaVersion: '1.0', policyVersion: 'chart-policy-v1/' + 'a'.repeat(64), chartId: 'kpi/KPI',
+  sourceKind: 'report', sourceId: expected.contentId, sourceVersion: expected.contentVersion,
+  scopeRef: expected.scopeRef, snapshotId: expected.snapshotId, type: 'line',
+  measureRef: 'KPI', titleFa: 'شاخص', unit: 'IRR', axis: { unit: 'IRR', displayPrecision: 3 },
+  categories: [{ id: 'd1', labelFa: 'روز اول', order: 0 }, { id: 'd2', labelFa: 'روز دوم', order: 1 }],
+  series: [{ id: 'KPI', labelFa: 'شاخص', unit: 'IRR', order: 0, points: [
+    { categoryId: 'd1', value: null, lineage },
+    { categoryId: 'd2', value: '9007199254740993.125', lineage },
+  ] }], targetLine: null,
+}
+const content = { report_day: 10, manager_id: 'M1', items: [], numbers: [], data_issues: [], text_fa: 'گزارش' }
+const envelope = {
+  schemaVersion: '1.0', contentType: expected.contentType, contentId: expected.contentId,
+  contentVersion: expected.contentVersion, scopeRef: expected.scopeRef, snapshotId: expected.snapshotId,
+  status: 'available', content, charts: [chart], unavailableCharts: [],
+}
+
+test('all published schema keywords, references and formats are supported', () => assertContractVocabulary())
+test('legacy session consumer remains valid and optional level identity is accepted', () => {
+  const session = { managerId: 'M1', canManageAccounts: false, antiforgeryToken: 'test',
+    pageAccess: 'authorized', capabilities: ['dashboard'], dashboard: { role: 'seniorManager',
+      managedScopeType: 'organization', scopeId: 'ORG', organizationVersion: 'org-v1',
+      policyVersion: 'policy-v1', snapshotId: 'snapshot-1', visibleScopes: [{ id: 'ORG', parentId: null }] } }
+  assert.equal(validateOperationResponse('GetAccountSession', 200, session), true)
+  assert.equal(validateOperationResponse('GetAccountSession', 200, { ...session, dashboard: {
+    ...session.dashboard, managedLevelId: 'organization', presentationClassification: 'root' } }), true)
+  assert.equal(validateOperationResponse('GetAccountSession', 200, { ...session, capabilities: 'dashboard' }), false)
+  assert.equal(validateOperationResponse('GetAccountSession', 401, undefined), true)
+  assert.equal(validateOperationResponse('unknown', 200, session), false)
+})
+test('exact chart values and null survive; numeric or altered lineage charts are isolated', () => {
+  assert.equal(validateComponent('ChartPoint', chart.series[0].points[1]), true)
+  const result = readPresentation(envelope, expected)
+  assert.equal(result.charts[0].series[0].points[1].value, '9007199254740993.125')
+  assert.equal(result.charts[0].series[0].points[0].value, null)
+  for (const mutate of [
+    item => { item.series[0].points[1].value = 9007199254740992 },
+    item => { item.series[0].points[1].lineage.snapshotId = 'other' },
+    item => { item.type = 'renderer-specific' },
+    item => { item.schemaVersion = '2.0' },
+    item => { item.series[0].points.reverse() },
+    item => { item.titleFa = 'x'.repeat(257) },
+  ]) {
+    const bad = structuredClone(chart)
+    mutate(bad)
+    const result = readPresentation({ ...envelope, charts: [bad] }, expected)
+    assert.deepEqual(result.content, content)
+    assert.equal(result.charts.length, 0)
+    assert.equal(result.unavailableCharts.length, 1)
+  }
+})
+test('invalid envelope, scope, version or formal content is rejected entirely', () => {
+  for (const value of [
+    { ...envelope, scopeRef: 'other' },
+    { ...envelope, schemaVersion: '2.0' },
+    { ...envelope, content: { ...content, manager_id: 'M2' } },
+    { ...envelope, content: { ...content, numbers: 'invalid' } },
+    { ...envelope, content: { ...content, unexpected: 'not declared' } },
+    { ...envelope, content: { question_id: 'report-1', manager_id: 'M1', answer_status: 'answered', answer_fa: 'x' } },
+  ]) assert.equal(readPresentation(value, expected), null)
+  assert.equal(validateFormalContent('report', { ...content, items: Array(6).fill({}) }), false)
+})
+test('duplicate or excessive chart sets are withheld without dropping the report', () => {
+  for (const charts of [[chart, chart], Array.from({ length: 11 }, (_, i) => ({ ...chart, chartId: 'c' + i }))]) {
+    const result = readPresentation({ ...envelope, charts }, expected)
+    assert.deepEqual(result.content, content)
+    assert.equal(result.charts.length, 0)
+    assert.equal(result.unavailableCharts.length, 1)
+  }
+})
+test('published report metadata binds the exact authorized immutable presentation', () => {
+  const version = { versionRef: expected.contentVersion, reportId: expected.contentId, reportDay: 10,
+    dataThrough: '2026-11-30', scopeId: 'ORG', snapshotId: expected.snapshotId, organizationVersion: 'org-v1',
+    policyVersion: 'policy-v1', versionKind: 'as_reported', predecessorRef: null, originalRef: null,
+    restatementReason: null, publishedAt: '2026-12-01T08:00:00+00:00' }
+  const context = { ...expected, reportDay: 10, organizationVersion: 'org-v1', policyVersion: 'policy-v1' }
+  assert.equal(readReportVersion({ version, presentation: envelope }, context).presentation.charts.length, 1)
+  assert.equal(readReportVersion({ version: { ...version, organizationVersion: 'old' }, presentation: envelope }, context), null)
+})
+test('question status accepts null pending content and binds accepted content to the job', () => {
+  const context = { jobId: 'job-1', questionId: 'Q1', managerId: 'M1', scopeRef: 'ORG', snapshotId: 'snapshot-1' }
+  const pending = { state: 'queued', resultRef: null, validationReceiptRef: null, failureCode: null, answer: null }
+  assert.deepEqual(readQuestionStatus(pending, context), pending)
+  const answer = { question_id: 'Q1', manager_id: 'M1', answer_status: 'answered', answer_fa: 'پاسخ' }
+  const accepted = { state: 'succeeded', resultRef: 'job-1/answer', validationReceiptRef: 'receipt',
+    failureCode: null, answer, presentation: { ...envelope, contentType: 'answer', contentId: 'Q1',
+      contentVersion: 'job-1/answer', content: answer, charts: [] } }
+  assert.equal(readQuestionStatus(accepted, context).presentation.content.question_id, 'Q1')
+  assert.equal(readQuestionStatus({ ...accepted, resultRef: 'other/answer' }, context), null)
+  assert.equal(readQuestionStatus({ ...accepted, presentation: { ...accepted.presentation,
+    content: { ...answer, answer_fa: 'changed' } } }, context), null)
+})
