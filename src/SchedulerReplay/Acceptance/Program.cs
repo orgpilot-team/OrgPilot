@@ -20,6 +20,13 @@ if (args is ["--check-dev-dataset"])
     return await DevDatasetChecks.RunAsync(Required("DATA_DIR"), Required("Archive__RootPath"));
 }
 
+if (args is ["--check-restatement-rebuild"])
+{
+    await RestatementRebuildChecks.RunAsync(Required("DATA_DIR"), Required("Archive__RootPath"),
+        Required("ConnectionStrings__Product"), Required("ConnectionStrings__Parity"));
+    return 0;
+}
+
 if (args is ["--check-daily-analytics-rules"])
 {
     return DailyAnalyticsRuleChecks.Run();
@@ -163,7 +170,7 @@ if (args is not ["--report-day", var reportDayText, "--cutoff", var cutoffText] 
     !DateOnly.TryParseExact(cutoffText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var cutoff))
 {
     Console.Error.WriteLine("Usage: --report-day N --cutoff yyyy-MM-dd [--check-configuration] | --check-dev-dataset | "
-        + "--check-daily-analytics-rules | --check-submission-export | --check-decision-effects | "
+        + "--check-restatement-rebuild | --check-daily-analytics-rules | --check-submission-export | --check-decision-effects | "
         + "--check-document-parser | --check-question-answer | --check-decision-review | --check-report-writer | "
         + "--check-manager-report-persistence | --check-kpi-sql | "
         + "--check-manager-identity | --check-account-provisioning | --check-extended-evidence | "

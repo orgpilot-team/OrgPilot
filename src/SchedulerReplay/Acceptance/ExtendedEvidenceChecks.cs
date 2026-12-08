@@ -1446,6 +1446,8 @@ internal static class ExtendedEvidenceChecks
                 await productDocuments.StatusAsync(productTeam, productAdmission.JobId!, default) is null,
                 "The product document accepts a scoped draft without granting access to another manager");
 
+            var originalDraft = originalProductStatus?.Result?.Draft
+                ?? throw new InvalidDataException("Missing original product draft.");
             var revisionKey = fixtureId + "-product-revision";
             const string revisionFeedback = "به جای مغایرت، کیفیت منبع را بررسی کن";
             var revision = await productDocuments.ReviseAsync(productActor, productAdmission.JobId!,
@@ -1469,11 +1471,11 @@ internal static class ExtendedEvidenceChecks
             var preserved = await productDocuments.StatusAsync(productActor, productAdmission.JobId!, default);
             Check(revisedStatus is { State: "succeeded", Result.Draft: not null } &&
                 revisedStatus.ValidationReceiptRef == revisedProductDocument.ValidationReceiptRef &&
-                revisedStatus.Result.Draft.Id == originalProductStatus!.Result!.Draft!.Id &&
-                revisedStatus.Result.Draft.Action != originalProductStatus.Result.Draft.Action &&
+                revisedStatus.Result.Draft.Id == originalDraft.Id &&
+                revisedStatus.Result.Draft.Action != originalDraft.Action &&
                 revisedStatus.Result.Fragments.Single().Ordinal == 2 &&
-                preserved?.ValidationReceiptRef == originalProductStatus.ValidationReceiptRef &&
-                preserved?.Result?.Draft?.Action == originalProductStatus.Result.Draft.Action,
+                preserved?.ValidationReceiptRef == originalProductDocument.ValidationReceiptRef &&
+                preserved?.Result?.Draft?.Action == originalDraft.Action,
                 "Revised model selection changes only the new review draft; original accepted result is preserved");
 
             async Task ClaimAsync(string type, string expectedJob)

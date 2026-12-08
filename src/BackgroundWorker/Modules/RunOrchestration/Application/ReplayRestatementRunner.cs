@@ -16,19 +16,9 @@ internal sealed class ReplayRestatementRunner(NpgsqlDataSource data, IIngestionB
         if (run.DropDay == 0) return;
         var history = await batches.ReadManyAsync([.. run.EarlierBatchIds, batchId], token);
         var last = history.Single(batch => batch.Id == batchId);
-        var earlier = history.Where(batch => batch.Id != batchId).SelectMany(batch => batch.Facts)
-            .GroupBy(fact => (fact.Source, fact.Key)).ToDictionary(group => group.Key, group => group.ToArray());
-        var changed = new List<DateOnly>();
-        foreach (var fact in last.Facts)
-        {
-            var known = earlier.GetValueOrDefault((fact.Source,fact.Key)) ?? [];
-            if (known.Any(old => old.ValuesJson == fact.ValuesJson)) continue;
-            if (fact.EffectiveDate < run.Cutoff) changed.Add(fact.EffectiveDate);
-            changed.AddRange(known.Where(old => old.EffectiveDate < run.Cutoff).Select(old => old.EffectiveDate));
-        }
-        if (changed.Count == 0) return;
+        if (AffectedFrom(history.Where(batch => batch.Id != batchId), last, run.Cutoff) is not { } affectedFrom)
+            return;
 
-        var affectedFrom = changed.Min();
         var rows = new List<(string Run, string Snapshot, string? Previous)>();
         await using (var command = data.CreateCommand("""
             SELECT r.id,s.result,r.plan->>'PreviousAnalyticsId'
@@ -77,5 +67,22 @@ internal sealed class ReplayRestatementRunner(NpgsqlDataSource data, IIngestionB
                 throw new InvalidDataException("Restatement receipt conflicts with pinned reconstruction.");
             predecessor = rebuilt.Id;
         }
+    }
+
+    // Only new knowledge that changes a historical effective date can trigger a reconstruction.
+    internal static DateOnly? AffectedFrom(IEnumerable<IngestionBatch> earlierBatches,
+        IngestionBatch last, DateOnly cutoff)
+    {
+        var earlier = earlierBatches.SelectMany(batch => batch.Facts)
+            .GroupBy(fact => (fact.Source, fact.Key)).ToDictionary(group => group.Key, group => group.ToArray());
+        var changed = new List<DateOnly>();
+        foreach (var fact in last.Facts)
+        {
+            var known = earlier.GetValueOrDefault((fact.Source,fact.Key)) ?? [];
+            if (known.Any(old => old.ValuesJson == fact.ValuesJson)) continue;
+            if (fact.EffectiveDate < cutoff) changed.Add(fact.EffectiveDate);
+            changed.AddRange(known.Where(old => old.EffectiveDate < cutoff).Select(old => old.EffectiveDate));
+        }
+        return changed.Count == 0 ? null : changed.Min();
     }
 }
