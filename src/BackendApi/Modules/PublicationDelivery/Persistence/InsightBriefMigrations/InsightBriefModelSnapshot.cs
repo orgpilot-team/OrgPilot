@@ -6,10 +6,5 @@ namespace OrgPilot.BackendApi.Modules.PublicationDelivery.InsightBriefMigrations
 [DbContext(typeof(InsightBriefDbContext))]
 internal sealed class InsightBriefModelSnapshot : ModelSnapshot
 {
-    protected override void BuildModel(ModelBuilder modelBuilder)
-    {
-        modelBuilder.HasAnnotation("ProductVersion", "10.0.11");
-        modelBuilder.HasAnnotation("Relational:MaxIdentifierLength", 63);
-        NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
-    }
+    protected override void BuildModel(ModelBuilder modelBuilder) => ReportSchemaModel.BuildBaseline(modelBuilder);
 }
