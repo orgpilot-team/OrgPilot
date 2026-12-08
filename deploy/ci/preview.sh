@@ -164,6 +164,13 @@ export ProductLogin__ClientSecret="$ORGPILOT_OIDC_CLIENT_SECRET"
 export ProductLogin__ProvisioningClientId=orgpilot-provision
 export ProductLogin__ProvisioningClientSecret="$ORGPILOT_OIDC_PROVISION_SECRET"
 export Replay__ControlKey=
+# Product report/question handlers resolve formal schema services through DI.
+# Supply only the canonical output contracts, not the evaluation dataset.
+git sparse-checkout add docs/arka_dataset/output_contract
+export DATA_DIR="$STATE/contracts"
+export OUTPUT_DIR="$STATE/submission"
+mkdir -p "$DATA_DIR/output_contract" "$OUTPUT_DIR"
+install -m 600 docs/arka_dataset/output_contract/{brief_schema,qa_answer_schema}.json "$DATA_DIR/output_contract/"
 mkdir -p "$Archive__RootPath"
 dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$STATE/host-api"
 nohup dotnet "$STATE/host-api/OrgPilot.BackendApi.dll" > "$STATE/host-api.log" 2>&1 </dev/null &
