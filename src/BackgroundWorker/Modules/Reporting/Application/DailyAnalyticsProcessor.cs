@@ -4,6 +4,7 @@ using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Signals;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
 using OrgPilot.BackgroundWorker.Modules.Workflows;
+using OrgPilot.ChartPresentation.Validation;
 
 namespace OrgPilot.BackgroundWorker.Modules.Reporting;
 
@@ -15,7 +16,7 @@ public sealed record DailyAnalyticsResult(string Id, string SnapshotId, string? 
 /// <summary>Builds and persists workflow observations, signal state, and internal report evidence for a pinned snapshot.</summary>
 public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpiRegistry registry,
     PinnedWorkflowInputsReader inputReader, IDailyAnalyticsRunStore store, IScopedEvidenceProjectionStore evidence,
-    DecisionEffectRun effects, DecisionHistoryReader decisionHistory)
+    DecisionEffectRun effects, DecisionHistoryReader decisionHistory, ChartPolicy chartPolicy)
 {
     private const string EngineVersion = "workflow-signals-report-evidence-v3";
 
@@ -95,7 +96,10 @@ public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpi
         await kpiProcessor.RecheckReportQueriesAsync(projection,
             runs.Where(run => reportQueryIds.Contains(run.QueryId)), cancellationToken);
 
-        await store.SaveAsync(result, cancellationToken);
+        // Chart data is derived after pinned query verification. It is not included in the legacy
+        // analytics fingerprint or canonical report JSON. Existing reports are never backfilled.
+        var chartSets = reports.Select(report => ReportChartPolicy.Build(report, definitions, runs, chartPolicy)).ToArray();
+        await store.SaveAsync(result, cancellationToken, chartSets);
         await evidence.SaveAsync(projection, definitions, runs, workflows, input.Organization.Revision, cancellationToken);
 
         return result;
