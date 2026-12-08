@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using OrgPilot.BackendApi.Modules.Configuration;
+using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.Foundation.Configuration;
 
@@ -69,6 +70,49 @@ internal static class ConfigurationChecks
         catch (InvalidDataException) { rejected = true; }
         Require(rejected && (await service.ResolveAsync(day + 1)).Version == tomorrow.Version,
             "Invalid organization leaves active configuration unchanged");
+        var legacy = new OrganizationRevision([new("ORG", null, "M01"), new("U1", "ORG", "M02")],
+            [new("T1", "U1", "M03")], [new("M01", "ORG"), new("M02", "U1"), new("M03", "T1")], []);
+        Require(OrganizationHierarchy.HasValidLevels(legacy) &&
+            OrganizationHierarchy.Levels(legacy).Select(level => level.Id).SequenceEqual(["organization", "unit", "team"]),
+            "Legacy organization resolves the three configured MVP defaults without rewriting it.");
+        var expanded = new OrganizationRevision(
+            [new("ORG", null, "M01"), new("R1", "ORG", "M04") { LevelId = "region" }, new("U1", "R1", "M02")],
+            [new("T1", "U1", "M03")],
+            [new("M01", "ORG"), new("M04", "R1"), new("M02", "U1"), new("M03", "T1")], [])
+        {
+            LevelDefinitions = [new("organization", "سازمان", 0), new("region", "منطقه", 1),
+                new("unit", "واحد", 2), new("team", "تیم", 3)]
+        };
+        Require(OrganizationHierarchy.HasValidLevels(expanded) &&
+            OrganizationHierarchy.Nodes(expanded).Single(node => node.Id == "U1").ParentId == "R1" &&
+            OrganizationHierarchy.Nodes(expanded).Single(node => node.Id == "R1").LevelId == "region",
+            "An additional intermediate level and a deeper hierarchy require no new schema or presentation kind.");
+        var projection = new EvidenceProjection(new("fixture-snapshot", "fixture-organization",
+            EvidenceProjectionVersion.Current), expanded);
+        var policy = new AccessPolicy();
+        var senior = policy.DescribeDashboardAccess(new("M01"), projection);
+        var region = policy.DescribeDashboardAccess(new("M04"), projection);
+        Require(senior?.OrganizationHierarchy is { ManagedLevelId: "organization", PresentationClassification: "root" } &&
+            region?.OrganizationHierarchy is { ManagedLevelId: "region", PresentationClassification: "intermediate" } &&
+            region.Role == ManagementRole.UnitManager &&
+            policy.Authorize(new("M04"), projection,
+                new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, "U1")) is null,
+            "Level identity and Dashboard composition are separate from role and do not enlarge the evaluation grant.");
+        var invalidLevel = expanded with
+        {
+            Units = expanded.Units.Select(unit => unit.Id == "R1" ? unit with { LevelId = "unknown" } : unit).ToArray()
+        };
+        Require(!OrganizationHierarchy.HasValidLevels(invalidLevel),
+            "An assignment to an undefined level is rejected.");
+        var expandedCandidate = org with { PayloadJson = System.Text.Json.JsonSerializer.Serialize(expanded) };
+        var invalidCandidate = org with { PayloadJson = System.Text.Json.JsonSerializer.Serialize(invalidLevel) };
+        var validator = new ConfigurationValidator(new PostgreSqlKpiCatalog(connection));
+        Require(!string.IsNullOrWhiteSpace(await validator.ValidateAsync(expandedCandidate, default)),
+            "The existing configuration approval validator accepts a valid extensible organization.");
+        rejected = false;
+        try { await validator.ValidateAsync(invalidCandidate, default); }
+        catch (InvalidDataException) { rejected = true; }
+        Require(rejected, "The configuration validator rejects an undefined organizational level.");
         await transaction.RollbackAsync();
     }
 

@@ -122,6 +122,9 @@ public sealed class ConfigurationValidator(IKpiVersionCatalog catalog)
             }
         }
 
+        if (!OrganizationHierarchy.HasValidLevels(revision))
+            throw new InvalidDataException("Invalid organization level definitions or assignments.");
+
         foreach (var manager in managers.Values)
         {
             if (!units.ContainsKey(manager.ScopeId) && !teams.ContainsKey(manager.ScopeId))

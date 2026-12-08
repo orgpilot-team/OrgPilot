@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Npgsql;
+using Microsoft.Extensions.Configuration;
+using OrgPilot.BackendApi.Modules.ManagerInteraction;
+using OrgPilot.ChartPresentation.Validation;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackendApi.Modules.PublicationDelivery;
 
@@ -109,6 +112,45 @@ internal static class RestatementPublicationChecks
             check(await RejectAsync<InvalidOperationException>(() => exporter.ExportBriefAsync(
                     version2.VersionRef, 1, "M1", version2.Payload, version2.TraceId, [secondNumber], default)),
                 "A restated version cannot overwrite the original formal submission");
+
+            var gateway = new PostgreSqlScopedQuery(api);
+            var currentProjection = await gateway.ReadProjectionAsync(snapshot.Id, default)
+                ?? throw new InvalidDataException("The current fixture projection is missing.");
+            var now = DateTimeOffset.UtcNow;
+            var actor = new DecisionActor("M1", "ORG", currentProjection.Organization, snapshot.OrganizationVersion,
+                1, new DateOnly(2026, 11, 30), now);
+            var otherActor = actor with { Id = "M2", ScopeId = "T1" };
+            var reports = new ReportPresentationService(gateway, evidence, new AccessPolicy(), schemas,
+                new ChartPolicy(), new ConfigurationBuilder().Build());
+            var page = await reports.ReadVersionsAsync(actor, currentProjection, 2, null, default);
+            var next = await reports.ReadVersionsAsync(actor, currentProjection, 2, page!.NextBeforeVersionRef, default);
+            check(page.Items.Count == 2 && page.NextBeforeVersionRef is not null && next is { Items.Count: 1 } &&
+                page.Items.Concat(next.Items).Select(item => item.VersionRef).ToHashSet(StringComparer.Ordinal)
+                    .SetEquals([published.VersionRef, version1.VersionRef, version2.VersionRef]),
+                "Authorized report pagination preserves every immutable original and restated version.");
+            var originalView = await reports.ReadVersionAsync(actor, currentProjection, published.VersionRef, default);
+            var correctionView = await reports.ReadVersionAsync(actor, currentProjection, version1.VersionRef, default);
+            check(originalView is { Presentation.Charts.Length: 1 } &&
+                originalView.Presentation.ContentVersion == published.VersionRef &&
+                originalView.Presentation.Charts[0].Series[0].Points.Select(p => p.Value).SequenceEqual(new decimal?[] { 13m, 17m }) &&
+                correctionView is { Presentation.Charts.Length: 0, Presentation.UnavailableCharts.Length: 1 } &&
+                correctionView.Version.OriginalRef == published.VersionRef &&
+                correctionView.Presentation.Content.GetProperty("numbers")[0].GetProperty("value").GetDecimal() == 23m,
+                "Product reads preserve the exact original chart and a distinct corrected report without chart backfill.");
+            check(await reports.ReadVersionAsync(otherActor, currentProjection, published.VersionRef, default) is null &&
+                await reports.ReadVersionAsync(actor with { OrganizationVersion = "stale" },
+                    currentProjection, published.VersionRef, default) is null &&
+                (await reports.ReadVersionsAsync(otherActor, currentProjection, 10, null, default))?.Items.Count == 0,
+                "Product report reads cannot cross the recipient, scope or current organization version.");
+            await using (var unbound = api.CreateCommand("""
+                SELECT (SELECT count(*) FROM report_analysis.read_product_report_versions(NULL,NULL,10))=0
+                    AND (SELECT count(*) FROM report_analysis.read_scoped_published_version(@version))=0
+                """))
+            {
+                unbound.Parameters.AddWithValue("version", published.VersionRef);
+                check(await unbound.ExecuteScalarAsync() is true,
+                    "Published report metadata and bytes require a transaction-bound report grant.");
+            }
 
             var expired = await SeedCorrectionAsync(3, 27m);
             var expiredRow = (await store.ReadRestatementsAsync(expired.Run, default)).Single();

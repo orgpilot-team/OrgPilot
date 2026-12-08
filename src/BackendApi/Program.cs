@@ -140,6 +140,7 @@ builder.Services.AddScoped<ScopedEvidenceService>();
 builder.Services.AddScoped<AdHocEvidenceService>();
 builder.Services.AddScoped<ScopedQuestionAnswerService>();
 builder.Services.AddScoped<ReportEvidenceService>();
+builder.Services.AddScoped<ReportPresentationService>();
 builder.Services.AddScoped<AgentReportEvidenceService>();
 builder.Services.AddScoped(services => new PostgreSqlAnalysisInputStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));

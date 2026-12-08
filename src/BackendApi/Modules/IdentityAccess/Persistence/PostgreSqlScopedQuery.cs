@@ -173,6 +173,70 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    internal async Task<IReadOnlyList<ScopedPublishedReportVersion>> ReadPublishedReportVersionsAsync(
+        EvidenceGrant grant, string? versionRef, string? beforeVersionRef, int limit,
+        CancellationToken cancellationToken)
+    {
+        if (grant.Request.Resource != EvidenceResource.ReportPackage ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance || limit is < 1 or > 501)
+            return [];
+
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+        var versions = new List<ScopedPublishedReportVersion>();
+        await using (var command = new NpgsqlCommand("""
+            SELECT * FROM report_analysis.read_product_report_versions(@version,@before,@limit)
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("version", NpgsqlDbType.Text, (object?)versionRef ?? DBNull.Value);
+            command.Parameters.AddWithValue("before", NpgsqlDbType.Text, (object?)beforeVersionRef ?? DBNull.Value);
+            command.Parameters.AddWithValue("limit", limit);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                versions.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2),
+                    reader.GetFieldValue<DateOnly>(3), reader.GetString(4), reader.GetString(5),
+                    reader.GetString(6), reader.GetString(7), reader.GetString(8),
+                    reader.IsDBNull(9) ? null : reader.GetString(9), reader.IsDBNull(10) ? null : reader.GetString(10),
+                    reader.IsDBNull(11) ? null : reader.GetString(11), reader.GetFieldValue<DateTimeOffset>(12)));
+            }
+        }
+
+        await transaction.RollbackAsync(cancellationToken);
+        return versions;
+    }
+
+    internal async Task<StoredPublishedReport?> ReadPublishedReportAsync(EvidenceGrant grant, string versionRef,
+        CancellationToken cancellationToken)
+    {
+        if (grant.Request.Resource != EvidenceResource.ReportPackage ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance)
+            return null;
+
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+        StoredPublishedReport? result = null;
+        await using (var command = new NpgsqlCommand("""
+            SELECT * FROM report_analysis.read_scoped_published_version(@version)
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("version", versionRef);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                result = new(reader.GetString(0), reader.GetString(1),
+                    reader.IsDBNull(2) ? null : reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3));
+                if (await reader.ReadAsync(cancellationToken))
+                    result = null;
+            }
+        }
+
+        await transaction.RollbackAsync(cancellationToken);
+        return result;
+    }
+
     public async Task<StoredReportEvidence?> ReadReportAsync(EvidenceGrant grant, string reportId,
         CancellationToken cancellationToken)
     {

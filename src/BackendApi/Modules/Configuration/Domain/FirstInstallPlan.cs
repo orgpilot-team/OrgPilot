@@ -18,15 +18,19 @@ internal sealed record FirstInstallPlan(Guid OperationId, string Issuer, string 
         Username == Username.ToLowerInvariant() &&
         Username.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
 
-    internal ConfigurationCandidate BuildCandidate()
+    internal ConfigurationCandidate BuildCandidate(bool includeLevels = true)
     {
         if (!IsValid())
         {
             throw new ArgumentException("Invalid first-install organization or account details.");
         }
 
-        var revision = new OrganizationRevision([new(RootId, null, ManagerId)], [],
-            [new(ManagerId, RootId)], []);
+        var revision = new OrganizationRevision([new(RootId, null, ManagerId)
+            { LevelId = includeLevels ? OrganizationHierarchy.OrganizationLevel : null }], [],
+            [new(ManagerId, RootId)], [])
+        {
+            LevelDefinitions = includeLevels ? OrganizationHierarchy.DefaultLevels : null
+        };
         var candidate = new ConfigurationCandidate("", CandidateKind.Organization, RootId, 0, 1,
             "account-admin:" + AdministratorSubject, CommandId, JsonSerializer.Serialize(revision));
         return candidate with { Id = ConfigurationFingerprint.Of(candidate) };

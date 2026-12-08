@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Npgsql;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.ManagerInteraction;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackendApi.Persistence;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
@@ -127,6 +128,7 @@ internal static class ProductLogin
         accounts.MapDecisionFollowUp();
         accounts.MapManagerQuestions();
         accounts.MapManagerDocuments();
+        accounts.MapProductReports();
         accounts.MapGet("/login", () => Results.Challenge(
             new AuthenticationProperties { RedirectUri = loginReturn }, [LoginScheme]));
         accounts.MapGet("/session", ReadSessionAsync)
