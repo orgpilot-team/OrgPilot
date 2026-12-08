@@ -1627,6 +1627,55 @@ internal static class ExtendedEvidenceChecks
                 afterCorruption.Answer?.GetRawText() == chartStatus!.Answer?.GetRawText(),
                 "Persisted chart values that disagree with the accepted answer are isolated even with a matching hash.");
 
+            // Exercise a model-proposed chart with no explicit manager intent using the actual
+            // scoped history and a persisted simulated provider completion, not fabricated values.
+            var modelChartRequest = chartRequest with
+            {
+                QuestionId = fixtureId + "-product-model-chart", ChartIntent = null
+            };
+            var modelChartJob = await productQuestions.SubmitAsync(productActor, modelChartRequest, default);
+            await ClaimAsync("AnswerManagerQuestion", modelChartJob);
+            var modelChartInput = await productQuestions.InputAsync(fence, default);
+            Check(modelChartInput is { ChartIntent: null } &&
+                (await jobRepository.ReadLeasedContextAsync(fence, default))?.Context.QuestionChartPolicy is not null,
+                "A model-proposed chart starts without an explicit intent and with the effective policy pinned.");
+            var modelIntent = new { type = "line", measure_ref = "KPI", grouping = "date" };
+            var modelChartCompletion = JsonSerializer.Serialize(new { kind = "adhoc", sql = chartSql, chart_intent = modelIntent });
+            var modelChartCall = await CompleteFixtureCallAsync("question-route-v1",
+                RequestWithPrompt("Propose a line chart from the actual scoped metric history.",
+                    JsonSerializer.Serialize(modelChartInput)), modelChartCompletion);
+            var modelChartCandidate = await SaveFixtureCandidateAsync(1, "generation", null,
+                JsonSerializer.Serialize(new { kind = "adhoc", sql = chartSql, model_call_id = modelChartCall,
+                    chart_intent = modelIntent }));
+            var modelChartAccepted = await productQuestions.AcceptAsync(fence, modelChartCandidate, default);
+            var modelChartStatus = await productQuestions.ReadStatusAsync(productActor, modelChartJob, default);
+            Check(modelChartAccepted is not null && modelChartStatus is { State: "succeeded", Presentation.Charts.Length: 1 } &&
+                modelChartStatus.Presentation.ContentVersion == modelChartAccepted.ResultRef &&
+                modelChartStatus.Presentation.Charts[0].Series[0].Points.Select(point => point.Value)
+                    .SequenceEqual(new decimal?[] { 13m, 17m }) &&
+                modelChartStatus.Presentation.Charts[0].Series[0].Points.All(point => point.Lineage.EvidenceRef == "query-org") &&
+                await productQuestions.AcceptAsync(fence, modelChartCandidate, default) == modelChartAccepted &&
+                await productQuestions.ReadStatusAsync(productTeam, modelChartJob, default) is null,
+                "A model chart is persisted under the accepted answer version, exact scoped rows and immutable receipt.");
+            if (OpenApiWireChecks.Enabled)
+                Check(OpenApiWireChecks.Matches("QuestionStatusView", modelChartStatus),
+                    "Model-proposed chart delivery conforms to web-v1.");
+
+            var tamperedJob = await productQuestions.SubmitAsync(productActor, modelChartRequest with
+                { QuestionId = fixtureId + "-product-tampered-chart" }, default);
+            await ClaimAsync("AnswerManagerQuestion", tamperedJob);
+            var tamperedCall = await CompleteFixtureCallAsync("question-route-v1",
+                RequestWithPrompt("Propose only the verified KPI history.", JsonSerializer.Serialize(modelChartInput)),
+                modelChartCompletion);
+            var tamperedCandidate = await SaveFixtureCandidateAsync(1, "generation", null,
+                JsonSerializer.Serialize(new { kind = "adhoc", sql = chartSql, model_call_id = tamperedCall,
+                    chart_intent = new { type = "line", measure_ref = "other", grouping = "date" } }));
+            var tamperedAccepted = await productQuestions.AcceptAsync(fence, tamperedCandidate, default);
+            var tamperedStatus = await productQuestions.ReadStatusAsync(productActor, tamperedJob, default);
+            Check(tamperedAccepted is not null && tamperedStatus is { State: "succeeded", Answer: not null, Presentation: null } &&
+                tamperedStatus.Answer.Value.GetProperty("rows").GetArrayLength() == 2,
+                "A mismatched model chart proposal is withheld without losing the independently validated answer.");
+
             var otherQuestion = registeredQuestion with
             {
                 QuestionId = fixtureId + "-product-other", ScopeId = "T1", Text = "شاخص واحد من چیست؟"
