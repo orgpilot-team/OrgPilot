@@ -133,6 +133,55 @@ internal static class ExtendedEvidenceChecks
             noGrant.Parameters.AddWithValue("report", reportId);
             Check(await noGrant.ExecuteScalarAsync() is 0L, "Canonical source requires a transaction-bound grant");
         }
+        Check(await gateway.ReadChartBundleAsync(reportGrant, reportId, default) is null,
+            "A missing optional chart set does not invent a report chart.");
+        // The fixture writes a syntactically valid empty bundle to exercise the storage authorization boundary.
+        // Value/lineage validation of populated bundles is a separate acceptance concern.
+        var chartPolicy = new OrgPilot.ChartPresentation.Validation.ChartPolicy();
+        var chartBytes = OrgPilot.ChartPresentation.Serialization.ChartSpecSerializer.SerializeBundle(
+            new OrgPilot.ChartPresentation.Contracts.ChartBundle(chartPolicy, [], []));
+        var chartHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(chartBytes));
+        await using (var insertChart = fixture.CreateCommand("""
+            INSERT INTO report_evidence.report_chart_sets
+                ("ResultId", "ManagerId", "ReportId", "VersionRef", "ScopeId", "SnapshotId",
+                 "EvidenceId", "PolicyVersion", "ContentJson", "ContentHash")
+            VALUES (@snapshot, 'M1', @report, @version, 'ORG', @snapshot,
+                @evidence, @policy, @content, @hash)
+            """))
+        {
+            insertChart.Parameters.AddWithValue("snapshot", snapshot.Id);
+            insertChart.Parameters.AddWithValue("report", reportId);
+            insertChart.Parameters.AddWithValue("version", "report-version/" + reportId);
+            insertChart.Parameters.AddWithValue("evidence", snapshot.Id + "-evidence");
+            insertChart.Parameters.AddWithValue("policy", chartPolicy.EffectiveVersion);
+            insertChart.Parameters.AddWithValue("content", System.Text.Encoding.UTF8.GetString(chartBytes));
+            insertChart.Parameters.AddWithValue("hash", chartHash);
+            await insertChart.ExecuteNonQueryAsync();
+        }
+        var storedChartBundle = await gateway.ReadChartBundleAsync(reportGrant, reportId, default);
+        Check(storedChartBundle is not null && storedChartBundle.VersionRef == "report-version/" + reportId &&
+            storedChartBundle.EvidenceId == snapshot.Id + "-evidence" &&
+            storedChartBundle.PolicyVersion == chartPolicy.EffectiveVersion &&
+            storedChartBundle.ContentHash == chartHash &&
+            System.Text.Encoding.UTF8.GetBytes(storedChartBundle.ContentJson).SequenceEqual(chartBytes),
+            "The exact stored bundle is accessible only through the pinned report grant.");
+        Check(await gateway.ReadChartBundleAsync(reportGrant with { ManagerId = "M2" }, reportId, default) is null &&
+            await gateway.ReadChartBundleAsync(reportGrant, "other-report", default) is null,
+            "A different recipient or report identifier cannot read the chart set.");
+        await using (var noChartGrant = api.CreateCommand("SELECT count(*) FROM report_evidence.read_scoped_chart_bundle(@report)"))
+        {
+            noChartGrant.Parameters.AddWithValue("report", reportId);
+            Check(await noChartGrant.ExecuteScalarAsync() is 0L, "Chart storage requires a transaction-bound report grant.");
+        }
+        await using (var chartPrivileges = fixture.CreateCommand("""
+            SELECT NOT has_table_privilege('orgpilot_api','report_evidence.report_chart_sets','SELECT')
+                AND NOT has_function_privilege('orgpilot_agent_runtime',
+                    'report_evidence.read_scoped_chart_bundle(text)','EXECUTE')
+            """))
+        {
+            Check(await chartPrivileges.ExecuteScalarAsync() is true,
+                "Chart storage remains inaccessible directly to the API and to Agent Runtime.");
+        }
         var internalRead = report with { Canonical = new(source!, new HashSet<string>(["ORG", "U1"])) };
         var metrics = ReportMetricProjection.Build(internalRead);
         Check(metrics.Count == 2 && metrics.Select(metric => metric.Value).Order().SequenceEqual([11m, 17m])

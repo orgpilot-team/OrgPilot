@@ -10,6 +10,10 @@ namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 internal sealed record StoredReportEvidence(string EvidenceId, DateOnly Cutoff, IReadOnlySet<string> QueryIds,
     JsonElement Numbers);
 
+// Internal persisted bytes are not a validated presentation response.
+internal sealed record StoredReportChartBundle(string VersionRef, string EvidenceId, string PolicyVersion,
+    string ContentJson, string ContentHash);
+
 internal sealed record ReportWorkflowReference(string ObservationId, string WorkflowId, int Stage);
 
 internal sealed record ReportWorkflowEvidence(string ObservationId, JsonElement Result);
@@ -39,6 +43,7 @@ internal sealed record ReportEvidenceRead(Guid QueryId, string Outcome, ScopedRe
 internal interface IReportEvidencePort : IScopedQueryPort
 {
     Task<StoredReportEvidence?> ReadReportAsync(EvidenceGrant grant, string reportId, CancellationToken cancellationToken);
+    Task<StoredReportChartBundle?> ReadChartBundleAsync(EvidenceGrant grant, string reportId, CancellationToken cancellationToken);
     Task<ScopedReportDefinition?> ReadReportDefinitionAsync(EvidenceGrant grant, string queryId,
         CancellationToken cancellationToken);
     Task<bool> HasReportQueryCheckAsync(EvidenceGrant grant, string queryId, CancellationToken cancellationToken);

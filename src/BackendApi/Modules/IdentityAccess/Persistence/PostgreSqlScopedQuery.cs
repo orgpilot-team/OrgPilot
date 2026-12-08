@@ -203,6 +203,38 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return evidence;
     }
 
+    public async Task<StoredReportChartBundle?> ReadChartBundleAsync(EvidenceGrant grant, string reportId,
+        CancellationToken cancellationToken)
+    {
+        if (grant.Request.Resource != EvidenceResource.ReportPackage ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance)
+            return null;
+
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+        StoredReportChartBundle? result = null;
+        await using (var command = new NpgsqlCommand("""
+            SELECT version_ref, evidence_id, policy_version, content_json, content_hash
+            FROM report_evidence.read_scoped_chart_bundle(@report)
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("report", reportId);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (await reader.ReadAsync(cancellationToken))
+            {
+                result = new(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                    reader.GetString(3), reader.GetString(4));
+                // An ambiguous association must never be selected by arbitrary row order.
+                if (await reader.ReadAsync(cancellationToken))
+                    result = null;
+            }
+        }
+
+        await transaction.RollbackAsync(cancellationToken);
+        return result;
+    }
+
     public async Task<ScopedReportDefinition?> ReadReportDefinitionAsync(EvidenceGrant grant, string queryId,
         CancellationToken cancellationToken)
     {
