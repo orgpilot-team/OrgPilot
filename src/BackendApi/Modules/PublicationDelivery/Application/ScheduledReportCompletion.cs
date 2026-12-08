@@ -49,6 +49,7 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
             }
         }
 
+        var expectedRestatements = await store.ExpectedRestatementsAsync(status.RunId,cancellationToken);
         var restatements = await store.ReadRestatementsAsync(status.RunId,cancellationToken);
         var restated = 0;
         foreach (var historical in restatements)
@@ -64,7 +65,7 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
             }
         }
 
-        if (published == reports.Count && published == reports[0].ExpectedManagers && restated == restatements.Count)
+        if (published == reports.Count && published == reports[0].ExpectedManagers && restated == expectedRestatements && restatements.Count == expectedRestatements)
         {
             return status;
         }

@@ -203,7 +203,9 @@ internal sealed class ReplayInteractionCompletion(IReplayRunStore runs, PostgreS
         }
         var individual = new[] { "هر عضو", "هر نفر", "هر کارشناس", "هر کارمند" }.Any(normalized.Contains);
         var workload = normalized.Contains("بار کاری") || normalized.Contains("کارهای باز");
-        var resource = normalized.Contains("ماه") && normalized.Contains("هدف") && normalized.Contains("تناسب")
+        var resource = normalized.Contains("تصمیم") && normalized.Contains("اثر")
+            ? "decision-effects"
+            : normalized.Contains("ماه") && normalized.Contains("هدف") && normalized.Contains("تناسب")
             ? "sales-target" : individual ? workload ? "workload" : "individual-data" : workload ? "workload-totals" : "metrics";
         return new(entry.Id, "replay-" + entry.Id, text, scope, resource,
             resource == "metrics" ? "adhoc" : "registered", null);

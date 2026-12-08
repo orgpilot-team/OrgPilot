@@ -93,7 +93,10 @@ internal static class ReportWriterProjection
                 entity_id = item.TryGetProperty("TargetScopeId", out var scope)
                     ? scope.GetString() ?? Text(item, "ScopeId") : Text(item, "ScopeId"),
                 assessment_status = Text(item, "AssessmentStatus"),
-                detail_fa = FollowUpText(Text(item, "AssessmentStatus")),
+                detail_fa = (item.TryGetProperty("ExecutionRef", out var execution) &&
+                    execution.GetString()?.StartsWith("synthetic-fixture/", StringComparison.Ordinal) == true
+                        ? "ارزیابی آزمایشی بر مبنای اجرای فرضی تصمیم: " : "") +
+                    FollowUpText(Text(item, "AssessmentStatus")),
                 number_refs = Array.Empty<string>()
             }).ToArray();
         if (followups.Any(item => item.entity_id is null || !canonical.VisibleScopeIds.Contains(item.entity_id)))

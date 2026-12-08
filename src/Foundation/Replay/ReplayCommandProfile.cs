@@ -3,14 +3,15 @@ using System.Text.Json;
 
 namespace OrgPilot.Foundation.Replay;
 
-public sealed record ReplayCommandProfile(string Version, string ScriptSha256, IReadOnlyList<ReplayCommandGrant> Grants)
+public sealed record ReplayCommandProfile(string Version, string ScriptSha256, IReadOnlyList<ReplayCommandGrant> Grants, bool Synthetic = false)
 {
     public static async Task<ReplayCommandProfile> ReadAsync(Stream stream, CancellationToken cancellationToken)
     {
         var result = await JsonSerializer.DeserializeAsync<ReplayCommandProfile>(stream,
             new JsonSerializerOptions(JsonSerializerDefaults.Web), cancellationToken);
         if (result is null || string.IsNullOrWhiteSpace(result.Version) || result.Grants is null ||
-            result.Grants.Select(grant => grant.InputId).Distinct(StringComparer.Ordinal).Count() != result.Grants.Count)
+            result.Grants.Select(grant => grant.InputId).Distinct(StringComparer.Ordinal).Count() != result.Grants.Count ||
+            result.Synthetic && !result.Version.StartsWith("synthetic-", StringComparison.Ordinal))
         {
             throw new InvalidDataException("Invalid evaluation command profile.");
         }

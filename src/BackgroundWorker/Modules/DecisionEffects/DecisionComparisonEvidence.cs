@@ -75,7 +75,12 @@ internal static class DecisionComparisonEvidence
         // before/after estimate. An absent comparator must not suppress every ordinary
         // decision, but a confounded window still needs the approved adjustment.
         if (decision.Criterion.ComparisonPlan is null)
-            return new(true, refs, null, null);
+        {
+            // Empty or partial source coverage cannot establish an unconfounded window.
+            var completeStaffing = Enumerable.Range(0, through.DayNumber - from.DayNumber + 1)
+                .All(offset => staffing.ContainsKey(from.AddDays(offset)));
+            return new(completeStaffing && facts.Any(fact => fact.Source == "orders"), refs, null, null);
+        }
 
         if (decision.Criterion.ComparisonPlan is not { } plan || plan.DefinitionId is not { } version ||
             plan.Method is not ("workload" or "comparable") ||

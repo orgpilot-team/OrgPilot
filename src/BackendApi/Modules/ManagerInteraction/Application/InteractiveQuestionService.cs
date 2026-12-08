@@ -64,7 +64,12 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         }
 
         var mode = request.Mode ?? (request.Measure is null ? "adhoc" : "registered");
-        var resource = request.Resource ?? "metrics";
+        var resource = request.Resource ?? (request.Text!.Contains("تصمیم", StringComparison.Ordinal) &&
+            request.Text.Contains("اثر", StringComparison.Ordinal) ? "decision-effects" : "metrics");
+        if (resource == "decision-effects")
+        {
+            mode = "registered";
+        }
         var scope = request.ScopeId ?? access.ScopeId;
         var measure = request.Measure;
         if (mode is not ("registered" or "adhoc") ||
@@ -159,7 +164,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             var read = candidate.Kind == "adhoc"
                 ? await adHoc.ReadForActorAsync(actor, snapshot, authorized.Request, ctx.SubjectRef!,
                     candidate.Sql!, cancellationToken, fence)
-                : await registered.ReadForActorAsync(actor, snapshot, authorized.Request, cancellationToken, fence);
+                : await registered.ReadForActorAsync(actor, snapshot, authorized.Request, cancellationToken, fence, ctx.QuestionRunId);
             queryId = read.QueryId;
             answer = ScopedQuestionAnswerService.FromAuthorizedRead(ctx.SubjectRef!, actor, read);
             if ((candidate.Kind == "refused") != (answer.AnswerStatus == "refused_out_of_scope"))
@@ -286,6 +291,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             "workload" => EvidenceResource.Workload,
             "workload-totals" => EvidenceResource.WorkloadTotals,
             "sales-target" => EvidenceResource.SalesTarget,
+            "decision-effects" => EvidenceResource.DecisionEffects,
             _ => (EvidenceResource?)null
         };
         if (kind is null || measure is not null && kind != EvidenceResource.Metrics)

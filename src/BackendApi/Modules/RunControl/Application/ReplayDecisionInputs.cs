@@ -20,6 +20,7 @@ internal sealed class ReplayDecisionInputs(ConfigurationDbContext db, Configurat
     {
         var applied = new Dictionary<string,string>(StringComparer.Ordinal);
         var replay = inputs.Calendar.ReplayId;
+        var synthetic = inputs.CommandProfile?.Synthetic == true;
         var date = inputs.Calendar.CutoffFor(day);
         var active = await versions.ResolveAsync(day,replay,token);
         var org = await organizations.ResolveAsync(inputs.Sources,active,Math.Max(1,day-1),token);
@@ -71,11 +72,25 @@ internal sealed class ReplayDecisionInputs(ConfigurationDbContext db, Configurat
                 async Task<ScopedReportDefinition> Definition(string kpi,string scope,string version)
                 {
                     if (!scopes.Any(affected => DecisionFollowUpPolicy.Covers(org,affected,scope)) ||
-                        !DecisionFollowUpPolicy.Covers(org,authority.Id,scope) ||
-                        metrics.FirstOrDefault(m => m.KpiId==kpi && m.ScopeId==scope &&
-                            m.DefinitionId==version && m.DimensionValue is null) is not { } metric ||
-                        await evidence.ReadDefinitionForActorAsync(new(plan.ConfirmedBy),report.Snapshot,metric,token)
-                            is not { } definition)
+                        !DecisionFollowUpPolicy.Covers(org,authority.Id,scope))
+                        throw new UnauthorizedAccessException("Criterion is outside the confirmed decision scope.");
+
+                    // Only explicitly synthetic profiles may resolve a named KPI to the actual
+                    // pinned definition instead of supplying a real historical approval's hash.
+                    bool Matches(AuthorizedReportMetric item) => item.KpiId == kpi && item.ScopeId == scope &&
+                        item.DimensionValue is null && (item.DefinitionId == version || synthetic && version == "@pinned");
+                    var metric = metrics.FirstOrDefault(Matches);
+                    if (metric is null && synthetic && version == "@pinned")
+                    {
+                        var history = await evidence.ReadRegisteredMetricsForActorAsync(new(plan.ConfirmedBy),
+                            report.Snapshot, new(scope, [kpi], read.Canonical.Report.Cutoff.AddDays(-13),
+                                read.Canonical.Report.Cutoff, null, null, RegisteredMetricSelection.MaximumRecords),
+                            null, token);
+                        metric = history.Rows.Select(row => row.Metric).Where(Matches)
+                            .OrderByDescending(row => row.Period).FirstOrDefault();
+                    }
+                    if (metric is null || await evidence.ReadDefinitionForActorAsync(new(plan.ConfirmedBy),
+                        report.Snapshot,metric,token) is not { } definition)
                         throw new UnauthorizedAccessException("Criterion lacks a pinned, scoped KPI definition.");
                     return definition;
                 }
@@ -87,25 +102,26 @@ internal sealed class ReplayDecisionInputs(ConfigurationDbContext db, Configurat
                             (DecisionMetricComparison.AtLeast or DecisionMetricComparison.GreaterThan) ||
                         definition.Direction==-1 && comparison is not (DecisionMetricComparison.AtMost or DecisionMetricComparison.LessThan))
                         throw new InvalidDataException("Criterion direction differs from the pinned definition.");
-                    return new(metric.KpiId,metric.EntityId,metric.Value,comparison,metric.DefinitionId);
+                    return new(metric.KpiId,metric.EntityId,metric.Value,comparison,definition.DefinitionId);
                 }
                 var target=await Metric(plan.Target);
                 var guardrail=await Metric(plan.Guardrail);
                 DecisionComparisonPlan? adjustment=null;
                 if (plan.Comparison is { } cmp)
                 {
-                    await Definition(cmp.KpiId,cmp.EntityId,cmp.DefinitionId);
+                    var comparatorDefinition = await Definition(cmp.KpiId,cmp.EntityId,cmp.DefinitionId);
                     if (cmp.KpiId==target.KpiId || cmp.Method is not ("workload" or "comparable") ||
                         cmp.Method=="workload" && cmp.EntityId!=target.EntityId ||
                         cmp.Method=="comparable" && (DecisionFollowUpPolicy.Covers(org,cmp.EntityId,target.EntityId) ||
                             DecisionFollowUpPolicy.Covers(org,target.EntityId,cmp.EntityId)))
                         throw new InvalidDataException("Invalid approved effect comparator.");
-                    adjustment=new(cmp.Method,cmp.KpiId,cmp.EntityId,cmp.DefinitionId);
+                    adjustment=new(cmp.Method,cmp.KpiId,cmp.EntityId,comparatorDefinition.DefinitionId);
                 }
                 var criterion=new DecisionSuccessCriterion(target,plan.MeasurementDays,guardrail,adjustment);
                 var cardHash=ConfigurationFingerprint.Of(new { replay,entry.Id,entry.Content,criterion,scopes,orgVersion,plan.Deadline });
                 var card=new ReviewableDecisionCard(id.ToString(),1,authority.Id,cardHash,
-                    "replay-decision-validation/"+hash,plan.ConfirmedBy,entry.Content,plan.Deadline,criterion);
+                    (synthetic ? "synthetic-fixture/" : "replay-decision-validation/")+hash,
+                    plan.ConfirmedBy,synthetic ? "آزمایشی — " + entry.Content : entry.Content,plan.Deadline,criterion);
                 var review=new DecisionReviewCommand(plan.ConfirmationCommandId,1,cardHash,DecisionReviewAction.Confirm,null);
                 var confirmed=DecisionReview.Apply(new(card,DecisionReviewStatus.Pending),review,
                     new(card.DecisionId,authority.Id,plan.ConfirmedBy,DecisionReviewAction.Confirm,"replay-grant/"+hash),

@@ -32,6 +32,14 @@ internal sealed class PostgreSqlScheduledReportStore(NpgsqlDataSource source)
         return reports;
     }
 
+    internal async Task<int> ExpectedRestatementsAsync(string runId, CancellationToken token)
+    {
+        await using var command = source.CreateCommand("SELECT report_analysis.expected_restatements(@run)");
+        command.Parameters.AddWithValue("run", runId);
+        return (int)(await command.ExecuteScalarAsync(token)
+            ?? throw new InvalidDataException("Restatement coverage is unavailable."));
+    }
+
     internal async Task<IReadOnlyList<ScheduledRestatement>> ReadRestatementsAsync(string runId,CancellationToken token)
     {
         await using var command = source.CreateCommand("SELECT * FROM report_analysis.read_restatement_reports(@run)");

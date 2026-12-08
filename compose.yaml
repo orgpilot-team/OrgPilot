@@ -30,6 +30,7 @@ services:
       target: backend-api
     command: ["--migrate"]
     environment:
+      ModelBudget__DailyUsd: ${ORGPILOT_MODEL_DAILY_USD:-5.0}
       ConnectionStrings__Product: "Host=postgresql;Database=orgpilot;Username=orgpilot_migrator;Password=${ORGPILOT_MIGRATOR_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
     depends_on:
       postgresql:
@@ -73,6 +74,7 @@ services:
       - protected-archive:/archive
       - ./docs/arka_dataset:/data:ro
       - ./deploy/replay-command-grants.json:/profiles/replay-command-grants.json:ro
+      - ./deploy/replay-command-grants.synthetic.json:/profiles/replay-command-grants.synthetic.json:ro
       - report-submission:/submission
     ports:
       - "127.0.0.1:${ORGPILOT_API_PORT:-5080}:8080"
@@ -175,6 +177,7 @@ services:
       - protected-archive:/archive
       - ./docs/arka_dataset:/data:ro
       - ./deploy/replay-command-grants.json:/profiles/replay-command-grants.json:ro
+      - ./deploy/replay-command-grants.synthetic.json:/profiles/replay-command-grants.synthetic.json:ro
     depends_on:
       worker-database-migrate:
         condition: service_completed_successfully

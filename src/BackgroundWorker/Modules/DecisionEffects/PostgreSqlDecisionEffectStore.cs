@@ -43,7 +43,9 @@ internal sealed class PostgreSqlDecisionEffectStore(string connectionString) : I
                     AND h.state->>'OrganizationVersion'=s."Payload"#>>'{Versions,Organization}'
                 ORDER BY h.decision_id,h.business_day DESC
             )
-            SELECT h.decision_id,h.state#>>'{Review,Card,ScopeId}',task.value#>>'{History,-1,Update,CommandId}',
+            SELECT h.decision_id,h.state#>>'{Review,Card,ScopeId}',
+                (CASE WHEN h.state#>>'{Review,Card,ValidationReceiptRef}' LIKE 'synthetic-fixture/%'
+                    THEN 'synthetic-fixture/' ELSE '' END) || (task.value#>>'{History,-1,Update,CommandId}'),
                 (task.value#>>'{History,-1,Update,ExecutedAt}')::timestamptz,h.state#>'{Review,Card,Criterion}'
             FROM eligible h CROSS JOIN LATERAL jsonb_array_elements(h.state->'Tasks') task(value)
             WHERE h.state#>>'{Review,Status}'='1' AND task.value#>>'{Plan,StartsMeasurement}'='true'

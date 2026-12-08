@@ -119,6 +119,37 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return rows;
     }
 
+    public async Task<IReadOnlyList<JsonElement>> ReadDecisionEffectsAsync(EvidenceGrant grant,
+        string? replayRunId, CancellationToken token)
+    {
+        if (grant.Request.Resource != EvidenceResource.DecisionEffects ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance)
+            throw new UnauthorizedAccessException();
+
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var transaction = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, token);
+        await using var command = new NpgsqlCommand("""
+            SELECT value::text FROM decision_follow_up.read_scoped_effects(@snapshot,@scope,@run) AS rows(value)
+            """, connection, transaction);
+        command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+        command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+        command.Parameters.AddWithValue("run", NpgsqlDbType.Text, (object?)replayRunId ?? DBNull.Value);
+        var rows = new List<JsonElement>();
+        await using (var reader = await command.ExecuteReaderAsync(token))
+        {
+            while (await reader.ReadAsync(token))
+            {
+                if (rows.Count == MaximumRows)
+                    throw new InvalidDataException("The decision effect read exceeded its registered row limit.");
+                using var document = JsonDocument.Parse(reader.GetString(0));
+                rows.Add(document.RootElement.Clone());
+            }
+        }
+        await transaction.RollbackAsync(token);
+        return rows;
+    }
+
     public async Task RecordAsync(EvidenceReadReceipt receipt, CancellationToken cancellationToken)
     {
         await using var command = dataSource.CreateCommand("""
@@ -479,6 +510,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             EvidenceResource.WorkloadTotals => "workload-totals",
             EvidenceResource.SalesTarget => "sales-target",
             EvidenceResource.ReportPackage => "report-package",
+            EvidenceResource.DecisionEffects => "decision-effects",
             EvidenceResource.ArchiveReference => "archive-reference",
             _ => "unknown"
         });

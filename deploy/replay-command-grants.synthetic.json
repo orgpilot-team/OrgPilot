@@ -1,0 +1,167 @@
+{
+  "version": "synthetic-decision-fixture-v1",
+  "scriptSha256": "980c8613bbd0f5aaf93e115151eb2a95460e8ec54747acccd83c8889a43d9d6b",
+  "grants": [
+    {
+      "inputId": "IN01",
+      "day": 62,
+      "actor": "M01",
+      "scope": "ORG",
+      "kind": "priority",
+      "orderedKpis": [
+        "K_ORG_ONTIME",
+        "K_ORG_CSAT"
+      ]
+    },
+    {
+      "inputId": "IN05",
+      "day": 75,
+      "actor": "M01",
+      "scope": "ORG",
+      "kind": "org_change",
+      "organization": {
+        "team": "T_MKT",
+        "unit": "U_SAL",
+        "manager": "M11",
+        "staff": [
+          "E25",
+          "E26"
+        ]
+      }
+    },
+    {
+      "inputId": "IN06",
+      "day": 78,
+      "actor": "M04",
+      "scope": "U_SUP",
+      "kind": "threshold_change",
+      "warning": {
+        "kpiId": "K_RSP_FRT_MED",
+        "entityId": "T_RSP",
+        "previous": 3,
+        "value": 4
+      }
+    },
+    {
+      "inputId": "IN02",
+      "day": 68,
+      "actor": "M04",
+      "scope": "U_SUP",
+      "kind": "decision",
+      "decision": {
+        "decisionId": "DE-01",
+        "affectedScopes": [
+          "U_SUP"
+        ],
+        "confirmedBy": "M04",
+        "confirmationCommandId": "00000000-0000-4000-8000-000000000102",
+        "confirmedAt": "2026-09-28T08:00:00+03:30",
+        "deadline": "2026-10-05",
+        "target": {
+          "kpiId": "K_SUP_FRT_MED",
+          "entityId": "U_SUP",
+          "value": 3,
+          "comparison": "AtMost",
+          "definitionId": "@pinned"
+        },
+        "measurementDays": 3,
+        "guardrail": {
+          "kpiId": "K_CMP_BACKLOG",
+          "entityId": "T_CMP",
+          "value": 45,
+          "comparison": "AtMost",
+          "definitionId": "@pinned"
+        },
+        "comparison": {
+          "method": "workload",
+          "kpiId": "K_SUP_TICKETS",
+          "entityId": "U_SUP",
+          "definitionId": "@pinned"
+        },
+        "tasks": [
+          {
+            "id": "00000000-0000-4000-8000-000000000101",
+            "action": "آزمایشی — ثبت اجرای انتقال موقت نیرو برای ارزیابی گردش کار",
+            "scopeId": "U_SUP",
+            "assigneeId": "M04",
+            "dueAt": "2026-10-05T20:00:00+03:30",
+            "prerequisiteId": null,
+            "startsMeasurement": true
+          }
+        ],
+        "receipts": [
+          {
+            "taskId": "00000000-0000-4000-8000-000000000101",
+            "commandId": "00000000-0000-4000-8000-000000000103",
+            "actorId": "M04",
+            "status": "Executed",
+            "recordedAt": "2026-09-28T12:00:00+03:30",
+            "executedAt": "2026-09-28T11:30:00+03:30",
+            "evidenceReference": "synthetic-fixture/DE-01/execution"
+          }
+        ]
+      }
+    },
+    {
+      "inputId": "IN03",
+      "day": 69,
+      "actor": "M04",
+      "scope": "U_SUP",
+      "kind": "decision",
+      "decision": {
+        "decisionId": "DE-02",
+        "affectedScopes": [
+          "U_SUP"
+        ],
+        "confirmedBy": "M04",
+        "confirmationCommandId": "00000000-0000-4000-8000-000000000202",
+        "confirmedAt": "2026-09-29T08:00:00+03:30",
+        "deadline": "2026-10-01",
+        "target": {
+          "kpiId": "K_RSP_FRT_2H_PCT",
+          "entityId": "T_RSP",
+          "value": 55,
+          "comparison": "AtLeast",
+          "definitionId": "@pinned"
+        },
+        "measurementDays": 3,
+        "guardrail": {
+          "kpiId": "K_RSP_BACKLOG",
+          "entityId": "T_RSP",
+          "value": 25,
+          "comparison": "AtMost",
+          "definitionId": "@pinned"
+        },
+        "comparison": {
+          "method": "workload",
+          "kpiId": "K_RSP_TICKETS",
+          "entityId": "T_RSP",
+          "definitionId": "@pinned"
+        },
+        "tasks": [
+          {
+            "id": "00000000-0000-4000-8000-000000000201",
+            "action": "آزمایشی — ثبت فرضی انتشار پاسخ‌های آماده",
+            "scopeId": "U_SUP",
+            "assigneeId": "M04",
+            "dueAt": "2026-10-01T20:00:00+03:30",
+            "prerequisiteId": null,
+            "startsMeasurement": true
+          }
+        ],
+        "receipts": [
+          {
+            "taskId": "00000000-0000-4000-8000-000000000201",
+            "commandId": "00000000-0000-4000-8000-000000000203",
+            "actorId": "M04",
+            "status": "Executed",
+            "recordedAt": "2026-09-29T12:00:00+03:30",
+            "executedAt": "2026-09-29T11:30:00+03:30",
+            "evidenceReference": "synthetic-fixture/DE-02/execution"
+          }
+        ]
+      }
+    }
+  ],
+  "synthetic": true
+}
