@@ -34,3 +34,7 @@ Focused static review and executable evidence support the delivered behavior. A 
 - No pgAdmin ERD reconciliation is required for completion under the updated repository policy; migrations and actual database grants remain the verification source.
 
 The next development stage can be prepared after review of this scoped delivery; any remaining acceptance gap stays recorded rather than being marked passed.
+
+## Subsequent local HTTPS verification — 2026-12-08
+
+The earlier local HTTPS failure was resolved at `47d505e`. [Final preview-gateway job](https://github.com/orgpilot-team/OrgPilot/actions/runs/48064156702/job/147469668172) passed the Node API TLS trust probe, real administrator login and redirect, authenticated Backend session, antiforgery rejection and unbound evidence denial. The temporary CA is supplied through `NODE_EXTRA_CA_CERTS`; certificate verification remains enabled. [Bootstrap HTTP](https://github.com/orgpilot-team/OrgPilot/actions/runs/48064156702/job/147469668806) and [Product integration](https://github.com/orgpilot-team/OrgPilot/actions/runs/48064156702/job/147469668800) also passed. This supersedes the earlier local failure as current status, not its historical evidence. External protected preview and full production deployment remain unverified.

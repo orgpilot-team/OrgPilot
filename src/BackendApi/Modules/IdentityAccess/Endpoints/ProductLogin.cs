@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Npgsql;
 using OrgPilot.BackendApi.Modules.Configuration;
+using OrgPilot.BackendApi.Modules.ManagerInteraction;
 using OrgPilot.BackendApi.Persistence;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
@@ -13,7 +14,7 @@ namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 internal static class ProductLogin
 {
     internal const string SessionOperation = "GetAccountSession";
-    private const string SessionScheme = "OrgPilotSession";
+    internal const string SessionScheme = "OrgPilotSession";
     private const string LoginScheme = "OrgPilotLogin";
     private const string AccountAdmin = "AccountAdministration";
     private const string AccountPath = "/api/account";
@@ -123,6 +124,9 @@ internal static class ProductLogin
         var loginReturn = frontend is null ? SessionPath : new Uri(frontend, "/dashboard").AbsoluteUri;
         var logoutReturn = frontend?.AbsoluteUri ?? SessionPath;
         var accounts = app.MapGroup(AccountPath);
+        accounts.MapDecisionFollowUp();
+        accounts.MapManagerQuestions();
+        accounts.MapManagerDocuments();
         accounts.MapGet("/login", () => Results.Challenge(
             new AuthenticationProperties { RedirectUri = loginReturn }, [LoginScheme]));
         accounts.MapGet("/session", ReadSessionAsync)
@@ -309,7 +313,7 @@ internal static class ProductLogin
             projection.Snapshot, new(resource, purpose, scopeId, measure), cancellationToken));
     }
 
-    private static VerifiedLogin? ReadLogin(ClaimsPrincipal principal) =>
+    internal static VerifiedLogin? ReadLogin(ClaimsPrincipal principal) =>
         principal.FindFirst(IssuerClaim)?.Value is { } issuer && principal.FindFirst("sub")?.Value is { } subject
             ? new(issuer, subject)
             : null;

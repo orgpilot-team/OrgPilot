@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using OrgPilot.Foundation.Configuration;
+using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
@@ -18,11 +20,31 @@ internal sealed record ReportEvidenceNumber(string ScopeId, string Measure, Date
 internal sealed record ScopedReportEvidence(string ReportId, string EvidenceId, EvidenceSnapshot Snapshot,
     IReadOnlyList<ReportEvidenceNumber> Numbers, IReadOnlyList<ReportWorkflowEvidence> Workflows);
 
-internal sealed record ReportEvidenceRead(Guid QueryId, string Outcome, ScopedReportEvidence? Evidence);
+internal sealed record ScopedReportDefinition(string DefinitionId, string KpiId, string ScopeId,
+    string Name, string Unit, int Direction, string Rule, decimal? Target, decimal? Warn, decimal? Crit,
+    int? Precision, IReadOnlyList<string> Dependencies);
+
+internal sealed record StoredCanonicalReport(string ResultId, int ReportDay, DateOnly Cutoff,
+    JsonElement Candidate, JsonElement Evidence);
+
+internal sealed record AgentCanonicalSource(StoredCanonicalReport Report, IReadOnlySet<string> VisibleScopeIds);
+
+internal sealed record ReportEvidenceRead(Guid QueryId, string Outcome, ScopedReportEvidence? Evidence)
+{
+    // Backend-only source for assembling the model projection. Never serialize the raw internal report.
+    [JsonIgnore]
+    internal AgentCanonicalSource? Canonical { get; init; }
+}
 
 internal interface IReportEvidencePort : IScopedQueryPort
 {
     Task<StoredReportEvidence?> ReadReportAsync(EvidenceGrant grant, string reportId, CancellationToken cancellationToken);
+    Task<ScopedReportDefinition?> ReadReportDefinitionAsync(EvidenceGrant grant, string queryId,
+        CancellationToken cancellationToken);
+    Task<bool> HasReportQueryCheckAsync(EvidenceGrant grant, string queryId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<VerifiedMetricEvidence>> ReadVerifiedMetricHistoryAsync(EvidenceGrant grant,
+        RegisteredMetricSelection selection, CancellationToken cancellationToken);
+    Task<StoredCanonicalReport?> ReadCanonicalAsync(EvidenceGrant grant, string reportId, CancellationToken cancellationToken);
     Task<IReadOnlyList<JsonElement>> ReadReportDrillsAsync(EvidenceGrant grant, DateOnly cutoff,
         CancellationToken cancellationToken);
     Task<IReadOnlyList<ReportWorkflowReference>> ReadWorkflowReferencesAsync(EvidenceGrant grant, string reportId,
@@ -35,9 +57,18 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
     internal async Task<ReportEvidenceRead> ReadAsync(VerifiedLogin? login, EvidenceSnapshot snapshot,
         string scopeId, string reportId, CancellationToken cancellationToken)
     {
+        var actor = await identities.ResolveAsync(login, cancellationToken);
+        return await ReadForActorAsync(actor, snapshot, scopeId, reportId, null, cancellationToken);
+    }
+
+    // Only the internal job bridge uses this path. It obtains the actor from the sealed job,
+    // never from a Runtime-supplied identity or a fabricated interactive login.
+    internal async Task<ReportEvidenceRead> ReadForActorAsync(AuthenticatedManager? actor, EvidenceSnapshot snapshot,
+        string scopeId, string reportId, AgentJobFence? fence, CancellationToken cancellationToken,
+        bool includeCanonical = false)
+    {
         using var audit = new Activity("evidence.report-read").SetIdFormat(ActivityIdFormat.W3C).Start();
         var id = Guid.NewGuid();
-        var actor = await identities.ResolveAsync(login, cancellationToken);
         if (actor is null || snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
             string.IsNullOrWhiteSpace(reportId) || reportId.Length > 200)
         {
@@ -58,6 +89,7 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
 
         var stored = await query.ReadReportAsync(grant, reportId, cancellationToken);
         ScopedReportEvidence? evidence = null;
+        AgentCanonicalSource? canonical = null;
         if (stored is not null)
         {
             var reportNumbers = ReadCandidateNumbers(stored);
@@ -90,6 +122,12 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
                 }
             }
             evidence = new(reportId, stored.EvidenceId, snapshot, numbers, workflows);
+            if ((includeCanonical || fence is not null) &&
+                await query.ReadCanonicalAsync(grant, reportId, cancellationToken) is { } source)
+            {
+                canonical = new(source, access.VisibleScopes.Select(scope => scope.Id)
+                    .ToHashSet(StringComparer.Ordinal));
+            }
         }
 
         // A missing and an inaccessible report share the same response, so callers cannot probe report identifiers.
@@ -100,12 +138,109 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
             _ => "available"
         };
         var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(evidence)));
-        await query.RecordAsync(new(id, actor.Id, snapshot, grant.Request, outcome, hash, audit.TraceId.ToHexString()),
-            cancellationToken);
+        await query.RecordAsync(new(id, actor.Id, snapshot, grant.Request, outcome, hash, audit.TraceId.ToHexString(),
+            AgentJobId: fence?.JobId, AgentAttemptNumber: fence?.AttemptNumber), cancellationToken);
         await auditService.RecordAsync(new(AuditEventKind.EvidenceDelivery, actor.Id, snapshot.Id,
             snapshot.OrganizationVersion, snapshot.PolicyVersion, "report-package", "monitor-performance", scopeId,
             outcome, hash, null, null, null, audit.TraceId.ToHexString(), null), cancellationToken);
-        return new(id, outcome, evidence);
+        return new(id, outcome, evidence) { Canonical = canonical };
+    }
+
+    internal async Task<ScopedReportDefinition?> ReadDefinitionForActorAsync(AuthenticatedManager actor,
+        EvidenceSnapshot snapshot, AuthorizedReportMetric metric, CancellationToken cancellationToken)
+    {
+        if (snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
+            await query.ReadProjectionAsync(snapshot.Id, cancellationToken) is not { } projection ||
+            projection.Snapshot != snapshot ||
+            policy.Authorize(actor, projection, new(EvidenceResource.Metrics,
+                EvidencePurpose.MonitorPerformance, metric.ScopeId)) is not { } grant)
+        {
+            return null;
+        }
+
+        var definition = await query.ReadReportDefinitionAsync(grant, metric.QueryId, cancellationToken);
+        return definition is not null && definition.DefinitionId == metric.DefinitionId &&
+            definition.KpiId == metric.KpiId && definition.ScopeId == metric.ScopeId &&
+            definition.Name == metric.Label && definition.Unit == metric.Unit &&
+            definition.Precision == metric.Precision ? definition : null;
+    }
+
+    internal async Task<bool> VerifyReportQueriesForActorAsync(AuthenticatedManager actor,
+        EvidenceSnapshot snapshot, IReadOnlyCollection<(string ScopeId, string QueryId)> references,
+        CancellationToken cancellationToken)
+    {
+        if (references.Count == 0 || snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
+            await query.ReadProjectionAsync(snapshot.Id, cancellationToken) is not { } projection ||
+            projection.Snapshot != snapshot)
+        {
+            return false;
+        }
+
+        foreach (var (scopeId, queryId) in references.Distinct())
+        {
+            if (string.IsNullOrWhiteSpace(queryId) ||
+                policy.Authorize(actor, projection, new(EvidenceResource.Metrics,
+                    EvidencePurpose.MonitorPerformance, scopeId)) is not { } grant ||
+                !await query.HasReportQueryCheckAsync(grant, queryId, cancellationToken))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    internal async Task<RegisteredMetricRead> ReadRegisteredMetricsForActorAsync(AuthenticatedManager actor,
+        EvidenceSnapshot snapshot, RegisteredMetricSelection selection, AgentJobFence? fence,
+        CancellationToken cancellationToken)
+    {
+        using var activity = new Activity("evidence.registered-metric-read").SetIdFormat(ActivityIdFormat.W3C).Start();
+        var id = Guid.NewGuid();
+        if (!selection.IsValid())
+        {
+            return new(id, "invalid_request", [], false);
+        }
+
+        var request = new EvidenceRequest(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance,
+            selection.ScopeId, selection.Measures.Count == 1 ? selection.Measures[0] : null);
+        if (snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
+            await query.ReadProjectionAsync(snapshot.Id, cancellationToken) is not { } projection ||
+            projection.Snapshot != snapshot || policy.Authorize(actor, projection, request) is not { } grant)
+        {
+            return new(id, "refused_out_of_scope", [], false);
+        }
+
+        var fetched = await query.ReadVerifiedMetricHistoryAsync(grant, selection, cancellationToken);
+        var rows = fetched.Take(selection.Limit).ToArray();
+        var truncated = fetched.Count > rows.Length;
+        var outcome = rows.Length == 0 ? "data_unavailable" : "available";
+        var result = new RegisteredMetricRead(id, outcome, rows, truncated);
+        var hash = result.ReceiptHash;
+        await query.RecordAsync(new(id, actor.Id, snapshot, request, outcome, hash, activity.TraceId.ToHexString(),
+            AgentJobId: fence?.JobId, AgentAttemptNumber: fence?.AttemptNumber), cancellationToken);
+        await auditService.RecordAsync(new(AuditEventKind.EvidenceRead, actor.Id, snapshot.Id,
+            snapshot.OrganizationVersion, snapshot.PolicyVersion, "metrics", "monitor-performance",
+            selection.ScopeId, outcome, hash, null, null, null, activity.TraceId.ToHexString(), null),
+            cancellationToken);
+        return result;
+    }
+
+    internal async Task<IReadOnlySet<string>?> ReadDecisionOwnerScopesAsync(AuthenticatedManager actor,
+        EvidenceSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        if (snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
+            await query.ReadProjectionAsync(snapshot.Id, cancellationToken) is not { } projection ||
+            projection.Snapshot != snapshot || policy.DescribeDashboardAccess(actor, projection) is not { } access)
+        {
+            return null;
+        }
+
+        // A proposed owner is an actual managed entity, not a staff ID or an
+        // invented entity. Proposal eligibility is not decision confirmation.
+        var visible = access.VisibleScopes.Select(scope => scope.Id).ToHashSet(StringComparer.Ordinal);
+        return projection.Organization.Managers.Where(manager => visible.Contains(manager.ScopeId) &&
+                policy.AuthorizeReport(new AuthenticatedManager(manager.Id), projection, manager.ScopeId) is not null)
+            .Select(manager => manager.ScopeId).ToHashSet(StringComparer.Ordinal);
     }
 
     private static HashSet<(string Measure, string QueryId, string? Dimension, decimal Value)> ReadCandidateNumbers(

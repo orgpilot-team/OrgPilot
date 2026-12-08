@@ -33,6 +33,14 @@ internal sealed class ReplayOrganization(IProtectedFileArchive archive)
                 .Select(row => new OrganizationStaff(row[0], row[2])).ToArray());
     }
 
+    internal async Task<IReadOnlyDictionary<string, string>> ReadScopeLabelsAsync(
+        SnapshotInputReferences sources, OrganizationRevision organization, CancellationToken token)
+    {
+        var active = organization.Units.Select(x => x.Id).Concat(organization.Teams.Select(x => x.Id)).ToHashSet();
+        var rows = (await ReadAsync(sources.Units, 4, token)).Concat(await ReadAsync(sources.Teams, 6, token));
+        return rows.Where(row => active.Contains(row[0])).ToDictionary(row => row[0], row => row[1]);
+    }
+
     public static bool Covers(OrganizationRevision organization, string scope, string resource)
     {
         var current = organization.Teams.SingleOrDefault(team => team.Id == resource)?.UnitId ?? resource;

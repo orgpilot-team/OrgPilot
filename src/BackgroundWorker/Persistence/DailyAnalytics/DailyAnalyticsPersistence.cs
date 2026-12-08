@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OrgPilot.BackgroundWorker.Modules.DecisionEffects;
 using OrgPilot.BackgroundWorker.Modules.Reporting;
 using OrgPilot.BackgroundWorker.Modules.Workflows;
 
@@ -10,6 +11,9 @@ public static class DailyAnalyticsPersistence
         services.AddDbContext<DailyAnalyticsDbContext>(options => Configure(options, connection))
             .AddSingleton<IApprovedReportConfigurationReader>(new ApprovedReportConfigurationReader(connection))
             .AddSingleton<IScopedEvidenceProjectionStore>(new ScopedEvidenceProjectionStore(connection))
+            .AddSingleton<IDecisionEffectStore>(new PostgreSqlDecisionEffectStore(connection))
+            .AddScoped<DecisionEffectRun>()
+            .AddScoped<DecisionHistoryReader>()
             .AddScoped<PinnedWorkflowInputsReader>()
             .AddScoped<IDailyAnalyticsRunStore, DailyAnalyticsRunStore>()
             .AddScoped<DailyAnalyticsProcessor>();

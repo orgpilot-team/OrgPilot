@@ -11,6 +11,7 @@ The active risk and decision record is this document together with the ADR Statu
 | Agent Runtime reads unrestricted business data | Backend API and PostgreSQL boundary | Restricted role and Evidence Service path |
 | Source content or an upload injects instructions | Document and agent boundary | Enforce the [untrusted-content boundary](04-security-and-trust.md#prompt-injection-protection) in the Backend |
 | A lost wake-up loses accepted work | Backend API and Agent Runtime | PostgreSQL durable job and reconciliation |
+| Compromised internal service impersonates another | Trusted internal deployment | Accepted residual MVP risk; separate service authentication deferred; preserve private network and existing data/operation boundaries ([Doc 04](04-security-and-trust.md#internal-service-trust-mvp)) |
 | Model latency or cost exceeds the evaluation limit | Agent Runtime and Model Gateway | Bounded calls, 30-second timeout, 2 retries, cost receipt, and two-run acceptance tests |
 | A data-quality issue becomes a business signal | Background Worker | Separate issue and signal contracts |
 | Output is schema-valid but semantically incomplete | Backend API | Output Validator and evidence checks |
@@ -41,6 +42,8 @@ Revisit these pending checks during integrated validation after the Backend and 
 |---|---|---|
 | Evaluation packaging: single image vs Compose | Resolved for evaluation: one image, one `docker run` | ADR-0021 |
 | Ad-hoc Text-to-SQL contract | Resolved | ADR-0023 |
+| Decision confirmer and evidence of execution (`ISSUE-V3-05`) | MVP policy accepted 2026-12-05. Implementation and end-to-end verification remain pending. | [ADR-0010 amendment](../adrs/0010-require-human-decision-control.md#decision-authority-and-execution-follow-up) |
+| Final authority and ownership effects for signal close and referral | Open. Review delegation, eligible referral recipients and when ownership may transfer. Stage 6 uses the interim policy and can proceed while this review is open. | [ADR-0010 interim policy](../adrs/0010-require-human-decision-control.md#interim-signal-disposition-policy-2026-12-06) · [Stage 6 exit gate](../../BACKEND_DEVELOPMENT_STAGES.md#6-bounded-agent-runtime-decisions-publication-and-submission) |
 | Scheduler as .NET Console or Worker Service | Resolved in the current implementation. The Scheduler is a .NET console executable using the Generic Host. `--check` performs a readiness check and exits, and `--replay FIRST_DROP LAST_DROP` runs the requested range and exits. With no arguments it waits for shutdown after the readiness check. The formal process choice remains open in ADR-0018. | [ADR-0018](../adrs/0018-adopt-modular-monolith-and-compose-runtime.md#open-decisions), [Scheduler project](../../../src/SchedulerReplay/OrgPilot.SchedulerReplay.csproj), [Scheduler entry point](../../../src/SchedulerReplay/Program.cs) |
 | Python PostgreSQL driver | Open | This document |
 | Langfuse managed or self-hosted | Development only; export disabled in Evaluation (closed network) | ADR-0020, ADR-0027 |

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Localization;
 using Npgsql;
 using OrgPilot.BackendApi.Modules.Configuration;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackendApi.Modules.RunControl.Resources;
 using OrgPilot.Foundation.Replay;
 
@@ -23,6 +24,9 @@ internal static class ReplayEndpoints
         builder.Services.AddScoped<ReplayOrganization>();
         builder.Services.AddScoped<EligibleWarningReader>();
         builder.Services.AddScoped<ScriptedConfiguration>();
+        builder.Services.AddScoped<ReplayDecisionInputs>();
+        builder.Services.AddScoped<ReplayInteractionStore>();
+        builder.Services.AddScoped<ReplayInteractionCompletion>();
     }
 
     public static void MapReplayControl(this WebApplication app)
@@ -40,7 +44,7 @@ internal static class ReplayEndpoints
     }
 
     private static async Task<IResult> ReadAsync(string replayId, int day, ReplayDataset dataset,
-        IReplayRunStore store, CancellationToken cancellationToken)
+        IReplayRunStore store, HttpContext http, IConfiguration configuration, CancellationToken cancellationToken)
     {
         var inputs = await dataset.ReadAsync(cancellationToken);
         if (!Allows(inputs.Calendar, replayId, day))
@@ -49,11 +53,13 @@ internal static class ReplayEndpoints
         }
 
         var status = await store.ReadAsync(replayId, day, cancellationToken);
-        return status is null ? Results.NotFound() : Results.Ok(status);
+        return status is null ? Results.NotFound() : Results.Ok(await CompleteDayAsync(inputs, status, http,
+            configuration, cancellationToken));
     }
 
     private static async Task<IResult> StartAsync(string replayId, int day, ReplayDataset dataset,
-        RunCoordinator coordinator, IStringLocalizer<ReplayMessages> messages, CancellationToken cancellationToken)
+        RunCoordinator coordinator, IStringLocalizer<ReplayMessages> messages, HttpContext http,
+        IConfiguration configuration, CancellationToken cancellationToken)
     {
         var inputs = await dataset.ReadAsync(cancellationToken);
         if (!Allows(inputs.Calendar, replayId, day))
@@ -63,7 +69,8 @@ internal static class ReplayEndpoints
 
         try
         {
-            return Results.Ok(await coordinator.StartAsync(inputs, day, cancellationToken));
+            var status = await coordinator.StartAsync(inputs, day, cancellationToken);
+            return Results.Ok(await CompleteDayAsync(inputs, status, http, configuration, cancellationToken));
         }
         catch (ReplayPredecessorException)
         {
@@ -82,4 +89,16 @@ internal static class ReplayEndpoints
 
     private static bool Allows(ReplayCalendar calendar, string replayId, int day) =>
         replayId == calendar.ReplayId && day >= 0 && day <= calendar.LastDropDay;
+
+    private static async Task<ReplayStatus> CompleteDayAsync(EvaluationInputs inputs, ReplayStatus status,
+        HttpContext context, IConfiguration configuration, CancellationToken token)
+    {
+        if (!configuration.GetValue<bool>("AgentReports:Enabled") || status.State != "succeeded")
+            return status;
+        var reports = await context.RequestServices.GetRequiredService<ScheduledReportCompletion>().ApplyAsync(status, token);
+        var interactions = await context.RequestServices.GetRequiredService<ReplayInteractionCompletion>().ApplyAsync(inputs, status, token);
+        var state = reports.State == "queued" || interactions.State == "queued" ? "queued"
+            : reports.State == "incomplete" || interactions.State == "incomplete" ? "incomplete" : "succeeded";
+        return interactions with { State = state, Stages = [.. reports.Stages, .. interactions.Stages.Skip(status.Stages.Count)] };
+    }
 }

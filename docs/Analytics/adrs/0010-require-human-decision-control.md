@@ -20,7 +20,30 @@ The system proposes a success criterion on the decision card and the manager con
 
 Decision cards need explicit confirmation before they enter the decision record. Decision and Follow-Up records decisions and observed results but does not execute the decision.
 
-The authorized confirmer and evidence of actual execution remain open in `ISSUE-V3-05`.
+The [2026-12-05 amendment](#decision-authority-and-execution-follow-up) resolves the MVP approval authority and evidence-of-execution policy tracked in `ISSUE-V3-05`.
+
+## Amendment (2026-12-05)
+
+### Decision authority and execution follow-up
+
+Accepted for the MVP. The Backend resolves the affected organizational scopes from the validated decision and the applicable organization hierarchy when it checks confirmation authority, including when another unit submitted the proposal.
+
+| Effect of the decision | Authorized confirmer |
+|---|---|
+| Confined to one unit, including one or more of its teams | Unit Manager responsible for the affected unit |
+| Across multiple units or at organization scope | Senior Manager for the affected organization |
+
+The confirming manager schedules the execution tasks as part of confirmation, setting the responsible assignee and due time for each task. The Backend stores the confirmed decision and linked task plan together in PostgreSQL. A task can record a prerequisite when another task must finish first. Each authorized assignee reports progress on their assigned work. The decision history records who made each change and when. The system tracks this work while people carry out the organizational actions.
+
+Actual execution is recorded by the responsible authorized assignee with the actual execution time and a supporting reference when available, such as the updated shift schedule. The record itself identifies the reporting actor and submission time. A scheduled task can become overdue while waiting for actual execution. The [effect evaluation window](0015-decision-effect-evaluator.md#decision) starts from the recorded effective execution time of the action being evaluated. For a decision carried out in several tasks, this is when the action relevant to the confirmed success criterion took effect.
+
+The [Home worklists](../docs/09-web-application-components.md#home) show authorized progress, overdue tasks and the responsible assignee. The Senior Manager can follow the linked tasks for authorized cross-unit and organization-wide decisions. The assigned-task view is available to Senior Managers, Unit Managers, and Team Supervisors for their own authorized assignments. The [runtime flow](../docs/05-runtime-flows.md#decision-execution-follow-up-flow) defines the handoff to effect evaluation and reporting.
+
+## Interim signal disposition policy (2026-12-06)
+
+For the interim policy, only the authorized Senior Manager for the signal's organization may issue `CloseSignal` or `ReferSignal`. Decision and Follow-Up records the manager's action against the signal episode. Closing records that human follow-up has ended. Referring records a follow-up recipient who is already authorized for the signal's scope. The [Signal Engine](0017-signal-episode-contract.md#decision) continues to determine the episode owner and recipient status. A referral leaves the assigned owner responsible for the signal, and closing follow-up leaves future detection and escalation governed by the signal rules.
+
+The [final disposition policy](../docs/08-risks-and-open-issues.md#open-decisions) remains open for review of delegation, eligible referral recipients and conditions for transferring ownership.
 
 ## Related requirements
 

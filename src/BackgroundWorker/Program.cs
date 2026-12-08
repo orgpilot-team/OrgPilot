@@ -26,6 +26,7 @@ if (!smokeOnly && !migrate && !processDay && !replaySnapshot && !report)
     builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(builder.Configuration.GetConnectionString("Product")!));
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<ReplayJobStore>();
+    builder.Services.AddScoped<ReplayRestatementRunner>();
     builder.Services.AddScoped<ReplayStageExecutor>();
     builder.Services.AddHostedService<ReplayWorker>();
 }

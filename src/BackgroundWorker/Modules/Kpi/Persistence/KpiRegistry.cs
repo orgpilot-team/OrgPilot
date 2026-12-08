@@ -88,6 +88,19 @@ public sealed class KpiRegistry(SnapshotKpiDbContext db) : IKpiRegistry
             .ToArray();
     }
 
+    public async Task<bool> HasReportQueryCheckAsync(KpiRun run, CancellationToken cancellationToken) =>
+        await db.Database.SqlQuery<bool>($"""
+            SELECT kpi.has_report_query_check({run.QueryId}, {run.ResultHash},
+                CAST({JsonSerializer.Serialize(run.Points)} AS jsonb)) AS "Value"
+            """).SingleAsync(cancellationToken);
+
+    public async Task<bool> RecordReportQueryCheckAsync(KpiRun run, CancellationToken cancellationToken) =>
+        await db.Database.SqlQuery<bool>($"""
+            SELECT kpi.record_report_query_check({run.QueryId}, {run.ResultHash},
+                CAST({JsonSerializer.Serialize(run.Points)} AS jsonb),
+                {Activity.Current?.TraceId.ToString() ?? ""}) AS "Value"
+            """).SingleAsync(cancellationToken);
+
     public async Task SaveRunAsync(KpiRun run, CancellationToken cancellationToken = default)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);

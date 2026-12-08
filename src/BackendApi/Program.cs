@@ -3,8 +3,11 @@ using Microsoft.AspNetCore.Localization;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using OpenTelemetry.Trace;
+using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
+using OrgPilot.BackendApi.Modules.ManagerInteraction;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackendApi.Modules.RunControl;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;
@@ -35,9 +38,10 @@ if (args is ["--health-check"])
 }
 
 var migrate = args is ["--migrate"];
-var builder = WebApplication.CreateBuilder(migrate ? [] : args);
+var migrateReportAnalysis = args is ["--migrate-report-analysis"];
+var builder = WebApplication.CreateBuilder(migrate || migrateReportAnalysis ? [] : args);
 builder.Services.AddFoundationObservability(builder.Logging, builder.Configuration,
-    migrate ? "orgpilot-database-migrate" : "orgpilot-backend-api", tracing => tracing.AddAspNetCoreInstrumentation());
+    migrate || migrateReportAnalysis ? "orgpilot-database-migrate" : "orgpilot-backend-api", tracing => tracing.AddAspNetCoreInstrumentation());
 builder.Services.AddFoundationPersistence(builder.Configuration);
 var productConnection = builder.Configuration.GetConnectionString("Product")!;
 builder.Services.AddDbContext<ConfigurationDbContext>(options => ConfigurationDbContext.Configure(options, productConnection));
@@ -46,11 +50,24 @@ builder.Services.AddScoped<ConfigurationValidator>();
 builder.Services.AddScoped<IConfigurationStore, ConfigurationStore>();
 builder.Services.AddScoped<ConfigurationVersionReader>();
 
+if (migrateReportAnalysis)
+{
+    builder.Services.AddDbContext<InsightBriefDbContext>(options => InsightBriefDbContext.Configure(options, productConnection));
+    await using var migrationApp = builder.Build();
+    await using var scope = migrationApp.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<InsightBriefDbContext>().Database.MigrateAsync();
+    migrationApp.Logger.LogInformation("Report analysis migrations are applied.");
+    return 0;
+}
+
 if (migrate)
 {
     // Only the dedicated migration process receives schema-owner credentials.
     builder.Services.AddDbContext<ReplayDbContext>(options => ReplayDbContext.Configure(options, productConnection));
     builder.Services.AddDbContext<AccessDbContext>(options => AccessDbContext.Configure(options, productConnection));
+    builder.Services.AddDbContext<AgentJobDbContext>(options => AgentJobDbContext.Configure(options, productConnection));
+    builder.Services.AddDbContext<DecisionFollowUpDbContext>(options =>
+        DecisionFollowUpDbContext.Configure(options, productConnection));
     await using var migrationApp = builder.Build();
     await using var scope = migrationApp.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<FoundationDbContext>();
@@ -58,13 +75,51 @@ if (migrate)
     await scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<ReplayDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<AccessDbContext>().Database.MigrateAsync();
+    var agentJobs = scope.ServiceProvider.GetRequiredService<AgentJobDbContext>();
+    await agentJobs.Database.MigrateAsync();
+    // Configuration is applied only by the trusted migration process, not the model runtime.
+    var dailyBudget = builder.Configuration.GetValue<decimal>("ModelBudget:DailyUsd");
+    if (dailyBudget is < 0 or > 5)
+    {
+        throw new InvalidOperationException("ModelBudget:DailyUsd must be between zero and the approved USD 5 cap.");
+    }
+
+    await agentJobs.Database.ExecuteSqlInterpolatedAsync($"""
+        UPDATE agent_jobs.model_budget_policy SET daily_usd={dailyBudget} WHERE id=1
+        """);
+    await scope.ServiceProvider.GetRequiredService<DecisionFollowUpDbContext>().Database.MigrateAsync();
     migrationApp.Logger.LogInformation("Foundation migrations are applied.");
     return 0;
 }
 
+builder.Services.AddKeyedSingleton("agent-jobs", (_, _) => NpgsqlDataSource.Create(productConnection));
+builder.Services.AddSingleton<IAgentJobRepository>(services =>
+    new PostgreSqlAgentJobRepository(services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<AgentRuntimeGateway>();
+builder.Services.AddScoped(services => new PostgreSqlReportReviewStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddHostedService<AgentJobReconciler>();
+
 builder.Services.AddProtectedArchive(builder.Configuration);
+builder.Services.AddScoped<ArchivedDocumentParser>();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AccessPolicy>();
 builder.Services.AddKeyedSingleton("scoped-evidence", (_, _) => NpgsqlDataSource.Create(productConnection));
+builder.Services.AddScoped(services => new PostgreSqlDecisionFollowUpStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+builder.Services.AddScoped<DecisionFollowUpService>();
+builder.Services.AddScoped(services => new PostgreSqlSignalDispositionStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+builder.Services.AddScoped<SignalDispositionService>();
+builder.Services.AddScoped(services => new PostgreSqlQuestionStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<InteractiveQuestionService>();
+builder.Services.AddScoped(services => new PostgreSqlDocumentStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<DocumentProcessingRunner>();
+builder.Services.AddScoped<IReportDecisionProposals>(services => new ReportDecisionProposals(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs"),
+    services.GetRequiredService<ReportEvidenceService>()));
 builder.Services.AddScoped(services =>
     new PostgreSqlScopedQuery(services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
 builder.Services.AddScoped<IScopedQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
@@ -79,7 +134,37 @@ builder.Services.AddScoped<CommandAuthorizationService>();
 builder.Services.AddScoped<ArchiveEvidenceService>();
 builder.Services.AddScoped<ScopedEvidenceService>();
 builder.Services.AddScoped<AdHocEvidenceService>();
+builder.Services.AddScoped<ScopedQuestionAnswerService>();
 builder.Services.AddScoped<ReportEvidenceService>();
+builder.Services.AddScoped<AgentReportEvidenceService>();
+builder.Services.AddScoped(services => new PostgreSqlAnalysisInputStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<ReportAnalysisContextService>();
+builder.Services.AddScoped(services => new PostgreSqlSupplementaryEvidenceStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<ReportSupplementaryEvidenceService>();
+builder.Services.AddScoped<ReportAnalysisValidator>();
+builder.Services.AddScoped(services => new PostgreSqlAnalysisAcceptanceStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped(services => new PostgreSqlReportGenerationStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped(services => new PostgreSqlReportWriterStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<ReportWriterService>();
+builder.Services.AddScoped<WriterEvidenceAuthorization>();
+builder.Services.AddScoped(services => new PostgreSqlScheduledReportStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped(services => new ReportPublisher(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs"),
+    services.GetRequiredService<SubmissionSchemas>()));
+builder.Services.AddScoped<ScheduledReportCompletion>();
+builder.Services.AddSingleton<SubmissionSchemas>(_ => new(builder.Configuration["DATA_DIR"]
+    ?? throw new InvalidOperationException("DATA_DIR is required for submission export.")));
+builder.Services.AddSingleton<SubmissionDirectory>(_ => new(builder.Configuration["OUTPUT_DIR"]
+    ?? throw new InvalidOperationException("OUTPUT_DIR is required for submission export.")));
+builder.Services.AddScoped<ISubmissionReceiptStore>(services => new PostgreSqlSubmissionReceiptStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<SubmissionExporter>();
 var productLogin = builder.AddProductLogin();
 if (!productLogin)
 {
@@ -141,6 +226,10 @@ if (!string.IsNullOrWhiteSpace(replayKey))
 if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 
+app.MapReportAnalysis();
+app.MapReportWriter();
+app.MapQuestionRuntime();
+app.MapDocumentRuntime();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 

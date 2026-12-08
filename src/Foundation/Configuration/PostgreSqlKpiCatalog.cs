@@ -6,7 +6,7 @@ using NpgsqlTypes;
 namespace OrgPilot.Foundation.Configuration;
 
 public sealed record EligibleKpiVersion(string KpiId, int Direction, int EscalateAfterDays,
-    decimal? Warn, decimal? Crit, decimal? Target);
+    decimal? Warn, decimal? Crit, decimal? Target, string? EntityId = null);
 
 public interface IKpiVersionCatalog
 {
@@ -25,8 +25,8 @@ public sealed class PostgreSqlKpiCatalog(string connectionString) : IKpiVersionC
         await connection.OpenAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
             SELECT "KpiId", "Direction", "EscalateAfterDays", "Warn", "Crit", "Target",
-                "ReferenceSql", "PostgreSql", "ReferenceSqlHash", "PostgreSqlHash"
-            FROM kpi.eligible_versions
+                "ReferenceSql", "PostgreSql", "ReferenceSqlHash", "PostgreSqlHash", "EntityId"
+            FROM kpi.eligible_versions JOIN kpi.eligible_version_scopes USING ("DefinitionId")
             WHERE "DefinitionId" = @definition AND (@receipt IS NULL OR "ReceiptId" = @receipt)
             """, connection);
         command.Parameters.AddWithValue("definition", definitionId);
@@ -37,7 +37,7 @@ public sealed class PostgreSqlKpiCatalog(string connectionString) : IKpiVersionC
             if (Hash(reader.GetString(6)) == reader.GetString(8) && Hash(reader.GetString(7)) == reader.GetString(9))
             {
                 return new(reader.GetString(0), reader.GetInt32(1), reader.GetInt32(2),
-                    ReadNumber(reader, 3), ReadNumber(reader, 4), ReadNumber(reader, 5));
+                    ReadNumber(reader, 3), ReadNumber(reader, 4), ReadNumber(reader, 5), reader.GetString(10));
             }
         }
         return null;

@@ -20,9 +20,53 @@ if (args is ["--check-dev-dataset"])
     return await DevDatasetChecks.RunAsync(Required("DATA_DIR"), Required("Archive__RootPath"));
 }
 
+if (args is ["--check-restatement-rebuild"])
+{
+    await RestatementRebuildChecks.RunAsync(Required("DATA_DIR"), Required("Archive__RootPath"),
+        Required("ConnectionStrings__Product"), Required("ConnectionStrings__Parity"),
+        Required("ConnectionStrings__Configuration"));
+    return 0;
+}
+
 if (args is ["--check-daily-analytics-rules"])
 {
     return DailyAnalyticsRuleChecks.Run();
+}
+
+if (args is ["--check-submission-export"])
+{
+    await SubmissionExportChecks.RunAsync(Required("DATA_DIR"));
+    return 0;
+}
+
+if (args is ["--check-decision-effects"])
+{
+    DecisionEffectChecks.Run();
+    return 0;
+}
+
+if (args is ["--check-document-parser"])
+{
+    await DocumentParserChecks.RunAsync();
+    return 0;
+}
+
+if (args is ["--check-question-answer"])
+{
+    QuestionAnswerChecks.Run(Required("DATA_DIR"));
+    return 0;
+}
+
+if (args is ["--check-decision-review"])
+{
+    DecisionReviewChecks.Run();
+    return 0;
+}
+
+if (args is ["--check-report-writer"])
+{
+    ReportReviewBindingChecks.Run();
+    return 0;
 }
 
 if (args is ["--check-manager-report-persistence"])
@@ -54,7 +98,8 @@ if (args is ["--check-manager-identity"])
 if (args is ["--check-extended-evidence"])
 {
     await ExtendedEvidenceChecks.RunAsync(Required("ConnectionStrings__Configuration"),
-        Required("ConnectionStrings__EvidenceFixture"), Required("Archive__RootPath"));
+        Required("ConnectionStrings__EvidenceFixture"), Required("Archive__RootPath"),
+        Required("DATA_DIR"), Required("ConnectionStrings__Product"), Environment.GetEnvironmentVariable("Backend__BaseUrl"));
     return 0;
 }
 
@@ -70,9 +115,22 @@ if (args is ["--check-audit-trail"])
     return 0;
 }
 
+if (args is ["--check-schema-adoption-upgrade", "--isolated-empty-database"])
+{
+    await MigrationReconciliationChecks.RunAsync(Required("ConnectionStrings__SchemaUpgrade"), adoptionUpgrade: true);
+    return 0;
+}
+
 if (args is ["--check-migrations"])
 {
     await MigrationReconciliationChecks.RunAsync(Required("ConnectionStrings__Parity"));
+    return 0;
+}
+
+if (args is ["--check-agent-job-gateway", "--isolated-empty-database"])
+{
+    await AgentJobGatewayChecks.RunAsync(Required("ConnectionStrings__Configuration"),
+        Required("ConnectionStrings__Parity"), Required("ConnectionStrings__AgentRuntime"));
     return 0;
 }
 
@@ -113,11 +171,14 @@ if (args is not ["--report-day", var reportDayText, "--cutoff", var cutoffText] 
     !DateOnly.TryParseExact(cutoffText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var cutoff))
 {
     Console.Error.WriteLine("Usage: --report-day N --cutoff yyyy-MM-dd [--check-configuration] | --check-dev-dataset | "
-        + "--check-daily-analytics-rules | --check-manager-report-persistence | --check-kpi-sql | "
+        + "--check-restatement-rebuild | --check-daily-analytics-rules | --check-submission-export | --check-decision-effects | "
+        + "--check-document-parser | --check-question-answer | --check-decision-review | --check-report-writer | "
+        + "--check-manager-report-persistence | --check-kpi-sql | "
         + "--check-manager-identity | --check-account-provisioning | --check-extended-evidence | "
         + "--check-first-install-storage --isolated-empty-database | "
         + "--check-first-install-recovery --isolated-empty-database | "
-        + "--check-migrations | --check-command-authorization | --check-audit-trail | "
+        + "--check-migrations | --check-schema-adoption-upgrade --isolated-empty-database | "
+        + "--check-command-authorization | --check-audit-trail | "
         + "--check-scoped-evidence SALES_SNAPSHOT WORKLOAD_SNAPSHOT LATEST_SNAPSHOT | "
         + "--check-performance SNAPSHOT_ID");
     return 2;

@@ -1,3 +1,4 @@
+using OrgPilot.BackgroundWorker.Modules.DecisionEffects;
 using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Signals;
@@ -13,9 +14,10 @@ public sealed record DailyAnalyticsResult(string Id, string SnapshotId, string? 
 
 /// <summary>Builds and persists workflow observations, signal state, and internal report evidence for a pinned snapshot.</summary>
 public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpiRegistry registry,
-    PinnedWorkflowInputsReader inputReader, IDailyAnalyticsRunStore store, IScopedEvidenceProjectionStore evidence)
+    PinnedWorkflowInputsReader inputReader, IDailyAnalyticsRunStore store, IScopedEvidenceProjectionStore evidence,
+    DecisionEffectRun effects, DecisionHistoryReader decisionHistory)
 {
-    private const string EngineVersion = "workflow-signals-report-evidence-v2";
+    private const string EngineVersion = "workflow-signals-report-evidence-v3";
 
     /// <summary>Reopens a stored snapshot and calculates its pinned KPIs before building daily analytics.</summary>
     /// <param name="snapshotId">The stored snapshot to reopen.</param>
@@ -29,25 +31,41 @@ public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpi
         var projection = await kpiProcessor.ReloadAsync(snapshotId, cancellationToken);
         var runs = await kpiProcessor.CalculateAsync(projection, cancellationToken);
 
-        return await BuildAsync(projection, runs, predecessorId, [], cancellationToken);
+        return await BuildCoreAsync(projection, runs, predecessorId, [], true, cancellationToken);
     }
 
     /// <summary>Builds daily analytics from KPI results already calculated for the pinned snapshot.</summary>
     /// <exception cref="InvalidDataException">The KPI inputs or preceding result do not match the snapshot.</exception>
-    public async Task<DailyAnalyticsResult> BuildAsync(
+    public Task<DailyAnalyticsResult> BuildAsync(
         ProjectionData projection,
         IReadOnlyList<KpiRun> runs,
         string? predecessorId,
         IReadOnlyList<ApprovedFollowUpFact> followUps,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        BuildCoreAsync(projection, runs, predecessorId, followUps, false, cancellationToken);
+
+    internal Task<DailyAnalyticsResult> BuildReplayAsync(ProjectionData projection,IReadOnlyList<KpiRun> runs,
+        string? predecessorId,string replayId,CancellationToken token) =>
+        BuildCoreAsync(projection,runs,predecessorId,[],true,token,replayId);
+
+    private async Task<DailyAnalyticsResult> BuildCoreAsync(
+        ProjectionData projection, IReadOnlyList<KpiRun> runs, string? predecessorId,
+        IReadOnlyList<ApprovedFollowUpFact> followUps, bool readProductExecutions, CancellationToken cancellationToken,
+        string? replayId = null)
     {
         var snapshot = projection.Snapshot;
         var byKpi = runs.ToDictionary(run => run.KpiId, StringComparer.Ordinal);
         var definitions = await ReadPinnedDefinitionsAsync(projection, byKpi, cancellationToken);
         var predecessor = await ReadPredecessorAsync(snapshot, predecessorId, cancellationToken);
         var input = await inputReader.ReadAsync(snapshot, definitions, cancellationToken);
+        var historicalDecisions = await decisionHistory.ReadAsync(snapshot, input.Organization, cancellationToken);
         var workflows = WorkflowReconstruction.Rebuild(snapshot, input.Stages, cancellationToken);
-        var orderedFollowUps = followUps
+        // Evaluation replay supplies its own frozen follow-ups. The product
+        // analytics entry point reads actual execution records as of the cutoff.
+        var approvedEffects = readProductExecutions
+            ? await effects.EvaluateAsync(projection, runs, definitions, input.Organization, cancellationToken,replayId)
+            : followUps;
+        var orderedFollowUps = approvedEffects
             .OrderBy(fact => fact.Id, StringComparer.Ordinal)
             .ToArray();
         var signals = EvaluateSignals(projection, byKpi, definitions, workflows, input.Organization,
@@ -66,9 +84,16 @@ public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpi
             orderedFollowUps
         });
         var reports = ReportEvidenceAssembler.Assemble(id, snapshot, input.Organization, input.Priorities,
-            definitions, runs, workflows, signals, orderedFollowUps, predecessor is null);
+            definitions, runs, workflows, signals, orderedFollowUps, predecessor is null, historicalDecisions);
         var result = new DailyAnalyticsResult(id, snapshot.Id, predecessorId, policy, snapshot.ReportDay,
             snapshot.Cutoff, workflows, signals, reports);
+
+        // Re-execute each report-bound registered query only once for this pinned
+        // projection, not once per manager or per model-authored reference.
+        var reportQueryIds = reports.SelectMany(report => report.Candidate.Numbers)
+            .Select(number => number.QueryId).ToHashSet(StringComparer.Ordinal);
+        await kpiProcessor.RecheckReportQueriesAsync(projection,
+            runs.Where(run => reportQueryIds.Contains(run.QueryId)), cancellationToken);
 
         await store.SaveAsync(result, cancellationToken);
         await evidence.SaveAsync(projection, definitions, runs, workflows, input.Organization.Revision, cancellationToken);

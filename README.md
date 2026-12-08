@@ -49,7 +49,7 @@ Copy `.env.example` only if you do not already have a `.env`. Its values are loc
 |---|---|
 | `postgresql` | PostgreSQL 18, private network, loopback-only development access, persistent volume |
 | `database-migrate` | One-shot EF Core migration using a dedicated migration role |
-| `worker-database-migrate` | One-shot Worker migrations after the API migrations complete |
+| `worker-database-migrate` | One-shot Worker migrations, then Backend-owned report analysis migrations after the occurrence schema exists |
 | `backend-api` | ASP.NET Core host, database readiness and development OpenAPI document |
 | `background-worker` | Worker host with database and protected archive startup checks |
 | `scheduler-replay` | Generic Host console shell, checks the Backend API over HTTP |
@@ -68,6 +68,20 @@ docker compose exec -T scheduler-replay dotnet OrgPilot.SchedulerReplay.dll --ch
 
 Both health endpoints return `Healthy`. The Worker check stores and reads synthetic bytes in an isolated archive directory, confirms repeated storage returns the same reference, and removes the check data. The Scheduler check confirms it can reach the API. The API and Worker each wait for their migration job to exit with code 0. The initial Foundation migration establishes a version marker. The owning modules add business tables through their own migration chains.
 
+### Agent Runtime development profile
+
+The separate Python container uses the restricted database login and existing internal network. Set `ORGPILOT_AGENT_RUNTIME_PASSWORD` in the untracked `.env` before starting the profile. A fresh PostgreSQL volume creates the login through the mounted init script. For an existing installation, recreate the PostgreSQL container with the new environment (preserve the named volume), then run the idempotent administrator provisioning scripts in order:
+
+```bash
+docker compose up -d --force-recreate postgresql
+docker compose exec -T postgresql psql -U orgpilot_admin -d orgpilot -f /docker-entrypoint-initdb.d/20-agent-runtime-role.sql
+docker compose exec -T postgresql psql -U orgpilot_admin -d orgpilot -f /docker-entrypoint-initdb.d/30-agent-runtime-login.sql
+docker compose --profile agent up -d --build --wait agent-runtime
+docker compose --profile agent run --rm --no-deps agent-runtime --check
+```
+
+The login script does not rotate existing passwords. The profile currently starts the durable runner foundation; it does not claim production workloads until their authorized graphs are registered. No model API key or published Agent Runtime port is required for this foundation.
+
 To inspect the local development database from a terminal, run `docker compose exec postgresql psql -U orgpilot_admin -d orgpilot`, then use `\dt foundation.*` to list the current foundation tables. For a graphical database client, such as the PostgreSQL extension for VS Code, connect to `127.0.0.1` on port `5432` (or `ORGPILOT_POSTGRES_PORT`), database `orgpilot`, username `orgpilot_admin`, and the password in `ORGPILOT_POSTGRES_PASSWORD` in `.env`. This host access is local development only; the database is not published on external interfaces.
 
 After pulling or switching to code with new migrations, rerun the Backend Compose command above and check both migration jobs in `docker compose ps -a`. Refresh the schema list in the database client. Open the [PostgreSQL ERD](docs/Analytics/ERD.pgerd) in the pgAdmin ERD Tool to inspect table relationships.
@@ -83,11 +97,13 @@ This deployment uses one PostgreSQL database (`orgpilot`) with independently mig
 | `foundation.__EFMigrationsHistory` | `FoundationDbContext` | Records migrations for the foundation schema |
 | `foundation.__ConfigurationMigrationsHistory` | `ConfigurationDbContext` | Records migrations for configuration candidates and approvals |
 | `foundation.__ReplayMigrationsHistory` | `ReplayDbContext` | Records migrations for run plans, dependencies, and durable job attempts |
+| `foundation.__AgentJobMigrationsHistory` | `AgentJobDbContext` | Records Backend-owned Agent Job storage, lifecycle and artifact migrations |
+| `foundation.__InsightBriefMigrationsHistory` | `InsightBriefDbContext` | Records Backend-owned analysis context, receipt and Insight Brief migrations; applied after Worker migrations |
 | `foundation.__AccessMigrationsHistory` | `AccessDbContext` | Records migrations for scoped evidence projections, request grants, and read receipts |
 | `foundation.__SnapshotKpiMigrationsHistory` | `SnapshotKpiDbContext` | Records migrations for intake, snapshots, and KPI persistence |
 | `foundation.__DailyAnalyticsMigrationsHistory` | `DailyAnalyticsDbContext` | Records migrations for workflow observations, signal state, and report evidence |
 
-These tables prevent each migrator from treating an already applied schema migration as pending. The initial Foundation migration establishes the schema for the history tables. On existing databases, the Foundation upgrade renames the Worker history tables and carries their recorded IDs forward. Run the API migration job before applying Worker migrations or scripts so EF uses the upgraded history tables. A migration's `.Designer.cs` file supplies metadata and its target model. `ModelSnapshot` describes the model for generating the next migration. Changes to KPI SQL create a new immutable KPI definition and parity receipt through the existing schema.
+These tables prevent each migrator from treating an already applied schema migration as pending. The initial Foundation migration establishes the schema for the history tables. On existing databases, the Foundation upgrade renames the Worker history tables and carries their recorded IDs forward. Run the API migration job before applying Worker migrations or scripts so EF uses the upgraded history tables. The existing second migration service runs Worker migrations followed by Backend's `--migrate-report-analysis` command, which needs the Worker occurrence foreign key. Application containers wait for the applicable migrations. A migration's `.Designer.cs` file supplies metadata and its target model. `ModelSnapshot` describes the model for generating the next migration. Changes to KPI SQL create a new immutable KPI definition and parity receipt through the existing schema.
 
 Scoped-evidence evaluation also requires the dedicated reader role. [Provisioning and evaluation workflow](docs/verification/scoped-evidence-evaluation.md#reproduction)
 

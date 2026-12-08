@@ -215,7 +215,9 @@ if [[ "$mode" == local-check ]]; then
   export PREVIEW_ORIGIN="$origin"
   export PREVIEW_NEW_PASSWORD="$(password)"
   echo "::add-mask::$PREVIEW_NEW_PASSWORD"
-  python deploy/ci/preview-browser-check.py
+  # Playwright APIRequestContext uses the Node driver, not Chromium's NSS store.
+  # Trust only this disposable CA in addition to the driver's default roots.
+  NODE_EXTRA_CA_CERTS="$STATE/gateway/ca.crt" python deploy/ci/preview-browser-check.py
   certutil -D -d "sql:$HOME/.pki/nssdb" -n orgpilot-ci-preview
   {
     echo '## Local HTTPS preview validation'

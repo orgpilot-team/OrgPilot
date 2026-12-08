@@ -7,7 +7,7 @@ internal sealed record AuthenticatedManager(string Id);
 
 internal sealed record EvidenceSnapshot(string Id, string OrganizationVersion, string PolicyVersion);
 
-internal enum EvidenceResource { Metrics, Workflow, Workload, WorkloadTotals, SalesTarget, ReportPackage, ArchiveReference }
+internal enum EvidenceResource { Metrics, Workflow, Workload, WorkloadTotals, SalesTarget, ReportPackage, ArchiveReference, DecisionEffects }
 
 internal enum EvidencePurpose { MonitorPerformance, MonitorWorkflows, ManageWorkload }
 
@@ -52,7 +52,7 @@ internal sealed class AccessPolicy
 
         var allows = (request.Resource, request.Purpose) switch
         {
-            (EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance) =>
+            (EvidenceResource.Metrics or EvidenceResource.DecisionEffects, EvidencePurpose.MonitorPerformance) =>
                 AllowsMetricScope(assignment, projection.Organization, request.ScopeId),
             (EvidenceResource.WorkloadTotals, EvidencePurpose.MonitorPerformance) =>
                 assignment.Role != ManagementRole.SeniorManager &&
