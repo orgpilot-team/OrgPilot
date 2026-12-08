@@ -90,7 +90,8 @@ dotnet run --project src/SchedulerReplay/Acceptance/OrgPilot.Acceptance.csproj -
 # Run fixture-writing evidence tests only after the isolated first-install checks.
 # Reuse the Compose Backend to exercise the actual private HTTP transport.
 product up -d --wait --wait-timeout 60 backend-api
-product run --rm --no-deps \
+product run --rm --no-deps -v "$schema_dir:/stage6-data:ro" \
+  -e DATA_DIR=/stage6-data \
   -e "Backend__BaseUrl=http://backend-api:8080" \
   -e "ConnectionStrings__EvidenceFixture=Host=postgresql;Database=orgpilot;Username=orgpilot_admin;Password=$ORGPILOT_POSTGRES_PASSWORD;Timeout=5;GSS Encryption Mode=Disable" \
   analytics-acceptance --check-extended-evidence
