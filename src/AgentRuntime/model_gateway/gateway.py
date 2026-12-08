@@ -76,13 +76,9 @@ class ModelGateway:
         self._config = config
         self._client = client
 
-    async def complete(self, claim: Claim, step: str, system_prompt: str,
-                       authorized_context: str, cutoff: datetime) -> ModelOutcome:
+    def request_json(self, system_prompt: str, authorized_context: str) -> str:
         config = self._config
-        cutoff = min(cutoff, claim.deadline_at)
-        # Prompts/context are assembled and authorized by the calling graph. Do not
-        # accept arbitrary destinations, roles, model IDs or tool executors from it.
-        body = json.dumps({
+        return json.dumps({
             "model": config.model,
             "temperature": 0,
             "max_tokens": config.output_bound,
@@ -91,7 +87,14 @@ class ModelGateway:
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": authorized_context},
             ],
-        }, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        }, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+    async def complete(self, claim: Claim, step: str, system_prompt: str,
+                       authorized_context: str, cutoff: datetime) -> ModelOutcome:
+        config = self._config
+        cutoff = min(cutoff, claim.deadline_at)
+        # Only the calling graph supplies the Backend-authorized prompt and context.
+        body = self.request_json(system_prompt, authorized_context).encode("utf-8")
         # A conservative serialized-byte admission guard, not a provider tokenizer.
         # The configured reservation bound must include provider framing/hidden overhead.
         if len(body) + 256 > config.input_bound:

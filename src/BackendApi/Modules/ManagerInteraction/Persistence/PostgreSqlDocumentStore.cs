@@ -5,6 +5,9 @@ using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 
 namespace OrgPilot.BackendApi.Modules.ManagerInteraction;
 
+internal sealed record StoredDocumentCandidate(string PayloadJson, string ModelCompletion,
+    string RequestHash, string Model, int OutputBound);
+
 internal sealed record StoredDocumentStatus(string State, DocumentReceipt Receipt, DocumentAnalysisResult? Result,
     string? ValidationReceiptRef, string? FailureCode);
 
@@ -34,16 +37,18 @@ internal sealed class PostgreSqlDocumentStore(NpgsqlDataSource source)
             ? JsonSerializer.Deserialize<DocumentReceipt>(payload) : null;
     }
 
-    internal async Task<StoredQuestionCandidate?> ReadCandidateAsync(AgentJobFence fence, string candidateRef,
+    internal async Task<StoredDocumentCandidate?> ReadCandidateAsync(AgentJobFence fence, string candidateRef,
         CancellationToken token)
     {
         await using var command = source.CreateCommand("""
-            SELECT * FROM agent_jobs.read_document_candidate(@job,@attempt,@token,@candidate)
+            SELECT * FROM agent_jobs.read_document_binding(@job,@attempt,@token,@candidate)
             """);
         Bind(command, fence);
         command.Parameters.AddWithValue("candidate", candidateRef);
         await using var reader = await command.ExecuteReaderAsync(token);
-        return await reader.ReadAsync(token) ? new(reader.GetString(0), reader.GetString(1)) : null;
+        return await reader.ReadAsync(token)
+            ? new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt32(4))
+            : null;
     }
 
     internal async Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef,

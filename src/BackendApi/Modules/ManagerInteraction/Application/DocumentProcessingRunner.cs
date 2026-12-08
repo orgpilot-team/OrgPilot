@@ -133,17 +133,22 @@ internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, Ar
             return null;
         }
 
+        return BuildModelInput(input.Receipt, input.Metrics);
+    }
+
+    private string? BuildModelInput(DocumentReceipt receipt, IReadOnlyList<DocumentMetric> metrics)
+    {
         // Send only bounded, verified fragments and references to eligible scoped KPI definitions.
         // Document text and revision feedback are untrusted data; there is no execution tool.
         var modelInput = JsonSerializer.Serialize(new
         {
-            request = input.Receipt.RequestText,
-            revision_feedback = input.Receipt.RevisionFeedback,
-            fragments = input.Receipt.Parse.Fragments.Select(fragment => new
+            request = receipt.RequestText,
+            revision_feedback = receipt.RevisionFeedback,
+            fragments = receipt.Parse.Fragments.Select(fragment => new
             {
                 ordinal = fragment.Ordinal, text = fragment.Text
             }),
-            metrics = input.Metrics.Select(metric => new
+            metrics = metrics.OrderBy(metric => metric.Ref, StringComparer.Ordinal).Select(metric => new
             {
                 reference = metric.Ref, kpi_id = metric.KpiId, scope_id = metric.ScopeId, label = metric.Label
             })
@@ -152,7 +157,8 @@ internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, Ar
             ? modelInput : null;
     }
 
-    internal async Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef, CancellationToken token)
+    internal async Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef,
+        string modelRequest, CancellationToken token)
     {
         if (await jobs.ReadLeasedContextAsync(fence, token) is null)
         {
@@ -160,7 +166,10 @@ internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, Ar
         }
 
         if (await PrepareAsync(fence, token) is not { } input ||
-            await store.ReadCandidateAsync(fence, candidateRef, token) is not { ModelCompletion: not null } candidate ||
+            BuildModelInput(input.Receipt, input.Metrics) is not { } expectedInput ||
+            await store.ReadCandidateAsync(fence, candidateRef, token) is not { } candidate ||
+            !ReportModelRequestBinding.VerifyExactInput(modelRequest, candidate.RequestHash, candidate.Model,
+                candidate.OutputBound, ReportModelRequestBinding.LoadPrompt("document-selection-v1.txt"), expectedInput) ||
             ParseSelection(candidate.PayloadJson, candidate.ModelCompletion) is not { } selection ||
             Project(input.Receipt, input.Metrics, input.BusinessDate, selection) is not { } result ||
             await jobs.ReadLeasedContextAsync(fence, token) is null)
@@ -325,7 +334,13 @@ internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, Ar
             var wrapper = candidate.RootElement;
             if (wrapper.ValueKind != JsonValueKind.Object || wrapper.EnumerateObject().Count() != 2 ||
                 !ReportMessageSchema.HasUniqueMembers(wrapper) || !ReportMessageSchema.HasUniqueMembers(completion.RootElement) ||
-                !wrapper.TryGetProperty("selection", out var selected) || !JsonElement.DeepEquals(selected, completion.RootElement))
+                !wrapper.TryGetProperty("model_call_id", out var call) || call.ValueKind != JsonValueKind.String ||
+                !Guid.TryParse(call.GetString(), out var callId) || callId == Guid.Empty ||
+                !wrapper.TryGetProperty("selection", out var selected) || selected.ValueKind != JsonValueKind.Object ||
+                selected.EnumerateObject().Count() != 7 ||
+                !new[] { "kind", "fragment_ordinals", "action", "target_ref", "guardrail_ref",
+                    "measurement_days", "deadline_days" }.All(name => selected.TryGetProperty(name, out _)) ||
+                !JsonElement.DeepEquals(selected, completion.RootElement))
             {
                 return null;
             }

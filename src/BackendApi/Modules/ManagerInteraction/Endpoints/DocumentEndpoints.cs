@@ -138,14 +138,15 @@ internal static class DocumentEndpoints
         DocumentProcessingRunner documents, CancellationToken token)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (!Valid(request.Fence) || !DecisionFollowUpPolicy.HasText(request.CandidateRef, 200))
+        if (!Valid(request.Fence) || !DecisionFollowUpPolicy.HasText(request.CandidateRef, 200) ||
+            !DecisionFollowUpPolicy.HasText(request.ModelRequest, 262144))
         {
             return Results.BadRequest();
         }
 
         try
         {
-            var result = await documents.AcceptAsync(request.Fence!, request.CandidateRef!, token);
+            var result = await documents.AcceptAsync(request.Fence!, request.CandidateRef!, request.ModelRequest!, token);
             return result is null ? Results.Conflict() : Results.Ok(new
             {
                 result_ref = result.ResultRef, validation_receipt_ref = result.ValidationReceiptRef
@@ -170,5 +171,5 @@ internal static class DocumentEndpoints
 
     internal sealed record RevisionRequest(string? RequestId, string? Feedback);
     internal sealed record AdoptRequest(int? ExpectedCardVersion);
-    internal sealed record RuntimeRequest(AgentJobFence? Fence, string? CandidateRef = null);
+    internal sealed record RuntimeRequest(AgentJobFence? Fence, string? CandidateRef = null, string? ModelRequest = null);
 }

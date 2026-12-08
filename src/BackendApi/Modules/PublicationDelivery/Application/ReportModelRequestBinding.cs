@@ -21,9 +21,18 @@ internal static class ReportModelRequestBinding
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     internal static string? Verify(string requestJson, string requestHash, string model, int outputBound,
-        string prompt, string inputType, string expectedInput)
+        string prompt, string inputType, string expectedInput) =>
+        VerifyEnvelope(requestJson, requestHash, model, outputBound, prompt, inputType, expectedInput);
+
+    internal static bool VerifyExactInput(string requestJson, string requestHash, string model, int outputBound,
+        string prompt, string expectedInput) =>
+        VerifyEnvelope(requestJson, requestHash, model, outputBound, prompt, null, expectedInput) is not null;
+
+    private static string? VerifyEnvelope(string requestJson, string requestHash, string model, int outputBound,
+        string prompt, string? inputType, string expectedInput)
     {
-        if (Hash(requestJson) != requestHash || !ReportMessageSchema.IsValid(inputType, expectedInput))
+        if (Hash(requestJson) != requestHash ||
+            inputType is not null && !ReportMessageSchema.IsValid(inputType, expectedInput))
         {
             return null;
         }
@@ -50,9 +59,14 @@ internal static class ReportModelRequestBinding
                 || system.GetProperty("content").GetString() != prompt
                 || user.GetProperty("role").GetString() != "user"
                 || user.GetProperty("content").GetString() is not { } actualInput
-                || !ReportMessageSchema.IsValid(inputType, actualInput))
+                || inputType is not null && !ReportMessageSchema.IsValid(inputType, actualInput))
             {
                 return null;
+            }
+
+            if (inputType is null)
+            {
+                return actualInput == expectedInput ? Hash(actualInput) : null;
             }
 
             using var expected = JsonDocument.Parse(expectedInput);

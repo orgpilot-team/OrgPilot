@@ -19,3 +19,7 @@ The 58 previously unmodeled application tables are adopted using 11 metadata-onl
 The isolated upgrade check applies the original migrations in the same dependency order as the product migrators, seeds synthetic run/job/attempt/model-call rows, and upgrades to the exact adoption targets. It verifies all adoption migrations have no Up or Down operations, checks migration history, compares the seeded rows and PostgreSQL catalog before and after, and does not use the product database for its fixture. It uses a disposable database created by the GitHub-hosted integration workflow. The new check has not yet been executed at the time of recording this entry.
 
 This verification does not certify Stage 6's remaining replay, model-independent end-to-end workflow or live-provider quality gates. The approved live-provider verification deferrals and the HTTPS exception remain in effect.
+
+## Upgrade verification result — 2026-12-08
+
+The [integration job at e4c510f](https://github.com/orgpilot-team/OrgPilot/actions/runs/48010359218/job/147286512135) passed all three new checks: all 11 metadata-only migrations applied to the historical schema, the existing synthetic run/job/attempt/model-call data remained unchanged, and the catalog (columns, constraints, indexes, functions, triggers, RLS and grants) was identical. All 50 migration reconciliation checks, 44 Python tests and 145 extended evidence checks passed again. Fresh installation and historical-schema upgrade are verified; HTTPS Preview Gateway remains the separately deferred failure.
