@@ -209,8 +209,8 @@ internal static class ReplayDecisionIntegrationChecks
             SELECT (SELECT count(*) FROM run_control.replay_decision_history WHERE replay_id=@replay)=2
                 AND (SELECT count(*) FROM run_control.replay_effect_assessments WHERE replay_id=@replay
                     AND decision_id=@decision AND status='insufficient_data'
-                    AND assessment->>'TargetMet'='true' AND assessment->>'Baseline'='17'
-                    AND assessment->>'Observed'='23' AND assessment->>'Direction' IS NULL)=1
+                    AND assessment->>'TargetMet'='true' AND (assessment->>'Baseline')::numeric=17
+                    AND (assessment->>'Observed')::numeric=23 AND assessment->>'Direction' IS NULL)=1
                 AND NOT EXISTS(SELECT 1 FROM decision_follow_up.effect_assessments WHERE decision_id=@decision)
             """);
         verify.Parameters.AddWithValue("replay", replay);

@@ -8,6 +8,7 @@ using OrgPilot.BackgroundWorker.Modules.RunOrchestration;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
 using OrgPilot.BackgroundWorker.Persistence;
 using OrgPilot.Foundation.Archive;
+using OrgPilot.Foundation.Replay;
 
 namespace OrgPilot.Acceptance;
 
@@ -17,7 +18,7 @@ namespace OrgPilot.Acceptance;
 internal static class RestatementRebuildChecks
 {
     internal static async Task RunAsync(string dataDirectory, string archiveDirectory,
-        string workerConnection, string parityConnection)
+        string workerConnection, string parityConnection, string apiConnection)
     {
         using var activity = new Activity("acceptance.restatement-rebuild").Start();
         var archive = new FileSystemArchive(archiveDirectory);
@@ -101,6 +102,9 @@ internal static class RestatementRebuildChecks
                 rejected = true;
             }
             Require(rejected, "Worker rejects a restatement that omits a pinned historical batch");
+            await ReplayRestatementChainChecks.RunAsync(dataDirectory, workerConnection, parityConnection,
+                apiConnection, archive, prepared, corrected, [initial, first, late],
+                await PinnedDrop.PinAsync(temporary.FullName, 2, archive, default), expectedCount);
         }
         finally
         {

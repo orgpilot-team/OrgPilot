@@ -23,7 +23,8 @@ if (args is ["--check-dev-dataset"])
 if (args is ["--check-restatement-rebuild"])
 {
     await RestatementRebuildChecks.RunAsync(Required("DATA_DIR"), Required("Archive__RootPath"),
-        Required("ConnectionStrings__Product"), Required("ConnectionStrings__Parity"));
+        Required("ConnectionStrings__Product"), Required("ConnectionStrings__Parity"),
+        Required("ConnectionStrings__Configuration"));
     return 0;
 }
 

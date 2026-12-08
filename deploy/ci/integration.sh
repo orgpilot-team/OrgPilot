@@ -95,13 +95,14 @@ product run --rm --no-deps -v "$schema_dir:/stage6-data:ro" \
   -e "Backend__BaseUrl=http://backend-api:8080" \
   -e "ConnectionStrings__EvidenceFixture=Host=postgresql;Database=orgpilot;Username=orgpilot_admin;Password=$ORGPILOT_POSTGRES_PASSWORD;Timeout=5;GSS Encryption Mode=Disable" \
   analytics-acceptance --check-extended-evidence
-# A focused Worker-side late-arrival test uses only the first two reference drops
-# and configuration files; generated late records live in a disposable directory.
+# The representative restatement chain starts with the first two reference drops.
+# The remaining drops are available only to certify otherwise unpopulated KPI definitions
+# at the known reference cutoff; this is not the final evaluation Replay.
 git sparse-checkout add docs/arka_dataset/calendar docs/arka_dataset/config docs/arka_dataset/org \
-  docs/arka_dataset/drops/day_000 docs/arka_dataset/drops/day_001
+  docs/arka_dataset/drops docs/arka_dataset/output_contract
 restatement_dir="${RUNNER_TEMP}/orgpilot-restatement-data"
 install -d -m 755 "$restatement_dir" "$restatement_dir/drops"
-for part in calendar config org drops/day_000 drops/day_001; do
+for part in calendar config org drops output_contract; do
   cp -R "docs/arka_dataset/$part" "$restatement_dir/$(dirname "$part")/"
 done
 find "$restatement_dir" -type d -exec chmod 755 {} +
