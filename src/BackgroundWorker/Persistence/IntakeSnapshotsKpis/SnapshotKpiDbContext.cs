@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OrgPilot.BackgroundWorker.Persistence.Models;
 
 namespace OrgPilot.BackgroundWorker.Persistence;
 
@@ -14,6 +15,7 @@ public sealed class SnapshotKpiDbContext(DbContextOptions<SnapshotKpiDbContext> 
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        CanonicalIntakeMapping.Configure(model);
         model.HasDefaultSchema("intake");
         model.Entity<StoredBatch>(e =>
         {
@@ -89,7 +91,8 @@ public sealed class SnapshotKpiDbContext(DbContextOptions<SnapshotKpiDbContext> 
         });
         model.Entity<StoredKpiPoint>(e =>
         {
-            e.ToTable("query_points", "kpi");
+            e.ToTable("query_points", "kpi", table => table.HasCheckConstraint("CK_query_points_Status",
+                "\"Status\" IN ('available', 'data_unavailable', 'no_population')"));
             e.HasKey(x => new { x.QueryId, x.Ordinal });
             e.Property(x => x.QueryId).HasMaxLength(64);
             e.HasOne<StoredKpiRun>().WithMany().HasForeignKey(x => x.QueryId)

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OrgPilot.BackgroundWorker.Persistence.Models;
 using OrgPilot.BackgroundWorker.Modules.Signals;
 
 namespace OrgPilot.BackgroundWorker.Persistence;
@@ -24,8 +25,12 @@ internal sealed record StoredReport(string ResultId, string ManagerId, string Sc
 
 public sealed class DailyAnalyticsDbContext(DbContextOptions<DailyAnalyticsDbContext> options) : DbContext(options)
 {
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+        configurationBuilder.Conventions.Remove(typeof(Microsoft.EntityFrameworkCore.Metadata.Conventions.ForeignKeyIndexConvention));
+
     protected override void OnModelCreating(ModelBuilder model)
     {
+        DecisionEffectMapping.Configure(model);
         model.HasDefaultSchema("report_evidence");
         model.Entity<StoredDailyAnalyticsRun>(entity =>
         {
@@ -33,6 +38,7 @@ public sealed class DailyAnalyticsDbContext(DbContextOptions<DailyAnalyticsDbCon
             entity.HasKey(x => x.Id);
             entity.HasOne<StoredDailyAnalyticsRun>().WithMany().HasForeignKey(x => x.PredecessorId)
                 .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.PredecessorId);
             entity.HasIndex(x => new { x.SnapshotId, x.PredecessorId });
         });
         model.Entity<StoredWorkflowObservation>(entity =>
@@ -57,6 +63,7 @@ public sealed class DailyAnalyticsDbContext(DbContextOptions<DailyAnalyticsDbCon
                 .HasForeignKey<StoredSignalOccurrence>(x => new { x.ResultId, x.EpisodeId });
             entity.HasOne<StoredWorkflowObservation>().WithMany()
                 .HasForeignKey(x => new { x.ResultId, x.WorkflowObservationId });
+            entity.HasIndex(x => new { x.ResultId, x.WorkflowObservationId });
         });
         model.Entity<StoredSignalRecipient>(entity =>
         {
