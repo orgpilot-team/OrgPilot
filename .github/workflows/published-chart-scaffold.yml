@@ -1,0 +1,60 @@
+name: Published chart schema scaffold
+on:
+  push:
+    branches:
+      - feature/stage-7-backend-presentation
+    paths:
+      - .github/workflows/published-chart-scaffold.yml
+permissions:
+  contents: read
+jobs:
+  scaffold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Prepare the proposed EF model in the disposable checkout
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          root = Path('src/BackendApi/Modules/PublicationDelivery/Persistence/Models')
+          row = root / 'ReportPublishedVersionsRow.cs'
+          text = row.read_text()
+          old = '    public string? RestatementReason { get; set; }'
+          assert text.count(old) == 1
+          row.write_text(text.replace(old, old + '\n    public string? ChartBundleJson { get; set; }\n    public string? ChartBundleHash { get; set; }'))
+          mapping = root / 'ReportSchemaMapping.cs'
+          text = mapping.read_text()
+          old = '            entity.Property(row => row.RestatementReason).HasColumnName("restatement_reason").HasColumnType("text").IsRequired(false);'
+          assert text.count(old) == 1
+          text = text.replace(old, old + '\n            entity.Property(row => row.ChartBundleJson).HasColumnName("chart_bundle_json").HasColumnType("text").IsRequired(false);\n            entity.Property(row => row.ChartBundleHash).HasColumnName("chart_bundle_hash").HasColumnType("text").IsRequired(false);')
+          old = '                table.HasCheckConstraint("restatement_lineage_required", "(version_kind=\'restated\') = (original_ref IS NOT NULL AND restatement_reason IS NOT NULL)");'
+          assert text.count(old) == 1
+          text = text.replace(old, old + '\n                table.HasCheckConstraint("published_versions_chart_bundle_check", "(chart_bundle_json IS NULL AND chart_bundle_hash IS NULL) OR (chart_bundle_json IS NOT NULL AND chart_bundle_hash IS NOT NULL AND jsonb_typeof(chart_bundle_json::jsonb) = \'object\' AND chart_bundle_hash ~ \'^[0-9a-f]{64}$\')");')
+          mapping.write_text(text)
+          PY
+      - name: Scaffold the Backend-owned publication migration (no database connection)
+        env:
+          ConnectionStrings__Product: Host=localhost;Database=scaffold;Username=scaffold
+        run: |
+          dotnet tool install --tool-path "$RUNNER_TEMP/ef" dotnet-ef --version 10.0.11
+          dotnet restore src/BackendApi/OrgPilot.BackendApi.csproj
+          "$RUNNER_TEMP/ef/dotnet-ef" migrations add PublishedChartBundle --project src/BackendApi/OrgPilot.BackendApi.csproj --context InsightBriefDbContext --output-dir Modules/PublicationDelivery/Persistence/InsightBriefMigrations --namespace OrgPilot.BackendApi.Modules.PublicationDelivery.InsightBriefMigrations
+          "$RUNNER_TEMP/ef/dotnet-ef" migrations has-pending-model-changes --project src/BackendApi/OrgPilot.BackendApi.csproj --context InsightBriefDbContext
+      - name: Emit generated and changed files for review
+        run: |
+          python - <<'PY'
+          import base64, pathlib
+          root = pathlib.Path('src/BackendApi/Modules/PublicationDelivery/Persistence')
+          migrations = root / 'InsightBriefMigrations'
+          files = sorted(list(migrations.glob('*_PublishedChartBundle*.cs')) + [migrations / 'InsightBriefModelSnapshot.cs', root / 'Models/ReportPublishedVersionsRow.cs', root / 'Models/ReportSchemaMapping.cs'])
+          for p in files:
+              encoded = base64.b64encode(p.read_bytes()).decode()
+              for i in range(0, len(encoded), 8000):
+                  print('SCAFFOLD_PART ' + str(p) + ' ' + str(i // 8000) + ' ' + encoded[i:i+8000])
+          PY
