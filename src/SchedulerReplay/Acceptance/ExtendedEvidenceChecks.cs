@@ -475,6 +475,26 @@ internal static class ExtendedEvidenceChecks
             "Registered history returns only exact verified historical points, not a forged projection row");
         Check(metricHistory.Rows[0].Metric.Id == metrics.Single(metric => metric.QueryId == "query-org").Id,
             "Registered history and initial input share the stable source-based metric ID");
+        var productDashboard = new ProductDashboardService(new AccessPolicy(), gateway, reports,
+            new ScopedEvidenceService(identities, new AccessPolicy(), gateway, auditTrail));
+        var productHistory = await productDashboard.ReadHistoryAsync(productActor, projection, metricSelection, default);
+        Check(productHistory is { Outcome: "available", Truncated: false, Points.Count: 2 } &&
+            productHistory.Points.Select(point => decimal.Parse(point.Value, System.Globalization.CultureInfo.InvariantCulture))
+                .SequenceEqual([17m, 13m]) &&
+            productHistory.Points.All(point => point.SourceQueryId == "query-org" &&
+                point.DefinitionId == "fixture-def"),
+            "Product metric history preserves exact strings and verified query lineage");
+        Check(await productDashboard.ReadHistoryAsync(productTeam, projection, metricSelection, default) is null,
+            "Product history denies another manager's scope");
+        Check(productDashboard.ReadHierarchy(productActor, projection) is { Hierarchy.ManagedLevelId: "organization" } &&
+            productDashboard.ReadHierarchy(productTeam, projection) is { Hierarchy.ManagedLevelId: "team" },
+            "Product hierarchy returns current authorized configurable level metadata");
+        var productWorkflow = await productDashboard.ReadWorkflowsAsync(productActor, projection, "ORG", default);
+        Check(productWorkflow is { Outcome: "available", Stages.Count: 1 } &&
+            productWorkflow.Stages[0] is { WorkflowId: "WF1", Backlog: 5, MedianHours: null },
+            "Product workflow state preserves scoped facts and unavailable numeric fields");
+        Check(await productDashboard.ReadWorkflowsAsync(productTeam, projection, "ORG", default) is null,
+            "Product workflow state rejects unauthorized roles and scopes");
         var limited = await reports.ReadRegisteredMetricsForActorAsync(new("M1"), snapshot,
             metricSelection with { Limit = 1 }, fence, default);
         Check(limited is { Outcome: "available", Truncated: true, Rows.Count: 1 } &&

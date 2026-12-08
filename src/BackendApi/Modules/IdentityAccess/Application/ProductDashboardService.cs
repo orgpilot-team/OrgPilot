@@ -1,0 +1,81 @@
+using System.Globalization;
+using System.Text.Json;
+using OrgPilot.BackendApi.Modules.ManagerInteraction;
+
+namespace OrgPilot.BackendApi.Modules.IdentityAccess;
+
+internal sealed record DashboardHierarchyResponse(EvidenceSnapshot Snapshot, string ScopeId, DashboardHierarchyView Hierarchy);
+internal sealed record DashboardMetricPoint(string Id, string ScopeId, string Measure, DateOnly Period,
+    string? DimensionType, string? DimensionValue, string Value, string SourceQueryId, string DefinitionId,
+    string Unit, int? Precision, string Label);
+internal sealed record DashboardHistoryResponse(EvidenceSnapshot Snapshot, string ScopeId, DateOnly Cutoff,
+    DateOnly From, DateOnly Through, Guid QueryId, string Outcome, bool Truncated,
+    IReadOnlyList<DashboardMetricPoint> Points);
+internal sealed record WorkflowStageView(string WorkflowId, int Stage, DateOnly Period, int? WithinSla,
+    int? SlaPopulation, string? MedianHours, int? Backlog, bool Bottleneck);
+internal sealed record WorkflowStateResponse(EvidenceSnapshot Snapshot, string ScopeId, DateOnly Cutoff,
+    Guid QueryId, string Outcome, IReadOnlyList<WorkflowStageView> Stages);
+
+internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlScopedQuery query,
+    ReportEvidenceService reports, ScopedEvidenceService evidence)
+{
+    internal DashboardHierarchyResponse? ReadHierarchy(DecisionActor actor, EvidenceProjection projection)
+    {
+        if (Access(actor, projection) is not { OrganizationHierarchy: { } hierarchy } access)
+            return null;
+        return new(projection.Snapshot, access.ScopeId, hierarchy);
+    }
+
+    internal async Task<DashboardHistoryResponse?> ReadHistoryAsync(DecisionActor actor, EvidenceProjection projection,
+        RegisteredMetricSelection selection, CancellationToken token)
+    {
+        if (Access(actor, projection) is null)
+            return null;
+        if (!selection.IsValid())
+            throw new ArgumentException("Invalid registered metric history selection.");
+        if (await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
+            return null;
+        if (selection.PeriodEnd > cutoff)
+            throw new ArgumentException("A history selection cannot extend beyond its pinned cutoff.");
+        var result = await reports.ReadRegisteredMetricsForActorAsync(new(actor.Id), projection.Snapshot,
+            selection, null, token);
+        if (result.Outcome == "refused_out_of_scope")
+            return null;
+        return new(projection.Snapshot, selection.ScopeId, cutoff, selection.PeriodStart, selection.PeriodEnd,
+            result.QueryId, result.Outcome, result.Truncated, result.Rows.Select(row => ToPoint(row.Metric)).ToArray());
+    }
+
+    internal async Task<WorkflowStateResponse?> ReadWorkflowsAsync(DecisionActor actor, EvidenceProjection projection,
+        string scopeId, CancellationToken token)
+    {
+        if (Access(actor, projection) is null ||
+            await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
+            return null;
+        var result = await evidence.ReadForActorAsync(new(actor.Id), projection.Snapshot,
+            new(EvidenceResource.Workflow, EvidencePurpose.MonitorWorkflows, scopeId), token);
+        if (result.Outcome == "refused_out_of_scope")
+            return null;
+        return new(projection.Snapshot, scopeId, cutoff, result.QueryId, result.Outcome,
+            result.Rows.Select(ToStage).ToArray());
+    }
+
+    private DashboardAccessContext? Access(DecisionActor actor, EvidenceProjection projection) =>
+        projection.Snapshot.OrganizationVersion == actor.OrganizationVersion
+            ? policy.DescribeDashboardAccess(new(actor.Id), projection) : null;
+
+    private static DashboardMetricPoint ToPoint(AuthorizedReportMetric metric) =>
+        new(metric.Id, metric.ScopeId, metric.KpiId, metric.Period, metric.DimensionType, metric.DimensionValue,
+            metric.Value.ToString(CultureInfo.InvariantCulture), metric.QueryId, metric.DefinitionId,
+            metric.Unit, metric.Precision, metric.Label);
+
+    private static WorkflowStageView ToStage(JsonElement row)
+    {
+        int? NullableInt(string name) => row.GetProperty(name) is { ValueKind: JsonValueKind.Number } number
+            ? number.GetInt32() : null;
+        return new(row.GetProperty("workflow_id").GetString()!, row.GetProperty("stage").GetInt32(),
+            row.GetProperty("period").Deserialize<DateOnly>(), NullableInt("within_sla"), NullableInt("sla_population"),
+            row.GetProperty("median_hours") is { ValueKind: JsonValueKind.Number } hours
+                ? hours.GetDecimal().ToString(CultureInfo.InvariantCulture) : null,
+            NullableInt("backlog"), row.GetProperty("bottleneck").GetBoolean());
+    }
+}

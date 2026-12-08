@@ -109,3 +109,9 @@ The hierarchy model adds optional versioned organization `LevelDefinitions` and 
 
 ### Interactive persistence acceptance checkpoint
 - Commit `4af2ba9`: PR run [48097827041](https://github.com/orgpilot-team/OrgPilot/actions/runs/48097827041): integration, bootstrap-http and preview-gateway all completed successfully; web contract run 48097827166 also successful. Proceeded with the scoped report and organization metadata increment after this result.
+
+### Dashboard product-read increment
+- Add typed, no-store hierarchy, verified metric history and workflow-state GET endpoints under `/api/account/dashboard`. Current actor and pinned projection are resolved on every call; existing evidence services perform scope checks and receipt recording. Decimal values are delivered as invariant strings; nullable workflow values remain null. The existing verified history limit of 20 stays unchanged, with explicit truncation. Period aggregation, full comparison semantics and richer KPI catalog metadata remain outstanding; no client-side aggregation or new access grant was introduced. Acceptance uses actual scoped PostgreSQL fixtures. Contract publication is still pending 7.7.
+
+### Report-read and organization acceptance checkpoint
+- `27c63a9`: Push run [48099502714](https://github.com/orgpilot-team/OrgPilot/actions/runs/48099502714) integration and bootstrap-http successful; PR run [48099519378](https://github.com/orgpilot-team/OrgPilot/actions/runs/48099519378) preview-gateway successful. Web API contract runs 48099502701 and 48099519221 successful. Some duplicate jobs were still running when this increment was prepared; no claim that both full workflows had completed. All four distinct test jobs passed for the same commit.
