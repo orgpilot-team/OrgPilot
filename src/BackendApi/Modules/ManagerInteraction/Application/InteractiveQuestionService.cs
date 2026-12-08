@@ -12,7 +12,10 @@ internal sealed record ManagerQuestionRequest(string? QuestionId, string? Conver
     string? Text, string? ScopeId, string? Resource, string? Mode, string? Measure);
 
 internal sealed record QuestionInput(string QuestionId, string Text, string Mode, string Resource,
-    string ScopeId, string? Measure, string Cutoff);
+    string ScopeId, string? Measure, string Cutoff, QuestionDocumentContext? Document = null);
+
+internal sealed record QuestionDocumentContext(string JobId, string ReceiptRef, string ValidationReceiptRef,
+    IReadOnlyList<string> Fragments);
 
 internal sealed record QuestionStatusView(string State, string? ResultRef, string? ValidationReceiptRef,
     string? FailureCode, JsonElement? Answer);
@@ -21,7 +24,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
     PostgreSqlQuestionStore store, PostgreSqlScopedQuery query, AccessPolicy policy,
     ConfigurationVersionReader versions, IConfiguration configuration, TimeProvider time,
     ScopedEvidenceService registered, AdHocEvidenceService adHoc, SubmissionSchemas schemas,
-    SubmissionExporter exporter)
+    SubmissionExporter exporter, DocumentProcessingRunner documents)
 {
     internal const string JobType = "AnswerManagerQuestion";
     internal const string PromptVersion = "interactive-question-v1";
@@ -48,7 +51,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
     // Product HTTP requests cannot choose these references.
     internal async Task<string> AdmitAsync(AuthenticatedManager actor, EvidenceProjection projection,
         ManagerQuestionRequest request, string? runId, string configurationVersion, DateTimeOffset deadline,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? replayDocumentJobId = null)
     {
         if (!IsId(request.QuestionId) || !IsId(request.ConversationId) ||
             !DecisionFollowUpPolicy.HasText(request.Text, 4000) || request.Text!.Contains('\0') ||
@@ -98,14 +101,30 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         }
 
         var snapshot = projection.Snapshot;
+        QuestionDocumentContext? document = null;
+        if (replayDocumentJobId is not null && mode is not ("refused" or "refused-individual"))
+        {
+            if (runId is null || mode != "adhoc" ||
+                await ReadReplayDocumentAsync(actor, snapshot, runId, access.ScopeId,
+                    replayDocumentJobId, cancellationToken) is not { } attached)
+            {
+                throw new InvalidDataException("A validated replay document in the same manager scope is required.");
+            }
+
+            document = attached;
+        }
+
+        IReadOnlyList<string> evidenceRefs = document is null ? [] : [document.JobId];
+        IReadOnlyList<AgentJobDependency> dependencies = document is null ? [] :
+            [new(document.JobId, AgentDependencyKind.RequiresSuccess)];
         var fingerprint = Fingerprint(actor.Id, snapshot, scope, resource, purpose, runId, mode);
         var context = new TrustedAgentJobContext(actor.Id, resource, purpose, scope, fingerprint,
             snapshot.Id, snapshot.OrganizationVersion, snapshot.PolicyVersion, configurationVersion,
-            ContractVersion, PromptVersion, [], request.QuestionId, request.ConversationId, request.Text,
+            ContractVersion, PromptVersion, evidenceRefs, request.QuestionId, request.ConversationId, request.Text,
             mode, measure, runId);
         var inputRef = "question/" + ConfigurationFingerprint.Of(context);
         var committed = await gateway.CommitAsync([new(JobType, request.QuestionId!, runId, inputRef,
-            context, deadline, [])], cancellationToken);
+            context, deadline, dependencies)], cancellationToken);
         return committed.Single();
     }
 
@@ -122,7 +141,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
 
         var ctx = leased.Context;
         return new(ctx.SubjectRef!, ctx.QuestionText!, ctx.QuestionMode!, ctx.Resource, ctx.ScopeId,
-            ctx.QuestionMeasure, cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            ctx.QuestionMeasure, cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), authorized.Document);
     }
 
     internal async Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef,
@@ -151,7 +170,10 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         if (candidate.Kind == "clarification")
         {
             answer = new(ctx.SubjectRef!, actor.Id, "clarification_requested",
-                "لطفاً شاخص، بازه زمانی یا محدوده مورد نظر را مشخص کنید.", null);
+                authorized.Document is null
+                    ? "لطفاً شاخص، بازه زمانی یا محدوده مورد نظر را مشخص کنید."
+                    : "برای مقایسه با سند پیوست، تاریخ دقیق بازه‌ها و تعریف شاخص گزارش بیرونی را مشخص کنید.",
+                null);
         }
         else if (candidate.Kind == "refused-individual")
         {
@@ -167,6 +189,15 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
                 : await registered.ReadForActorAsync(actor, snapshot, authorized.Request, cancellationToken, fence, ctx.QuestionRunId);
             queryId = read.QueryId;
             answer = ScopedQuestionAnswerService.FromAuthorizedRead(ctx.SubjectRef!, actor, read);
+            if (authorized.Document is not null && answer.AnswerStatus == "answered")
+            {
+                answer = answer with
+                {
+                    AnswerFa = "جدول شامل نتایج مجاز داشبورد است. برای اثبات اختلاف با سند بیرونی، " +
+                        "بازه‌ها و تعریف شاخص هر دو منبع باید همسان‌سازی شوند؛ علت اختلاف هنوز تأیید نشده است."
+                };
+            }
+
             if ((candidate.Kind == "refused") != (answer.AnswerStatus == "refused_out_of_scope"))
             {
                 return null;
@@ -225,7 +256,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             stored.TraceId, cancellationToken);
     }
 
-    private async Task<(EvidenceProjection Projection, EvidenceRequest Request)?> ResolveAsync(
+    private async Task<(EvidenceProjection Projection, EvidenceRequest Request, QuestionDocumentContext? Document)?> ResolveAsync(
         TrustedAgentJobContext ctx, CancellationToken cancellationToken)
     {
         if (ctx.ContractVersion != ContractVersion || ctx.PromptVersion != PromptVersion ||
@@ -259,7 +290,45 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             "registered" => grant is not null,
             _ => false
         };
-        return authorized ? (projection, request) : null;
+        if (!authorized)
+        {
+            return null;
+        }
+
+        QuestionDocumentContext? document = null;
+        if (ctx.EvidenceRefs.Count > 0)
+        {
+            if (ctx.EvidenceRefs.Count != 1 || ctx.QuestionRunId is not { } runId ||
+                ctx.QuestionMode != "adhoc" ||
+                await ReadReplayDocumentAsync(actor, projection.Snapshot, runId, access.ScopeId,
+                    ctx.EvidenceRefs[0], cancellationToken) is not { } attached)
+            {
+                return null;
+            }
+
+            document = attached;
+        }
+
+        return (projection, request, document);
+    }
+
+    private async Task<QuestionDocumentContext?> ReadReplayDocumentAsync(AuthenticatedManager actor,
+        EvidenceSnapshot snapshot, string runId, string scopeId, string jobId, CancellationToken token)
+    {
+        if (await documents.ReplayStatusAsync(actor, snapshot, runId, jobId, token) is not
+            { State: "succeeded", Result: not null, ValidationReceiptRef: { } validation } saved ||
+            saved.Receipt.ActorId != actor.Id || saved.Receipt.ScopeId != scopeId ||
+            saved.Receipt.RunId != runId || saved.Receipt.Parse.Status != "parsed")
+        {
+            return null;
+        }
+
+        // Parsed bytes are immutable but their contents are untrusted, never KPI evidence.
+        var document = new QuestionDocumentContext(jobId, saved.Receipt.ReceiptRef, validation,
+            saved.Receipt.Parse.Fragments.Select(fragment => fragment.Text).ToArray());
+        return JsonSerializer.SerializeToUtf8Bytes(document).Length <=
+            configuration.GetValue("DocumentProcessing:MaximumContextBytes", 24000)
+            ? document : null;
     }
 
     private async Task<bool> IsCurrentProductOrganizationAsync(string version, CancellationToken cancellationToken)

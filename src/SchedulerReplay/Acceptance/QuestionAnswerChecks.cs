@@ -2,6 +2,8 @@ using System.Text.Json;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackendApi.Modules.ManagerInteraction;
 using OrgPilot.BackendApi.Modules.PublicationDelivery;
+using OrgPilot.BackendApi.Modules.RunControl;
+using OrgPilot.Foundation.Archive;
 
 namespace OrgPilot.Acceptance;
 
@@ -50,6 +52,25 @@ internal static class QuestionAnswerChecks
         Check(QuestionCandidateRules.Parse("refused", """{"kind":"registered"}""", null) is null &&
             QuestionCandidateRules.Parse("adhoc", """{"kind":"adhoc","kind":"clarification","sql":null}""", completion) is null,
             "Question routes cannot override authorization or contain ambiguous fields");
+
+        var day = new DateOnly(2026, 10, 10);
+        var question = new ScriptedInput("question", 80, day, "manager-A", "question", 0,
+            "چرا فروش گزارش پیوست با داشبورد فرق دارد؟");
+        var unrelated = new ScriptedInput("unrelated", 80, day, "manager-B", "upload", 1,
+            "other", new ArchiveReference(new string('a', 64), 10), "uploads/other.csv");
+        var attachment = unrelated with { Id = "attachment", ManagerId = "manager-A", Position = 2 };
+        ScriptedInput[] events = [question, unrelated, attachment];
+        Check(ReplayAttachmentRouting.FindAttachment(question, events) == attachment &&
+            ReplayAttachmentRouting.Order(events).Select(entry => entry.Id)
+                .SequenceEqual(new[] { "unrelated", "attachment", "question" }),
+            "A question waits for its same-day, same-manager attachment even when listed first");
+        Check(ReplayAttachmentRouting.FindAttachment(question, [question, unrelated]) is null &&
+            ReplayAttachmentRouting.FindAttachment(question,
+                [question, attachment, attachment with { Id = "second" }]) is null &&
+            ReplayAttachmentRouting.FindAttachment(question,
+                [question, attachment with { Day = 81 }]) is null &&
+            ReplayAttachmentRouting.FindAttachment(question with { Content = "فروش دیروز چقدر بود؟" }, events) is null,
+            "Attachment resolution rejects unrelated, future, ambiguous and unrequested documents");
 
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
         return;

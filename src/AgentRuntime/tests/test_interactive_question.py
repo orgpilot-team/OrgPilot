@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 from graphs.interactive_question import InteractiveQuestionGraph, STEP_KEY
-from graphs.question_backend import AcceptedQuestion, QuestionBackend, QuestionInput
+from graphs.question_backend import AcceptedQuestion, QuestionBackend, QuestionDocumentContext, QuestionInput
 from jobs.contracts import Candidate, Claim, TrustedContext
 from jobs.conversation import ConversationHistory, ConversationScope, ValidatedTurn
 from jobs.repository import JobRepository
@@ -56,6 +56,53 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.gateway.complete.assert_not_awaited()
         self.repository.load_conversation.assert_not_awaited()
         self.repository.fail.assert_not_awaited()
+
+    async def test_registered_decision_effects_route_needs_no_model(self) -> None:
+        claim = self.fixture("registered", "run-a")
+        claim = claim.model_copy(update={"trusted_context": claim.trusted_context.model_copy(
+            update={"resource": "decision-effects", "question_measure": None},
+        )})
+        original = self.backend.question_input.return_value
+        self.backend.question_input.return_value = QuestionInput.model_validate({
+            **original.model_dump(), "resource": "decision-effects", "measure": None,
+        })
+        self.assertTrue(await self.graph.authorize(claim))
+        await self.graph.execute(claim, None, [], self.repository)
+        self.backend.accept_question.assert_awaited_once_with(claim, "candidate-a")
+        self.gateway.complete.assert_not_awaited()
+        self.repository.fail.assert_not_awaited()
+
+    async def test_attachment_is_bound_and_sent_as_untrusted_context(self) -> None:
+        claim = self.fixture("adhoc", "run-a")
+        claim = claim.model_copy(update={"trusted_context": claim.trusted_context.model_copy(
+            update={"evidence_refs": ["document-job"]},
+        )})
+        attachment = QuestionDocumentContext(
+            job_id="document-job", receipt_ref="document-receipt", validation_receipt_ref="validation",
+            fragments=["week, sales", "week one, 123"],
+        )
+        question = self.backend.question_input.return_value
+        self.backend.question_input.return_value = QuestionInput.model_validate({
+            **question.model_dump(), "document": attachment.model_dump(),
+        })
+        self.repository.load_conversation.return_value = ConversationHistory(
+            scope=ConversationScope.from_claim(claim, "session"), turns=())
+        self.gateway.complete.return_value = ModelOutcome(
+            "completed", uuid4(), '{"kind":"clarification","sql":null}', "sealed-request",
+        )
+        self.assertTrue(await self.graph.authorize(claim))
+        await self.graph.execute(claim, None, [], self.repository)
+        args = self.gateway.complete.await_args.args
+        self.assertIn("untrusted context", args[2])
+        self.assertEqual(json.loads(args[3])["untrusted_attachment"], attachment.model_dump())
+        self.backend.accept_question.assert_awaited_once_with(claim, "candidate-a")
+
+        self.backend.question_input.return_value = question
+        self.assertFalse(await self.graph.authorize(claim))
+        self.backend.question_input.return_value = question.model_copy(update={
+            "document": attachment.model_copy(update={"job_id": "different-document"}),
+        })
+        self.assertFalse(await self.graph.authorize(claim))
 
     async def test_refusal_never_calls_model_or_evidence_from_runtime(self) -> None:
         for mode in ("refused", "refused-individual"):

@@ -82,7 +82,12 @@ internal static class QuestionEndpoints
         return input is null ? Results.NotFound() : Results.Ok(new
         {
             question_id = input.QuestionId, text = input.Text, mode = input.Mode, resource = input.Resource,
-            scope_id = input.ScopeId, measure = input.Measure, cutoff = input.Cutoff
+            scope_id = input.ScopeId, measure = input.Measure, cutoff = input.Cutoff,
+            document = input.Document is { } document ? new
+            {
+                job_id = document.JobId, receipt_ref = document.ReceiptRef,
+                validation_receipt_ref = document.ValidationReceiptRef, fragments = document.Fragments
+            } : null
         });
     }
 

@@ -5,14 +5,22 @@ from jobs.contracts import Claim, NonEmpty, StoredContract
 from .report_backend import AnalysisBackend
 
 
+class QuestionDocumentContext(StoredContract):
+    job_id: NonEmpty
+    receipt_ref: NonEmpty
+    validation_receipt_ref: NonEmpty
+    fragments: list[NonEmpty]
+
+
 class QuestionInput(StoredContract):
     question_id: NonEmpty
     text: NonEmpty
     mode: Literal["registered", "adhoc", "refused", "refused-individual"]
-    resource: Literal["metrics", "workflow", "workload", "workload-totals", "sales-target"]
+    resource: Literal["metrics", "workflow", "workload", "workload-totals", "sales-target", "decision-effects"]
     scope_id: NonEmpty
     measure: NonEmpty | None
     cutoff: NonEmpty
+    document: QuestionDocumentContext | None = None
 
 
 class AcceptedQuestion(StoredContract):

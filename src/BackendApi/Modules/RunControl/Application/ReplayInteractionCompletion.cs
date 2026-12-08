@@ -22,7 +22,7 @@ internal sealed class ReplayInteractionCompletion(IReplayRunStore runs, PostgreS
         var prior = await runs.ReadAsync(inputs.Calendar.ReplayId, status.DropDay - 1, token);
         var previous = prior is null ? [] : await reports.ReadReportsAsync(prior.RunId, token);
         var results = new Dictionary<string, ReplayInteractionReceipt>();
-        foreach (var entry in events)
+        foreach (var entry in ReplayAttachmentRouting.Order(events))
         {
             var saved = await receipts.ReadAsync(status.RunId, entry.Id, token);
             if (saved is not null && saved.State != "queued")
@@ -53,20 +53,37 @@ internal sealed class ReplayInteractionCompletion(IReplayRunStore runs, PostgreS
                         result = new("failed", null, "interaction-deadline");
                     else if (entry.Kind == "question")
                     {
-                        if (job is null)
+                        var attachment = ReplayAttachmentRouting.FindAttachment(entry, events);
+                        var upload = attachment is null ? null : results.GetValueOrDefault(attachment.Id);
+                        if (job is null && ReplayAttachmentRouting.RequiresAttachment(entry) &&
+                            upload?.State == "queued")
                         {
-                            var labels = await organization.ReadScopeLabelsAsync(inputs.Sources, projection.Organization, token);
-                            var root = projection.Organization.Units.Single(unit => unit.ParentId is null).Id;
-                            job = await questions.AdmitAsync(actor, projection, Route(entry, report.ScopeId, root, labels),
-                                status.RunId, report.ConfigurationVersion, deadline, token);
-                            await receipts.RecordAsync(status.RunId, entry, new("queued", job, null), token);
+                            result = new("queued", null, null);
                         }
-                        var state = await questions.ReplayStateAsync(actor, report.Snapshot, status.RunId, job, token);
-                        if (state == "succeeded")
+                        else if (job is null && ReplayAttachmentRouting.RequiresAttachment(entry) &&
+                            (upload is not { State: "applied", JobId: not null }))
                         {
-                            result = await ExportAnswerAsync(actor, report.Snapshot, status.RunId, job, deadline, token);
+                            result = new("failed", null, "question-attachment-unavailable");
                         }
-                        else result = PendingOrFailed(state, job, deadline);
+                        else
+                        {
+                            if (job is null)
+                            {
+                                var labels = await organization.ReadScopeLabelsAsync(
+                                    inputs.Sources, projection.Organization, token);
+                                var root = projection.Organization.Units.Single(unit => unit.ParentId is null).Id;
+                                job = await questions.AdmitAsync(actor, projection,
+                                    Route(entry, report.ScopeId, root, labels), status.RunId,
+                                    report.ConfigurationVersion, deadline, token, upload?.JobId);
+                                await receipts.RecordAsync(status.RunId, entry, new("queued", job, null), token);
+                            }
+
+                            var state = await questions.ReplayStateAsync(
+                                actor, report.Snapshot, status.RunId, job, token);
+                            result = state == "succeeded"
+                                ? await ExportAnswerAsync(actor, report.Snapshot, status.RunId, job, deadline, token)
+                                : PendingOrFailed(state, job, deadline);
+                        }
                     }
                     else
                     {
