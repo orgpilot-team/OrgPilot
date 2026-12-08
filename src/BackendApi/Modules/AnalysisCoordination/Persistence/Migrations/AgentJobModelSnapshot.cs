@@ -7,5 +7,5 @@ namespace OrgPilot.BackendApi.Modules.AnalysisCoordination.Migrations;
 internal sealed class AgentJobModelSnapshot : ModelSnapshot
 {
     // This is the frozen adoption baseline, not the mutable runtime model.
-    protected override void BuildModel(ModelBuilder modelBuilder) => AgentJobSchemaModel.BuildBaseline(modelBuilder);
+    protected override void BuildModel(ModelBuilder modelBuilder) => DailyModelBudget.BuildBaseline(modelBuilder);
 }

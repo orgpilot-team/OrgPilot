@@ -172,7 +172,7 @@ internal static class AgentSchemaMapping
                 table.HasCheckConstraint("model_calls_check3", "(state IN ('failed','unknown')) = (failure_code IS NOT NULL)");
             });
             entity.Property(row => row.CallId).HasColumnName("call_id").HasColumnType("uuid").IsRequired().HasDefaultValueSql("gen_random_uuid()");
-            entity.Property(row => row.RunId).HasColumnName("run_id").HasColumnType("text").IsRequired();
+            entity.Property(row => row.RunId).HasColumnName("run_id").HasColumnType("text").IsRequired(false);
             entity.Property(row => row.JobId).HasColumnName("job_id").HasColumnType("text").IsRequired();
             entity.Property(row => row.AttemptNumber).HasColumnName("attempt_number").HasColumnType("integer").IsRequired();
             entity.Property(row => row.StepKey).HasColumnName("step_key").HasColumnType("text").IsRequired();
@@ -199,6 +199,20 @@ internal static class AgentSchemaMapping
             entity.HasKey("CallId").HasName("model_calls_pkey");
             entity.HasAlternateKey("JobId", "StepKey", "Ordinal").HasName("model_calls_job_id_step_key_ordinal_key");
             entity.HasIndex(new[] { "RunId" }).HasDatabaseName("model_calls_run");
+            entity.HasIndex(row => row.CreatedAt).HasDatabaseName("model_calls_product_day")
+                .HasFilter("run_id IS NULL");
+        });
+
+        modelBuilder.Entity<AgentModelBudgetPolicyRow>(entity =>
+        {
+            entity.ToTable("model_budget_policy", "agent_jobs", table =>
+            {
+                table.HasCheckConstraint("model_budget_policy_singleton", "id = 1");
+                table.HasCheckConstraint("model_budget_policy_daily_usd", "daily_usd >= 0 AND daily_usd <= 5");
+            });
+            entity.HasKey(row => row.Id).HasName("model_budget_policy_pkey");
+            entity.Property(row => row.Id).HasColumnName("id").HasColumnType("integer").ValueGeneratedNever();
+            entity.Property(row => row.DailyUsd).HasColumnName("daily_usd").HasColumnType("numeric");
         });
 
         modelBuilder.Entity<AgentConversationSessionsRow>(entity =>
@@ -371,7 +385,7 @@ internal static class AgentSchemaMapping
         modelBuilder.Entity<AgentModelCallsRow>(entity =>
         {
             entity.HasOne<AgentRunControlKeyRow>().WithMany()
-                .HasForeignKey("RunId")
+                .HasForeignKey("RunId").IsRequired(false)
                 .OnDelete(DeleteBehavior.NoAction).HasConstraintName("model_calls_run_id_fkey");
             entity.HasOne<AgentAttemptsRow>().WithMany()
                 .HasForeignKey("JobId", "AttemptNumber")

@@ -96,9 +96,12 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_product_ad_hoc_cannot_bypass_budget(self) -> None:
         claim = self.fixture("adhoc")
+        self.repository.load_conversation.return_value = ConversationHistory(
+            scope=ConversationScope.from_claim(claim, "session"), turns=())
+        self.gateway.complete.return_value = ModelOutcome("budget-exhausted")
         await self.graph.execute(claim, None, [], self.repository)
-        self.repository.fail.assert_awaited_once_with(claim, "budget-context-unavailable", False)
-        self.gateway.complete.assert_not_awaited()
+        self.repository.fail.assert_awaited_once_with(claim, "route-failed", False)
+        self.gateway.complete.assert_awaited_once()
         self.repository.save_candidate.assert_not_awaited()
 
     async def test_recovery_reuses_persisted_candidate(self) -> None:

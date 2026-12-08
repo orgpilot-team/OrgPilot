@@ -130,12 +130,13 @@ class DocumentAnalysisTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.provider_requests, [])
         self.repository.fail.assert_awaited_once_with(self.claim, "route-failed", False)
 
-    async def test_missing_run_budget_prevents_provider(self):
+    async def test_product_budget_prevents_provider(self):
         self.claim = self.claim.model_copy(update={"run_id": None})
+        self.deny_budget = True
         await self.execute()
-        self.repository.reserve_model_call.assert_not_awaited()
+        self.repository.reserve_model_call.assert_awaited_once()
         self.assertEqual(self.provider_requests, [])
-        self.repository.fail.assert_awaited_once_with(self.claim, "budget-context-unavailable", False)
+        self.repository.fail.assert_awaited_once_with(self.claim, "route-failed", False)
 
     async def test_duplicate_json_and_injected_fields_are_not_candidates(self):
         self.raw_output = json.dumps(self.output)[:-1] + ', "kind": "proposal"}'

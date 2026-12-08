@@ -129,8 +129,7 @@ class DocumentAnalysisGraph:
         if state.get("candidate_ref"):
             return {"status": "candidate-ready"}
         claim = state["claim"]
-        if claim.run_id is None:
-            return {"status": "budget-context-unavailable"}
+        # The same gateway reserves against the trusted product or replay-day account.
         outcome = await self._gateway.complete(claim, STEP, SYSTEM_PROMPT, state["input"].model_input_json,
                                                claim.deadline_at - self._reserve)
         if outcome.status != "completed" or outcome.content is None or outcome.call_id is None:

@@ -75,7 +75,18 @@ if (migrate)
     await scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<ReplayDbContext>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<AccessDbContext>().Database.MigrateAsync();
-    await scope.ServiceProvider.GetRequiredService<AgentJobDbContext>().Database.MigrateAsync();
+    var agentJobs = scope.ServiceProvider.GetRequiredService<AgentJobDbContext>();
+    await agentJobs.Database.MigrateAsync();
+    // Configuration is applied only by the trusted migration process, not the model runtime.
+    var dailyBudget = builder.Configuration.GetValue<decimal>("ModelBudget:DailyUsd");
+    if (dailyBudget is < 0 or > 5)
+    {
+        throw new InvalidOperationException("ModelBudget:DailyUsd must be between zero and the approved USD 5 cap.");
+    }
+
+    await agentJobs.Database.ExecuteSqlInterpolatedAsync($"""
+        UPDATE agent_jobs.model_budget_policy SET daily_usd={dailyBudget} WHERE id=1
+        """);
     await scope.ServiceProvider.GetRequiredService<DecisionFollowUpDbContext>().Database.MigrateAsync();
     migrationApp.Logger.LogInformation("Foundation migrations are applied.");
     return 0;

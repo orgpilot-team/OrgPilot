@@ -169,7 +169,7 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
         // is not automatically transferred, and the original formal export is never overwritten.
         var payload = FormalReportRenderer.Render(projection,null);
         await publisher.PublishAsync(runId,report,payload,job.TraceId,projection.Evidence.Numbers,token,historical.PreviousRef);
-        return true;
+        return time.GetUtcNow() <= report.Deadline;
     }
 
     private async Task<bool> VerifyNumbersAsync(ScheduledReport report, PreparedWriterInput projection,

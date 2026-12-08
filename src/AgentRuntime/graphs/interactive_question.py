@@ -146,10 +146,7 @@ class InteractiveQuestionGraph:
         claim, question = state["claim"], state["input"]
         payload: dict = {"kind": question.mode}
         if question.mode == "adhoc":
-            # The existing Model Gateway has a replay-day budget. Never bypass it
-            # or create a synthetic account for an interactive product request.
-            if claim.run_id is None:
-                return {"status": "budget-context-unavailable"}
+            # The ledger chooses the trusted replay or product-day account.
             history = await self._repository.load_conversation(claim)
             context = self._model_context(question, history)
             outcome = await self._gateway.complete(claim, STEP_KEY, SYSTEM_PROMPT, context,

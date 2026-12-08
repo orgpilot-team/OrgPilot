@@ -3,7 +3,7 @@ namespace OrgPilot.BackendApi.Modules.AnalysisCoordination.Persistence.Models;
 internal sealed class AgentModelCallsRow
 {
     public Guid CallId { get; set; }
-    public string RunId { get; set; } = null!;
+    public string? RunId { get; set; }
     public string JobId { get; set; } = null!;
     public int AttemptNumber { get; set; }
     public string StepKey { get; set; } = null!;

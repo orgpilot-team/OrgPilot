@@ -65,6 +65,18 @@ internal static class DecisionComparisonEvidence
             confounders.Add("staffing/" + snapshot.Id);
 
         var refs = confounders.Order(StringComparer.Ordinal).ToArray();
+        var contextSources = new[] { "orders", "staff_availability" }.ToHashSet(StringComparer.Ordinal);
+        if (snapshot.Issues.Any(issue => contextSources.Contains(issue.Source) &&
+                issue.Type is "missing" or "invalid" &&
+                (issue.EffectiveDate is null || issue.EffectiveDate <= through && issue.EffectiveDate >= from)))
+            return new(false, refs, null, null);
+
+        // A complete observed window without a recorded confounder permits a limited
+        // before/after estimate. An absent comparator must not suppress every ordinary
+        // decision, but a confounded window still needs the approved adjustment.
+        if (decision.Criterion.ComparisonPlan is null)
+            return new(true, refs, null, null);
+
         if (decision.Criterion.ComparisonPlan is not { } plan || plan.DefinitionId is not { } version ||
             plan.Method is not ("workload" or "comparable") ||
             !organization.Covers(decision.ScopeId, plan.EntityId) ||
