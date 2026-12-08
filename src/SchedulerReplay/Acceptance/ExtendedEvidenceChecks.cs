@@ -16,6 +16,9 @@ using OrgPilot.BackendApi.Modules.RunControl;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;
 using OrgPilot.Foundation.Replay;
+using OrgPilot.ChartPresentation.Contracts;
+using OrgPilot.ChartPresentation.Serialization;
+using OrgPilot.ChartPresentation.Validation;
 
 namespace OrgPilot.Acceptance;
 
@@ -333,6 +336,60 @@ internal static class ExtendedEvidenceChecks
             !await reports.VerifyReportQueriesForActorAsync(new("M1"), snapshot,
                 [("ORG", "nonexistent-query")], default),
             "Verification refuses another manager or missing query receipt");
+
+        var chartLineage = new ChartLineage("query-org", snapshot.Id + "-evidence", "ORG",
+            snapshot.Id, "report-version/" + reportId, "KPI");
+        var verifiedChart = new ChartSpec("1.0", chartPolicy.EffectiveVersion, "kpi/KPI", "report", reportId,
+            chartLineage.SourceVersion, "ORG", snapshot.Id, "line", "KPI", "آزمون", "count", new("count", 0),
+            [new("2026-11-29", "2026-11-29", 0), new("2026-11-30", "2026-11-30", 1)],
+            [new("KPI", "آزمون", 0, "count", [new("2026-11-29", 13m, chartLineage),
+                new("2026-11-30", 17m, chartLineage)])], null);
+        var metricChartGrant = new AccessPolicy().Authorize(new("M1"), projection,
+            new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, "ORG", "KPI"))!;
+        var chartStart = new DateOnly(2026, 11, 1);
+        var chartEnd = new DateOnly(2026, 11, 30);
+        Check(await gateway.VerifyChartPointsAsync(metricChartGrant, "query-org", verifiedChart, chartStart, chartEnd, default),
+            "The full exact chart point set matches the independently checked registered query.");
+        var changedChart = verifiedChart with { Series = [verifiedChart.Series[0] with
+            { Points = [verifiedChart.Series[0].Points[0], verifiedChart.Series[0].Points[1] with { Value = 999m }] }] };
+        Check(!await gateway.VerifyChartPointsAsync(metricChartGrant, "query-org", changedChart, chartStart, chartEnd, default),
+            "A changed decimal is rejected even with an otherwise valid chart identity.");
+        var nullChart = verifiedChart with { Series = [verifiedChart.Series[0] with
+            { Points = [verifiedChart.Series[0].Points[0], verifiedChart.Series[0].Points[1] with { Value = null }] }] };
+        Check(!await gateway.VerifyChartPointsAsync(metricChartGrant, "query-org", nullChart, chartStart, chartEnd, default),
+            "Null is not a replacement for an observed value.");
+        Check(!await gateway.VerifyChartPointsAsync(metricChartGrant, "query-org", verifiedChart,
+            chartEnd, chartEnd, default) &&
+            !await gateway.VerifyChartPointsAsync(reportGrant, "query-org", verifiedChart, chartStart, chartEnd, default),
+            "Extra points outside the exact window and a report-only grant cannot verify metric points.");
+        // Change only the disposable privileged fixture, not an application-owned immutable row.
+        async Task WriteFixtureChartAsync(ChartSpec candidateChart)
+        {
+            var bytes = ChartSpecSerializer.SerializeBundle(new ChartBundle(chartPolicy, [candidateChart], []));
+            await using var command = fixture.CreateCommand("""
+                UPDATE report_evidence.report_chart_sets SET "ContentJson"=@json,"ContentHash"=@hash
+                WHERE "ResultId"=@result AND "ManagerId"='M1'
+                """);
+            command.Parameters.AddWithValue("json", System.Text.Encoding.UTF8.GetString(bytes));
+            command.Parameters.AddWithValue("hash", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)));
+            command.Parameters.AddWithValue("result", snapshot.Id);
+            await command.ExecuteNonQueryAsync();
+        }
+        await WriteFixtureChartAsync(verifiedChart);
+        var validatedChartBundle = await reports.ReadValidatedChartBundleForActorAsync(new("M1"), snapshot,
+            "ORG", reportId, default);
+        Check(validatedChartBundle is { Charts.Length: 1 } &&
+            validatedChartBundle.Charts[0].Series[0].Points.Select(p => p.Value).SequenceEqual(new decimal?[] { 13m, 17m }),
+            "Backend independently validates the stored chart rather than trusting its hash.");
+        Check(await reports.ReadValidatedChartBundleForActorAsync(new("M2"), snapshot, "ORG", reportId, default) is null,
+            "A different manager cannot obtain the validated chart bundle.");
+        await WriteFixtureChartAsync(changedChart);
+        var isolatedChart = await reports.ReadValidatedChartBundleForActorAsync(new("M1"), snapshot,
+            "ORG", reportId, default);
+        Check(isolatedChart is { Charts.Length: 0, UnavailableCharts.Length: 1 } &&
+            isolatedChart.UnavailableCharts[0].Code == "invalid_lineage",
+            "An invalid chart is isolated without replacing canonical report content.");
+        await WriteFixtureChartAsync(verifiedChart);
 
         var stored = await contextService.PrepareAsync(fence, reportId, default);
         Check(stored is not null && ReportMessageSchema.IsValid("AnalysisInput", stored.InputJson) &&

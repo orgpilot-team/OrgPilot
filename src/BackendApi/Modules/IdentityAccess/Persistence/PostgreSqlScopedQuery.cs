@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OrgPilot.ChartPresentation.Contracts;
 using Npgsql;
 using NpgsqlTypes;
 using OrgPilot.Foundation.Archive;
@@ -233,6 +234,40 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
 
         await transaction.RollbackAsync(cancellationToken);
         return result;
+    }
+
+    public async Task<bool> VerifyChartPointsAsync(EvidenceGrant grant, string queryId, ChartSpec chart,
+        DateOnly from, DateOnly through, CancellationToken cancellationToken)
+    {
+        if (grant.Request.Resource != EvidenceResource.Metrics ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance ||
+            grant.Request.ScopeId != chart.ScopeRef || grant.Snapshot.Id != chart.SnapshotId ||
+            grant.Request.Measure is { } measure && measure != chart.MeasureRef ||
+            chart.Series.Length != 1 || chart.Series[0].Points.Length is < 2 or > 2000)
+            return false;
+
+        // The trusted typed decimal is serialized as a JSON number for exact PostgreSQL numeric
+        // comparison only; the browser representation remains a lossless decimal string.
+        var points = JsonSerializer.Serialize(chart.Series[0].Points.Select(p =>
+            new { category_id = p.CategoryId, value = p.Value }));
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+        await using var command = new NpgsqlCommand("""
+            SELECT kpi.verify_scoped_report_chart_points(@snapshot,@scope,@query,@measure,
+                @type,@from,@through,@points)
+            """, connection, transaction);
+        command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+        command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+        command.Parameters.AddWithValue("query", queryId);
+        command.Parameters.AddWithValue("measure", chart.MeasureRef);
+        command.Parameters.AddWithValue("type", chart.Type);
+        command.Parameters.AddWithValue("from", from);
+        command.Parameters.AddWithValue("through", through);
+        command.Parameters.AddWithValue("points", NpgsqlDbType.Jsonb, points);
+        var verified = await command.ExecuteScalarAsync(cancellationToken) is true;
+        await transaction.RollbackAsync(cancellationToken);
+        return verified;
     }
 
     public async Task<ScopedReportDefinition?> ReadReportDefinitionAsync(EvidenceGrant grant, string queryId,

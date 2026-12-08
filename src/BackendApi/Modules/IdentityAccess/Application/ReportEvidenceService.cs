@@ -1,4 +1,8 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
+using OrgPilot.ChartPresentation.Contracts;
+using OrgPilot.ChartPresentation.Serialization;
+using OrgPilot.ChartPresentation.Validation;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -44,6 +48,8 @@ internal interface IReportEvidencePort : IScopedQueryPort
 {
     Task<StoredReportEvidence?> ReadReportAsync(EvidenceGrant grant, string reportId, CancellationToken cancellationToken);
     Task<StoredReportChartBundle?> ReadChartBundleAsync(EvidenceGrant grant, string reportId, CancellationToken cancellationToken);
+    Task<bool> VerifyChartPointsAsync(EvidenceGrant grant, string queryId, ChartSpec chart,
+        DateOnly from, DateOnly through, CancellationToken cancellationToken);
     Task<ScopedReportDefinition?> ReadReportDefinitionAsync(EvidenceGrant grant, string queryId,
         CancellationToken cancellationToken);
     Task<bool> HasReportQueryCheckAsync(EvidenceGrant grant, string queryId, CancellationToken cancellationToken);
@@ -168,6 +174,104 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
             definition.KpiId == metric.KpiId && definition.ScopeId == metric.ScopeId &&
             definition.Name == metric.Label && definition.Unit == metric.Unit &&
             definition.Precision == metric.Precision ? definition : null;
+    }
+
+    // Reauthorize the report and its metric reads. Canonical content remains independently valid
+    // when a chart cannot be verified. This method does not authorize a product route by itself.
+    internal async Task<ChartBundle?> ReadValidatedChartBundleForActorAsync(AuthenticatedManager actor,
+        EvidenceSnapshot snapshot, string scopeId, string reportId, CancellationToken cancellationToken)
+    {
+        if (snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
+            await query.ReadProjectionAsync(snapshot.Id, cancellationToken) is not { } projection ||
+            projection.Snapshot != snapshot ||
+            policy.AuthorizeReport(actor, projection, scopeId) is not { } reportGrant)
+            return null;
+
+        var report = await query.ReadReportAsync(reportGrant, reportId, cancellationToken);
+        var stored = await query.ReadChartBundleAsync(reportGrant, reportId, cancellationToken);
+        if (report is null || stored is null || stored.EvidenceId != report.EvidenceId ||
+            stored.VersionRef != "report-version/" + reportId)
+            return null;
+
+        try
+        {
+            var bundle = ChartSpecSerializer.DeserializeBundle(stored.ContentJson);
+            if (bundle.Policy is null || bundle.Policy.EffectiveVersion != stored.PolicyVersion ||
+                bundle.Charts.IsDefault || bundle.UnavailableCharts.IsDefault)
+                return null;
+            bundle.Policy.Validate();
+            // The initial published chart policy has a bounded set; invalid envelope or duplicate
+            // identities invalidate the chart section, never the independently validated report.
+            if (bundle.Charts.Length + (long)bundle.UnavailableCharts.Length > bundle.Policy.MaxCharts ||
+                bundle.Charts.Any(c => c is null) || bundle.UnavailableCharts.Any(c => c is null) ||
+                bundle.Charts.Select(c => c.ChartId).Concat(bundle.UnavailableCharts.Select(c => c.ChartId))
+                    .Distinct(StringComparer.Ordinal).Count() != bundle.Charts.Length + bundle.UnavailableCharts.Length)
+                return null;
+
+            var source = new ChartSource("report", reportId, stored.VersionRef, scopeId, snapshot.Id);
+            var valid = ImmutableArray.CreateBuilder<ChartSpec>();
+            var unavailable = bundle.UnavailableCharts.ToBuilder();
+            foreach (var chart in bundle.Charts)
+            {
+                var single = new ChartBundle(bundle.Policy, [chart], []);
+                var error = ChartSpecValidator.ValidateBundle(single, source, report.EvidenceId, report.QueryIds);
+                if (error is null &&
+                    !await VerifyReportChartAsync(actor, projection, report, chart, bundle.Policy, cancellationToken))
+                    error = "invalid_lineage";
+                if (error is null)
+                    valid.Add(chart);
+                else
+                    unavailable.Add(new(chart.ChartId, error, "نمودار در دسترس نیست."));
+            }
+
+            var result = new ChartBundle(bundle.Policy, valid.ToImmutable(), unavailable.ToImmutable());
+            return ChartSpecValidator.ValidateBundle(result, source, report.EvidenceId, report.QueryIds) is null
+                ? result : null;
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentOutOfRangeException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<bool> VerifyReportChartAsync(AuthenticatedManager actor, EvidenceProjection projection,
+        StoredReportEvidence report, ChartSpec chart, ChartPolicy chartPolicy, CancellationToken cancellationToken)
+    {
+        // Only the two shapes produced by the current scheduled report policy can be delivered.
+        // Other semantic types remain available to explicitly approved evidence adapters.
+        if (chart.Type is not ("line" or "bar") || chart.Series.Length != 1 ||
+            chart.TargetLine is not null || chart.EmptyStateFa is not null || chart.Categories.Length < 2 ||
+            chart.ChartId != "kpi/" + chart.MeasureRef ||
+            !chart.Categories.Select(c => c.Id).SequenceEqual(chart.Categories.Select(c => c.Id).Order(StringComparer.Ordinal)) ||
+            chart.Categories.Where((c, i) => c.Order != i || c.LabelFa != c.Id).Any())
+            return false;
+
+        var series = chart.Series[0];
+        var queryId = series.Points[0].Lineage.QueryId;
+        if (series.Id != chart.MeasureRef || series.Order != 0 ||
+            series.Points.Any(p => p.Lineage.QueryId != queryId || p.DisplayText is not null) ||
+            policy.Authorize(actor, projection, new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance,
+                chart.ScopeRef, chart.MeasureRef)) is not { } metricGrant)
+            return false;
+
+        var definition = await query.ReadReportDefinitionAsync(metricGrant, queryId, cancellationToken);
+        if (definition is null || definition.KpiId != chart.MeasureRef ||
+            definition.ScopeId != chart.ScopeRef || definition.Unit != chart.Unit ||
+            definition.Precision != chart.Axis.DisplayPrecision ||
+            definition.Name != chart.TitleFa || definition.Name != series.LabelFa)
+            return false;
+
+        // The query must be among the canonical report's registered measure/definition references.
+        if (report.Numbers.ValueKind != JsonValueKind.Array ||
+            !report.Numbers.EnumerateArray().Any(number =>
+                number.GetProperty("KpiId").GetString() == chart.MeasureRef &&
+                number.GetProperty("QueryId").GetString() == queryId &&
+                number.GetProperty("DefinitionId").GetString() == definition.DefinitionId))
+            return false;
+
+        var from = chart.Type == "line" ? DateOnly.FromDayNumber(Math.Max(DateOnly.MinValue.DayNumber,
+            report.Cutoff.DayNumber - chartPolicy.ReportTrendDays + 1)) : report.Cutoff;
+        return await query.VerifyChartPointsAsync(metricGrant, queryId, chart, from, report.Cutoff, cancellationToken);
     }
 
     internal async Task<bool> VerifyReportQueriesForActorAsync(AuthenticatedManager actor,
