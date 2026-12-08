@@ -11,4 +11,6 @@ internal sealed class AgentQuestionAnswersRow
     public string Payload { get; set; } = null!;
     public string TraceId { get; set; } = null!;
     public DateTimeOffset AcceptedAt { get; set; }
+    public string? ChartBundleJson { get; set; }
+    public string? ChartBundleHash { get; set; }
 }

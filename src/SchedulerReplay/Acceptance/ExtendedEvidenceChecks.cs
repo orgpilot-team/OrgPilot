@@ -1535,6 +1535,52 @@ internal static class ExtendedEvidenceChecks
                     firstStatus!.Answer!.Value.GetProperty("rows")[0].GetProperty("query_id").GetGuid(),
                 "A simulated follow-up route obtains a fresh authorized query rather than reusing historical result rows");
 
+            Check(firstStatus?.Presentation is { Charts.Length: 0, UnavailableCharts.Length: 1 } &&
+                firstStatus.Presentation.Content.GetProperty("answer_status").GetString() == "answered",
+                "A single observed value leaves a valid answer and an explicit unavailable chart.");
+
+            var chartRequest = new ManagerQuestionRequest(fixtureId + "-product-chart", session,
+                "روند شاخص در دو روز گذشته را نمایش بده", "ORG", "metrics", "adhoc", null,
+                new ChartIntent("line", "KPI", new DateOnly(2026, 11, 29), new DateOnly(2026, 11, 30), "date"));
+            var chartJob = await productQuestions.SubmitAsync(productActor, chartRequest, default);
+            await ClaimAsync("AnswerManagerQuestion", chartJob);
+            var chartInput = await productQuestions.InputAsync(fence, default);
+            const string chartSql = "SELECT scope_id,period,measure,value,source_query_id FROM metric_history " +
+                "WHERE measure = 'KPI' AND source_query_id = 'query-org' AND period >= '2026-11-29' AND period <= '2026-11-30'";
+            var chartCall = await CompleteFixtureCallAsync("question-route-v1",
+                RequestWithPrompt("Return the scoped, verified KPI history for the explicit chart intent.",
+                    JsonSerializer.Serialize(chartInput)), JsonSerializer.Serialize(new { kind = "adhoc", sql = chartSql }));
+            var chartCandidate = await SaveFixtureCandidateAsync(1, "generation", null,
+                JsonSerializer.Serialize(new { kind = "adhoc", sql = chartSql, model_call_id = chartCall }));
+            var chartAccepted = await productQuestions.AcceptAsync(fence, chartCandidate, default);
+            var chartStatus = await productQuestions.ReadStatusAsync(productActor, chartJob, default);
+            Check(chartAccepted is not null && chartStatus is { State: "succeeded", Presentation.Charts.Length: 1 } &&
+                chartStatus.Presentation.ContentVersion == chartAccepted.ResultRef &&
+                chartStatus.Presentation.Charts[0].Series[0].Points.Select(point => point.Value)
+                    .SequenceEqual(new decimal?[] { 13m, 17m }) &&
+                chartStatus.Presentation.Charts[0].Series[0].Points.All(point => point.Lineage.EvidenceRef == "query-org"),
+                "The fenced answer persists and delivers the actual verified query points under its exact version.");
+            Check(await productQuestions.AcceptAsync(fence, chartCandidate, default) == chartAccepted &&
+                await productQuestions.ReadStatusAsync(productTeam, chartJob, default) is null,
+                "A chart answer is immutable on retry and inaccessible to another manager.");
+            // Privileged disposable fixture simulates corrupted storage with a recomputed hash.
+            await using (var corrupt = fixture.CreateCommand("""
+                UPDATE agent_jobs.question_answers SET chart_bundle_json=changed.bundle,
+                    chart_bundle_hash=encode(sha256(convert_to(changed.bundle,'UTF8')),'hex')
+                FROM (SELECT jsonb_set(chart_bundle_json::jsonb,
+                    '{charts,0,series,0,points,0,value}','"999"'::jsonb)::text AS bundle
+                    FROM agent_jobs.question_answers WHERE job_id=@job) changed
+                WHERE job_id=@job
+                """))
+            {
+                corrupt.Parameters.AddWithValue("job", chartJob);
+                await corrupt.ExecuteNonQueryAsync();
+            }
+            var afterCorruption = await productQuestions.ReadStatusAsync(productActor, chartJob, default);
+            Check(afterCorruption is { Presentation.Charts.Length: 0, Presentation.UnavailableCharts.Length: 1 } &&
+                afterCorruption.Answer?.GetRawText() == chartStatus!.Answer?.GetRawText(),
+                "Persisted chart values that disagree with the accepted answer are isolated even with a matching hash.");
+
             var otherQuestion = registeredQuestion with
             {
                 QuestionId = fixtureId + "-product-other", ScopeId = "T1", Text = "شاخص واحد من چیست؟"

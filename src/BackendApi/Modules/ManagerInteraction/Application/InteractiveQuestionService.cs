@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Npgsql;
+using OrgPilot.ChartPresentation.Serialization;
 using OrgPilot.ChartPresentation.Contracts;
 using OrgPilot.ChartPresentation.Validation;
 using OrgPilot.BackendApi.Modules.AnalysisCoordination;
@@ -21,7 +24,9 @@ internal sealed record QuestionDocumentContext(string JobId, string ReceiptRef, 
     IReadOnlyList<string> Fragments);
 
 internal sealed record QuestionStatusView(string State, string? ResultRef, string? ValidationReceiptRef,
-    string? FailureCode, JsonElement? Answer);
+    string? FailureCode, JsonElement? Answer,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    PresentationResponse<JsonElement>? Presentation = null);
 
 internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IAgentJobRepository jobs,
     PostgreSqlQuestionStore store, PostgreSqlScopedQuery query, AccessPolicy policy,
@@ -229,7 +234,14 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             return null;
         }
 
-        return await store.AcceptAsync(fence, candidateRef, queryId, payload.GetRawText(), cancellationToken);
+        var charts = await BuildChartBundleAsync(ctx, actor, authorized.Projection, authorized.Request,
+            answer, queryId, fence.JobId + "/answer", cancellationToken);
+        // Optional chart construction may have performed additional bounded reads. Check access
+        // and the live lease again before the atomic acceptance function checks its own fence.
+        if (await ResolveAsync(ctx, cancellationToken) is null ||
+            await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
+            return null;
+        return await store.AcceptAsync(fence, candidateRef, queryId, payload.GetRawText(), cancellationToken, charts);
     }
 
     internal async Task<QuestionStatusView?> ReadStatusAsync(DecisionActor actor, string jobId,
@@ -238,14 +250,109 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         if (!DecisionFollowUpPolicy.HasText(jobId, 200) ||
             await store.ReadStatusAsync(jobId, actor.Id, actor.OrganizationVersion,
                 EvidenceProjectionVersion.Current, cancellationToken) is not { } stored ||
-            stored.Context.QuestionRunId is not null || await ResolveAsync(stored.Context, cancellationToken) is null)
+            stored.Context.QuestionRunId is not null ||
+            await ResolveAsync(stored.Context, cancellationToken) is not { } authorized)
         {
             return null;
         }
 
-        return new(stored.State, stored.ResultRef, stored.ValidationReceiptRef, stored.FailureCode,
-            stored.PayloadJson is { } payload ? JsonSerializer.Deserialize<JsonElement>(payload) : null);
+        var answer = stored.PayloadJson is { } payload ? JsonSerializer.Deserialize<JsonElement>(payload) : (JsonElement?)null;
+        if (stored.State == "succeeded" && (answer is null || !schemas.IsValid("qa_answer_schema.json", answer.Value)))
+            return null;
+
+        PresentationResponse<JsonElement>? presentation = null;
+        if (answer is { } content && stored.ResultRef is { } resultRef &&
+            stored.Context.QuestionChartIntent is { } intent && stored.Context.QuestionChartPolicy is { } chartPolicy)
+        {
+            var source = new ChartSource("answer", stored.Context.SubjectRef!, resultRef, stored.Context.ScopeId,
+                authorized.Projection.Snapshot.Id);
+            var bundle = UnavailableChart(intent, chartPolicy, "chart_unavailable");
+            if (stored.ChartBundleJson is { } chartJson)
+            {
+                try
+                {
+                    var candidate = ChartSpecSerializer.DeserializeBundle(chartJson);
+                    var canReadChart = authorized.Request.Resource == EvidenceResource.Metrics &&
+                        policy.Authorize(new(actor.Id), authorized.Projection, new(EvidenceResource.Metrics,
+                            EvidencePurpose.MonitorPerformance, source.ScopeRef, intent.MeasureRef)) is not null;
+                    if (candidate.Policy == chartPolicy && (candidate.Charts.IsEmpty || canReadChart) &&
+                        ChartSpecValidator.ValidateResponse(Presentation(source, content, candidate), chartPolicy) is null)
+                        bundle = candidate;
+                }
+                catch (Exception ex) when (ex is JsonException or ArgumentOutOfRangeException or InvalidDataException)
+                {
+                    // The canonical answer remains available when an optional stored chart is invalid.
+                }
+            }
+            presentation = Presentation(source, content, bundle);
+        }
+
+        return new(stored.State, stored.ResultRef, stored.ValidationReceiptRef, stored.FailureCode, answer, presentation);
     }
+
+    private async Task<ChartBundle?> BuildChartBundleAsync(TrustedAgentJobContext ctx, AuthenticatedManager actor,
+        EvidenceProjection projection, EvidenceRequest request, ScopedQuestionAnswer answer, Guid? queryId,
+        string version, CancellationToken cancellationToken)
+    {
+        if (ctx.QuestionChartIntent is not { } intent || ctx.QuestionChartPolicy is not { } chartPolicy)
+            return null;
+        ChartBundle Unavailable(string code) => UnavailableChart(intent, chartPolicy, code);
+        if (answer.AnswerStatus != "answered" || queryId is not { } receipt ||
+            answer.Rows is not { Count: > 0 } rows || request.Resource != EvidenceResource.Metrics ||
+            request.Measure is { } measure && measure != intent.MeasureRef ||
+            policy.Authorize(actor, projection, new(EvidenceResource.Metrics,
+                EvidencePurpose.MonitorPerformance, request.ScopeId, intent.MeasureRef)) is not { } grant)
+            return Unavailable("data_unavailable");
+
+        try
+        {
+            if (rows.Count > chartPolicy.MaxPointsPerChart || rows.Count > chartPolicy.MaxCategories ||
+                rows.Count > chartPolicy.MaxPointsPerSeries)
+                return Unavailable("chart_limit");
+            if (rows.Any(row => !row.TryGetValue("source_query_id", out var id) ||
+                id.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(id.GetString())))
+                return Unavailable("invalid_lineage");
+
+            var groups = rows.GroupBy(row => row["source_query_id"].GetString()!, StringComparer.Ordinal).ToArray();
+            if (groups.Length > chartPolicy.MaxLineageReferences)
+                return Unavailable("chart_limit");
+            var definitions = new Dictionary<string, ScopedReportDefinition>(StringComparer.Ordinal);
+            foreach (var group in groups)
+            {
+                if (await query.ReadReportDefinitionAsync(grant, group.Key, cancellationToken) is not { } definition)
+                    return Unavailable("invalid_lineage");
+                definitions.Add(group.Key, definition);
+            }
+
+            if (await query.ReadCutoffAsync(projection.Snapshot.Id, cancellationToken) is not { } cutoff)
+                return Unavailable("data_unavailable");
+            var source = new ChartSource("answer", answer.QuestionId, version, request.ScopeId, projection.Snapshot.Id);
+            var result = QuestionChartProjection.Build(intent, source, answer, receipt, definitions, cutoff, chartPolicy);
+            if (result.Chart is not { } chart)
+                return Unavailable(result.Code ?? "chart_unavailable");
+            foreach (var group in groups)
+            {
+                if (!await query.VerifyQuestionChartRowsAsync(grant, group.Key, group.ToArray(), cancellationToken))
+                    return Unavailable("invalid_lineage");
+            }
+
+            var bundle = new ChartBundle(chartPolicy, [chart], []);
+            return ChartSpecValidator.ValidateResponse(Presentation(source, JsonSerializer.SerializeToElement(answer), bundle),
+                chartPolicy) is null ? bundle : Unavailable("invalid_chart");
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
+            ex is NpgsqlException or TimeoutException or JsonException or InvalidDataException or ArgumentOutOfRangeException)
+        {
+            return Unavailable("chart_unavailable");
+        }
+    }
+
+    private static ChartBundle UnavailableChart(ChartIntent intent, ChartPolicy policy, string code) =>
+        new(policy, [], [new("answer-chart/" + intent.MeasureRef, code, "نمودار در دسترس نیست.")]);
+
+    private static PresentationResponse<JsonElement> Presentation(ChartSource source, JsonElement content, ChartBundle bundle) =>
+        new(ChartSpecValidator.SchemaVersion, source.Kind, source.Id, source.Version, source.ScopeRef,
+            source.SnapshotId, "available", content, bundle.Charts, bundle.UnavailableCharts);
 
     internal async Task<string?> ReplayStateAsync(AuthenticatedManager actor, EvidenceSnapshot snapshot,
         string runId, string jobId, CancellationToken token)

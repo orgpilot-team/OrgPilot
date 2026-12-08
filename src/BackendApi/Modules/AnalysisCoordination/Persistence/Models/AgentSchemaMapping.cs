@@ -268,6 +268,7 @@ internal static class AgentSchemaMapping
             {
                 table.HasCheckConstraint("question_answers_payload_check", "jsonb_typeof(payload) = 'object'");
                 table.HasCheckConstraint("question_answers_check", "(query_id IS NULL) = (query_hash IS NULL)");
+                table.HasCheckConstraint("question_answers_chart_bundle_check", "(chart_bundle_json IS NULL AND chart_bundle_hash IS NULL) OR (chart_bundle_json IS NOT NULL AND chart_bundle_hash IS NOT NULL AND jsonb_typeof(chart_bundle_json::jsonb) = 'object' AND chart_bundle_hash ~ '^[0-9a-f]{64}$')");
             });
             entity.Property(row => row.JobId).HasColumnName("job_id").HasColumnType("text").IsRequired().ValueGeneratedNever();
             entity.Property(row => row.AttemptNumber).HasColumnName("attempt_number").HasColumnType("integer").IsRequired();
@@ -278,6 +279,8 @@ internal static class AgentSchemaMapping
             entity.Property(row => row.Payload).HasColumnName("payload").HasColumnType("jsonb").IsRequired();
             entity.Property(row => row.TraceId).HasColumnName("trace_id").HasColumnType("text").IsRequired();
             entity.Property(row => row.AcceptedAt).HasColumnName("accepted_at").HasColumnType("timestamp with time zone").IsRequired();
+            entity.Property(row => row.ChartBundleJson).HasColumnName("chart_bundle_json").HasColumnType("text").IsRequired(false);
+            entity.Property(row => row.ChartBundleHash).HasColumnName("chart_bundle_hash").HasColumnType("text").IsRequired(false);
             entity.HasKey("JobId").HasName("question_answers_pkey");
             entity.HasAlternateKey("ReceiptRef").HasName("question_answers_receipt_ref_key");
         });

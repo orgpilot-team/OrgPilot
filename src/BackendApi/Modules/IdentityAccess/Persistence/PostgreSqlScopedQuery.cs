@@ -270,6 +270,30 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return verified;
     }
 
+    internal async Task<bool> VerifyQuestionChartRowsAsync(EvidenceGrant grant, string sourceQueryId,
+        IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> rows, CancellationToken cancellationToken)
+    {
+        if (grant.Request.Resource != EvidenceResource.Metrics ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance ||
+            grant.Request.Measure is not { } measure || rows.Count is < 1 or > 256)
+            return false;
+
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+        await using var command = new NpgsqlCommand("""
+            SELECT kpi.verify_scoped_question_chart_rows(@snapshot,@scope,@source,@measure,@rows)
+            """, connection, transaction);
+        command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+        command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+        command.Parameters.AddWithValue("source", sourceQueryId);
+        command.Parameters.AddWithValue("measure", measure);
+        command.Parameters.AddWithValue("rows", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(rows));
+        var result = await command.ExecuteScalarAsync(cancellationToken) is true;
+        await transaction.RollbackAsync(cancellationToken);
+        return result;
+    }
+
     public async Task<ScopedReportDefinition?> ReadReportDefinitionAsync(EvidenceGrant grant, string queryId,
         CancellationToken cancellationToken)
     {
