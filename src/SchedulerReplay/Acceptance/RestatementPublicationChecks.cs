@@ -21,7 +21,7 @@ internal static class RestatementPublicationChecks
         var trace = ActivityTraceId.CreateRandom().ToHexString();
         var schemas = new SubmissionSchemas(dataDirectory);
         var store = new PostgreSqlScheduledReportStore(api);
-        var publisher = new ReportPublisher(api, schemas);
+        var publisher = new ReportPublisher(api, schemas, evidence);
         var output = Directory.CreateTempSubdirectory("orgpilot-restatement-");
         try
         {
@@ -47,6 +47,13 @@ internal static class RestatementPublicationChecks
             var originalPayload = Brief(originalNumber);
             var published = await publisher.PublishAsync(originalRun, original, originalPayload, trace,
                 [originalNumber], default);
+            var publishedCharts = await ReadPublishedChartsAsync(published.VersionRef);
+            check(publishedCharts is not null, "Validated chart projection is atomically linked to the original report version.");
+            var originalBundle = OrgPilot.ChartPresentation.Serialization.ChartSpecSerializer.DeserializeBundle(publishedCharts!);
+            check(originalBundle.Charts.Length == 1 &&
+                originalBundle.Charts[0].SourceVersion == published.VersionRef &&
+                originalBundle.Charts[0].Series[0].Points.Select(point => point.Value).SequenceEqual(new decimal?[] { 13m, 17m }),
+                "Published chart contains the independently verified original points and version.");
             var exporter = new SubmissionExporter(schemas, new SubmissionDirectory(output.FullName),
                 new PostgreSqlSubmissionReceiptStore(api));
             var exported = await exporter.ExportBriefAsync("canonical-report/" + originalReport, 1, "M1",
@@ -90,6 +97,10 @@ internal static class RestatementPublicationChecks
                 await publisher.PublishAsync(first.Run, retry.Report, Brief(firstNumber), trace,
                     [firstNumber], default, retry.PreviousRef) == version1,
                 "A retry of an earlier knowledge drop cannot use a future restatement as predecessor");
+            check(await ReadPublishedChartsAsync(published.VersionRef) == publishedCharts &&
+                await ReadPublishedChartsAsync(version1.VersionRef) is null &&
+                await ReadPublishedChartsAsync(version2.VersionRef) is null,
+                "Restatements without their own charts never reuse or change the original chart section.");
             check(await publisher.ReadAsync(originalRun, originalReport, default) == published &&
                 await File.ReadAllTextAsync(path) == originalPayload &&
                 await exporter.ExportBriefAsync("canonical-report/" + originalReport, 1, "M1",
@@ -113,6 +124,17 @@ internal static class RestatementPublicationChecks
                     expiredRow.Report, Brief(expiredNumber), trace, [expiredNumber], default, expiredRow.PreviousRef)) &&
                 !(await store.ReadRestatementsAsync(expired.Run, default)).Single().Report.Exported,
                 "An expired unpublished correction cannot satisfy restatement coverage");
+
+            async Task<string?> ReadPublishedChartsAsync(string version)
+            {
+                await using var command = fixture.CreateCommand("""
+                    SELECT chart_bundle_json FROM report_analysis.published_versions
+                    WHERE version_ref=@version AND (chart_bundle_json IS NULL OR
+                        encode(sha256(convert_to(chart_bundle_json,'UTF8')),'hex')=chart_bundle_hash)
+                    """);
+                command.Parameters.AddWithValue("version", version);
+                return await command.ExecuteScalarAsync() as string;
+            }
 
             async Task<ReportEvidenceNumber> ReadCorrectionAsync(Correction correction)
             {
