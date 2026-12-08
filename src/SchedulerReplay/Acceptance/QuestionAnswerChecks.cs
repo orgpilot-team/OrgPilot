@@ -55,6 +55,34 @@ internal static class QuestionAnswerChecks
             QuestionCandidateRules.Parse("adhoc", """{"kind":"adhoc","kind":"clarification","sql":null}""", completion) is null,
             "Question routes cannot override authorization or contain ambiguous fields");
 
+        var chartProposal = new { type = "line", measure_ref = "KPI", grouping = "date" };
+        var proposedCompletion = JsonSerializer.Serialize(new { kind = "adhoc", sql = modelSql, chart_intent = chartProposal });
+        var proposedCandidate = JsonSerializer.Serialize(new
+        {
+            kind = "adhoc", sql = modelSql, model_call_id = Guid.NewGuid(), chart_intent = chartProposal
+        });
+        Check(QuestionCandidateRules.Parse("adhoc", proposedCandidate, proposedCompletion)?.ProposedChart ==
+            new ChartIntent("line", "KPI", Grouping: "date"),
+            "Model chart intent matches the persisted completion without providing values.");
+        var forgedProposal = JsonSerializer.Serialize(new
+        {
+            kind = "adhoc", sql = modelSql, model_call_id = Guid.NewGuid(),
+            chart_intent = new { type = "line", measure_ref = "other", grouping = "date" }
+        });
+        Check(QuestionCandidateRules.Parse("adhoc", forgedProposal, proposedCompletion) is
+            { Sql: modelSql, ProposedChart: null }, "Changed optional chart intent is withheld without losing the query.");
+        var valueProposal = JsonSerializer.Serialize(new
+        {
+            kind = "adhoc", sql = modelSql, chart_intent = new { type = "line", measure_ref = "KPI", value = 999 }
+        });
+        var valueCandidate = JsonSerializer.Serialize(new
+        {
+            kind = "adhoc", sql = modelSql, model_call_id = Guid.NewGuid(),
+            chart_intent = new { type = "line", measure_ref = "KPI", value = 999 }
+        });
+        Check(QuestionCandidateRules.Parse("adhoc", valueCandidate, valueProposal) is
+            { Sql: modelSql, ProposedChart: null }, "Model chart values are never admitted as intent.");
+
         using var chartRows = JsonDocument.Parse("""
             [{"scope_id":"unit","period":"2026-10-10","measure":"KPI","value":9007199254740993.125,"source_query_id":"source"},
              {"scope_id":"unit","period":"2026-10-09","measure":"KPI","value":null,"source_query_id":"source"}]
