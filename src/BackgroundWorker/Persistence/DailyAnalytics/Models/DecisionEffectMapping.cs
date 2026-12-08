@@ -16,7 +16,7 @@ internal static class DecisionEffectMapping
             entity.Property(row => row.Id).HasColumnName("id").HasColumnType("uuid").IsRequired().ValueGeneratedNever();
             entity.HasKey("Id").HasName("decisions_pkey");
         });
-        
+
         modelBuilder.Entity<EffectSnapshotKeyRow>(entity =>
         {
             entity.ToTable("snapshots", "snapshots", table =>
@@ -26,7 +26,7 @@ internal static class DecisionEffectMapping
             entity.Property(row => row.Id).HasColumnName("Id").HasColumnType("character varying(64)").IsRequired().HasMaxLength(64).ValueGeneratedNever();
             entity.HasKey("Id").HasName("snapshots_pkey");
         });
-        
+
         modelBuilder.Entity<EffectQueryRunKeyRow>(entity =>
         {
             entity.ToTable("query_runs", "kpi", table =>
@@ -36,7 +36,7 @@ internal static class DecisionEffectMapping
             entity.Property(row => row.Id).HasColumnName("Id").HasColumnType("character varying(64)").IsRequired().HasMaxLength(64).ValueGeneratedNever();
             entity.HasKey("Id").HasName("query_runs_pkey");
         });
-        
+
         modelBuilder.Entity<StoredEffectAssessmentRow>(entity =>
         {
             entity.ToTable("effect_assessments", "decision_follow_up", table =>
@@ -62,14 +62,17 @@ internal static class DecisionEffectMapping
                 .HasForeignKey("SnapshotId")
                 .OnDelete(DeleteBehavior.NoAction).HasConstraintName("effect_assessments_snapshot_id_fkey");
         });
-                modelBuilder.Entity<StoredDailyAnalyticsRun>(entity =>
+        modelBuilder.Entity<StoredDailyAnalyticsRun>(entity =>
         {
+            // Preserve the existing text column rather than inheriting the referenced varchar(64) mapping.
+            entity.Property(row => row.SnapshotId).HasColumnType("text");
             entity.HasOne<EffectSnapshotKeyRow>().WithMany().HasForeignKey(row => row.SnapshotId)
                 .OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_daily_results_snapshot");
         });
 
         modelBuilder.Entity<StoredSignalOccurrence>(entity =>
         {
+            entity.Property(row => row.QueryId).HasColumnType("text");
             entity.HasOne<EffectQueryRunKeyRow>().WithMany().HasForeignKey(row => row.QueryId)
                 .OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_occurrences_query_run");
             entity.HasOne<StoredWorkflowObservation>().WithMany()
