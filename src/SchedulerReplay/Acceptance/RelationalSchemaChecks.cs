@@ -122,9 +122,9 @@ internal static class RelationalSchemaChecks
         Console.WriteLine($"PASS EF model covers {physical.Count} physical application tables with matching columns, constraints and indexes");
         return 1;
 
-        void Compare(string table,string kind,IEnumerable<string> expected,IEnumerable<string> actual)
+        void Compare(string table,string kind,IEnumerable<string?> expected,IEnumerable<string> actual)
         {
-            var e = expected.ToHashSet(StringComparer.Ordinal);
+            var e = expected.Select(item => item ?? throw new InvalidDataException($"Unnamed {kind} on {table}.")).ToHashSet(StringComparer.Ordinal);
             var a = actual.ToHashSet(StringComparer.Ordinal);
             foreach (var item in e.Except(a))
             {
