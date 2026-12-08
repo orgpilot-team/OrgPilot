@@ -56,16 +56,15 @@ internal sealed class ReplayInteractionCompletion(IReplayRunStore runs, PostgreS
                         if (job is null)
                         {
                             var labels = await organization.ReadScopeLabelsAsync(inputs.Sources, projection.Organization, token);
-                            job = await questions.AdmitAsync(actor, projection, Route(entry, report.ScopeId, labels),
+                            var root = projection.Organization.Units.Single(unit => unit.ParentId is null).Id;
+                            job = await questions.AdmitAsync(actor, projection, Route(entry, report.ScopeId, root, labels),
                                 status.RunId, report.ConfigurationVersion, deadline, token);
                             await receipts.RecordAsync(status.RunId, entry, new("queued", job, null), token);
                         }
                         var state = await questions.ReplayStateAsync(actor, report.Snapshot, status.RunId, job, token);
                         if (state == "succeeded")
                         {
-                            var exported = await questions.ExportForReplayAsync(actor, report.Snapshot, status.RunId, job, token);
-                            result = exported is not null ? new("exported", job, null)
-                                : new("artifact_failed", job, "qa-export-unavailable");
+                            result = await ExportAnswerAsync(actor, report.Snapshot, status.RunId, job, deadline, token);
                         }
                         else result = PendingOrFailed(state, job, deadline);
                     }
@@ -110,16 +109,98 @@ internal sealed class ReplayInteractionCompletion(IReplayRunStore runs, PostgreS
         state is "ready" or "leased" && time.GetUtcNow() < deadline ? new("queued", job, null)
             : new("failed", job, "interaction-not-accepted");
 
-    private static ManagerQuestionRequest Route(ScriptedInput entry, string ownScope, IReadOnlyDictionary<string,string> labels)
+    private async Task<ReplayInteractionReceipt> ExportAnswerAsync(AuthenticatedManager actor,
+        EvidenceSnapshot snapshot, string runId, string job, DateTimeOffset deadline, CancellationToken token)
+    {
+        // A validated answer is already immutable. Retry only its formal export, never its model
+        // call or conversation append. Missing coverage remains visible when the day expires.
+        var remaining = deadline - time.GetUtcNow();
+        if (remaining <= TimeSpan.Zero)
+        {
+            return new("artifact_failed", job, "qa-export-deadline");
+        }
+
+        using var timeout = new CancellationTokenSource(remaining, time);
+        using var delivery = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, token);
+        try
+        {
+            var exported = await questions.ExportForReplayAsync(actor, snapshot, runId, job, delivery.Token);
+            return exported is not null ? new("exported", job, null)
+                : new("failed", job, "validated-answer-unavailable");
+        }
+        catch (IOException)
+        {
+            return time.GetUtcNow() < deadline ? new("queued", job, null)
+                : new("artifact_failed", job, "qa-export-unavailable");
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            return new("artifact_failed", job, "qa-export-deadline");
+        }
+        catch (Exception exception) when (exception is InvalidDataException or InvalidOperationException or Npgsql.PostgresException)
+        {
+            return new("artifact_failed", job, "qa-export-unavailable");
+        }
+    }
+
+    private static ManagerQuestionRequest Route(ScriptedInput entry, string ownScope, string rootScope,
+        IReadOnlyDictionary<string, string> labels)
     {
         var text = entry.Content ?? throw new InvalidDataException("Question text is absent.");
-        static string Normalize(string s) => s.Replace('ي','ی').Replace('ك','ک').Replace('\u200c',' ');
+        static string Normalize(string value) => string.Join(' ', value.Replace('ي', 'ی').Replace('ك', 'ک')
+            .Replace('\u200c', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries));
         var normalized = Normalize(text);
-        var scope = labels.SelectMany(x => new[] { (x.Key, Label: Normalize(x.Value)), (x.Key, Label: Normalize(x.Value)
-                .Replace("تیم ", "").Replace("واحد ", "")) })
-            .Where(x => x.Label.Length >= 3 && normalized.Contains(x.Label, StringComparison.Ordinal))
-            .OrderByDescending(x => x.Label.Length).Select(x => x.Key).FirstOrDefault() ?? ownScope;
-        if (normalized.Contains("کل شرکت") || normalized.Contains("کل سازمان")) scope = "ORG";
+
+        // Resolve names from the pinned organization, not a table of dataset IDs.
+        // Compound names can be shortened to their first named component only when unique.
+        // For example, a reference to "تیم شکایات" must not silently become the caller's own team.
+        var aliases = labels.SelectMany(pair => Aliases(Normalize(pair.Value))
+                .Select(alias => (Scope: pair.Key, Label: alias)))
+            .Where(item => item.Label.Length >= 3)
+            .Distinct()
+            .ToArray();
+        var named = aliases.Where(item => normalized.Contains(item.Label, StringComparison.Ordinal))
+            .GroupBy(item => item.Label, StringComparer.Ordinal)
+            .Select(group => (Label: group.Key, Scopes: group.Select(item => item.Scope)
+                .Distinct(StringComparer.Ordinal).ToArray()))
+            .OrderByDescending(item => item.Label.Length)
+            .ToArray();
+        var scope = ownScope;
+        if (normalized.Contains("کل شرکت", StringComparison.Ordinal) ||
+            normalized.Contains("کل سازمان", StringComparison.Ordinal))
+        {
+            scope = rootScope;
+        }
+        else if (named.Length > 0)
+        {
+            // A shorter alias contained in a longer matching name describes the same mention.
+            // Independent or ambiguous references cannot be safely collapsed into one scope.
+            var mentions = named.Where(item => !named.Any(other => other.Label.Length > item.Label.Length &&
+                other.Label.Contains(item.Label, StringComparison.Ordinal))).ToArray();
+            var scopes = mentions.SelectMany(item => item.Scopes).Distinct(StringComparer.Ordinal).ToArray();
+            if (scopes.Length != 1)
+            {
+                throw new InvalidDataException("The scripted question does not identify a unique scope.");
+            }
+
+            scope = scopes[0];
+        }
+
+        static IEnumerable<string> Aliases(string label)
+        {
+            yield return label;
+            var prefix = label.StartsWith("تیم ", StringComparison.Ordinal) ? "تیم "
+                : label.StartsWith("واحد ", StringComparison.Ordinal) ? "واحد " : "";
+            var name = label[prefix.Length..];
+            yield return name;
+            var conjunction = name.IndexOf(" و ", StringComparison.Ordinal);
+            if (conjunction > 0)
+            {
+                var shortened = name[..conjunction];
+                yield return prefix + shortened;
+                yield return shortened;
+            }
+        }
         var individual = new[] { "هر عضو", "هر نفر", "هر کارشناس", "هر کارمند" }.Any(normalized.Contains);
         var workload = normalized.Contains("بار کاری") || normalized.Contains("کارهای باز");
         var resource = normalized.Contains("ماه") && normalized.Contains("هدف") && normalized.Contains("تناسب")

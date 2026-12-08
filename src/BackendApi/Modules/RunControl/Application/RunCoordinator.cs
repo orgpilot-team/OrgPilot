@@ -29,6 +29,13 @@ internal sealed class RunCoordinator(IReplayRunStore store, ConfigurationVersion
             await configuration.ResolveAsync(dropDay, replayId, cancellationToken), cancellationToken);
         if (inputs.RequiresManagerInteractions && dropDay > 0)
         {
+            // Configuration commands are deterministic predecessors, unlike publication artifacts.
+            // Never advance an interaction-enabled replay by silently ignoring a missing grant.
+            if (inputReceipts.Any(input => input.State == "awaiting-grant"))
+            {
+                throw new UnauthorizedAccessException("A required scripted configuration grant is missing.");
+            }
+
             var applied = await decisions.ApplyAsync(inputs,dropDay,cancellationToken);
             inputReceipts = inputReceipts.Select(input => applied.TryGetValue(input.Id,out var decision)
                 ? input with { State = "applied", CandidateId = decision } : input).ToArray();
