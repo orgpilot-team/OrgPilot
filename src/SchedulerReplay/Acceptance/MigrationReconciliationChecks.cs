@@ -7,6 +7,7 @@ using Npgsql;
 using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
+using OrgPilot.BackendApi.Modules.ManagerInteraction;
 using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackendApi.Modules.RunControl;
 using OrgPilot.BackgroundWorker.Persistence;
@@ -39,6 +40,7 @@ internal static class MigrationReconciliationChecks
             .AddDbContext<ReplayDbContext>(options => ReplayDbContext.Configure(options, Connection(connection)))
             .AddDbContext<AccessDbContext>(options => AccessDbContext.Configure(options, Connection(connection)))
             .AddDbContext<AgentJobDbContext>(options => AgentJobDbContext.Configure(options, Connection(connection)))
+            .AddDbContext<DecisionFollowUpDbContext>(options => DecisionFollowUpDbContext.Configure(options, Connection(connection)))
             .AddDbContext<InsightBriefDbContext>(options => InsightBriefDbContext.Configure(options, Connection(connection)))
             .BuildServiceProvider();
         await using var scope = services.CreateAsyncScope();
@@ -52,6 +54,7 @@ internal static class MigrationReconciliationChecks
             ("ReplayDbContext", scope.ServiceProvider.GetRequiredService<ReplayDbContext>()),
             ("AccessDbContext", scope.ServiceProvider.GetRequiredService<AccessDbContext>()),
             ("AgentJobDbContext", scope.ServiceProvider.GetRequiredService<AgentJobDbContext>()),
+            ("DecisionFollowUpDbContext", scope.ServiceProvider.GetRequiredService<DecisionFollowUpDbContext>()),
             ("InsightBriefDbContext", scope.ServiceProvider.GetRequiredService<InsightBriefDbContext>())
         };
 
@@ -70,10 +73,12 @@ internal static class MigrationReconciliationChecks
             Check(orphaned.Count == 0,
                 $"{name} has no applied migration that is absent from the solution" +
                 (orphaned.Count == 0 ? "" : ": " + string.Join(", ", orphaned)));
+            Check(!context.Database.HasPendingModelChanges(), $"{name} model matches its migration snapshot");
             Console.WriteLine($"INFO {name}: {known.Count} on disk, {applied.Count} applied");
         }
 
         Check(total > 0, "The reconciliation covered the compiled migrations");
+        passed += await RelationalSchemaChecks.RunAsync(connection, contexts.Select(c => c.Context).ToArray());
         passed += await CheckHistoryTablesAsync(connection, contexts.Select(c => c.Context).ToArray());
         passed += await AgentJobStorageChecks.RunAsync(connection);
         passed += await AgentJobLifecycleChecks.RunAsync(connection);

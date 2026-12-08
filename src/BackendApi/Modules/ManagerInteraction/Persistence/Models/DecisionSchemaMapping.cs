@@ -42,6 +42,8 @@ internal static class DecisionSchemaMapping
             entity.Property(row => row.RecordedAt).HasColumnName("recorded_at").HasColumnType("timestamp with time zone").IsRequired().HasDefaultValueSql("clock_timestamp()");
             entity.HasKey("DecisionId", "Revision").HasName("history_pkey");
             entity.HasAlternateKey("DecisionId", "OperationId").HasName("history_decision_id_operation_id_key");
+            entity.HasIndex(row => new { row.RecordedAt, row.DecisionId, row.Revision })
+                .HasDatabaseName("decision_history_cutoff").IsDescending(false, false, true);
         });
 
         modelBuilder.Entity<DecisionSignalDispositionsRow>(entity =>

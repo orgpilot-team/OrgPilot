@@ -7,5 +7,5 @@ namespace OrgPilot.BackendApi.Modules.ManagerInteraction.Migrations;
 internal sealed class DecisionFollowUpModelSnapshot : ModelSnapshot
 {
     // This is the frozen adoption baseline, not the mutable runtime model.
-    protected override void BuildModel(ModelBuilder modelBuilder) => DecisionSchemaModel.BuildBaseline(modelBuilder);
+    protected override void BuildModel(ModelBuilder modelBuilder) => DecisionHistoryIndexModel.BuildBaseline(modelBuilder);
 }
