@@ -1,0 +1,44 @@
+# Stage 7 — chart foundation implementation checkpoint (2026-12-08)
+
+**Status:** partial implementation; Stage 7 exit gate remains open. PR [#47](https://github.com/orgpilot-team/OrgPilot/pull/47), branch `feature/stage-7-backend-presentation`. Approved scope: [Stage 7](../BACKEND_DEVELOPMENT_STAGES.md#stage-7-substages) and [Chart presentation contract](../Analytics/docs/17-chart-presentation-contract.md). No new architectural approval is implied by this checkpoint.
+
+## Implemented
+
+- `c21de31`: independent renderer-neutral .NET library, immutable intent/spec/evidence/presentation contracts, builder, validation, serialization, acceptance checks and build dependencies. No database, authorization, query or renderer dependency in the shared library.
+- `bc99824`: policy-version hashing, pinned source, measure, snapshot and scope validation; Worker report chart policy and additional independent expected-value checks.
+- `7760696`, `8716656`, `b5ac1ae`, `e6b6917`: Worker report chart assembly and separately persisted, immutable report chart sets. Actual EF scaffold produced migration `20261208144252_ReportChartSets`, designer and snapshot; restricted Worker runtime grants are explicit PostgreSQL SQL. The temporary scaffolding workflow was removed.
+- `b1cedf2`: PostgreSQL acceptance assertions for pinned exact values, chart failure isolation, partial report retries, and immutable stored chart versions.
+
+## Delegated implementation choices
+
+- The internal schema is `1.0`. Decimal points and targets serialize as exact invariant decimal strings; unavailable points remain JSON null. This is not yet an approved/generated web-v1 wire artifact.
+- Both .NET hosts bind the configured chart policy from their respective `appsettings.json`. The effective policy version includes a hash of all limits. The initial history window is 30 calendar days and the lineage reference maximum is 2,000; existing approved limits are retained. Changes require a different effective policy version.
+- The initial scheduled policy prioritizes pinned manager KPI preferences, with a stable KPI-ID tie break. It selects own-scope registered KPIs with verified results, uses line charts for scalar history and bar charts for a dimension at the report cutoff. Descendant/cross-measure comparisons and unsupported result shapes are not silently manufactured.
+- Worker storage owns `report_evidence.report_chart_sets`; the row binds to the immutable candidate through its composite key, source evidence, snapshot and deterministic `report-version/<report-id>`. Store content as text plus SHA-256 to preserve the exact serialized bytes; the policy is stored with its chart bundle. No historical report backfill and no replacement on retry. A chart write failure rolls back only its savepoint and leaves the canonical report available.
+- No formal brief or QA schema, protected dataset, frontend UI, or approved role grant changed.
+
+## Observed verification
+
+| Commit/run | Observed result |
+|---|---|
+| `c21de31` [Web API contract](https://github.com/orgpilot-team/OrgPilot/actions/runs/48081973845) | Passed existing web-v1 build/drift check. |
+| `c21de31` [Product integration](https://github.com/orgpilot-team/OrgPilot/actions/runs/48081974064) | Integration and bootstrap jobs passed; preview job cancelled. Includes initial chart acceptance checks. |
+| `bc99824` [Web API contract](https://github.com/orgpilot-team/OrgPilot/actions/runs/48083035391) | Passed; product integration was cancelled before completion by later changes. |
+| `7760696`, `8716656` scaffold attempts | Failed first due to missing restore assets, then due to a malformed C# constraint literal; both corrected. |
+| `b5ac1ae` [Chart schema scaffold](https://github.com/orgpilot-team/OrgPilot/actions/runs/48084579777) | Passed: Worker build, EF-generated migration, no pending model differences. |
+| `e6b6917` [Web API contract](https://github.com/orgpilot-team/OrgPilot/actions/runs/48084822605) | Passed existing contract; product integration superseded. |
+| `b1cedf2` [Web API contract](https://github.com/orgpilot-team/OrgPilot/actions/runs/48085176443) | Passed existing contract. |
+| `b1cedf2` [Product integration](https://github.com/orgpilot-team/OrgPilot/actions/runs/48085176483) | In progress at checkpoint; new persistence tests and full regression are not certified. |
+
+## Open work / safe handoff
+
+- 7.1: exact web-v1 HTTP schema and frontend runtime validation are still outstanding.
+- 7.2: shared library implemented; latest full integration and architecture review must pass.
+- 7.3: Worker construction and storage implemented; verify PostgreSQL checks and complete Backend Output Validator verification and Publisher/read association of chart sets. Do not expose chart rows before validating lineage and current authorization.
+- 7.4: manager/model intent admission, accepted question chart storage, scoped result validation and durable fence tests remain.
+- 7.5: report/dashboard/workflow delivery and extensible organization hierarchy remain.
+- 7.6: complete typed command/status surface with existing domain services and authorization/antiforgery tests.
+- 7.7: generate and test web-v1 OpenAPI and TypeScript/runtime validator from actual serialization.
+- 7.8: execute all exit-gate acceptance, security, architecture and skill-conformance checks. Do not mark Stage 7 complete or merge the draft PR on this evidence.
+
+Tests were executed using repository GitHub Actions, not the user's local system or server. The applicable architecture, .NET, modern C#, EF Core, Docker build, ASP.NET Core, dependency injection, test and review skills informed implementation. No live model calls or Stage 8 work were performed.
