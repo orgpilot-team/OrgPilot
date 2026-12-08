@@ -289,6 +289,8 @@ The decision test uses explicitly synthetic approval/execution receipts and obse
 
 ## 7. Backend presentation and product API contracts
 
+**Preparation (2026-12-08):** The Stage 7 development branch has been created from `main`. Implementation has not started. Review the required decisions, accepted contracts, and existing implementation before making changes; the exit gate remains unchanged.
+
 **Required decisions before finalizing the wire contract:** Approve the Shared Chart Presentation Library location and contract, initial semantic chart allowlist and versioned report chart policy, maximum charts/series/points/categories/targets/lineage/label and response limits, numeric display semantics, exact OpenAPI schema and artifact path, schema version and compatibility policy. Complete any remaining authentication session and production browser-boundary decisions needed for real API integration (docs 04, 09 and 17). Do not select an unapproved chart type, limit, or client credential strategy.
 
 **Implement**
