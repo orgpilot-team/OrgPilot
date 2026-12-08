@@ -1,7 +1,7 @@
 """One bounded route and deterministic Backend acceptance for manager questions."""
 import json
 from datetime import timedelta
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from pydantic import Field, ValidationError, model_validator
@@ -54,7 +54,7 @@ return clarification with sql null. Otherwise propose only the scoped dashboard 
 class QuestionRoute(StoredContract):
     kind: Literal["adhoc", "clarification"]
     sql: Annotated[str, Field(min_length=1, max_length=2048)] | None
-    chart_intent: dict | None = None
+    chart_intent: Any = None  # Untrusted optional metadata; Backend performs strict validation.
 
     @model_validator(mode="after")
     def consistent(self) -> "QuestionRoute":
@@ -179,7 +179,9 @@ class InteractiveQuestionGraph:
             except ValidationError:
                 return {"status": "route-failed"}
             payload = {**route.model_dump(exclude={"chart_intent"}), "model_call_id": str(outcome.call_id)}
-            if route.chart_intent is not None:
+            if (route.kind == "adhoc" and question.chart_intent is None
+                    and question.resource == "metrics" and claim.trusted_context.question_chart_policy is not None
+                    and isinstance(route.chart_intent, dict)):
                 payload["chart_intent"] = route.chart_intent
 
         candidate = await self._repository.save_candidate(

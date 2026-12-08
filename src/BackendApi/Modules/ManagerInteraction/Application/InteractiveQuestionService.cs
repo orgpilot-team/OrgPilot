@@ -112,10 +112,10 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         // Pin the effective policy together with the intent so retries cannot change its meaning.
         var intent = request.ChartIntent;
         ChartPolicy? chartPolicy = null;
-        if (intent is not null)
+        if (intent is not null && !ValidChartIntent(intent))
+            throw new InvalidOperationException("Invalid chart intent.");
+        if (intent is not null || (runId is null && mode == "adhoc" && resource == "metrics"))
         {
-            if (!ValidChartIntent(intent))
-                throw new InvalidOperationException("Invalid chart intent.");
             chartPolicy = configuration.GetSection("ChartPresentation").Get<ChartPolicy>() ?? new ChartPolicy();
             chartPolicy.Validate();
         }
@@ -234,7 +234,12 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             return null;
         }
 
-        var charts = await BuildChartBundleAsync(ctx, actor, authorized.Projection, authorized.Request,
+        // An explicit manager intent always wins. A model proposal is optional and
+        // can use only the policy pinned at admission, never a new grant.
+        var chartContext = ctx.QuestionChartIntent is null && ctx.QuestionChartPolicy is not null &&
+            ctx.QuestionMode == "adhoc" && ctx.Resource == "metrics" && candidate.ProposedChart is not null
+            ? ctx with { QuestionChartIntent = candidate.ProposedChart } : ctx;
+        var charts = await BuildChartBundleAsync(chartContext, actor, authorized.Projection, authorized.Request,
             answer, queryId, fence.JobId + "/answer", cancellationToken);
         // Optional chart construction may have performed additional bounded reads. Check access
         // and the live lease again before the atomic acceptance function checks its own fence.
@@ -387,6 +392,8 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             !IsId(ctx.SubjectRef) || !IsId(ctx.ConversationRef) ||
             !DecisionFollowUpPolicy.HasText(ctx.QuestionText, 4000) ||
             !ValidPinnedChartRequest(ctx.QuestionChartIntent, ctx.QuestionChartPolicy) ||
+            (ctx.QuestionChartIntent is null && ctx.QuestionChartPolicy is not null &&
+                (ctx.QuestionMode != "adhoc" || ctx.Resource != "metrics" || ctx.QuestionRunId is not null)) ||
             ctx.SnapshotId is not { } snapshotId || ctx.PolicyVersion != EvidenceProjectionVersion.Current ||
             await query.ReadProjectionAsync(snapshotId, cancellationToken) is not { } projection ||
             projection.Snapshot != new EvidenceSnapshot(snapshotId, ctx.OrganizationVersion, ctx.PolicyVersion) ||
@@ -473,9 +480,9 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
 
     private static bool ValidPinnedChartRequest(ChartIntent? intent, ChartPolicy? chartPolicy)
     {
-        if (intent is null || chartPolicy is null)
-            return intent is null && chartPolicy is null;
-        if (!ValidChartIntent(intent))
+        if (chartPolicy is null)
+            return intent is null;
+        if (intent is not null && !ValidChartIntent(intent))
             return false;
         try
         {

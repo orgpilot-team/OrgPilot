@@ -65,6 +65,31 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.backend.question_input.return_value = original
         self.assertFalse(await self.graph.authorize(claim))
 
+    async def test_model_chart_candidate_is_optional_and_uses_pinned_policy(self) -> None:
+        claim = self.fixture("adhoc")
+        policy = QuestionChartPolicy(version="chart-policy-v1", max_charts=10, max_series=8,
+            max_points_per_series=365, max_points_per_chart=2000, max_categories=365,
+            max_label_length=256, max_chart_response_bytes=2097152,
+            max_lineage_references=2000, report_trend_days=30)
+        context = TrustedContext.model_validate({
+            **claim.trusted_context.model_dump(), "question_chart_policy": policy.model_dump(),
+        })
+        claim = claim.model_copy(update={"trusted_context": context})
+        self.repository.load_conversation.return_value = ConversationHistory(
+            scope=ConversationScope.from_claim(claim, "session"), turns=())
+        for intent in ({"type": "line", "measure_ref": "KPI-A", "grouping": "date"}, "invalid", None):
+            with self.subTest(intent=intent):
+                self.gateway.complete.return_value = ModelOutcome("completed", uuid4(), json.dumps({
+                    "kind": "adhoc", "sql": "SELECT measure,period,value,source_query_id FROM metrics",
+                    "chart_intent": intent,
+                }), "sealed-request")
+                await self.graph.execute(claim, None, [], self.repository)
+                payload = json.loads(self.repository.save_candidate.await_args.args[-1])
+                self.assertEqual(payload.get("chart_intent"), intent if isinstance(intent, dict) else None)
+                self.assertEqual(payload["kind"], "adhoc")
+                self.assertIn("Optionally propose chart_intent", self.gateway.complete.await_args.args[2])
+        self.repository.fail.assert_not_awaited()
+
     async def test_registered_route_needs_no_model(self) -> None:
         claim = self.fixture("registered")
         self.assertTrue(await self.graph.authorize(claim))

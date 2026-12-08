@@ -73,8 +73,12 @@ class TrustedContext(StoredContract):
 
     @model_validator(mode="after")
     def chart_context_is_paired(self) -> "TrustedContext":
-        if (self.question_chart_intent is None) != (self.question_chart_policy is None):
-            raise ValueError("Chart intent and effective policy must be pinned together")
+        if self.question_chart_intent is not None and self.question_chart_policy is None:
+            raise ValueError("Chart intent requires a pinned effective policy")
+        if (self.question_chart_intent is None and self.question_chart_policy is not None
+                and (self.question_mode != "adhoc" or self.resource != "metrics"
+                     or self.question_run_id is not None)):
+            raise ValueError("A policy-only context is restricted to interactive metric questions")
         return self
 
 
