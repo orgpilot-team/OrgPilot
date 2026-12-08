@@ -12,10 +12,18 @@ internal static class DocumentEndpoints
         var group = accounts.MapGroup("/documents")
             .RequireAuthorization(policy => policy.AddAuthenticationSchemes(ProductLogin.SessionScheme)
                 .RequireAuthenticatedUser());
-        group.MapPost("/", SubmitAsync);
-        group.MapGet("/{jobId}", StatusAsync);
-        group.MapPost("/{jobId}/revise", ReviseAsync);
-        group.MapPost("/{jobId}/adopt", AdoptAsync);
+        group.MapPost("/", SubmitAsync).WithName("SubmitManagerDocument")
+            .Accepts<DocumentUploadForm>("multipart/form-data")
+            .Produces<DocumentAdmission>(202).Produces(400).Produces(401).Produces(403)
+            .Produces<ProductCommandError>(409).Produces(422);
+        group.MapGet("/{jobId}", StatusAsync).WithName("GetManagerDocumentStatus")
+            .Produces<DocumentStatusView>().Produces(401).Produces(403).Produces(404);
+        group.MapPost("/{jobId}/revise", ReviseAsync).WithName("ReviseManagerDocument")
+            .Produces<DocumentAdmission>(202).Produces(400).Produces(401).Produces(403)
+            .Produces<ProductCommandError>(409).Produces(422);
+        group.MapPost("/{jobId}/adopt", AdoptAsync).WithName("AdoptManagerDocument")
+            .Produces(204).Produces(400).Produces(401).Produces(403)
+            .Produces<ProductCommandError>(409).Produces<ProductCommandError>(422);
     }
 
     internal static void MapDocumentRuntime(this WebApplication app)
@@ -165,8 +173,8 @@ internal static class DocumentEndpoints
     private static IResult Failure(Exception exception) => exception switch
     {
         UnauthorizedAccessException => Results.StatusCode(403),
-        InvalidDataException => Results.UnprocessableEntity(new { code = "invalid_document" }),
-        _ => Results.Conflict(new { code = "document_conflict" })
+        InvalidDataException => Results.UnprocessableEntity(new ProductCommandError("invalid_document")),
+        _ => Results.Conflict(new ProductCommandError("document_conflict"))
     };
 
     internal sealed record RevisionRequest(string? RequestId, string? Feedback);

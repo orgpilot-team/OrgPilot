@@ -115,3 +115,9 @@ The hierarchy model adds optional versioned organization `LevelDefinitions` and 
 
 ### Report-read and organization acceptance checkpoint
 - `27c63a9`: Push run [48099502714](https://github.com/orgpilot-team/OrgPilot/actions/runs/48099502714) integration and bootstrap-http successful; PR run [48099519378](https://github.com/orgpilot-team/OrgPilot/actions/runs/48099519378) preview-gateway successful. Web API contract runs 48099502701 and 48099519221 successful. Some duplicate jobs were still running when this increment was prepared; no claim that both full workflows had completed. All four distinct test jobs passed for the same commit.
+
+### Command/status contract metadata increment
+- Existing authorized question, document and decision/follow-up/signal routes now carry stable operation names and explicit response types/statuses. Replace anonymous public admission/error/worklist wrappers with typed records retaining existing JSON properties. Multipart upload is described without changing the existing manual validation path. Internal Runtime endpoints remain excluded. No command authority, antiforgery, persistence or business rule was changed. The exact generated OpenAPI document and multipart/422 schemas still require the actual generation and consumer checks in 7.7; configuration/priority commands remain outstanding.
+
+### Dashboard read checkpoint
+- Commit `2034b8c`: all three jobs of [Product integration 48100590771](https://github.com/orgpilot-team/OrgPilot/actions/runs/48100590771) and [Web API contract 48100590917](https://github.com/orgpilot-team/OrgPilot/actions/runs/48100590917) completed successfully. Advance the branch to the prepared command/status metadata increment.

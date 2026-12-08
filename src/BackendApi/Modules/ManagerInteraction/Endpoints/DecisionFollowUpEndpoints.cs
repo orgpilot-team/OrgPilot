@@ -16,38 +16,42 @@ internal static class DecisionFollowUpEndpoints
         {
             http.Response.Headers.CacheControl = "no-store";
             var actor = await service.ResolveActorAsync(ProductLogin.ReadLogin(http.User), cancellationToken);
-            return actor is null ? Results.StatusCode(403) : Results.Ok(new
-            {
-                worklist = await service.ReadAsync(actor, cancellationToken),
-                antiforgeryToken = antiforgery.GetAndStoreTokens(http).RequestToken
-            });
-        });
+            return actor is null ? Results.StatusCode(403) : Results.Ok(new DecisionWorklistResponse(
+                await service.ReadAsync(actor, cancellationToken),
+                antiforgery.GetAndStoreTokens(http).RequestToken));
+        }).WithName("GetDecisionWorklist").Produces<DecisionWorklistResponse>().Produces(401).Produces(403);
         group.MapPost("/", (DecisionDraft request, HttpContext http, IAntiforgery antiforgery,
             DecisionFollowUpService service, CancellationToken cancellationToken) =>
             WriteAsync(http, antiforgery, service, actor => service.ProposeAsync(actor, request, cancellationToken),
-                cancellationToken));
+                cancellationToken)).WithName("ProposeDecision").Produces(204).Produces(400).Produces(401)
+            .Produces(403).Produces<ProductCommandError>(409);
         group.MapPost("/from-report", (AdoptReportDecisionRequest request, HttpContext http, IAntiforgery antiforgery,
             DecisionFollowUpService service, CancellationToken cancellationToken) =>
             WriteAsync(http, antiforgery, service, actor => service.AdoptProposalAsync(actor, request, cancellationToken),
-                cancellationToken));
+                cancellationToken)).WithName("AdoptReportDecision").Produces(204).Produces(400).Produces(401)
+            .Produces(403).Produces<ProductCommandError>(409);
         group.MapPost("/signals/close", (SignalDispositionRequest request, HttpContext http,
             IAntiforgery antiforgery, DecisionFollowUpService service, SignalDispositionService dispositions,
             CancellationToken cancellationToken) =>
             WriteAsync(http, antiforgery, service, actor => dispositions.ApplyAsync(actor, request,
-                SignalDispositionAction.Close, cancellationToken), cancellationToken));
+                SignalDispositionAction.Close, cancellationToken), cancellationToken)).WithName("CloseSignal").Produces(204).Produces(400).Produces(401)
+            .Produces(403).Produces<ProductCommandError>(409);
         group.MapPost("/signals/refer", (SignalDispositionRequest request, HttpContext http,
             IAntiforgery antiforgery, DecisionFollowUpService service, SignalDispositionService dispositions,
             CancellationToken cancellationToken) =>
             WriteAsync(http, antiforgery, service, actor => dispositions.ApplyAsync(actor, request,
-                SignalDispositionAction.Refer, cancellationToken), cancellationToken));
+                SignalDispositionAction.Refer, cancellationToken), cancellationToken)).WithName("ReferSignal").Produces(204).Produces(400).Produces(401)
+            .Produces(403).Produces<ProductCommandError>(409);
         group.MapPost("/{id:guid}/review", (Guid id, DecisionReviewRequest request, HttpContext http,
             IAntiforgery antiforgery, DecisionFollowUpService service, CancellationToken cancellationToken) =>
             WriteAsync(http, antiforgery, service, actor => service.ReviewAsync(actor, id, request, cancellationToken),
-                cancellationToken));
+                cancellationToken)).WithName("ReviewDecision").Produces(204).Produces(400).Produces(401)
+            .Produces(403).Produces<ProductCommandError>(409);
         group.MapPost("/{id:guid}/tasks/{taskId:guid}", (Guid id, Guid taskId, DecisionTaskUpdate request,
             HttpContext http, IAntiforgery antiforgery, DecisionFollowUpService service, CancellationToken cancellationToken) =>
             WriteAsync(http, antiforgery, service, actor => service.RecordAsync(actor, id, taskId, request,
-                cancellationToken), cancellationToken));
+                cancellationToken), cancellationToken)).WithName("UpdateDecisionTask").Produces(204).Produces(400).Produces(401)
+            .Produces(403).Produces<ProductCommandError>(409);
     }
 
     private static async Task<IResult> WriteAsync(HttpContext http, IAntiforgery antiforgery,
@@ -71,11 +75,11 @@ internal static class DecisionFollowUpEndpoints
         }
         catch (InvalidOperationException)
         {
-            return Results.Conflict(new { code = "decision_update_conflict" });
+            return Results.Conflict(new ProductCommandError("decision_update_conflict"));
         }
         catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.UniqueViolation)
         {
-            return Results.Conflict(new { code = "decision_operation_conflict" });
+            return Results.Conflict(new ProductCommandError("decision_operation_conflict"));
         }
     }
 }
