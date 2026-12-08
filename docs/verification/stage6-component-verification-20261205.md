@@ -1,6 +1,6 @@
 # Stage 6 component verification — 2026-12-05
 
-The checks below ran against the code tree of commit [`1f232e1`](https://github.com/orgpilot-team/OrgPilot/commit/1f232e14af4aead8a111e641e992b8a1d5c10af6) on [PR #45](https://github.com/orgpilot-team/OrgPilot/pull/45). The [Stage 6 exit gate](../BACKEND_DEVELOPMENT_STAGES.md#6-bounded-agent-runtime-decisions-publication-and-submission) remains open.
+The checks below ran against the code tree of commit [`1f232e1`](https://github.com/orgpilot-team/OrgPilot/commit/1f232e14af4aead8a111e641e992b8a1d5c10af6) on [PR #45](https://github.com/orgpilot-team/OrgPilot/pull/45). The [Stage 6 exit gate](../BACKEND_DEVELOPMENT_STAGES.md#6-bounded-agent-runtime-decisions-publication-and-submission) was open at this historical checkpoint. See the [final verification](#final-model-independent-technical-verification--2026-12-08) for the current disposition.
 
 | Substage | Verified increment | Remaining integration |
 | --- | --- | --- |
@@ -105,3 +105,23 @@ For `day_007`, the free hosted LFM3 route received the scoped report inputs afte
 A provider probe replayed one authorized Writer input from `day_007` with the same prompt and a 5,120-token output cap. The provider reported a `length` finish after 27.90 seconds, with all 5,120 output tokens attributed to reasoning and no Writer JSON. Separate attempts requesting a 512-token reasoning cap and low reasoning effort each reported 3,072 reasoning tokens and a `length` finish. All three probes cost USD 0. Increasing the overall cap or requesting those two reasoning settings did not yield report text on this route.
 
 A request to disable reasoning on the same LFM3 route returned HTTP 400. The free Flint route also received the same authorized Writer input. It returned `length` with no Writer JSON and charged USD 0. The direct Flint request took 93.87 seconds, beyond the application's 30-second per-call deadline. The free test verified deterministic publication on provider failure and reached live semantic review with ERNIE. Publication of a validated model narrative remains open.
+
+## Final model-independent technical verification — 2026-12-08
+
+PR [#45](https://github.com/orgpilot-team/OrgPilot/pull/45), checked commit [`47d505e`](https://github.com/orgpilot-team/OrgPilot/commit/47d505e5e1aa17c73fc78dfef74ba52183a9638e). All four GitHub Actions jobs passed on 2026-12-08:
+
+| Job | Evidence |
+|---|---|
+| Product integration | [PASS — 147469668800](https://github.com/orgpilot-team/OrgPilot/actions/runs/48064156702/job/147469668800) |
+| Bootstrap HTTP | [PASS — 147469668806](https://github.com/orgpilot-team/OrgPilot/actions/runs/48064156702/job/147469668806) |
+| Local HTTPS preview | [PASS — 147469668172](https://github.com/orgpilot-team/OrgPilot/actions/runs/48064156702/job/147469668172) |
+| Web API contract | [PASS — 48064156701](https://github.com/orgpilot-team/OrgPilot/actions/runs/48064156701) |
+
+Integration output: **52 Python tests; 203 extended evidence checks, 0 failed, 0 skipped**. Additional historical reconstruction checks passed. The preceding `0e50cb5` run passed 196 extended checks but failed to read the reference drop manifest; `cc3e296` corrected the CI mount by using a disposable readable copy. The tracked reference dataset remained unchanged. The `3570309` integration passed the decision/reconstruction gates; the then-remaining HTTPS failure was corrected by `47d505e`.
+
+- Independent product question and document jobs share the UTC-day budget; exact settlement and recovery pass. The independent document revision keeps the original verified archive, root, parent, feedback and accepted result. Conversation history, concurrency, current authorized reads and manager isolation pass.
+- The synthetic replay decision integration rejects unauthorized approval and premature/cross-replay reads; stores exact pinned criteria, task prerequisites, execution time and effect receipts, without leaking product state. The explicit observed series does not justify unsupported causal attribution.
+- Worker reconstructs a historical day using the actual reference inputs plus synthetic late and current-day orders. The new late order enters the historical count, the future order does not, and the original snapshot remains immutable. Fourteen initially unpopulated definitions are certified on the reference cutoff; all pinned definitions pass independent SQLite/PostgreSQL parity. The actual reconstruction receipt produces corrected publications for all ten managers; original formal exports and bytes remain unchanged and retry is idempotent.
+- The local HTTPS preview authenticates a real administrator, verifies session and antiforgery, and denies unbound evidence access. Chromium's trust and the Playwright Node driver's trust are both tested. No TLS bypass or external protected tunnel is used.
+
+**Disposition:** Stage 6 model-independent technical scope is complete under the project lead's dated deferrals. No paid model call was made in these final CI runs. Actual provider quality, cost, latency, complete reference scenarios and full 90-day replay, integrated product acceptance and external protected preview are not certified by this record. Prior results remain historical. [Current stage status](../BACKEND_DEVELOPMENT_STAGES.md#6-bounded-agent-runtime-decisions-publication-and-submission).

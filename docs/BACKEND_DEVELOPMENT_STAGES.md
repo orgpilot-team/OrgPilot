@@ -17,7 +17,7 @@ As each stage extends the processing path, recheck the affected correctness, sec
 | 3 | Workflows, signals, and report evidence | WF1–WF3 reconstruction; deterministic signal lifecycle, ownership, escalation, ranking; internal canonical report and evidence packages | Repeated pinned inputs produce the same workflow facts, signals, owners, ranking, numbers, and evidence references | Completed — 2026-11-28 |
 | 4 | Durable execution and replay | PostgreSQL job plans and stage jobs; claim/lease/attempt/terminal state; Backend Run Coordinator; Worker stage runner; ordered replay and recovery | A deterministic replay resumes safely, survives a lost wake-up or interrupted worker, does not read future data, and retains successful manager reports when a peer write fails | In progress. [Implementation and verification](verification/durable-replay-design.md). Dataset-independent scripted command handling remains pending under [Issue #20](https://github.com/orgpilot-team/OrgPilot/issues/20). |
 | 5 | Identity, authorization, and scoped evidence | Access Projection Matrix; authenticated manager and service context; fixed command authorization; Query Gateway; Evidence Service; restricted database roles; audit | Approved manager scopes and purposes are enforced at the API and database boundaries; scoped query and evidence checks pass, including negative leakage tests | Evaluation scope verified; first-install Backend implementation and targeted acceptance passed (2026-12-03). [Read evidence](verification/scoped-evidence-evaluation.md) · [MVP policy and replay checks](verification/stage5-command-boundary.md#product-mvp-command-authorization) · [First-install evidence](verification/first-install-20261203.md). Production read matrix, session/calendar, deployment and remaining acceptance limits stay open. |
-| 6 | Bounded Agent Runtime, decisions, publication, and submission | Durable report, interactive, and document jobs; model gateway and cost control; conversation; decision review and follow-up; deterministic effects; Output Validator, Publisher, Submission Exporter; complete scripted-input replay | Authorized workloads run end to end; only validated content publishes; model failure preserves deterministic reports; decision effects, formal exports, cost and recovery checks pass | Report graph and shared Agent Job lifecycle approved. Implementation and remaining decisions pending. |
+| 6 | Bounded Agent Runtime, decisions, publication, and submission | Durable report, interactive, and document jobs; model gateway and cost control; conversation; decision review and follow-up; deterministic effects; Output Validator, Publisher, Submission Exporter; complete scripted-input replay | Authorized workloads run end to end; only validated content publishes; model failure preserves deterministic reports; decision effects, formal exports, cost and recovery checks pass | Technical implementation and model-independent verification complete — 2026-12-08. [Final Stage 6 verification](verification/stage6-component-verification-20261205.md#final-model-independent-technical-verification--2026-12-08). Full product acceptance and live-provider verification deferred to Stage 8. |
 | 7 | Backend presentation and product API contracts | Report, dashboard, workflow, assistant and job-status APIs; scoped commands; shared chart contract; versioned OpenAPI and frontend contract handoff | Real authorized API responses conform to the versioned contract; report-linked charts and interactive charts preserve evidence, values and scope; chart failures preserve validated content | Not started; presentation contract decisions required |
 | 8 | Full replay acceptance and evaluation deployment | Single-image evaluation entrypoint; complete scripted replay and formal artifacts; fresh-database double run; resource, cost, security, recovery, and contract acceptance; operational handoff | One build and one non-interactive container run produce every required report and QA artifact; independent repeated runs satisfy the approved equality contract and all evaluation gates | Not started |
 
@@ -231,7 +231,9 @@ The first work package delivers the Backend first-install flow and its acceptanc
 
 ## 6. Bounded Agent Runtime, decisions, publication, and submission
 
-**Open decisions before dependent work**
+**Status (2026-12-08): Complete in the approved model-independent technical scope.** Final CI at `47d505e5e1aa17c73fc78dfef74ba52183a9638e` passed all four jobs. Stage 7 Backend presentation/API delivery and the separate Frontend roadmap remain distinct; complete integrated product acceptance belongs to Stage 8. [Final Stage 6 verification](verification/stage6-component-verification-20261205.md#final-model-independent-technical-verification--2026-12-08).
+
+**Initial design questions (historical planning baseline)**
 
 Select the Python PostgreSQL driver. Define the detailed LangGraph contracts for non-report workloads, including permitted steps and termination. Set workload deadline allocations under the [approved shared job lifecycle](Analytics/adrs/0019-use-postgresql-durable-agent-jobs-and-limited-runtime-access.md#evaluation-job-lifecycle). Define how to represent QA execution failures using the accepted output contract and explicit internal failure states. Any formal response must use the existing status set.
 
@@ -267,6 +269,23 @@ Select the Python PostgreSQL driver. Define the detailed LangGraph contracts for
 
 **Persistence modeling verification (2026-12-08).** The schema adoption refactor and its fresh-database acceptance evidence are recorded in [EF Core schema adoption](verification/ef-core-schema-adoption-20261208.md). The additional historical-schema upgrade check passed at `e4c510f` (3/3 checks); all 75 application tables have an EF migration owner and all nine Context snapshots match. This is a persistence-maintainability check, not Stage 6 completion.
 
+
+**Final technical closure (2026-12-08).** The [final integration job](https://github.com/orgpilot-team/OrgPilot/actions/runs/48064156702/job/147469668800) at `47d505e` passed 52 Python tests and 203 extended evidence checks (zero failures or skips), plus schema, migration and representative historical reconstruction checks. [Bootstrap HTTP](https://github.com/orgpilot-team/OrgPilot/actions/runs/48064156702/job/147469668806), [local HTTPS preview](https://github.com/orgpilot-team/OrgPilot/actions/runs/48064156702/job/147469668172), and [Web API contract](https://github.com/orgpilot-team/OrgPilot/actions/runs/48064156701) all passed. The previously recorded HTTPS failure is resolved by providing the disposable CA to Playwright's Node driver; certificate verification remains enabled.
+
+| Substage | Verified technical result |
+|---|---|
+| 6.1 | Durable storage, claim/lease/fencing, recovery and restricted Gateway. |
+| 6.2 | Bounded reservations and exact settlement; shared configurable daily cap for replay and independent product work. |
+| 6.3 | Analyzer/Writer, scoped supplementary reads, sealed context, review/correction binding, deterministic fallback and validated publication handoff; simulated completions. |
+| 6.4 | Durable independent product conversation and bounded history, registered/ad-hoc queries, document dependency, concurrency and access isolation. |
+| 6.5 | Authorized archive/parse, durable analysis and revision, preserved original and parent/feedback lineage. |
+| 6.6 | Human review, authorization, task prerequisites, execution receipts and isolated synthetic replay decision integration. |
+| 6.7 | Deterministic effect assessment, pinned definition, guardrail, explicit attribution limits and isolated persistence. |
+| 6.8 | Schema/value/scope validation, immutable original and restated versions, predecessor and deadline checks, formal export receipts. |
+| 6.9 | Replay input/closure and recovery rules; actual Worker late-data reconstruction with SQLite/PostgreSQL parity and representative corrected publications for all ten managers; original exports preserved. |
+| 6.10 | Representative technical integration and regression suite passed; live-provider and complete evaluation gates remain deferred. |
+
+The decision test uses explicitly synthetic approval/execution receipts and observed series. The representative restatement uses real reference data with isolated synthetic late records and simulated Writer text. Neither constitutes certification of all reference scenarios, real causal attribution, all-day timing, actual billed costs, or the full 90-day replay. The earlier free/live-model attempts and CI failures above are historical checkpoints, not current closure conditions. Open architecture/production decisions, including Issue #20 and the final signal disposition authority, remain separately tracked. See [Final Stage 6 verification](verification/stage6-component-verification-20261205.md#final-model-independent-technical-verification--2026-12-08).
 
 ## 7. Backend presentation and product API contracts
 
@@ -307,6 +326,21 @@ Deliver the manual path first. Extend the effective organization and KPI model t
 Use the shared Configuration Service and the [interactive confirmation and activation rules](Analytics/docs/05-runtime-flows.md#configuration-lifecycle).
 
 Integrate advanced Agentic configuration proposals later. Preserve the required scoped Assistant operations under ADR-0030. Track the independently trusted replay command authority in [Remove Dataset-Specific Replay Command Grants](https://github.com/orgpilot-team/OrgPilot/issues/20). Preserve evaluation Replay through Demo Day. [ADR-0030](Analytics/adrs/0030-configure-organization-kpis-and-management-access.md)
+
+
+## Post-implementation code optimization
+
+**Planned — project lead decision (2026-12-08).** Start only after functional Backend implementation (including Stage 7 contracts) and the separate [Frontend implementation](FRONTEND_DEVELOPMENT_STAGES.md) and integration are complete. Do not interrupt either development track or reopen the completed Stage 6 technical scope. This is a distinct maintenance/refactoring work package, not a new numbered Backend development stage; schedule its relationship to final Stage 8 acceptance explicitly, and repeat affected acceptance checks after any schema or runtime change.
+
+### Legacy migration DDL normalization (EF Core)
+
+- Inventory historical migrations across all owning contexts and classify manually written schema DDL by EF Core/Npgsql support. Include the `IdentityAccess` example `20261130130000_ScopedEvidenceReads` creating `scoped_evidence.projections`.
+- Convert eligible table/column/key/relationship/index/default/check-constraint operations to scaffolded EF Core migrations in a reviewed migration baseline or other supported migration strategy. The existing model adoption is already complete: all 75 application tables have migration ownership. This task concerns historical DDL, not missing entity mappings.
+- Preserve explicit SQL for PostgreSQL capabilities without an adequate provider equivalent (functions, RLS, triggers, grants, special indexes/constraints and locking semantics). Record justified exceptions. Do not replace working parameterized runtime SQL merely to remove SQL from the codebase.
+- Before choosing squashing/rebaselining or an alternative, approve an upgrade and compatibility plan for every supported existing database. Keep published migration history and IDs intact until that plan is approved; never drop/recreate existing data just to improve migration style. Retain catalog and history evidence, privileges and data integrity.
+- Exit gate: verify fresh installation and upgrades from supported historical databases, zero unintended schema/data changes, migration ownership and no pending model differences, equivalence of constraints/functions/RLS/grants and security regressions, full affected CI and evaluation regression. Record the implementation and evidence separately.
+
+[Current EF Core rules](CODING_CONVENTIONS.md#ef-core-modeling-and-migrations) · [Completed schema adoption and historical evidence](verification/ef-core-schema-adoption-20261208.md). No migration rewrite is authorized or performed in the current Stage 6 closure.
 
 ## References and change control
 
