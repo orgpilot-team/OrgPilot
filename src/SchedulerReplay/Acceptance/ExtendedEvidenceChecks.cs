@@ -1431,7 +1431,7 @@ internal static class ExtendedEvidenceChecks
             // The product upload and document revision path must retain the immutable bytes,
             // original proposal identity and parent link while accepting a new model result.
             using var productBytes = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
-                "شاخص ثبت‌شده ۱۷ و هدف ۲۰ است.\\n\\nکیفیت منبع سند باید بررسی شود."));
+                "شاخص ثبت‌شده ۱۷ و هدف ۲۰ است.\n\nکیفیت منبع سند باید بررسی شود."));
             var file = new Microsoft.AspNetCore.Http.FormFile(productBytes, 0, productBytes.Length,
                 "file", "manager-report.md");
             var productAdmission = await productDocuments.SubmitAsync(productActor, fixtureId + "-product-document",
@@ -1464,7 +1464,8 @@ internal static class ExtendedEvidenceChecks
                 revisionReceipt.ParentJobId == productAdmission.JobId &&
                 revisionReceipt.RootRef == initialStored.Receipt.RootRef &&
                 revisionReceipt.Parse.Archive == initialStored.Receipt.Parse.Archive &&
-                revisionReceipt.RevisionFeedback == revisionFeedback,
+                revisionReceipt.RevisionFeedback == revisionFeedback &&
+                revisionReceipt.Parse.Fragments.Select(fragment => fragment.Ordinal).SequenceEqual([1, 2]),
                 "Document revision pins the original verified archive, root identity, parent and manager feedback");
             var revisedProductDocument = await CompleteProductDocumentAsync("review-quality", 2);
             var revisedStatus = await productDocuments.StatusAsync(productActor, revision.JobId!, default);

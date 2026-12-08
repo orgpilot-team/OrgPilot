@@ -63,11 +63,49 @@ internal static class ModelCallLedgerChecks
                 END IF;
             END
             $check$;
+            -- Product jobs have no run_id and share one real UTC-day account
+            -- across workloads. All reservations are simulated and rolled back.
+            DO $product$
+            DECLARE
+                q text := gen_random_uuid()::text;
+                d text := gen_random_uuid()::text;
+                cutoff timestamptz := clock_timestamp() + interval '1 minute';
+                hash text := repeat('b',64);
+                qt uuid;
+                dt uuid;
+                receipt jsonb;
+                call_id_value uuid;
+            BEGIN
+                PERFORM agent_jobs.enqueue(q,'AnswerManagerQuestion',NULL,q,'q','{"fixture":true}',cutoff,'trace','[]');
+                PERFORM agent_jobs.enqueue(d,'AnalyzeDocument',NULL,d,'d','{"fixture":true}',cutoff,'trace','[]');
+                SELECT lease_token INTO STRICT qt FROM agent_jobs.claim(ARRAY['AnswerManagerQuestion']);
+                SELECT lease_token INTO STRICT dt FROM agent_jobs.claim(ARRAY['AnalyzeDocument']);
+                receipt := agent_jobs.reserve_model_call(q,1,qt,'question',hash,'fixture','model',1000,1000,1500,1500);
+                IF receipt->>'status' <> 'reserved' THEN RAISE EXCEPTION 'Product question reservation failed'; END IF;
+                call_id_value := (receipt->>'call_id')::uuid;
+                IF agent_jobs.reserve_model_call(d,1,dt,'document',hash,'fixture','model',1000,1000,1500,1500)
+                    ->>'status' <> 'budget-exhausted' THEN
+                    RAISE EXCEPTION 'Product workloads did not share their daily budget';
+                END IF;
+                IF NOT agent_jobs.settle_model_call(q,1,qt,call_id_value,'succeeded',100,100,10,'{}',NULL,false)
+                    OR (SELECT charged_usd FROM agent_jobs.model_calls WHERE call_id=call_id_value) <> 0.3 THEN
+                    RAISE EXCEPTION 'Product question usage did not settle to the actual receipt amount';
+                END IF;
+                receipt := agent_jobs.reserve_model_call(d,1,dt,'document',hash,'fixture','model',1000,1000,1500,1500);
+                IF receipt->>'status' <> 'reserved' THEN RAISE EXCEPTION 'Product shared budget was not released'; END IF;
+                call_id_value := (receipt->>'call_id')::uuid;
+                IF NOT agent_jobs.settle_model_call(d,1,dt,call_id_value,'succeeded',100,100,10,'{}',NULL,false)
+                    OR (SELECT sum(charged_usd) FROM agent_jobs.model_calls WHERE job_id IN (q,d) AND run_id IS NULL) <> 0.6 THEN
+                    RAISE EXCEPTION 'Product document receipt or shared charge is incorrect';
+                END IF;
+            END
+            $product$;
             SET CONSTRAINTS ALL IMMEDIATE;
             """, db, transaction);
         await command.ExecuteNonQueryAsync();
         await transaction.RollbackAsync();
         Console.WriteLine("PASS Model call reservations, exact settlement, shared daily cap and durable recovery");
-        return 1;
+        Console.WriteLine("PASS Product question and document share the configured UTC-day model budget");
+        return 2;
     }
 }
