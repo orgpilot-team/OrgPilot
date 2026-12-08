@@ -54,28 +54,45 @@ function readOrigin() {
 }
 
 function renderType(schema) {
+  if (schema === true) return 'unknown'
+  if (schema === false) return 'never'
   if (schema.$ref?.startsWith('#/components/schemas/')) return schema.$ref.split('/').at(-1)
+  if (schema.$ref) throw new Error(`Unsupported external schema reference: ${schema.$ref}`)
   const variants = schema.oneOf ?? schema.anyOf
   if (variants) return variants.map(renderType).join(' | ')
+  if (schema.allOf) return schema.allOf.map(part => `(${renderType(part)})`).join(' & ')
+  if (Object.hasOwn(schema, 'const')) return JSON.stringify(schema.const)
   if (schema.enum) return schema.enum.map(value => JSON.stringify(value)).join(' | ')
   if (Array.isArray(schema.type)) {
     return schema.type.map(type => renderType({ ...schema, type, nullable: false })).join(' | ')
   }
   const nullable = schema.nullable ? ' | null' : ''
-  switch (schema.type) {
+  const type = schema.type ?? (schema.properties || schema.additionalProperties !== undefined ? 'object' : undefined)
+  switch (type) {
     case 'object': {
-      const properties = Object.entries(schema.properties).map(([name, property]) =>
+      const properties = Object.entries(schema.properties ?? {}).map(([name, property]) =>
         `  readonly ${JSON.stringify(name)}${schema.required?.includes(name) ? '' : '?'}: ${renderType(property)}`)
+      if (properties.length === 0) {
+        return (schema.additionalProperties === false ? 'Readonly<Record<string, never>>'
+          : `Readonly<Record<string, ${renderType(schema.additionalProperties ?? true)}>>`) + nullable
+      }
+      if (schema.additionalProperties && schema.additionalProperties !== true) {
+        throw new Error('A mixed typed dictionary requires an explicit generator mapping.')
+      }
       return `{\n${properties.join('\n')}\n}${nullable}`
     }
-    case 'array': return `ReadonlyArray<${renderType(schema.items)}>${nullable}`
+    case 'array': return `ReadonlyArray<${renderType(schema.items ?? true)}>${nullable}`
     case 'integer':
     case 'number': return `number${nullable}`
     case 'boolean':
     case 'string':
-    case 'null': return `${schema.type}${nullable}`
-    default: throw new Error(`Unsupported account schema: ${JSON.stringify(schema)}`)
+    case 'null': return `${type}${nullable}`
+    // A JsonElement without a constrained schema is unknown, never any.
+    case undefined:
+      if (Object.keys(schema).every(key => ['title', 'description', 'default', 'example', 'examples', 'nullable', 'deprecated', 'readOnly', 'writeOnly', '$comment'].includes(key))) return 'unknown'
+      break
   }
+  throw new Error(`Unsupported product schema: ${JSON.stringify(schema)}`)
 }
 
 async function update(file, content) {
@@ -93,6 +110,24 @@ try {
   const document = await response.json()
   // ASP.NET reports the temporary listener as a server. The published contract is origin-relative.
   delete document.servers
+  // This test is a coverage guard, not a second wire authority. The actual shapes
+  // and routes always come from the running Backend.
+  const expectedOperations = ["GetAccountSession","GetReportVersions","GetReportVersion","GetDashboardHierarchy","GetDashboardMetricHistory","GetWorkflowState","SubmitManagerQuestion","GetManagerQuestionStatus","SubmitManagerDocument","GetManagerDocumentStatus","ReviseManagerDocument","AdoptManagerDocument","GetDecisionWorklist","ProposeDecision","AdoptReportDecision","CloseSignal","ReferSignal","ReviewDecision","UpdateDecisionTask","GetConfigurationAccess","GetScopedEvidence","GetPinnedEvidenceSource"]
+  const actual = new Set()
+  for (const [path, methods] of Object.entries(document.paths ?? {})) {
+    if (!path.startsWith('/api/account/')) throw new Error(`Unexpected product route: ${path}`)
+    for (const [method, operation] of Object.entries(methods)) {
+      if (['get', 'post', 'put', 'patch', 'delete', 'head', 'options'].includes(method)) {
+        if (!operation.operationId || actual.has(operation.operationId)) {
+          throw new Error(`Missing or duplicate operation ID: ${method} ${path}`)
+        }
+        actual.add(operation.operationId)
+      }
+    }
+  }
+  if (actual.size !== expectedOperations.length || expectedOperations.some(name => !actual.has(name))) {
+    throw new Error(`Product operation coverage differs: ${[...actual].join(', ')}`)
+  }
   const operation = document.paths?.['/api/account/session']?.get
   if (operation?.operationId !== 'GetAccountSession') throw new Error('Account session operation is missing.')
   const schemas = Object.entries(document.components.schemas).sort(([left], [right]) => left.localeCompare(right))

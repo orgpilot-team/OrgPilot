@@ -163,12 +163,15 @@ internal static class ProductLogin
                 return await authorization.CanManageAsync(ReadLogin(context.User), null, cancellationToken)
                     ? Results.NoContent()
                     : Results.StatusCode(StatusCodes.Status403Forbidden);
-            }).RequireAuthorization(policy =>
+            }).WithName("GetConfigurationAccess").Produces(204).Produces(401).Produces(403)
+                .RequireAuthorization(policy =>
                 policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
         }
-        accounts.MapGet("/evidence", ReadEvidenceAsync).RequireAuthorization(policy =>
+        accounts.MapGet("/evidence", ReadEvidenceAsync).WithName("GetScopedEvidence")
+            .Produces<EvidenceRead>().Produces(401).Produces(403).Produces(409).RequireAuthorization(policy =>
             policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
-        accounts.MapGet("/evidence/source", ReadPinnedSourceAsync).RequireAuthorization(policy =>
+        accounts.MapGet("/evidence/source", ReadPinnedSourceAsync).WithName("GetPinnedEvidenceSource")
+            .Produces<PinnedEvidenceSource>().Produces(401).Produces(403).RequireAuthorization(policy =>
             policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
     }
 
@@ -194,7 +197,7 @@ internal static class ProductLogin
 
         var result = await archive.ReadAsync(grant, reference, cancellationToken);
         return result.Outcome == "available"
-            ? Results.Ok(new { reference = result.ReferenceName, sha256 = result.ContentHash })
+            ? Results.Ok(new PinnedEvidenceSource(result.ReferenceName!, result.ContentHash!))
             : Results.StatusCode(StatusCodes.Status403Forbidden);
     }
 
@@ -228,14 +231,21 @@ internal static class ProductLogin
                 dashboard.Snapshot.OrganizationVersion,
                 dashboard.Snapshot.PolicyVersion,
                 dashboard.Snapshot.Id,
-                dashboard.VisibleScopes)));
+                dashboard.VisibleScopes, dashboard.OrganizationHierarchy?.ManagedLevelId,
+                dashboard.OrganizationHierarchy?.PresentationClassification)));
     }
+
+    internal sealed record PinnedEvidenceSource(string Reference, string Sha256);
 
     internal sealed record AccountSessionResponse(string? ManagerId, bool CanManageAccounts, string? AntiforgeryToken,
         string PageAccess, IReadOnlyList<string> Capabilities, DashboardSessionResponse? Dashboard);
 
     internal sealed record DashboardSessionResponse(string Role, string ManagedScopeType, string ScopeId,
-        string OrganizationVersion, string PolicyVersion, string SnapshotId, IReadOnlyList<DashboardScope> VisibleScopes);
+        string OrganizationVersion, string PolicyVersion, string SnapshotId, IReadOnlyList<DashboardScope> VisibleScopes,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        string? ManagedLevelId = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        string? PresentationClassification = null);
 
     private static async Task<IResult> ConfirmFirstInstallAsync(ConfirmFirstInstallRequest request,
         HttpContext context, IAntiforgery antiforgery, FirstInstallApplication application,

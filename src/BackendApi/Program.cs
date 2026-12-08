@@ -181,7 +181,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddOpenApi("web-v1", options =>
     options.ShouldInclude = description => description.ActionDescriptor.EndpointMetadata
-        .OfType<IEndpointNameMetadata>().Any(metadata => metadata.EndpointName == ProductLogin.SessionOperation));
+        .OfType<IEndpointNameMetadata>().Any(metadata => WebProductOperations.Contains(metadata.EndpointName)));
 builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("postgresql", tags: ["ready"]);
 var replayKey = builder.Configuration["Replay:ControlKey"];
 if (!string.IsNullOrWhiteSpace(replayKey))

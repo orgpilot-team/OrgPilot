@@ -1,0 +1,34 @@
+namespace OrgPilot.BackendApi.Modules.IdentityAccess;
+
+// Explicit allowlist: never publish internal Runtime, Replay, provisioning credentials or
+// unnamed routes merely because they share the same host.
+internal static class WebProductOperations
+{
+    private static readonly HashSet<string> Names = new(StringComparer.Ordinal)
+    {
+        "GetAccountSession",
+        "GetReportVersions",
+        "GetReportVersion",
+        "GetDashboardHierarchy",
+        "GetDashboardMetricHistory",
+        "GetWorkflowState",
+        "SubmitManagerQuestion",
+        "GetManagerQuestionStatus",
+        "SubmitManagerDocument",
+        "GetManagerDocumentStatus",
+        "ReviseManagerDocument",
+        "AdoptManagerDocument",
+        "GetDecisionWorklist",
+        "ProposeDecision",
+        "AdoptReportDecision",
+        "CloseSignal",
+        "ReferSignal",
+        "ReviewDecision",
+        "UpdateDecisionTask",
+        "GetConfigurationAccess",
+        "GetScopedEvidence",
+        "GetPinnedEvidenceSource",
+    };
+
+    internal static bool Contains(string? name) => name is not null && Names.Contains(name);
+}

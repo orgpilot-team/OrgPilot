@@ -121,3 +121,12 @@ The hierarchy model adds optional versioned organization `LevelDefinitions` and 
 
 ### Dashboard read checkpoint
 - Commit `2034b8c`: all three jobs of [Product integration 48100590771](https://github.com/orgpilot-team/OrgPilot/actions/runs/48100590771) and [Web API contract 48100590917](https://github.com/orgpilot-team/OrgPilot/actions/runs/48100590917) completed successfully. Advance the branch to the prepared command/status metadata increment.
+
+### Stage 7.7 contract generation preparation
+
+Expand the existing web-v1 document using an explicit allowlist of 22 named browser operations, including session, published report, hierarchy/history/workflow reads, question and document admission/status, decision/signal/follow-up, configuration-access and scoped evidence. Keep the internal Runtime, Replay, provisioning and operational routes excluded. Session receives additive optional managedLevelId and presentationClassification metadata; existing role, managedScopeType and visibleScopes retain their meaning. Extend the existing dependency-free TypeScript generator for schema unions/intersections, dictionaries and unconstrained JsonElement (unknown, not any). The generator asserts exact browser operation coverage.
+
+The temporary read-only contract generation workflow builds the real Backend, generates and checks the two existing artifacts in a disposable checkout, and emits exact bytes for review. Until those generated files are committed the normal drift check is expected to fail; it is not disabled or relaxed. Review emitted schemas (especially decimal strings, nullable values, multipart upload, response states, unconstrained formal content), regenerate as needed, commit actual artifacts, remove the temporary workflow, and implement schema-derived runtime validation and independent HTTP serialization tests. This is not a completed contract or acceptance gate. No new package, UI or authorization grant. The existing protected interactive preview was inspected but not activated or reconfigured, as requested.
+
+### Command metadata verification checkpoint
+- Commit `14ca33e`: [Product integration 48128984248](https://github.com/orgpilot-team/OrgPilot/actions/runs/48128984248) and [Web API contract 48128984602](https://github.com/orgpilot-team/OrgPilot/actions/runs/48128984602) completed successfully. Advance to the actual browser contract generation increment; current normal drift check must remain active.
