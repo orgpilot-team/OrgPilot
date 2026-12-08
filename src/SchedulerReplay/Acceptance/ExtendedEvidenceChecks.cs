@@ -1350,6 +1350,7 @@ internal static class ExtendedEvidenceChecks
         audit.Parameters.AddWithValue("report", report.QueryId);
         Check((long?)await audit.ExecuteScalarAsync() == 2, "Both reads record their expected lineage and audit fields");
         await RestatementPublicationChecks.RunAsync(api, fixture, snapshot, reports, dataDirectory, Check);
+        await ReplayClosureChecks.RunAsync(api, fixture, documentConfiguration, fixtureId, Check);
         await CheckReplayCommandAsync(apiConnection, fixture, gateway, archive, sourceReference, fixtureId, Check);
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
 

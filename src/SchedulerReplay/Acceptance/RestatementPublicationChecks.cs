@@ -65,7 +65,7 @@ internal static class RestatementPublicationChecks
                 await RejectAsync<InvalidDataException>(() => publisher.PublishAsync(first.Run, firstRow.Report,
                     Brief(originalNumber), trace, [firstNumber], default, firstRow.PreviousRef)),
                 "Corrected publication rejects stale numeric evidence from the original snapshot");
-            check(await RejectAsync<PostgresException>(() => publisher.PublishAsync(first.Run, firstRow.Report,
+            check(await RejectPostgresAsync("22023", () => publisher.PublishAsync(first.Run, firstRow.Report,
                     Brief(firstNumber), trace, [firstNumber], default, "wrong-predecessor")),
                 "Corrected publication rejects an unrelated predecessor");
             var version1 = await publisher.PublishAsync(first.Run, firstRow.Report, Brief(firstNumber),
@@ -109,7 +109,7 @@ internal static class RestatementPublicationChecks
                 expire.Parameters.AddWithValue("run", expired.Run);
                 await expire.ExecuteNonQueryAsync();
             }
-            check(await RejectAsync<PostgresException>(() => publisher.PublishAsync(expired.Run,
+            check(await RejectPostgresAsync("55000", () => publisher.PublishAsync(expired.Run,
                     expiredRow.Report, Brief(expiredNumber), trace, [expiredNumber], default, expiredRow.PreviousRef)) &&
                 !(await store.ReadRestatementsAsync(expired.Run, default)).Single().Report.Exported,
                 "An expired unpublished correction cannot satisfy restatement coverage");
@@ -197,6 +197,19 @@ internal static class RestatementPublicationChecks
         } },
         data_issues = Array.Empty<object>(), text_fa = "گزارش آزمایشی بر پایه داده معتبر"
     });
+
+    private static async Task<bool> RejectPostgresAsync(string sqlState, Func<Task> action)
+    {
+        try
+        {
+            await action();
+            return false;
+        }
+        catch (PostgresException exception) when (exception.SqlState == sqlState)
+        {
+            return true;
+        }
+    }
 
     private static async Task<bool> RejectAsync<T>(Func<Task> action) where T : Exception
     {
