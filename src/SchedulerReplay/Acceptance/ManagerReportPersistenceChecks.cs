@@ -9,6 +9,9 @@ using OrgPilot.BackgroundWorker.Modules.Signals;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
 using OrgPilot.BackgroundWorker.Modules.Workflows;
 using OrgPilot.BackgroundWorker.Persistence;
+using OrgPilot.ChartPresentation.Contracts;
+using OrgPilot.ChartPresentation.Serialization;
+using OrgPilot.ChartPresentation.Validation;
 
 namespace OrgPilot.Acceptance;
 
@@ -20,7 +23,9 @@ internal static class ManagerReportPersistenceChecks
             .BuildServiceProvider();
         var options = new DbContextOptionsBuilder<DailyAnalyticsDbContext>().UseNpgsql(fixtureConnection).Options;
         await using var fixture = new DailyAnalyticsDbContext(options);
-        var result = CreateResult();
+        var (result, chartSets) = CreateResult();
+        // Deliberately invalidate one optional chart set; its canonical report must still persist.
+        var initialSets = chartSets.Select(set => set.ManagerId == "M01" ? set with { ScopeId = "foreign" } : set).ToArray();
         var blockerId = result.Id + "-blocker";
         var failedReport = result.Reports[1];
         var failedManager = failedReport.Candidate.Scope.ManagerId;
@@ -55,7 +60,7 @@ internal static class ManagerReportPersistenceChecks
             IncompleteManagerReportsException failure;
             using (StartTrace(firstTrace))
             {
-                failure = await RequireIncompleteAsync(services, result);
+                failure = await RequireIncompleteAsync(services, result, initialSets);
             }
             Check(failure.ResultId == result.Id &&
                 failure.Failures.SequenceEqual([new(failedManager, "write-failed", false)]) &&
@@ -70,6 +75,9 @@ internal static class ManagerReportPersistenceChecks
             Check((await ReadTracesAsync(fixture, result.Id)).SequenceEqual(
                     [$"M01:{firstTrace}", $"M03:{firstTrace}"]),
                 "The first successful report and evidence writes retain their operation trace");
+            var initialCharts = await ReadChartVersionsAsync(fixture, result.Id);
+            Check(initialCharts.Length == 1 && initialCharts[0].StartsWith("M03:", StringComparison.Ordinal),
+                "Invalid optional charts and blocked reports leave other chart versions intact");
             var fingerprint = await fixture.Database.SqlQuery<string>($"""
                 SELECT "ContentHash" AS "Value" FROM report_evidence.daily_results WHERE "Id" = {result.Id}
                 """).SingleAsync();
@@ -88,7 +96,7 @@ internal static class ManagerReportPersistenceChecks
                 """);
             using (StartTrace(retryTrace))
             {
-                await Task.WhenAll(SaveAsync(services, result), SaveAsync(services, result));
+                await Task.WhenAll(SaveAsync(services, result, chartSets), SaveAsync(services, result, chartSets));
             }
             var after = await ReadVersionsAsync(fixture, result.Id);
             Check(after.Length == 3 && after[0] == before[0] && after[2] == before[1] &&
@@ -97,6 +105,22 @@ internal static class ManagerReportPersistenceChecks
             var traces = await ReadTracesAsync(fixture, result.Id);
             Check(traces.SequenceEqual([$"M01:{firstTrace}", $"M02:{retryTrace}", $"M03:{firstTrace}"]),
                 "Only the recovered manager's evidence is correlated with the successful retry");
+
+            var chartVersions = await ReadChartVersionsAsync(fixture, result.Id);
+            Check(chartVersions.Length == 2 && chartVersions[0].StartsWith("M02:", StringComparison.Ordinal) &&
+                chartVersions[1] == initialCharts[0],
+                "Retry creates only the newly persisted report chart set; previous report versions are not backfilled");
+            var storedChart = await fixture.Database.SqlQuery<string>($"""
+                SELECT "ContentJson" AS "Value" FROM report_evidence.report_chart_sets
+                WHERE "ResultId" = {result.Id} AND "ManagerId" = 'M03'
+                """).SingleAsync();
+            var bundle = ChartSpecSerializer.DeserializeBundle(storedChart);
+            var chart = bundle.Charts.Single();
+            Check(chart.SourceVersion == "report-version/" + result.Reports.Single(r => r.Candidate.Scope.ManagerId == "M03").Candidate.Id &&
+                chart.SnapshotId == result.SnapshotId && chart.ScopeRef == "SALES" &&
+                chart.Series.Single().Points.Select(p => p.Value).SequenceEqual(new decimal?[] { 12m, 17m }) &&
+                ChartSpecValidator.Validate(chart, bundle.Policy) is null,
+                "Persisted chart restores exact pinned values and immutable version identity");
 
             foreach (var report in result.Reports)
             {
@@ -113,7 +137,9 @@ internal static class ManagerReportPersistenceChecks
                 Check(matching, $"Manager {report.Candidate.Scope.ManagerId} has its pinned candidate and evidence");
             }
 
-            await SaveAsync(services, result);
+            await SaveAsync(services, result, chartSets);
+            Check((await ReadChartVersionsAsync(fixture, result.Id)).SequenceEqual(chartVersions),
+                "Repeating the completed write never replaces a chart set");
             Check((await ReadVersionsAsync(fixture, result.Id)).SequenceEqual(after) &&
                 (await ReadTracesAsync(fixture, result.Id)).SequenceEqual(traces),
                 "Repeating the completed write leaves all stored versions and trace IDs unchanged");
@@ -150,18 +176,18 @@ internal static class ManagerReportPersistenceChecks
         }
     }
 
-    private static async Task SaveAsync(ServiceProvider services, DailyAnalyticsResult result)
+    private static async Task SaveAsync(ServiceProvider services, DailyAnalyticsResult result, IReadOnlyList<ReportChartSet>? charts = null)
     {
         await using var scope = services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<IDailyAnalyticsRunStore>().SaveAsync(result, default);
+        await scope.ServiceProvider.GetRequiredService<IDailyAnalyticsRunStore>().SaveAsync(result, default, charts);
     }
 
     private static async Task<IncompleteManagerReportsException> RequireIncompleteAsync(ServiceProvider services,
-        DailyAnalyticsResult result)
+        DailyAnalyticsResult result, IReadOnlyList<ReportChartSet>? charts = null)
     {
         try
         {
-            await SaveAsync(services, result);
+            await SaveAsync(services, result, charts);
         }
         catch (IncompleteManagerReportsException ex)
         {
@@ -178,6 +204,13 @@ internal static class ManagerReportPersistenceChecks
             ORDER BY "ManagerId"
             """).ToArrayAsync();
 
+    private static Task<string[]> ReadChartVersionsAsync(DailyAnalyticsDbContext fixture, string resultId) =>
+        fixture.Database.SqlQuery<string>($"""
+            SELECT "ManagerId" || ':' || xmin::text || ':' || "ContentHash" AS "Value"
+            FROM report_evidence.report_chart_sets WHERE "ResultId" = {resultId}
+            ORDER BY "ManagerId"
+            """).ToArrayAsync();
+
     private static Task<string[]> ReadTracesAsync(DailyAnalyticsDbContext fixture, string resultId) =>
         fixture.Database.SqlQuery<string>($"""
             SELECT "ManagerId" || ':' || "TraceId" AS "Value"
@@ -189,7 +222,7 @@ internal static class ManagerReportPersistenceChecks
         new Activity("acceptance.manager-report-persistence").SetIdFormat(ActivityIdFormat.W3C)
             .SetParentId(traceId, ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded).Start();
 
-    private static DailyAnalyticsResult CreateResult()
+    private static (DailyAnalyticsResult Result, ReportChartSet[] Charts) CreateResult()
     {
         var id = $"manager-report-fixture-{Guid.NewGuid():N}";
         var cutoff = new DateOnly(2026, 9, 26);
@@ -200,13 +233,15 @@ internal static class ManagerReportPersistenceChecks
             [], [new("M01", "ORG"), new("M02", "SUPPORT"), new("M03", "SALES")], []));
         var definition = new KpiDefinition("definition", "sales", "SALES", "Sales", "count", 1, "threshold-v1",
             null, null, null, 0, null, "M03", 0, "", "", [], KpiWindow.Day, "dictionary");
-        KpiPoint[] points = [new(cutoff, null, 17)];
+        KpiPoint[] points = [new(cutoff.AddDays(-1), null, 12), new(cutoff, null, 17)];
         var run = new KpiRun("sales-query", snapshot.Id, definition.Id, definition.KpiId, definition.Unit,
             definition.Precision, "projection", "", points, IntakeFingerprint.Of(points));
         var signals = new SignalDay([], [], [], [], []);
         var reports = ReportEvidenceAssembler.Assemble(id, snapshot, organization, [],
             new Dictionary<string, KpiDefinition>(StringComparer.Ordinal) { [definition.KpiId] = definition },
             [run], [], signals, []);
-        return new(id, snapshot.Id, null, "policy-v1", snapshot.ReportDay, cutoff, [], signals, reports);
+        var definitions = new Dictionary<string, KpiDefinition>(StringComparer.Ordinal) { [definition.KpiId] = definition };
+        return (new(id, snapshot.Id, null, "policy-v1", snapshot.ReportDay, cutoff, [], signals, reports),
+            reports.Select(report => ReportChartPolicy.Build(report, definitions, [run], new ChartPolicy())).ToArray());
     }
 }
