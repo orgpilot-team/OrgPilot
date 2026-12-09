@@ -62,37 +62,7 @@ public sealed class ExpandedNativeRegistry : Migration
           END IF;
           p:=p_payload::jsonb; n:=jsonb_populate_record(NULL::kpi.definitions,p);
           IF p IS DISTINCT FROM to_jsonb(n) OR n."Id" IS DISTINCT FROM '' OR
-             n."Owner" IS NULL OR n."Owner" !~ '^[A-Za-z0-9_-]{1,64}
-             n."EscalateAfterDays" IS NULL OR n."EscalateAfterDays" NOT BETWEEN 0 AND 3650 OR
-             (n."Warn" IS NULL)<>(n."Crit" IS NULL) OR
-             (n."Warn" IS NOT NULL AND n."Crit" IS NOT NULL AND n."Direction"*(n."Warn"-n."Crit")<0) OR
-             (n."Target" IS NOT NULL AND n."Warn" IS NOT NULL AND n."Direction"*(n."Target"-n."Warn")<0) THEN
-            RAISE EXCEPTION 'Invalid managed KPI metadata' USING ERRCODE='22023';
-          END IF;
-          IF p_base IS NOT NULL THEN
-            SELECT d.* INTO b FROM kpi.definitions d WHERE d."Id"=p_base AND EXISTS(
-              SELECT 1 FROM kpi.product_threshold_bases e WHERE e."Id"=p_base AND e."ReceiptId"=p_receipt);
-            IF NOT FOUND OR b."KpiId" IS DISTINCT FROM n."KpiId" OR (b."DictionaryHash"<>'product-native-v1' AND b."EntityId" IS DISTINCT FROM n."EntityId") THEN
-              RAISE EXCEPTION 'Exact eligible management base required' USING ERRCODE='22023';
-            END IF;
-          END IF;
-          IF p_base IS NULL OR b."DictionaryHash"='product-native-v1' THEN
-            IF NOT kpi.valid_native_definition(p) THEN
-              RAISE EXCEPTION 'SQL is outside the native aggregate grammar' USING ERRCODE='22023';
-            END IF;
-          ELSE
-            IF (p-'Id'-'Target'-'Warn'-'Crit'-'EscalateAfterDays'-'Owner') IS DISTINCT FROM
-               (to_jsonb(b)-'Id'-'Target'-'Warn'-'Crit'-'EscalateAfterDays'-'Owner') THEN
-              RAISE EXCEPTION 'Certified calculation metadata must be preserved' USING ERRCODE='22023';
-            END IF;
-          END IF;
-          next_id:=encode(sha256(convert_to(p_payload,'UTF8')),'hex'); n."Id":=next_id;
-          INSERT INTO kpi.definitions SELECT (n).* ON CONFLICT ("Id") DO NOTHING;
-          IF NOT EXISTS(SELECT 1 FROM kpi.definitions d WHERE d."Id"=next_id AND to_jsonb(d)=to_jsonb(n)) THEN
-            RAISE EXCEPTION 'Managed definition identity mismatch' USING ERRCODE='22023';
-          END IF;
-          RETURN next_id;
-        END $body$; OR
+             n."Owner" IS NULL OR n."Owner" !~ '^[A-Za-z0-9_-]{1,64}$' OR
              n."Direction" IS NULL OR n."Direction" NOT IN (1,-1) OR
              n."EscalateAfterDays" IS NULL OR n."EscalateAfterDays" NOT BETWEEN 0 AND 3650 OR
              (n."Warn" IS NULL)<>(n."Crit" IS NULL) OR
