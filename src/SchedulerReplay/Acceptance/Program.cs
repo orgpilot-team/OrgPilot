@@ -299,7 +299,7 @@ if (checkConfiguration && failed == 0)
 {
     await ConfigurationChecks.RunAsync(configurationDb, configurationConnection, reportDay,
         fixtureDefinition ?? throw new InvalidDataException("Configuration fixture KPI is absent."),
-        fixtureReceipt ?? throw new InvalidDataException("Configuration fixture receipt is absent."));
+        fixtureReceipt ?? throw new InvalidDataException("Configuration fixture receipt is absent."), registry);
 }
 
 Console.WriteLine($"Snapshot: {snapshot.Id}; definitions: {candidates.Count}; failed: {failed}");

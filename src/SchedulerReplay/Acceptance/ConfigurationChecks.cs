@@ -11,7 +11,7 @@ namespace OrgPilot.Acceptance;
 internal static class ConfigurationChecks
 {
     public static async Task RunAsync(ConfigurationDbContext db, string connection, int day,
-        KpiDefinition definition, ParityReceipt receipt)
+        KpiDefinition definition, ParityReceipt receipt, IKpiRegistry registry)
     {
         const string actor = "configuration-acceptance-fixture";
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -129,6 +129,112 @@ internal static class ConfigurationChecks
         catch (InvalidDataException) { rejected = true; }
         Require(rejected, "The configuration validator rejects an undefined organizational level.");
         await transaction.RollbackAsync();
+
+        // Registry registration is append-only and independent of the rolled-back configuration
+        // fixture. The disposable CI database retains the inactive derivative; no receipt is minted.
+        await CheckOperationalThresholdAsync(connection, definition, receipt, registry);
+
+    }
+
+    private static async Task CheckOperationalThresholdAsync(string connection, KpiDefinition definition,
+        ParityReceipt receipt, IKpiRegistry registry)
+    {
+        var catalog = new PostgreSqlKpiCatalog(connection);
+        var thresholds = new PostgreSqlThresholdRegistry(connection, catalog);
+        var target = (definition.Target ?? definition.Warn ?? 0m) + definition.Direction * 0.125m;
+        var request = new OperationalThresholdRequest(definition.Id, receipt.Id, definition.KpiId,
+            definition.EntityId, target, definition.Warn);
+        var preview = await thresholds.PreviewAsync(request);
+        var repeated = await thresholds.PreviewAsync(request);
+        Check(preview == repeated && preview.DefinitionId != definition.Id &&
+            preview.Target == target && preview.Warn == definition.Warn && preview.Crit == definition.Crit,
+            "Runtime threshold preview is deterministic, changes only allowed metadata, and retains the base");
+        await RefuseAsync(() => thresholds.PreviewAsync(request with { EntityId = "other-scope" }));
+        await RefuseAsync(() => thresholds.PreviewAsync(request with { BaseReceiptId = new string('0', 64) }));
+        await RefuseAsync(() => thresholds.PreviewAsync(request with { Target = definition.Target }));
+        if (definition.Crit is { } critical)
+        {
+            await RefuseAsync(() => thresholds.PreviewAsync(request with
+            {
+                Warn = critical - definition.Direction,
+                Target = target
+            }));
+        }
+        var confirmedMismatch = false;
+        try
+        {
+            await thresholds.RegisterAsync(request, new string('0', 64));
+        }
+        catch (InvalidOperationException)
+        {
+            confirmedMismatch = true;
+        }
+        Check(confirmedMismatch, "Only the exact preview may be registered");
+        var registered = await thresholds.RegisterAsync(request, preview.DefinitionId);
+        Check(registered == preview && await thresholds.RegisterAsync(request, preview.DefinitionId) == preview,
+            "Registration is idempotent and uses the exact confirmed threshold preview");
+        var restored = await registry.ReadAsync(preview.DefinitionId);
+        var expected = definition with { Id = preview.DefinitionId, Target = target, Warn = definition.Warn };
+        Check(System.Text.Json.JsonSerializer.Serialize(restored) == System.Text.Json.JsonSerializer.Serialize(expected),
+            "The Worker restores the registered canonical definition with unchanged SQL, ownership and other metadata");
+        Check(await catalog.FindEligibleAsync(preview.DefinitionId, null) is null,
+            "A metadata derivative never fabricates evaluation parity eligibility");
+
+        // Test the real restricted database operation, not merely the C# guard.
+        await using var source = Npgsql.NpgsqlDataSource.Create(connection);
+        await using var command = source.CreateCommand("""
+            SELECT kpi.register_operational_threshold(@base, @receipt, @payload)
+            """);
+        command.Parameters.AddWithValue("base", definition.Id);
+        command.Parameters.AddWithValue("receipt", receipt.Id);
+        command.Parameters.AddWithValue("payload", System.Text.Json.JsonSerializer.Serialize(expected with
+        {
+            Id = "",
+            Crit = (definition.Crit ?? 0m) + 1m
+        }));
+        var protectedRejected = false;
+        try
+        {
+            await command.ExecuteScalarAsync();
+        }
+        catch (Npgsql.PostgresException exception) when (exception.SqlState == "22023")
+        {
+            protectedRejected = true;
+        }
+        Check(protectedRejected, "The database registration boundary refuses a protected critical threshold change");
+        await using var grants = source.CreateCommand("""
+            SELECT NOT has_table_privilege('orgpilot_api', 'kpi.definitions', 'INSERT,UPDATE,DELETE,TRUNCATE')
+                AND NOT has_table_privilege('orgpilot_api', 'kpi.parity_receipts', 'INSERT,UPDATE,DELETE,TRUNCATE')
+                AND has_function_privilege('orgpilot_api',
+                    'kpi.register_operational_threshold(text,text,text)', 'EXECUTE')
+                AND NOT has_function_privilege('orgpilot_agent_runtime',
+                    'kpi.register_operational_threshold(text,text,text)', 'EXECUTE')
+            """);
+        Check(await grants.ExecuteScalarAsync() is true, "Threshold registration does not grant raw registry writes");
+
+        static async Task RefuseAsync(Func<Task<OperationalThresholdPreview>> operation)
+        {
+            try
+            {
+                await operation();
+            }
+            catch (InvalidDataException)
+            {
+                return;
+            }
+
+            throw new InvalidDataException("Invalid threshold proposal was not refused.");
+        }
+
+        static void Check(bool success, string label)
+        {
+            if (!success)
+            {
+                throw new InvalidDataException("Operational threshold registration check failed: " + label);
+            }
+
+            Console.WriteLine("PASS " + label);
+        }
     }
 
     private static IEnumerable<string> CandidateIds(this ActiveConfiguration active) => active.Candidates.Select(c => c.Id);
