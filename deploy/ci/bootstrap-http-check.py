@@ -5,6 +5,7 @@ import os
 import secrets
 import subprocess
 import uuid
+from datetime import datetime, timedelta, timezone
 from playwright.sync_api import sync_playwright
 
 origin = "http://localhost:5080"
@@ -124,7 +125,7 @@ with sync_playwright() as playwright:
             ("/documents/absent/adopt", {"expectedCardVersion": 1}, 409),
             ("/decisions", {"id": str(uuid.uuid4()), "action": "Test", "affectedScopes": ["ORG"],
                             "deadline": "2099-01-01", "criterion": None}, 409),
-            ("/decisions/from-report", {"sourceRef": "absent", "affectedScopes": ["ORG"]}, 409),
+            ("/decisions/from-report", {"sourceRef": "absent", "affectedScopes": ["ORG"]}, 403),
             ("/decisions/signals/close", {"reportId": "absent", "episodeId": "absent",
                                          "commandId": str(uuid.uuid4())}, 403),
             ("/decisions/signals/refer", {"reportId": "absent", "episodeId": "absent",
@@ -193,6 +194,103 @@ with sync_playwright() as playwright:
                        "Unbound account cannot read the known job")
         require_status(anonymous.request.get(status_url, max_redirects=0), 401,
                        "Anonymous account cannot read the known job")
+
+        # Upload over the actual multipart endpoint, preserving real archive/parser,
+        # immutable receipt and durable-job behavior. No model runs in this fixture.
+        doc_url = origin + "/api/account/documents/"
+        doc_headers = {"X-OrgPilot-Antiforgery": current_session["antiforgeryToken"]}
+        def upload(context, request_id, report_id="http-internal-report", filename="note.md",
+                   content=b"Review the recorded operational issue.", csrf=True):
+            return context.request.post(doc_url, multipart={
+                "requestId": request_id, "reportId": report_id, "text": "Review this note",
+                "file": {"name": filename, "mimeType": "text/plain", "buffer": content}},
+                headers=doc_headers if csrf else {}, max_redirects=0)
+        require_status(upload(anonymous, "http-denied", csrf=False), 401, "Anonymous upload denied")
+        require_status(upload(manager, "http-no-csrf", csrf=False), 403, "Upload requires antiforgery")
+        require_status(upload(manager, "http-no-report", report_id="absent"), 403, "Unknown report upload denied")
+        doc = upload(manager, "http-document")
+        require_status(doc, 202, "Authorized multipart upload commits a document job")
+        receipt = doc.json()
+        require(receipt["parseStatus"] == "parsed" and receipt["jobId"] and receipt["receiptRef"],
+                "Document admission contains the parse receipt and job ID")
+        retry_doc = upload(manager, "http-document")
+        require_status(retry_doc, 202, "Identical document upload retry accepted")
+        require(retry_doc.json() == receipt, "Document retry preserves the original receipt and job")
+        require_status(upload(manager, "http-document", content=b"Changed note"), 409,
+                       "Changed upload cannot reuse an immutable request identity")
+        unsupported = upload(manager, "http-unsupported", filename="note.exe")
+        require_status(unsupported, 422, "Unsupported document format is explicitly rejected")
+        require(unsupported.json()["jobId"] is None, "Unsupported format creates no job")
+        document_status_url = doc_url + receipt["jobId"]
+        pending_doc = manager.request.get(document_status_url, max_redirects=0)
+        require_status(pending_doc, 200, "Owner reads pending document status")
+        require(pending_doc.json()["state"] == "ready" and pending_doc.json()["result"] is None
+                and pending_doc.json()["validationReceiptRef"] is None,
+                "Pending document is not a validated proposal")
+        require_status(admin.request.get(document_status_url, max_redirects=0), 403, "Unbound document read denied")
+        require_status(manager.request.post(document_status_url + "/adopt", data={"expectedCardVersion": None},
+                                           headers=headers), 409, "Pending document cannot be adopted")
+        require_status(manager.request.post(document_status_url + "/revise",
+                                           data={"requestId": "http-doc-revise", "feedback": "Change"},
+                                           headers=headers), 409, "Pending document cannot be revised")
+
+        # Explicit human decision with two eligible synthetic definitions. All
+        # actual transitions go through the production service and HTTP endpoints.
+        decision_url = origin + "/api/account/decisions/"
+        decision_id = str(uuid.uuid4())
+        task_id = str(uuid.uuid4())
+        def utc_now():
+            return datetime.now(timezone.utc)
+        draft = {"id": decision_id, "action": "Review operating procedure", "affectedScopes": ["ORG"],
+                 "deadline": (utc_now() + timedelta(days=5)).date().isoformat(),
+                 "criterion": {"target": {"kpiId": "HTTP_TARGET", "entityId": "ORG",
+                                           "value": 20, "comparison": 1},
+                               "measurementDays": 3,
+                               "guardrail": {"kpiId": "HTTP_GUARD", "entityId": "ORG",
+                                             "value": 5, "comparison": 3}}}
+        def command(url, body, expected, label):
+            require_status(manager.request.post(url, data=body, headers=headers, max_redirects=0), expected, label)
+        def decision():
+            response = manager.request.get(decision_url, max_redirects=0)
+            require_status(response, 200, "Read current decision worklist")
+            rows = response.json()["worklist"]["decisions"]
+            require(len(rows) == 1 and rows[0]["id"] == decision_id, "Exactly one visible decision")
+            return rows[0]
+        command(decision_url, draft, 204, "Authorized manual decision proposal")
+        command(decision_url, draft, 204, "Identical decision proposal retry")
+        pending = decision()
+        require(pending["status"] == "Pending" and pending["canReview"] and pending["tasks"] == []
+                and pending["criterion"]["target"]["definitionId"] == "http-def-HTTP_TARGET",
+                "Pending decision pins eligible KPI revision and awaits human review")
+        review_url = decision_url + decision_id + "/review"
+        review = {"review": {"commandId": str(uuid.uuid4()), "expectedCardVersion": pending["cardVersion"],
+                             "expectedCardHash": pending["cardHash"], "action": 0, "editRequest": None},
+                  "tasks": [{"id": task_id, "action": "Execute approved procedure", "scopeId": "ORG",
+                             "assigneeId": current_session["managerId"], "dueAt": (utc_now()+timedelta(days=1)).isoformat(),
+                             "prerequisiteId": None, "startsMeasurement": True}]}
+        command(review_url, dict(review, review=dict(review["review"], expectedCardHash="stale")),
+                409, "Stale decision revision cannot be confirmed")
+        command(review_url, review, 204, "Human confirmation creates the assigned task")
+        command(review_url, review, 204, "Exact review retry preserves task plan")
+        confirmed = decision()
+        require(confirmed["status"] == "Confirmed" and confirmed["measurementStartsAt"] is None
+                and confirmed["tasks"][0]["status"] == "Scheduled",
+                "Confirmation is not execution and cannot start effect measurement")
+        task_url = decision_url + decision_id + "/tasks/" + task_id
+        in_progress = {"commandId": str(uuid.uuid4()), "status": 1, "executedAt": None, "evidenceReference": None}
+        command(task_url, in_progress, 204, "Assigned manager records task in progress")
+        executed = {"commandId": str(uuid.uuid4()), "status": 2, "executedAt": utc_now().isoformat(),
+                    "evidenceReference": "http-fixture-execution"}
+        command(task_url, dict(executed, executedAt=(utc_now()+timedelta(days=1)).isoformat()),
+                409, "Future execution timestamp denied")
+        command(task_url, executed, 204, "Actual execution starts effect measurement")
+        command(task_url, executed, 204, "Execution retry does not duplicate history")
+        completed = decision()
+        require(completed["measurementStartsAt"] is not None and completed["tasks"][0]["status"] == "Executed"
+                and len(completed["tasks"][0]["history"]) == 2,
+                "Worklist preserves actual execution and exact task history")
+        require_status(admin.request.post(task_url, data=executed, headers=headers), 403,
+                       "Unbound administrator cannot execute a known decision task")
     except Exception as exc:
         # A browser exception can contain OAuth state, a code or a form value.
         raise SystemExit(str(exc) if isinstance(exc, AssertionError)

@@ -13,6 +13,7 @@ product build database-migrate worker-database-migrate
 product up -d --wait --wait-timeout 240 postgresql
 product run --rm --no-deps database-migrate
 product run --rm --no-deps worker-database-migrate
+product exec -T postgresql psql -U orgpilot_admin -d orgpilot < deploy/postgresql/scoped-evidence-reader.sql
 identity up -d --wait --wait-timeout 240
 wait_http http://localhost:8081/realms/orgpilot/.well-known/openid-configuration
 
@@ -27,6 +28,8 @@ export ProductLogin__ClientSecret="$ORGPILOT_OIDC_CLIENT_SECRET"
 export ProductLogin__ProvisioningClientId=orgpilot-provision
 export ProductLogin__ProvisioningClientSecret="$ORGPILOT_OIDC_PROVISION_SECRET"
 export Replay__ControlKey=
+# Trusted calendar for this isolated CI installation; never obtained from a request or snapshot.
+export DecisionFollowUp__FirstBusinessDay="$(TZ=Asia/Tehran date -d '3 days ago' +%F)"
 # The real question endpoint resolves SubmissionSchemas and SubmissionExporter
 # even before admission. Supply their real contract inputs and isolated output.
 git sparse-checkout add docs/arka_dataset/output_contract
@@ -45,12 +48,19 @@ product exec -T postgresql psql -X -q -v ON_ERROR_STOP=1 -U orgpilot_admin -d or
 DO $$
 BEGIN
     IF (SELECT count(*) FROM configuration.first_install WHERE completed_at IS NOT NULL) <> 1
-        OR (SELECT count(*) FROM configuration.candidates) <> 1
-        OR (SELECT count(*) FROM configuration.approvals) <> 1
+        OR (SELECT count(*) FROM configuration.candidates) <> 3
+        OR (SELECT count(*) FROM configuration.approvals) <> 3
         OR (SELECT count(*) FROM identity_access.manager_bindings) <> 1
         OR (SELECT count(*) FROM scoped_evidence.projections) <> 1
         OR NOT EXISTS (SELECT 1 FROM scoped_evidence.projections WHERE snapshot_id='http-command-fixture')
-        OR (SELECT count(*) FROM agent_jobs.jobs) <> 1
+        OR (SELECT count(*) FROM agent_jobs.jobs) <> 2
+        OR (SELECT count(*) FROM agent_jobs.document_receipts) <> 2
+        OR (SELECT count(*) FROM agent_jobs.document_results) <> 0
+        OR NOT EXISTS (SELECT 1 FROM agent_jobs.jobs WHERE job_type=\'AnalyzeDocument\' AND state=\'ready\' AND result_ref IS NULL)
+        OR (SELECT count(*) FROM decision_follow_up.decisions) <> 1
+        OR (SELECT count(*) FROM decision_follow_up.history) <> 4
+        OR NOT EXISTS (SELECT 1 FROM decision_follow_up.decisions WHERE revision=4
+            AND state#>>\'{Review,Status}\'=\'1\' AND state#>>\'{Tasks,0,History,1,Update,Status}\'=\'2\')
         OR NOT EXISTS (SELECT 1 FROM agent_jobs.jobs WHERE job_type='AnswerManagerQuestion'
             AND run_id IS NULL AND state='ready' AND result_ref IS NULL
             AND trusted_context->>'snapshot_id'='http-command-fixture')
@@ -63,5 +73,5 @@ BEGIN
     END IF;
 END $$;
 SQL
-echo "PASS Exactly one completed installation, separate binding, audited attempts and one unexecuted fixture job"
+echo "PASS One completed installation, two pending fixture jobs, and exactly four immutable decision revisions"
 echo 'Authenticated loopback first-install HTTP acceptance passed; not a public preview or production deployment.' >> "$GITHUB_STEP_SUMMARY"

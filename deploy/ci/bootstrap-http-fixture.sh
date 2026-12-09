@@ -4,7 +4,8 @@ source deploy/ci/common.sh
 load_env
 
 # Only the disposable GitHub-hosted test installation is touched. Reuse the
-# genuine approved organization; do not fabricate KPI rows or publish reports.
+# genuine approved organization; use clearly synthetic eligible KPI metadata and an
+# internal report without numbers or published content. Never claim real analytics.
 # The preceding HTTP checks exercise the completely empty analytical state.
 product exec -T postgresql psql -X -q -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot <<'SQL'
 BEGIN;
@@ -24,5 +25,48 @@ SELECT 'http-command-fixture', 'manager-read-projections-v1', c."Id",
     date '2026-11-30', c."PayloadJson"::jsonb, 'synthetic-http-admission-fixture'
 FROM configuration.first_install f JOIN configuration.candidates c ON c."Id"=f.candidate_id
 WHERE f.completed_at IS NOT NULL;
+-- This fixture tests HTTP transport and domain lifecycle, not KPI parity.
+-- Two synthetic definitions/receipts have the exact expected SQL digest, using
+-- the same persisted shape as ExtendedEvidenceChecks. No business points exist.
+INSERT INTO snapshots.snapshots ("Id","ReportDay","Payload","TraceId")
+VALUES ('http-command-fixture',1,'{}'::jsonb,repeat('1',32));
+INSERT INTO kpi.definitions
+    ("Id","KpiId","EntityId","Name","Unit","Direction","Rule","Target","Warn","Crit",
+    "EscalateAfterDays","Owner","ReferenceSql","PostgreSql","Dependencies","Window","DictionaryHash","Precision")
+SELECT 'http-def-'||v.key,v.key,'ORG',v.key,'count',v.direction,'threshold',20,18,15,0,
+    f.manager_id,'SELECT 1','SELECT 1',ARRAY['http-fixture'],0,repeat('a',64),0
+FROM configuration.first_install f
+CROSS JOIN (VALUES ('HTTP_TARGET',1),('HTTP_GUARD',-1)) v(key,direction);
+INSERT INTO kpi.parity_receipts
+    ("Id","DefinitionId","TraceId","SnapshotId","ProjectionHash","ReferenceSqlHash","PostgreSqlHash",
+    "ReferenceCount","ProductCount","Passed","Differences","ReferenceResultHash","ProductResultHash")
+SELECT 'http-parity-'||d."KpiId",d."Id",repeat('1',32),'http-command-fixture','fixture',
+    encode(sha256(convert_to('"SELECT 1"','UTF8')),'hex'),
+    encode(sha256(convert_to('"SELECT 1"','UTF8')),'hex'),1,1,true,ARRAY[]::text[],'fixture','fixture'
+FROM kpi.definitions d WHERE d."KpiId" IN ('HTTP_TARGET','HTTP_GUARD');
+INSERT INTO configuration.candidates
+    ("Id","CommandId","EffectiveDay","Kind","Key","SubmittedDay","ActorId","PayloadJson","TraceId")
+SELECT 'http-config-'||d."KpiId",'http-config:'||d."KpiId",2,0,d."KpiId",1,f.manager_id,
+    json_build_object('KpiId',d."KpiId",'DefinitionVersion',d."Id",
+        'ParityReceiptId','http-parity-'||d."KpiId")::text,repeat('1',32)
+FROM kpi.definitions d CROSS JOIN configuration.first_install f
+WHERE d."KpiId" IN ('HTTP_TARGET','HTTP_GUARD');
+INSERT INTO configuration.approvals ("CandidateId","ApprovedDay","ActorId","ValidationReference","TraceId")
+SELECT c."Id",1,c."ActorId",'http-fixture-validation',repeat('1',32)
+FROM configuration.candidates c WHERE c."CommandId" LIKE 'http-config:%';
+INSERT INTO report_evidence.daily_results
+    ("Id","SnapshotId","PolicyVersion","ReportDay","Cutoff","ContentHash","TraceId")
+VALUES ('http-command-fixture','http-command-fixture','manager-read-projections-v1',1,date '2026-11-30',
+    'fixture',repeat('1',32));
+INSERT INTO report_evidence.internal_reports
+    ("ResultId","ManagerId","ScopeId","OrganizationVersion","ReportId","EvidenceId","Candidate","Evidence","TraceId")
+SELECT 'http-command-fixture',f.manager_id,'ORG',f.candidate_id,'http-internal-report','http-report-evidence',
+    jsonb_build_object('Id','http-internal-report','EvidenceId','http-report-evidence','Scope',v.scope,
+        'Numbers','[]'::jsonb,'Items','[]'::jsonb),
+    jsonb_build_object('Id','http-report-evidence','SnapshotId','http-command-fixture','Scope',v.scope,
+        'Versions',jsonb_build_object('Organization',f.candidate_id),'QueryIds','[]'::jsonb,
+        'WorkflowObservationIds','[]'::jsonb,'Signals','[]'::jsonb),repeat('1',32)
+FROM configuration.first_install f CROSS JOIN LATERAL
+    (SELECT jsonb_build_object('ManagerId',f.manager_id,'EntityId','ORG','OrganizationVersion',f.candidate_id) scope) v;
 COMMIT;
 SQL
