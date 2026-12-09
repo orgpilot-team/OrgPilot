@@ -34,7 +34,7 @@ internal sealed class ProductPriorityService(ConfigurationDbContext db, IConfigu
             throw new InvalidOperationException("Invalid personal priority proposal.");
         }
 
-        await ValidateScopesAsync(access, ordered, cancellationToken);
+        await ValidateScopesAsync(access, ordered, day, cancellationToken);
         var active = await versions.ResolveAsync(day, cancellationToken);
         var payload = new ProductPriorityPayload(access.Actor.Id, ordered, access.OrganizationVersion,
             PriorityId(active, access.Actor.Id), EvidenceProjectionVersion.Current);
@@ -87,7 +87,11 @@ internal sealed class ProductPriorityService(ConfigurationDbContext db, IConfigu
             throw new InvalidOperationException("Personal priority proposal is stale.");
         }
 
-        await ValidateScopesAsync(access, payload.OrderedKpiIds, cancellationToken);
+        await ValidateScopesAsync(access, payload.OrderedKpiIds, day, cancellationToken);
+        var scheduledKpis = ConfigurationVersionReader.References(next).KpiVersions;
+        if (payload.OrderedKpiIds.Any(id => id.StartsWith("P_", StringComparison.Ordinal) &&
+            !scheduledKpis.Any(v => v.KpiId == id && !v.Disabled)))
+            throw new InvalidOperationException("Native KPI is scheduled to be unavailable.");
         var service = CreateService(login, day, access.OrganizationVersion, candidate.CommandId);
         await service.ApproveAsync(candidate.Id, access.Actor.Id, day, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -105,11 +109,11 @@ internal sealed class ProductPriorityService(ConfigurationDbContext db, IConfigu
         await authorization.ResolvePriorityAsync(login, day, cancellationToken)
             ?? throw new UnauthorizedAccessException("Current manager identity is required.");
 
-    private async Task ValidateScopesAsync(CurrentPriorityAccess access, string[] ordered,
+    private async Task ValidateScopesAsync(CurrentPriorityAccess access, string[] ordered, int day,
         CancellationToken cancellationToken)
     {
         var registered = await scopes.ReadAsync(ordered, cancellationToken);
-        var active = await versions.ResolveAsync(BusinessDay(), cancellationToken);
+        var active = await versions.ResolveAsync(day, cancellationToken);
         var pinned = ConfigurationVersionReader.References(active).KpiVersions;
         if (ordered.Any(id => id.StartsWith("P_", StringComparison.Ordinal) && !pinned.Any(v => v.KpiId == id && !v.Disabled)))
             throw new InvalidOperationException("Native KPI priority requires an active product registration.");

@@ -20,8 +20,8 @@ public sealed class ConfigurationValidator(IKpiVersionCatalog catalog)
                             availability.ThresholdProof.CertifiedReceiptId !=
                                 PostgreSqlManagedKpiRegistry.NativeReceipt(availability.ThresholdProof.CertifiedDefinitionId) ||
                             await catalog.FindOperationalEligibleAsync(availability.DefinitionVersion,
-                                availability.ThresholdProof, cancellationToken) is not { } version ||
-                            version.KpiId != candidate.Key || version.EntityId != availability.ThresholdProof.EntityId)
+                                availability.ThresholdProof, cancellationToken) is not { } availabilityVersion ||
+                            availabilityVersion.KpiId != candidate.Key || availabilityVersion.EntityId != availability.ThresholdProof.EntityId)
                             throw new InvalidDataException("Only a valid additional native KPI can change availability.");
                         return ConfigurationFingerprint.Of(new { candidate.Id, Validator = "product-availability-v1",
                             availability.ThresholdProof, availability.Disabled });

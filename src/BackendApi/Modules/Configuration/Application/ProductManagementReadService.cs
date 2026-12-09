@@ -70,11 +70,13 @@ internal sealed class ProductManagementReadService(ConfigurationDbContext db,
             foreach (var reference in page.Take(size))
             {
                 var eligible = await catalog.FindPinnedAsync(reference, token);
-                if (eligible?.EntityId is not { } scope || !authorization.CanConfigureScope(access, scope))
+                if (eligible?.EntityId is not { } scope)
                 {
                     items.Add(Unavailable(reference.KpiId, reference.DefinitionId, null, reference.Disabled));
                     continue;
                 }
+                if (!authorization.CanConfigureScope(access, scope))
+                    throw new UnauthorizedAccessException("Registered KPI scope is not available for management.");
                 var candidate = active.Candidates.Single(c => c.Kind == CandidateKind.KpiDefinition && c.Key == reference.KpiId);
                 try
                 {
