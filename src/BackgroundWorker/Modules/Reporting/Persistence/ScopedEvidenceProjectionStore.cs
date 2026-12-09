@@ -147,7 +147,9 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
             var definition = definitions[run.KpiId];
             if (!scopeIds.Contains(definition.EntityId) || (PeriodPopulationSql.Resolve(definition) is null &&
                 !PeriodPopulationSql.SupportsMonthToDate(definition)))
+            {
                 continue;
+            }
             var periods = await reader.ReadPopulationPeriodsAsync(projection, definition, run, token);
             var shortPeriods = periods.Where(period => period.Through.DayNumber - period.From.DayNumber < 20).ToArray();
             var longPeriods = periods.Where(period => period.Through.DayNumber - period.From.DayNumber >= 20).ToArray();
@@ -157,13 +159,18 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
 
             async Task SavePeriodsAsync(KpiPeriodValue[] values, string sql)
             {
-                if (values.Length == 0) return;
+                if (values.Length == 0)
+                {
+                    return;
+                }
                 await using var command = new NpgsqlCommand(sql, connection, transaction);
                 command.Parameters.AddWithValue("query", run.QueryId);
                 command.Parameters.AddWithValue("hash", run.ResultHash);
                 AddJson(command, "values", values);
                 if (await command.ExecuteScalarAsync(token) is not true)
+                {
                     throw new InvalidDataException("Population period projection differs from its immutable query.");
+                }
             }
         }
     }
@@ -177,10 +184,14 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
         {
             var definition = definitions[run.KpiId];
             if (!scopeIds.Contains(definition.EntityId) || PeriodRevenueSql.Resolve(definition) is null)
+            {
                 continue;
+            }
             var exact = await reader.ReadExactRevenueAsync(projection, definition, run, cancellationToken);
             if (exact.Count == 0)
+            {
                 continue;
+            }
             await using var command = new NpgsqlCommand("""
                 SELECT kpi.record_period_revenue(@query,@hash,@amounts)
                 """, connection, transaction);
@@ -188,7 +199,9 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
             command.Parameters.AddWithValue("hash", run.ResultHash);
             AddJson(command, "amounts", exact.Select(point => new { point.Date, point.Value }));
             if (await command.ExecuteScalarAsync(cancellationToken) is not true)
+            {
                 throw new InvalidDataException("Exact revenue projection does not match its immutable query.");
+            }
         }
     }
 

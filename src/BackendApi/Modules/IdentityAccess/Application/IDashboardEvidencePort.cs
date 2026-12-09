@@ -1,0 +1,28 @@
+namespace OrgPilot.BackendApi.Modules.IdentityAccess;
+
+// Scoped dashboard reads; the adapter remains responsible for the transaction-bound grant.
+internal interface IDashboardEvidencePort
+{
+    Task<EvidenceProjection?> ReadLatestProjectionAsync(CancellationToken cancellationToken);
+    Task<EvidenceProjection?> ReadProjectionAsync(string snapshotId, CancellationToken cancellationToken);
+    Task<EvidenceProjection?> ReadProjectionAtCutoffAsync(DateOnly cutoff, CancellationToken token);
+    Task<DateOnly?> ReadCutoffAsync(string snapshotId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<(DateOnly Date, string SnapshotId, string? CorrectionReason)>> ReadDashboardDatesAsync(
+        DateOnly from, DateOnly through, CancellationToken token);
+    Task<string?> ReadPeriodAggregationAsync(EvidenceGrant grant, IReadOnlyList<string> queryIds,
+        CancellationToken cancellationToken);
+    Task<decimal?> ReadPeriodRevenueAsync(EvidenceGrant grant, RegisteredMetricSelection selection,
+        string sourceQueryId, CancellationToken cancellationToken);
+    Task<decimal?> ReadPopulationPeriodAsync(EvidenceGrant grant, RegisteredMetricSelection selection,
+        string sourceQueryId, CancellationToken cancellationToken);
+}
+
+internal interface IPublishedReportReadPort
+{
+    Task<EvidenceProjection?> ReadLatestProjectionAsync(CancellationToken cancellationToken);
+    Task<EvidenceProjection?> ReadProjectionAsync(string snapshotId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ScopedPublishedReportVersion>> ReadPublishedReportVersionsAsync(EvidenceGrant grant,
+        string? versionRef, string? beforeVersionRef, int limit, CancellationToken cancellationToken);
+    Task<StoredPublishedReport?> ReadPublishedReportAsync(EvidenceGrant grant, string versionRef,
+        CancellationToken cancellationToken);
+}

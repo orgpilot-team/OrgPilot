@@ -15,7 +15,9 @@ public static class NativeKpiSql
     public static NativeKpiPlan Parse(string sql, string entityId)
     {
         if (!ValidId(entityId) || string.IsNullOrWhiteSpace(sql) || sql.Length > 512)
+        {
             throw new InvalidDataException("Invalid native KPI SQL or scope.");
+        }
         var candidates = entityId == "ORG" ? new NativeKpiPlan[]
         {
             new("SELECT date AS d, SUM(sessions) AS value FROM web_sessions GROUP BY date", "web_sessions",

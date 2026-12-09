@@ -118,7 +118,9 @@ internal static class KpiSqlChecks
             roundedAmounts.Take(2).Sum(point => point.Value!.Value) != 2.0m ||
             PeriodRevenueSql.ToMillions(exactAmounts[2].Value!.Value) != -0.1m ||
             PeriodRevenueSql.Resolve(revenueDefinition with { PostgreSql = "SELECT 1" }) is not null)
+        {
             throw new InvalidDataException("Exact period revenue must round only after summing and refuse unknown SQL.");
+        }
         Console.WriteLine("PASS Exact period revenue: rounding after aggregation, negative refunds and registered SQL binding.");
 
         var rateTranslation = BaselineKpiSql.Definitions["K_ORG_ONTIME"];
@@ -144,10 +146,17 @@ internal static class KpiSqlChecks
         {
             var seen = false;
             while (await result.ReadAsync())
-                if (result.GetFieldValue<DateOnly>(0) == new DateOnly(2026,9,24) &&
-                    result.GetFieldValue<DateOnly>(1) == new DateOnly(2026,9,25))
+            {
+                if (result.GetFieldValue<DateOnly>(0) == new DateOnly(2026, 9, 24) &&
+                    result.GetFieldValue<DateOnly>(1) == new DateOnly(2026, 9, 25))
+                {
                     seen = result.GetDecimal(3) == 25m;
-            if (!seen) throw new InvalidDataException("Period rate must use the full population, not daily mean 50%.");
+                }
+            }
+            if (!seen)
+            {
+                throw new InvalidDataException("Period rate must use the full population, not daily mean 50%.");
+            }
         }
         Console.WriteLine("PASS Population-weighted period rate uses all four orders.");
         const string thirtyDayPopulation = """
@@ -162,10 +171,17 @@ internal static class KpiSqlChecks
         {
             var seen = false;
             while (await result.ReadAsync())
-                if (result.GetFieldValue<DateOnly>(0) == new DateOnly(2026,9,1) &&
-                    result.GetFieldValue<DateOnly>(1) == new DateOnly(2026,9,30))
+            {
+                if (result.GetFieldValue<DateOnly>(0) == new DateOnly(2026, 9, 1) &&
+                    result.GetFieldValue<DateOnly>(1) == new DateOnly(2026, 9, 30))
+                {
                     seen = result.GetDecimal(3) == 50m;
-            if (!seen) throw new InvalidDataException("Thirty-day population calculation missing or incorrect.");
+                }
+            }
+            if (!seen)
+            {
+                throw new InvalidDataException("Thirty-day population calculation missing or incorrect.");
+            }
         }
         Console.WriteLine("PASS Thirty-day population calculation includes the entire selected range.");
 
@@ -186,7 +202,9 @@ internal static class KpiSqlChecks
             mtd[^1].Value != 31m || mtd.Any(value => value.From != monthStart) ||
             PeriodPopulationSql.MonthToDateValues(mtdDefinition, calendar, cumulative.Skip(1).ToArray()).Count != 0 ||
             PeriodPopulationSql.MonthToDateValues(mtdDefinition with { PostgreSql = "SELECT 1" }, calendar, cumulative).Count != 0)
+        {
             throw new InvalidDataException("MTD must use the complete pinned calendar window and exact registered query.");
+        }
         Console.WriteLine("PASS Calendar-aligned MTD uses the cumulative endpoint, including a 31-day month.");
 
 

@@ -16,16 +16,22 @@ internal static class NativeQuestionCatalog
     {
         if (grant.Request.Resource != EvidenceResource.Metrics ||
             grant.Request.Purpose != EvidencePurpose.MonitorPerformance)
+        {
             throw new UnauthorizedAccessException("Metric discovery requires an existing metrics grant.");
+        }
         var items = new List<QuestionMetricOption>(MaximumItems);
         string? after = null;
         while (items.Count < MaximumItems)
         {
             var page = await query.ReadNativeCatalogAsync(grant, after, 11, token);
             foreach (var row in page.Take(10))
+            {
                 items.Add(new(row.KpiId, row.Label, row.Unit));
+            }
             if (page.Count <= 10)
+            {
                 return new(items.ToArray(), false);
+            }
             after = page[9].KpiId;
         }
         return new(items.ToArray(), true);

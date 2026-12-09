@@ -18,8 +18,8 @@ internal sealed record ManagementKpiPage(string ConfigurationVersion, string Org
 // existing restricted registry views, never unregistered raw definitions or facts.
 // Ordinary analytical endpoints and other managers receive no additional access.
 internal sealed class ProductManagementReadService(IProductConfigurationPersistence persistence,
-    ConfigurationVersionReader versions, CurrentConfigurationAuthorization authorization,
-    IKpiVersionCatalog catalog, PostgreSqlManagedKpiRegistry registry,
+    IConfigurationVersionReader versions, CurrentConfigurationAuthorization authorization,
+    IKpiVersionCatalog catalog, IManagedKpiRegistry registry,
     AuditService audit, IConfiguration configuration, TimeProvider time)
 {
     internal async Task<ManagementOrganizationView> OrganizationAsync(VerifiedLogin? login,
@@ -51,10 +51,14 @@ internal sealed class ProductManagementReadService(IProductConfigurationPersiste
         if (mode is not ("active" or "certified") || size < 1 || size > max ||
             (after is not null && (after.Length is < 1 or > 100 || after.Any(char.IsControl))) ||
             (after is not null && expectedVersion is null))
+        {
             throw new ArgumentException("Invalid management catalog page.");
+        }
         var active = await versions.ResolveAsync(day, token);
         if (expectedVersion is not null && expectedVersion != active.Version)
+        {
             throw new InvalidOperationException("Management configuration changed; restart paging.");
+        }
         var references = ConfigurationVersionReader.References(active).KpiVersions;
         var items = new List<ManagementKpiItem>();
         string? nextCursor = null;
@@ -62,7 +66,10 @@ internal sealed class ProductManagementReadService(IProductConfigurationPersiste
         {
             var page = references.Where(v => after is null || StringComparer.Ordinal.Compare(v.KpiId, after) > 0)
                 .OrderBy(v => v.KpiId, StringComparer.Ordinal).Take(size + 1).ToArray();
-            if (page.Length > size) nextCursor = page[size - 1].KpiId;
+            if (page.Length > size)
+            {
+                nextCursor = page[size - 1].KpiId;
+            }
             foreach (var reference in page.Take(size))
             {
                 var eligible = await catalog.FindPinnedAsync(reference, token);
@@ -72,7 +79,9 @@ internal sealed class ProductManagementReadService(IProductConfigurationPersiste
                     continue;
                 }
                 if (!authorization.CanConfigureScope(access, scope))
+                {
                     throw new UnauthorizedAccessException("Registered KPI scope is not available for management.");
+                }
                 var candidate = active.Candidates.Single(c => c.Kind == CandidateKind.KpiDefinition && c.Key == reference.KpiId);
                 try
                 {
@@ -98,7 +107,10 @@ internal sealed class ProductManagementReadService(IProductConfigurationPersiste
                 .Where(id => authorization.CanConfigureScope(access, id)).ToArray();
             var rows = await persistence.ReadCertifiedOptionsAsync(scopes,
                 references.Select(v => v.KpiId).ToArray(), after, size + 1, token);
-            if (rows.Count > size) nextCursor = rows[size - 1].DefinitionId;
+            if (rows.Count > size)
+            {
+                nextCursor = rows[size - 1].DefinitionId;
+            }
             foreach (var row in rows.Take(size))
             {
                 try
@@ -106,12 +118,12 @@ internal sealed class ProductManagementReadService(IProductConfigurationPersiste
                     var eligible = await catalog.FindEligibleAsync(row.DefinitionId, row.Receipt, token);
                     var definition = eligible?.EntityId == row.Scope
                         ? await registry.ReadAsync(row.DefinitionId, row.Receipt, token) : null;
-                    items.Add(definition is null ? Unavailable(row.KpiId,row.DefinitionId,row.Scope,false)
-                        : Item(definition,row.Receipt,false,"certified_option"));
+                    items.Add(definition is null ? Unavailable(row.KpiId, row.DefinitionId, row.Scope, false)
+                        : Item(definition, row.Receipt, false, "certified_option"));
                 }
                 catch (InvalidDataException)
                 {
-                    items.Add(Unavailable(row.KpiId,row.DefinitionId,row.Scope,false));
+                    items.Add(Unavailable(row.KpiId, row.DefinitionId, row.Scope, false));
                 }
             }
         }
@@ -124,18 +136,18 @@ internal sealed class ProductManagementReadService(IProductConfigurationPersiste
     }
 
     private static ManagementKpiItem Item(RegistryKpiDefinition d, string? receipt, bool disabled, string status) =>
-        new(d.KpiId,d.Id,d.EntityId,d.Name,d.Unit,d.PostgreSql,d.Owner,d.Direction,
-            ProductThresholdEndpoints.Format(d.Target),ProductThresholdEndpoints.Format(d.Warn),
-            ProductThresholdEndpoints.Format(d.Crit),d.EscalateAfterDays,d.Precision,receipt,disabled,status);
+        new(d.KpiId, d.Id, d.EntityId, d.Name, d.Unit, d.PostgreSql, d.Owner, d.Direction,
+            ProductThresholdEndpoints.Format(d.Target), ProductThresholdEndpoints.Format(d.Warn),
+            ProductThresholdEndpoints.Format(d.Crit), d.EscalateAfterDays, d.Precision, receipt, disabled, status);
 
-    private static ManagementKpiItem Unavailable(string kpi,string definition,string? scope,bool disabled) =>
-        new(kpi,definition,scope,null,null,null,null,null,null,null,null,null,null,null,disabled,"data_unavailable");
+    private static ManagementKpiItem Unavailable(string kpi, string definition, string? scope, bool disabled) =>
+        new(kpi, definition, scope, null, null, null, null, null, null, null, null, null, null, null, disabled, "data_unavailable");
 
-    private Task RecordAsync<T>(CurrentPriorityAccess access,string resource,T response,CancellationToken token) =>
-        audit.RecordAsync(new(AuditEventKind.EvidenceDelivery,access.Actor.Id,"",access.OrganizationVersion,
-            EvidenceProjectionVersion.Current,resource,"configure-management",access.ScopeId,"authorized",
-            AuditService.HashOf(response),null,null,null,AuditService.CurrentTraceId(),null),token);
+    private Task RecordAsync<T>(CurrentPriorityAccess access, string resource, T response, CancellationToken token) =>
+        audit.RecordAsync(new(AuditEventKind.EvidenceDelivery, access.Actor.Id, "", access.OrganizationVersion,
+            EvidenceProjectionVersion.Current, resource, "configure-management", access.ScopeId, "authorized",
+            AuditService.HashOf(response), null, null, null, AuditService.CurrentTraceId(), null), token);
 
-    private int Day() => ProductBusinessCalendar.Resolve(configuration,time).Day is int day && day > 0 && day < int.MaxValue
+    private int Day() => ProductBusinessCalendar.Resolve(configuration, time).Day is int day && day > 0 && day < int.MaxValue
         ? day : throw new InvalidOperationException("Product calendar unavailable.");
 }

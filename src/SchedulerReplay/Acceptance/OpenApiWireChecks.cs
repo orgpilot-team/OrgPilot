@@ -16,7 +16,9 @@ internal static class OpenApiWireChecks
     internal static bool Matches<T>(string schemaName, T? value)
     {
         if (value is null || !Definitions.Value.ContainsKey(schemaName))
+        {
             return false;
+        }
         // Rebase only local component references to the JSON Schema dialect's $defs.
         // The schemas themselves are the exact emitted constraints, not copies of DTO logic.
         var root = new JsonObject
@@ -40,7 +42,9 @@ internal static class OpenApiWireChecks
             ?? throw new InvalidDataException("Missing published OpenAPI document.");
         if (document["openapi"]?.GetValue<string>().StartsWith("3.1.", StringComparison.Ordinal) != true ||
             document["components"]?["schemas"] is not JsonObject schemas)
+        {
             throw new InvalidDataException("Expected a versioned OpenAPI 3.1 component document.");
+        }
         var definitions = schemas.DeepClone().AsObject();
         RewriteReferences(definitions);
         return definitions;
@@ -55,16 +59,22 @@ internal static class OpenApiWireChecks
                 var reference = value.GetValue<string>();
                 const string prefix = "#/components/schemas/";
                 if (!reference.StartsWith(prefix, StringComparison.Ordinal))
+                {
                     throw new InvalidDataException("Unexpected external or unsupported schema reference.");
+                }
                 obj["$ref"] = "#/$defs/" + reference[prefix.Length..];
             }
             foreach (var child in obj.ToArray())
+            {
                 RewriteReferences(child.Value);
+            }
         }
         else if (node is JsonArray array)
         {
             foreach (var child in array)
+            {
                 RewriteReferences(child);
+            }
         }
     }
 }

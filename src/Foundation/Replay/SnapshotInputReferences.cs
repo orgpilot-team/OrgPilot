@@ -28,7 +28,9 @@ public sealed record SnapshotInputReferences(ArchiveReference Calendar, ArchiveR
         IProtectedFileArchive archive, ConfigurationVersionReferences active, CancellationToken cancellationToken = default)
     {
         if (active.OrganizationRevisionId is null)
+        {
             throw new InvalidDataException("Product preparation requires an approved organization.");
+        }
         // Archive the actual immutable registration manifest. Its hash is not a
         // parity receipt and it is not parsed by the baseline dictionary reader.
         await using var manifest = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new

@@ -33,18 +33,26 @@ public static class ChartSpecValidator
     {
         policy.Validate();
         if (chart.SchemaVersion != SchemaVersion || chart.PolicyVersion != policy.EffectiveVersion)
+        {
             return "unsupported_version";
+        }
         if (!Supports(chart.Type))
+        {
             return "unsupported_type";
+        }
         if (chart.SourceKind is not ("report" or "answer" or "dashboard" or "workflow") ||
             !Reference(chart.ChartId) || !Reference(chart.SourceId) || !Reference(chart.SourceVersion) ||
             !Reference(chart.ScopeRef) || !Reference(chart.SnapshotId) ||
             !Text(chart.TitleFa, policy.MaxLabelLength) || !Reference(chart.Unit) || !Reference(chart.MeasureRef) ||
             chart.Axis is null || chart.Axis.Unit != chart.Unit || chart.Axis.DisplayPrecision is < 0 or > 28 ||
             chart.Categories.IsDefaultOrEmpty || chart.Series.IsDefaultOrEmpty)
+        {
             return "invalid_chart";
+        }
         if (chart.Categories.Length > policy.MaxCategories || chart.Series.Length > policy.MaxSeries)
+        {
             return "chart_limit";
+        }
         if (chart.Categories.Any(c => c is null || !Reference(c.Id) || !Text(c.LabelFa, policy.MaxLabelLength)) ||
             chart.Categories.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() != chart.Categories.Length ||
             chart.Categories.Select(c => c.Order).Distinct().Count() != chart.Categories.Length ||
@@ -54,10 +62,14 @@ public static class ChartSpecValidator
             chart.Series.Select(s => s.Id).Distinct(StringComparer.Ordinal).Count() != chart.Series.Length ||
             chart.Series.Select(s => s.Order).Distinct().Count() != chart.Series.Length ||
             !chart.Series.Select(s => s.Order).SequenceEqual(chart.Series.Select(s => s.Order).Order()))
+        {
             return "invalid_chart";
+        }
         if (chart.Type is "bar" or "donut" && chart.Series.Length != 1 ||
             chart.Type is "grouped_bar" or "stacked_bar" && chart.Series.Length < 2)
+        {
             return "incompatible_shape";
+        }
         var source = new ChartSource(chart.SourceKind, chart.SourceId, chart.SourceVersion, chart.ScopeRef, chart.SnapshotId);
         var categoryIds = chart.Categories.Select(c => c.Id).ToArray();
         long points = 0;
@@ -66,35 +78,49 @@ public static class ChartSpecValidator
         {
             if (series.Points.Length > policy.MaxPointsPerSeries ||
                 (points += series.Points.Length) > policy.MaxPointsPerChart)
+            {
                 return "chart_limit";
+            }
             if (series.Points.Any(p => p is null || p.Lineage is null) ||
                 !series.Points.Select(p => p.CategoryId).SequenceEqual(categoryIds, StringComparer.Ordinal))
+            {
                 return "invalid_chart";
+            }
             foreach (var point in series.Points)
             {
                 if (!ValidLineage(point.Lineage, source, chart.MeasureRef) ||
                     point.DisplayText is not null && !Text(point.DisplayText, policy.MaxLabelLength))
+                {
                     return "invalid_lineage";
+                }
                 references.Add(point.Lineage);
                 if (chart.Type is "donut" or "stacked_bar" && point.Value is null ||
                     chart.Type == "donut" && point.Value < 0)
+                {
                     return "incompatible_shape";
+                }
             }
         }
         if (chart.Type == "donut" && !chart.Series[0].Points.Any(p => p.Value > 0))
+        {
             return "incompatible_shape";
+        }
         if (chart.TargetLine is { } target)
         {
             if (chart.Type is "donut" or "stacked_bar" || !Reference(target.Id) ||
                 !Text(target.LabelFa, policy.MaxLabelLength) || target.Unit != chart.Unit ||
                 !ValidLineage(target.Lineage, source, chart.MeasureRef) ||
                 target.DisplayText is not null && !Text(target.DisplayText, policy.MaxLabelLength))
+            {
                 return "invalid_target";
+            }
             references.Add(target.Lineage);
         }
         if (references.Count > policy.MaxLineageReferences ||
             ChartSpecSerializer.Serialize(chart).Length > policy.MaxChartResponseBytes)
+        {
             return "chart_limit";
+        }
         return null;
     }
 
@@ -104,12 +130,16 @@ public static class ChartSpecValidator
         IReadOnlySet<string> authorizedQueryIds)
     {
         if (bundle.Policy is null || !Reference(evidenceRef))
+        {
             return "invalid_lineage";
+        }
         var response = new PresentationResponse<string?>(SchemaVersion, source.Kind, source.Id,
             source.Version, source.ScopeRef, source.SnapshotId, "available", null,
             bundle.Charts, bundle.UnavailableCharts);
         if (ValidateResponse(response, bundle.Policy) is { } error)
+        {
             return error;
+        }
 
         bool Matches(ChartLineage lineage) => lineage.EvidenceRef == evidenceRef &&
             authorizedQueryIds.Contains(lineage.QueryId);
@@ -118,7 +148,9 @@ public static class ChartSpecValidator
         {
             if (chart.Series.Any(series => series.Points.Any(point => !Matches(point.Lineage))) ||
                 chart.TargetLine is { } target && !Matches(target.Lineage))
+            {
                 return "invalid_lineage";
+            }
         }
         return null;
     }
@@ -131,26 +163,38 @@ public static class ChartSpecValidator
             !Reference(response.ContentId) || !Reference(response.ContentVersion) || !Reference(response.ScopeRef) || !Reference(response.SnapshotId) ||
             response.Status is not ("available" or "incomplete" or "unavailable" or "forbidden" or "failed") ||
             response.Charts.IsDefault || response.UnavailableCharts.IsDefault)
+        {
             return "invalid_response";
+        }
         if (response.Status == "forbidden" && response.Content is not null ||
             response.Status is "forbidden" or "unavailable" or "failed" && response.Charts.Length != 0)
+        {
             return "invalid_response";
+        }
         if (response.Charts.Length + (long)response.UnavailableCharts.Length > policy.MaxCharts)
+        {
             return "chart_limit";
+        }
         foreach (var chart in response.Charts)
         {
             if (chart is null || chart.SourceKind != response.ContentType ||
                 chart.SourceId != response.ContentId || chart.SourceVersion != response.ContentVersion ||
                 chart.ScopeRef != response.ScopeRef || chart.SnapshotId != response.SnapshotId)
+            {
                 return "invalid_response";
+            }
             if (Validate(chart, policy) is { } error)
+            {
                 return error;
+            }
         }
         if (response.UnavailableCharts.Any(c => c is null || !Reference(c.ChartId) ||
                 !Reference(c.Code) || !Text(c.MessageFa, policy.MaxLabelLength)) ||
             response.Charts.Select(c => c.ChartId).Concat(response.UnavailableCharts.Select(c => c.ChartId))
                 .Distinct(StringComparer.Ordinal).Count() != response.Charts.Length + response.UnavailableCharts.Length)
+        {
             return "invalid_response";
+        }
         // Bound the chart portion without serializing or dropping independently validated content.
         var bytes = ChartSpecSerializer.SerializeChartSection(response.Charts, response.UnavailableCharts).Length;
         return bytes > policy.MaxChartResponseBytes ? "chart_limit" : null;

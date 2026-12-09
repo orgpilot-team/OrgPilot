@@ -20,16 +20,20 @@ internal static class ProductReportEndpoints
     }
 
     private static async Task<IResult> ListAsync(int? limit, string? beforeVersionRef, string? expectedSnapshotId,
-        HttpContext http, DecisionFollowUpService actors, PostgreSqlScopedQuery query,
+        HttpContext http, DecisionFollowUpService actors, IPublishedReportReadPort query,
         ReportPresentationService reports, CancellationToken token)
     {
         http.Response.Headers.CacheControl = "no-store";
         if (await actors.ResolveActorAsync(ProductLogin.ReadLogin(http.User), token) is not { } actor)
+        {
             return Results.StatusCode(403);
+        }
         var current = await query.ReadLatestProjectionAsync(token);
         if (current is null || current.Snapshot.OrganizationVersion != actor.OrganizationVersion ||
             expectedSnapshotId is not null && current.Snapshot.Id != expectedSnapshotId)
+        {
             return Results.Conflict(new ProductReportError("projection_changed"));
+        }
         try
         {
             var page = await reports.ReadVersionsAsync(actor, current, limit, beforeVersionRef, token);
@@ -42,16 +46,20 @@ internal static class ProductReportEndpoints
     }
 
     private static async Task<IResult> VersionAsync(string versionRef, string? expectedSnapshotId,
-        HttpContext http, DecisionFollowUpService actors, PostgreSqlScopedQuery query,
+        HttpContext http, DecisionFollowUpService actors, IPublishedReportReadPort query,
         ReportPresentationService reports, CancellationToken token)
     {
         http.Response.Headers.CacheControl = "no-store";
         if (await actors.ResolveActorAsync(ProductLogin.ReadLogin(http.User), token) is not { } actor)
+        {
             return Results.StatusCode(403);
+        }
         var current = await query.ReadLatestProjectionAsync(token);
         if (current is null || current.Snapshot.OrganizationVersion != actor.OrganizationVersion ||
             expectedSnapshotId is not null && current.Snapshot.Id != expectedSnapshotId)
+        {
             return Results.Conflict(new ProductReportError("projection_changed"));
+        }
         var result = await reports.ReadVersionAsync(actor, current, versionRef, token);
         return result is null ? Results.NotFound() : Results.Ok(result);
     }

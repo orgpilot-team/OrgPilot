@@ -22,6 +22,8 @@ public sealed record ChartPolicy(string Version = "chart-policy-v1", int MaxChar
             MaxCharts <= 0 || MaxSeries <= 0 || MaxPointsPerSeries <= 0 ||
             MaxPointsPerChart <= 0 || MaxCategories <= 0 || MaxLabelLength <= 0 ||
             MaxChartResponseBytes <= 0 || MaxLineageReferences <= 0 || ReportTrendDays is < 1 or > 365)
+        {
             throw new ArgumentOutOfRangeException(nameof(ChartPolicy), "Effective chart policy must have a version and positive bounds.");
+        }
     }
 }

@@ -13,13 +13,17 @@ internal sealed record DashboardSalesTarget(EvidenceSnapshot Snapshot, string Sc
         DateOnly cutoff, EvidenceRead read)
     {
         if (read.Outcome == "refused_out_of_scope")
+        {
             return null;
+        }
 
         DashboardSalesTarget Unavailable() =>
             new(snapshot, scopeId, cutoff, read.QueryId, "data_unavailable", null, null, []);
 
         if (read.Outcome != "available" || read.QueryId == Guid.Empty || read.Rows.Count != 2)
+        {
             return Unavailable();
+        }
 
         var values = new Dictionary<string, decimal>(StringComparer.Ordinal);
         var sources = new HashSet<string>(StringComparer.Ordinal);
@@ -32,13 +36,17 @@ internal sealed record DashboardSalesTarget(EvidenceSnapshot Snapshot, string Sc
                 Text(row, "source_query_id") is not { Length: > 0 } source ||
                 !row.TryGetProperty("value", out var number) || number.ValueKind != JsonValueKind.Number ||
                 !number.TryGetDecimal(out var value) || !values.TryAdd(Text(row, "measure")!, value))
+            {
                 return Unavailable();
+            }
             sources.Add(source);
         }
 
         if (!values.TryGetValue("net_revenue_million_toman", out var revenue) ||
             !values.TryGetValue("proportional_target_attainment_pct", out var attainment))
+        {
             return Unavailable();
+        }
 
         return new(snapshot, scopeId, cutoff, read.QueryId, "available",
             revenue.ToString(CultureInfo.InvariantCulture), attainment.ToString(CultureInfo.InvariantCulture),

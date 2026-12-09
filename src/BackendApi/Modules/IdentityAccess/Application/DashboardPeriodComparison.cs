@@ -37,50 +37,68 @@ internal sealed record DashboardPeriodComparison(EvidenceSnapshot Snapshot, stri
             !currentSelection.Measures.SequenceEqual(previousSelection.Measures) ||
             currentSelection.DimensionType != previousSelection.DimensionType ||
             currentSelection.DimensionValue != previousSelection.DimensionValue)
+        {
             return Result("non_comparable");
+        }
         if (current.Rows.Count == 0 || previous.Rows.Count == 0)
+        {
             return Result("data_unavailable");
+        }
         if (current.Truncated || previous.Truncated || current.Rows.Count != expected || previous.Rows.Count != expected ||
             !Covers(currentSelection, current, expected) || !Covers(previousSelection, previous, expected))
+        {
             return Result("incomplete");
+        }
 
         var all = current.Rows.Concat(previous.Rows).ToArray();
         var first = all[0];
         if (all.Any(row => row.Metric.DefinitionId != first.Metric.DefinitionId ||
             row.Metric.Unit != first.Metric.Unit || row.Metric.Precision != first.Metric.Precision ||
             !row.Dependencies.Order(StringComparer.Ordinal).SequenceEqual(first.Dependencies.Order(StringComparer.Ordinal))))
+        {
             return Result("non_comparable");
+        }
 
         // Counts are exact and additive; backlog is a point-in-time observation.
         // Never average percentages/medians or sum rolling, MTD or rounded currency points.
         try
         {
             if (expected == 1)
+            {
                 return Result("available", "observed_value", current.Rows[0].Metric.Value,
                     previous.Rows[0].Metric.Value, first.Metric.DefinitionId, first.Metric.Unit);
+            }
             if (aggregationMethod is "sum_exact_revenue" or "registered_population" or "registered_month_to_date")
+            {
                 return currentRevenue.HasValue && previousRevenue.HasValue
                     ? Result("available", aggregationMethod, currentRevenue, previousRevenue,
                         first.Metric.DefinitionId, first.Metric.Unit)
                     : Result("data_unavailable");
+            }
             if (aggregationMethod == "sum_daily_counts" &&
                 all.All(row => row.Metric.Value >= 0 && decimal.Truncate(row.Metric.Value) == row.Metric.Value))
+            {
                 return Result("available", aggregationMethod, current.Rows.Sum(row => row.Metric.Value),
                     previous.Rows.Sum(row => row.Metric.Value), first.Metric.DefinitionId, first.Metric.Unit);
+            }
             // The registered rolling calculation already covers precisely the selected seven days.
             // Its last point is the period result; overlapping daily rolling values are never averaged.
             if ((aggregationMethod == "registered_rolling_7d" && expected == 7) ||
                 (aggregationMethod == "registered_rolling_30d" && expected == 30))
+            {
                 return Result("available", aggregationMethod,
                     current.Rows.Single(row => row.Metric.Period == currentSelection.PeriodEnd).Metric.Value,
                     previous.Rows.Single(row => row.Metric.Period == previousSelection.PeriodEnd).Metric.Value,
                     first.Metric.DefinitionId, first.Metric.Unit);
+            }
             if (aggregationMethod == "period_end_snapshot" &&
                 all.All(row => row.Metric.Value >= 0 && decimal.Truncate(row.Metric.Value) == row.Metric.Value))
+            {
                 return Result("available", aggregationMethod,
                     current.Rows.Single(row => row.Metric.Period == currentSelection.PeriodEnd).Metric.Value,
                     previous.Rows.Single(row => row.Metric.Period == previousSelection.PeriodEnd).Metric.Value,
                     first.Metric.DefinitionId, first.Metric.Unit);
+            }
             return Result("non_comparable");
         }
         catch (OverflowException)

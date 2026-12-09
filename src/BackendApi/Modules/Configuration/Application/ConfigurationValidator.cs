@@ -20,7 +20,9 @@ public sealed class ConfigurationValidator(IKpiVersionCatalog catalog)
                              await catalog.FindOperationalEligibleAsync(availability.DefinitionVersion,
                                 availability.ThresholdProof, cancellationToken) is not { } availabilityVersion ||
                             availabilityVersion.KpiId != candidate.Key || availabilityVersion.EntityId != availability.ThresholdProof.EntityId)
+                        {
                             throw new InvalidDataException("Only an explicitly registered eligible KPI can change availability.");
+                        }
                         return ConfigurationFingerprint.Of(new { candidate.Id, Validator = "product-availability-v1",
                             availability.ThresholdProof, availability.Disabled });
                     }
@@ -37,7 +39,9 @@ public sealed class ConfigurationValidator(IKpiVersionCatalog catalog)
                             eligible.Warn != managed.Draft.Warn || eligible.Crit != managed.Draft.Crit ||
                             eligible.Direction != managed.Draft.Direction ||
                             eligible.EscalateAfterDays != managed.Draft.EscalateAfterDays)
+                        {
                             throw new InvalidDataException("Managed KPI validation evidence is missing or inconsistent.");
+                        }
                         return ConfigurationFingerprint.Of(new { candidate.Id, Validator = "product-management-v1", managed.ThresholdProof });
                     }
 
@@ -97,17 +101,19 @@ public sealed class ConfigurationValidator(IKpiVersionCatalog catalog)
             case CandidateKind.SharedVisualization:
                 {
                     var setting = Read<SharedVisualizationChange>(candidate.PayloadJson);
-                    if (!candidate.CommandId.StartsWith(SharedVisualizationChange.Prefix,StringComparison.Ordinal) ||
+                    if (!candidate.CommandId.StartsWith(SharedVisualizationChange.Prefix, StringComparison.Ordinal) ||
                         candidate.EffectiveDay != candidate.SubmittedDay || setting.KpiId != candidate.Key ||
-                        !setting.KpiId.StartsWith("P_",StringComparison.Ordinal) ||
+                        !setting.KpiId.StartsWith("P_", StringComparison.Ordinal) ||
                         setting.PolicyVersion != EvidenceProjectionVersion.Current ||
                         !SharedVisualizationChange.IsSupported(setting.ChartType) ||
                         setting.Proof is null ||
                         setting.Proof.CertifiedReceiptId != PostgreSqlManagedKpiRegistry.NativeReceipt(setting.Proof.CertifiedDefinitionId) ||
-                        await catalog.FindOperationalEligibleAsync(setting.DefinitionId,setting.Proof,cancellationToken)
+                        await catalog.FindOperationalEligibleAsync(setting.DefinitionId, setting.Proof, cancellationToken)
                             is not { } presentationVersion ||
                         presentationVersion.KpiId != setting.KpiId || presentationVersion.EntityId != setting.Proof.EntityId)
+                    {
                         throw new InvalidDataException("Shared visualization requires a compatible registered native KPI.");
+                    }
                     return ConfigurationFingerprint.Of(new { candidate.Id, Validator = "shared-visualization-v1" });
                 }
             case CandidateKind.Organization:
@@ -197,7 +203,9 @@ public sealed class ConfigurationValidator(IKpiVersionCatalog catalog)
         }
 
         if (!OrganizationHierarchy.HasValidLevels(revision))
+        {
             throw new InvalidDataException("Invalid organization level definitions or assignments.");
+        }
 
         foreach (var manager in managers.Values)
         {

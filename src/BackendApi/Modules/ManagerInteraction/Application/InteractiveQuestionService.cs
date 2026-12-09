@@ -31,7 +31,7 @@ internal sealed record QuestionStatusView(string State, string? ResultRef, strin
 
 internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IAgentJobRepository jobs,
     IQuestionStore store, IQuestionEvidencePort query, AccessPolicy policy,
-    ConfigurationVersionReader versions, IConfiguration configuration, TimeProvider time,
+    IConfigurationVersionReader versions, IConfiguration configuration, TimeProvider time,
     ScopedEvidenceService registered, AdHocEvidenceService adHoc, SubmissionSchemas schemas,
     SubmissionExporter exporter, DocumentProcessingRunner documents)
 {
@@ -115,7 +115,9 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         var intent = request.ChartIntent;
         ChartPolicy? chartPolicy = null;
         if (intent is not null && !ValidChartIntent(intent))
+        {
             throw new InvalidOperationException("Invalid chart intent.");
+        }
         if (intent is not null || (runId is null && mode == "adhoc" && resource == "metrics"))
         {
             chartPolicy = configuration.GetSection("ChartPresentation").Get<ChartPolicy>() ?? new ChartPolicy();
@@ -172,7 +174,9 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             // lease or a changed current organization/authorization.
             if (await ResolveAsync(ctx, cancellationToken) is null ||
                 await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
+            {
                 return null;
+            }
         }
         return new(ctx.SubjectRef!, ctx.QuestionText!, ctx.QuestionMode!, ctx.Resource, ctx.ScopeId,
             ctx.QuestionMeasure, cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), authorized.Document,
@@ -259,7 +263,9 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         // and the live lease again before the atomic acceptance function checks its own fence.
         if (await ResolveAsync(ctx, cancellationToken) is null ||
             await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
+        {
             return null;
+        }
         return await store.AcceptAsync(fence, candidateRef, queryId, payload.GetRawText(), cancellationToken, charts);
     }
 
@@ -278,7 +284,9 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
 
         var answer = stored.PayloadJson is { } payload ? JsonSerializer.Deserialize<JsonElement>(payload) : (JsonElement?)null;
         if (stored.State == "succeeded" && (answer is null || !schemas.IsValid("qa_answer_schema.json", answer.Value)))
+        {
             return null;
+        }
 
         PresentationResponse<JsonElement>? presentation = null;
         if (answer is { } content && stored.ResultRef is { } resultRef &&
@@ -297,7 +305,9 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
                             EvidencePurpose.MonitorPerformance, source.ScopeRef, intent.MeasureRef)) is not null;
                     if (candidate.Policy == chartPolicy && (candidate.Charts.IsEmpty || canReadChart) &&
                         ChartSpecValidator.ValidateResponse(Presentation(source, content, candidate), chartPolicy) is null)
+                    {
                         bundle = candidate;
+                    }
                 }
                 catch (Exception ex) when (ex is JsonException or ArgumentOutOfRangeException or InvalidDataException)
                 {
@@ -315,45 +325,63 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         string version, CancellationToken cancellationToken)
     {
         if (ctx.QuestionChartIntent is not { } intent || ctx.QuestionChartPolicy is not { } chartPolicy)
+        {
             return null;
+        }
         ChartBundle Unavailable(string code) => UnavailableChart(intent, chartPolicy, code);
         if (answer.AnswerStatus != "answered" || queryId is not { } receipt ||
             answer.Rows is not { Count: > 0 } rows || request.Resource != EvidenceResource.Metrics ||
             request.Measure is { } measure && measure != intent.MeasureRef ||
             policy.Authorize(actor, projection, new(EvidenceResource.Metrics,
                 EvidencePurpose.MonitorPerformance, request.ScopeId, intent.MeasureRef)) is not { } grant)
+        {
             return Unavailable("data_unavailable");
+        }
 
         try
         {
             if (rows.Count > chartPolicy.MaxPointsPerChart || rows.Count > chartPolicy.MaxCategories ||
                 rows.Count > chartPolicy.MaxPointsPerSeries)
+            {
                 return Unavailable("chart_limit");
+            }
             if (rows.Any(row => !row.TryGetValue("source_query_id", out var id) ||
                 id.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(id.GetString())))
+            {
                 return Unavailable("invalid_lineage");
+            }
 
             var groups = rows.GroupBy(row => row["source_query_id"].GetString()!, StringComparer.Ordinal).ToArray();
             if (groups.Length > chartPolicy.MaxLineageReferences)
+            {
                 return Unavailable("chart_limit");
+            }
             var definitions = new Dictionary<string, ScopedReportDefinition>(StringComparer.Ordinal);
             foreach (var group in groups)
             {
                 if (await query.ReadReportDefinitionAsync(grant, group.Key, cancellationToken) is not { } definition)
+                {
                     return Unavailable("invalid_lineage");
+                }
                 definitions.Add(group.Key, definition);
             }
 
             if (await query.ReadCutoffAsync(projection.Snapshot.Id, cancellationToken) is not { } cutoff)
+            {
                 return Unavailable("data_unavailable");
+            }
             var source = new ChartSource("answer", answer.QuestionId, version, request.ScopeId, projection.Snapshot.Id);
             var result = QuestionChartProjection.Build(intent, source, answer, receipt, definitions, cutoff, chartPolicy);
             if (result.Chart is not { } chart)
+            {
                 return Unavailable(result.Code ?? "chart_unavailable");
+            }
             foreach (var group in groups)
             {
                 if (!await query.VerifyQuestionChartRowsAsync(grant, group.Key, group.ToArray(), cancellationToken))
+                {
                     return Unavailable("invalid_lineage");
+                }
             }
 
             var bundle = new ChartBundle(chartPolicy, [chart], []);
@@ -496,9 +524,13 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
     private static bool ValidPinnedChartRequest(ChartIntent? intent, ChartPolicy? chartPolicy)
     {
         if (chartPolicy is null)
+        {
             return intent is null;
+        }
         if (intent is not null && !ValidChartIntent(intent))
+        {
             return false;
+        }
         try
         {
             chartPolicy.Validate();

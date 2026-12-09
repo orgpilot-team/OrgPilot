@@ -1,0 +1,8 @@
+namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
+
+internal interface IReportPublicationStore
+{
+    Task<PublishedReportVersion?> ReadAsync(string runId, string reportId, CancellationToken token);
+    Task<PublishedReportVersion> PublishAsync(string runId, string reportId, string payload,
+        string traceId, string? predecessorRef, string? chartJson, string? chartHash, CancellationToken token);
+}

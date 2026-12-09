@@ -20,25 +20,25 @@ internal static class ProductManagementEndpoints
             ReadAsync(http, async login => Results.Ok(await service.CatalogAsync(login, mode, after, limit, expectedVersion, token))))
             .WithName("GetManagementKpis").Produces<ManagementKpiPage>()
             .Produces(400).Produces(401).Produces(403).Produces<ProductCommandError>(409);
-        group.MapGet("/visualization", (string kpiId,string entityId,HttpContext http,
-            ProductVisualizationService service,CancellationToken token)=>
-            ReadAsync(http,async login=>Results.Ok(await service.ReadAsync(login,kpiId,entityId,token))))
+        group.MapGet("/visualization", (string kpiId, string entityId, HttpContext http,
+            ProductVisualizationService service, CancellationToken token) =>
+            ReadAsync(http, async login => Results.Ok(await service.ReadAsync(login, kpiId, entityId, token))))
             .WithName("GetSharedKpiVisualization").Produces<SharedVisualizationSetting>()
             .Produces(400).Produces(401).Produces(403).Produces<ProductCommandError>(409);
-        group.MapPost("/visualization/preview",(VisualizationPreviewCommand request,HttpContext http,
-            IAntiforgery antiforgery,ProductVisualizationService service,CancellationToken token)=>
-            ProductPriorityEndpoints.WriteAsync(http,antiforgery,async login=>Results.Ok(await service.PreviewAsync(login,request,token))))
+        group.MapPost("/visualization/preview", (VisualizationPreviewCommand request, HttpContext http,
+            IAntiforgery antiforgery, ProductVisualizationService service, CancellationToken token) =>
+            ProductPriorityEndpoints.WriteAsync(http, antiforgery, async login => Results.Ok(await service.PreviewAsync(login, request, token))))
             .WithName("PreviewSharedKpiVisualization").Produces<VisualizationPreviewView>()
             .Produces(400).Produces(401).Produces(403).Produces<ProductCommandError>(409);
-        group.MapPost("/visualization/confirm",(ManagementConfirmationCommand request,HttpContext http,
-            IAntiforgery antiforgery,ProductVisualizationService service,CancellationToken token)=>
-            ProductPriorityEndpoints.WriteAsync(http,antiforgery,async login=>
-            {await service.ConfirmAsync(login,request,token);return Results.NoContent();}))
+        group.MapPost("/visualization/confirm", (ManagementConfirmationCommand request, HttpContext http,
+            IAntiforgery antiforgery, ProductVisualizationService service, CancellationToken token) =>
+            ProductPriorityEndpoints.WriteAsync(http, antiforgery, async login =>
+            {await service.ConfirmAsync(login, request, token);return Results.NoContent();}))
             .WithName("ConfirmSharedKpiVisualization").Produces(204).Produces(400).Produces(401)
             .Produces(403).Produces<ProductCommandError>(409);
-        group.MapPost("/kpi/sql-preview",(NativeSqlPreviewCommand request,HttpContext http,
-            IAntiforgery antiforgery,ProductNativePreviewService service,CancellationToken token)=>
-            ProductPriorityEndpoints.WriteAsync(http,antiforgery,async login=>Results.Ok(await service.PreviewAsync(login,request,token))))
+        group.MapPost("/kpi/sql-preview", (NativeSqlPreviewCommand request, HttpContext http,
+            IAntiforgery antiforgery, ProductNativePreviewService service, CancellationToken token) =>
+            ProductPriorityEndpoints.WriteAsync(http, antiforgery, async login => Results.Ok(await service.PreviewAsync(login, request, token))))
             .WithName("PreviewNativeKpiSql").Produces<NativeSqlPreviewView>()
             .Produces(400).Produces(401).Produces(403).Produces<ProductCommandError>(409);
         group.MapPost("/organization/preview", (OrganizationPreviewCommand request, HttpContext http, IAntiforgery antiforgery,
@@ -73,10 +73,13 @@ internal static class ProductManagementEndpoints
             .Produces(403).Produces<ProductCommandError>(409);
     }
 
-    private static async Task<IResult> ReadAsync(HttpContext http, Func<VerifiedLogin,Task<IResult>> apply)
+    private static async Task<IResult> ReadAsync(HttpContext http, Func<VerifiedLogin, Task<IResult>> apply)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (ProductLogin.ReadLogin(http.User) is not { } login) return Results.StatusCode(403);
+        if (ProductLogin.ReadLogin(http.User) is not { } login)
+        {
+            return Results.StatusCode(403);
+        }
         try { return await apply(login); }
         catch (UnauthorizedAccessException) { return Results.StatusCode(403); }
         catch (ArgumentException) { return Results.BadRequest(); }

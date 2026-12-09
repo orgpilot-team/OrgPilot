@@ -93,7 +93,9 @@ public static class SnapshotBuilder
              versions.KpiVersions is null ||
              !versions.KpiVersions.SequenceEqual(product.KpiVersions.Where(v => !v.Disabled)
                  .OrderBy(v => v.KpiId, StringComparer.Ordinal))))
+        {
             throw new InvalidDataException("Product computation pins must be exactly the approved enabled registry.");
+        }
 
         if (versions.Sources is { } sources &&
             (versions.Organization != (versions.ActiveConfiguration?.OrganizationRevisionId ?? sources.OrganizationHash()) ||

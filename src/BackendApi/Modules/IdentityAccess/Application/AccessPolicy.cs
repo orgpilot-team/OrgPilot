@@ -112,7 +112,9 @@ internal sealed class AccessPolicy
 
         var org = projection.Organization;
         if (!OrganizationHierarchy.HasValidLevels(org))
+        {
             return null;
+        }
         var visible = org.Units.Select(unit => new DashboardScope(unit.Id, unit.ParentId))
             .Concat(org.Teams.Select(team => new DashboardScope(team.Id, team.UnitId)))
             .Where(scope => AllowsMetricScope(assignment, org, scope.Id))

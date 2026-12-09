@@ -185,20 +185,26 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
             await query.ReadProjectionAsync(snapshot.Id, cancellationToken) is not { } projection ||
             projection.Snapshot != snapshot ||
             policy.AuthorizeReport(actor, projection, scopeId) is not { } reportGrant)
+        {
             return null;
+        }
 
         var report = await query.ReadReportAsync(reportGrant, reportId, cancellationToken);
         var stored = await query.ReadChartBundleAsync(reportGrant, reportId, cancellationToken);
         if (report is null || stored is null || stored.EvidenceId != report.EvidenceId ||
             stored.VersionRef != "report-version/" + reportId)
+        {
             return null;
+        }
 
         try
         {
             var bundle = ChartSpecSerializer.DeserializeBundle(stored.ContentJson);
             if (bundle.Policy is null || bundle.Policy.EffectiveVersion != stored.PolicyVersion ||
                 bundle.Charts.IsDefault || bundle.UnavailableCharts.IsDefault)
+            {
                 return null;
+            }
             bundle.Policy.Validate();
             // The initial published chart policy has a bounded set; invalid envelope or duplicate
             // identities invalidate the chart section, never the independently validated report.
@@ -206,7 +212,9 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
                 bundle.Charts.Any(c => c is null) || bundle.UnavailableCharts.Any(c => c is null) ||
                 bundle.Charts.Select(c => c.ChartId).Concat(bundle.UnavailableCharts.Select(c => c.ChartId))
                     .Distinct(StringComparer.Ordinal).Count() != bundle.Charts.Length + bundle.UnavailableCharts.Length)
+            {
                 return null;
+            }
 
             var source = new ChartSource("report", reportId, stored.VersionRef, scopeId, snapshot.Id);
             var valid = ImmutableArray.CreateBuilder<ChartSpec>();
@@ -217,11 +225,17 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
                 var error = ChartSpecValidator.ValidateBundle(single, source, report.EvidenceId, report.QueryIds);
                 if (error is null &&
                     !await VerifyReportChartAsync(actor, projection, report, chart, bundle.Policy, cancellationToken))
+                {
                     error = "invalid_lineage";
+                }
                 if (error is null)
+                {
                     valid.Add(chart);
+                }
                 else
+                {
                     unavailable.Add(new(chart.ChartId, error, "نمودار در دسترس نیست."));
+                }
             }
 
             var result = new ChartBundle(bundle.Policy, valid.ToImmutable(), unavailable.ToImmutable());
@@ -244,7 +258,9 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
             chart.ChartId != "kpi/" + chart.MeasureRef ||
             !chart.Categories.Select(c => c.Id).SequenceEqual(chart.Categories.Select(c => c.Id).Order(StringComparer.Ordinal)) ||
             chart.Categories.Where((c, i) => c.Order != i || c.LabelFa != c.Id).Any())
+        {
             return false;
+        }
 
         var series = chart.Series[0];
         var queryId = series.Points[0].Lineage.QueryId;
@@ -252,14 +268,18 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
             series.Points.Any(p => p.Lineage.QueryId != queryId || p.DisplayText is not null) ||
             policy.Authorize(actor, projection, new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance,
                 chart.ScopeRef, chart.MeasureRef)) is not { } metricGrant)
+        {
             return false;
+        }
 
         var definition = await query.ReadReportDefinitionAsync(metricGrant, queryId, cancellationToken);
         if (definition is null || definition.KpiId != chart.MeasureRef ||
             definition.ScopeId != chart.ScopeRef || definition.Unit != chart.Unit ||
             definition.Precision != chart.Axis.DisplayPrecision ||
             definition.Name != chart.TitleFa || definition.Name != series.LabelFa)
+        {
             return false;
+        }
 
         // The query must be among the canonical report's registered measure/definition references.
         if (report.Numbers.ValueKind != JsonValueKind.Array ||
@@ -267,7 +287,9 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
                 number.GetProperty("KpiId").GetString() == chart.MeasureRef &&
                 number.GetProperty("QueryId").GetString() == queryId &&
                 number.GetProperty("DefinitionId").GetString() == definition.DefinitionId))
+        {
             return false;
+        }
 
         var from = chart.Type == "line" ? DateOnly.FromDayNumber(Math.Max(DateOnly.MinValue.DayNumber,
             report.Cutoff.DayNumber - chartPolicy.ReportTrendDays + 1)) : report.Cutoff;

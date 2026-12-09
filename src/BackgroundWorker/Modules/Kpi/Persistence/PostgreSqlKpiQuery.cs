@@ -16,12 +16,16 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
         {
             if (definition.ReferenceSql != "" ||
                 definition.Window != KpiWindow.Day || definition.Dimension is not null ||
-                !definition.KpiId.StartsWith("P_",StringComparison.Ordinal))
+                !definition.KpiId.StartsWith("P_", StringComparison.Ordinal))
+            {
                 throw new InvalidDataException("Only validated registered SQL may execute.");
-            var plan=NativeKpiSql.Parse(definition.PostgreSql,definition.EntityId);
-            if(plan.Sql!=definition.PostgreSql ||
-                !definition.Dependencies.SequenceEqual([plan.Source],StringComparer.Ordinal))
+            }
+            var plan = NativeKpiSql.Parse(definition.PostgreSql, definition.EntityId);
+            if (plan.Sql != definition.PostgreSql ||
+                !definition.Dependencies.SequenceEqual([plan.Source], StringComparer.Ordinal))
+            {
                 throw new InvalidDataException("Native SQL and dependencies differ from the registered grammar.");
+            }
         }
         else if (!BaselineKpiSql.IsKnown(definition))
         {
@@ -42,7 +46,9 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
             run.Sql != definition.PostgreSql || run.Unit != definition.Unit ||
             run.Precision != definition.Precision ||
             run.ResultHash != OrgPilot.BackgroundWorker.Modules.Intake.IntakeFingerprint.Of(run.Points))
+        {
             return [];
+        }
 
         var raw = await ExecuteAsync(data, definition, sql, cancellationToken);
         var available = run.Points.Where(point => point.Status == "available" && point.Value.HasValue &&
@@ -61,12 +67,19 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
             run.SnapshotId != data.Snapshot.Id || run.ProjectionHash != data.Hash ||
             run.Sql != definition.PostgreSql || run.Unit != definition.Unit || run.Precision != definition.Precision ||
             run.ResultHash != OrgPilot.BackgroundWorker.Modules.Intake.IntakeFingerprint.Of(run.Points))
+        {
             return [];
+        }
 
         if (PeriodPopulationSql.SupportsMonthToDate(definition))
+        {
             return PeriodPopulationSql.MonthToDateValues(definition, data.MonthStarts, run.Points)
                 .Where(period => period.Through <= data.Snapshot.Cutoff).ToArray();
-        if (PeriodPopulationSql.Resolve(definition) is not { } sql) return [];
+        }
+        if (PeriodPopulationSql.Resolve(definition) is not { } sql)
+        {
+            return [];
+        }
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(token);
         await using var transaction = await connection.BeginTransactionAsync(token);
@@ -81,7 +94,10 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
         {
             while (await reader.ReadAsync(token))
             {
-                if (reader.IsDBNull(3)) continue;
+                if (reader.IsDBNull(3))
+                {
+                    continue;
+                }
                 rows.Add(new(reader.GetFieldValue<DateOnly>(0), reader.GetFieldValue<DateOnly>(1),
                     reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetDecimal(3)));
             }
@@ -91,7 +107,10 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
         var reproduced = rows.Where(row => row.From == row.Through &&
             daily.TryGetValue((row.From, row.Dimension), out var point) && point.Value == row.Value)
             .Select(row => (row.From, row.Dimension)).ToHashSet();
-        if (reproduced.Count != daily.Count) return [];
+        if (reproduced.Count != daily.Count)
+        {
+            return [];
+        }
         return rows.Where(row => row.Through > row.From && row.Through <= data.Snapshot.Cutoff &&
             row.Through.DayNumber - row.From.DayNumber < 30 &&
             Enumerable.Range(0, row.Through.DayNumber - row.From.DayNumber + 1)

@@ -8,7 +8,7 @@ namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 // the current approved product organization can establish this capability. No snapshot,
 // evaluation identity, caller-supplied role or fabricated calendar is consulted.
 internal sealed class CurrentConfigurationAuthorization(IManagerIdentityResolver identities,
-    ConfigurationVersionReader versions, AccessPolicy policy, AuditService audit)
+    IConfigurationVersionReader versions, AccessPolicy policy, AuditService audit)
 {
     private readonly AuditService _audit = audit;
 
@@ -54,7 +54,9 @@ internal sealed class CurrentConfigurationAuthorization(IManagerIdentityResolver
     {
         var access = await ResolvePriorityAsync(login, day, token);
         if (access is null || !CanManageAdvanced(access))
+        {
             throw new UnauthorizedAccessException("Current Senior Manager authority is required.");
+        }
         return access;
     }
 
@@ -72,7 +74,10 @@ internal sealed class CurrentConfigurationAuthorization(IManagerIdentityResolver
                 "management-configuration", "configure-management", allowed ? key : "",
                 allowed ? "authorized" : "refused_out_of_scope", "", commandId, null, null,
                 AuditService.CurrentTraceId(), null), token);
-            if (!allowed) throw new UnauthorizedAccessException("Current Senior Manager authority is required.");
+            if (!allowed)
+            {
+                throw new UnauthorizedAccessException("Current Senior Manager authority is required.");
+            }
         }
     }
 

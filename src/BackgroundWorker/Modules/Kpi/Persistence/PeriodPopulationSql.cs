@@ -18,7 +18,10 @@ public static class PeriodPopulationSql
     public static IReadOnlyList<KpiPeriodValue> MonthToDateValues(KpiDefinition definition,
         IReadOnlyDictionary<DateOnly, int> calendar, IReadOnlyList<KpiPoint> points)
     {
-        if (!SupportsMonthToDate(definition)) return [];
+        if (!SupportsMonthToDate(definition))
+        {
+            return [];
+        }
         var available = points.Where(point => point.Dimension is null && point.Status == "available" &&
             point.Value.HasValue).ToDictionary(point => point.Date);
         return available.Values.OrderBy(point => point.Date)
@@ -36,7 +39,9 @@ public static class PeriodPopulationSql
         if (definition.Window != KpiWindow.Day || !BaselineKpiSql.IsKnown(definition) ||
             !BaselineKpiSql.Definitions.TryGetValue(definition.KpiId, out var current) ||
             definition.PostgreSql != current.PostgreSql)
+        {
             return null;
+        }
         var sql = definition.KpiId switch
         {
             "K_ORG_ONTIME" => "SELECT w.period_from,w.period_through,NULL::text AS dim,ROUND((100.0*AVG((delivered_at<=promised_by)::integer))::numeric, 1) AS value FROM order_fact JOIN period_windows w ON date(delivered_at) BETWEEN w.period_from AND w.period_through WHERE delivered_at IS NOT NULL GROUP BY 1,2,3",

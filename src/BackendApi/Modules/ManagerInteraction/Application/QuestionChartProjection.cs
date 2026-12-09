@@ -19,16 +19,24 @@ internal static class QuestionChartProjection
         policy.Validate();
         if (source.Kind != "answer" || source.Id != answer.QuestionId || queryId == Guid.Empty ||
             answer.AnswerStatus != "answered" || answer.Rows is not { Count: > 0 } rows)
+        {
             return Unavailable("data_unavailable");
+        }
         if (!ChartSpecValidator.Supports(intent.Type))
+        {
             return Unavailable("unsupported_type");
+        }
         // Only an aligned single measure with a known unit can be established by this adapter.
         // No inferred totals, cross-measure joins, targets, or comparison data.
         if (intent.Type is not ("line" or "bar") || intent.IncludeTarget || intent.IncludeComparison)
+        {
             return Unavailable("incompatible_shape");
+        }
         if (rows.Count > policy.MaxCategories || rows.Count > policy.MaxPointsPerSeries ||
             rows.Count > policy.MaxPointsPerChart)
+        {
             return Unavailable("chart_limit");
+        }
 
         var points = new List<(string Category, DateOnly Date, decimal? Value, string QueryRef)>();
         ScopedReportDefinition? definition = null;
@@ -46,19 +54,25 @@ internal static class QuestionChartProjection
                 !DateOnly.TryParseExact(Text(row, "period"), "yyyy-MM-dd", CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out var date) || date > cutoff ||
                 !row.TryGetValue("value", out var value))
+            {
                 return Unavailable("invalid_lineage");
+            }
 
             if (definition is not null && (metadata.DefinitionId != definition.DefinitionId ||
                 metadata.Unit != definition.Unit || metadata.Precision != definition.Precision ||
                 metadata.Name != definition.Name))
+            {
                 return Unavailable("incompatible_shape");
+            }
             definition ??= metadata;
 
             decimal? numeric = null;
             if (value.ValueKind != JsonValueKind.Null)
             {
                 if (value.ValueKind != JsonValueKind.Number || !value.TryGetDecimal(out var exact))
+                {
                     return Unavailable("invalid_chart");
+                }
                 numeric = exact;
             }
 
@@ -66,7 +80,9 @@ internal static class QuestionChartProjection
             if (intent.Type == "line")
             {
                 if (Text(row, "dimension_type") is not null || Text(row, "dimension_value") is not null)
+                {
                     return Unavailable("incompatible_shape");
+                }
                 category = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 grouping = "date";
             }
@@ -77,19 +93,25 @@ internal static class QuestionChartProjection
                     Text(row, "dimension_value") is not { } dimensionValue ||
                     grouping is not null && grouping != dimension ||
                     points.Count > 0 && points[0].Date != date)
+                {
                     return Unavailable("incompatible_shape");
+                }
                 grouping = dimension;
                 category = dimensionValue;
             }
             if (intent.From is { } from && date < from || intent.Through is { } through && date > through)
+            {
                 return Unavailable("incompatible_shape");
+            }
             points.Add((category, date, numeric, queryRef));
         }
 
         if (definition is null || points.Count < 2 ||
             points.Select(point => point.Category).Distinct(StringComparer.Ordinal).Count() != points.Count ||
             intent.Grouping is not null && intent.Grouping != grouping)
+        {
             return Unavailable("incompatible_shape");
+        }
 
         var ordered = points.OrderBy(point => point.Category, StringComparer.Ordinal).ToArray();
         var categories = ordered.Select((point, index) => new ChartCategory(point.Category, point.Category, index))

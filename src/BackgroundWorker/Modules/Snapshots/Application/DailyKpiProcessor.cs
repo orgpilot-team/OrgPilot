@@ -79,7 +79,9 @@ public sealed class DailyKpiProcessor(IngestionCoordinator intake, IIngestionBat
     {
         var history = new List<IngestionBatch>();
         for (var day = 0; day < reportDay; day++)
+        {
             history.Add(await IngestAsync(dataDirectory, day, cutoff, cancellationToken));
+        }
         var sources = await SnapshotInputReferences.PinProductAsync(dataDirectory, archive, active, cancellationToken);
         return await PrepareProductAsync(sources, reportDay, cutoff, active, history, cancellationToken);
     }
@@ -89,21 +91,27 @@ public sealed class DailyKpiProcessor(IngestionCoordinator intake, IIngestionBat
         CancellationToken cancellationToken = default)
     {
         if (active.OrganizationRevisionId is null)
+        {
             throw new InvalidDataException("Product registration requires an approved organization.");
+        }
         // Restore every enabled registration before pinning; do not silently
         // substitute a dictionary definition when a version is missing.
         foreach (var version in active.KpiVersions.Where(v => !v.Disabled))
         {
             var definition = await registry.ReadAsync(version.DefinitionId, cancellationToken);
             if (definition.KpiId != version.KpiId)
+            {
                 throw new InvalidDataException("Product definition differs from its approved identity.");
+            }
         }
         var snapshot = SnapshotBuilder.Build(reportDay, cutoff,
             SnapshotVersionPinning.CreateProduct(reportDay, sources, active), history);
         await snapshots.SaveAsync(snapshot, cancellationToken);
         var restored = await snapshots.ReadAsync(snapshot.Id, cancellationToken);
         if (IntakeFingerprint.Of(restored) != IntakeFingerprint.Of(snapshot))
+        {
             throw new InvalidDataException("Persisted product snapshot differs from its canonical input.");
+        }
         return new(await ProjectAsync(restored, cancellationToken), []);
     }
 

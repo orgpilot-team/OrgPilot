@@ -52,7 +52,9 @@ public sealed class PinnedWorkflowInputsReader(IProtectedFileArchive archive, IA
 
         var approved = await configuration.ReadPinnedAsync(active, cancellationToken);
         if (snapshot.Versions.ProductRegistryOnly && approved.Organization is null)
+        {
             throw new InvalidDataException("Product reports require the approved organization; no dataset fallback.");
+        }
         var organization = new ReportOrganization(approved.Organization ??
             await ReadBaselineOrganizationAsync(snapshot.Versions.BaselineOrganizationDay ?? snapshot.ReportDay,
                 sources, cancellationToken));
@@ -76,7 +78,9 @@ public sealed class PinnedWorkflowInputsReader(IProtectedFileArchive archive, IA
             }
 
             if (unavailable.Contains(row[0]))
+            {
                 continue;
+            }
             var definition = definitions[kpis[ordinal - 1]];
             var owner = organization.Owner(definition.EntityId)
                 ?? throw new InvalidDataException($"No active scope for workflow stage KPI {definition.KpiId}.");
@@ -99,7 +103,9 @@ public sealed class PinnedWorkflowInputsReader(IProtectedFileArchive archive, IA
         foreach (var (workflow, kpis) in StageOwnerKpis)
         {
             if (unavailable.Contains(workflow))
+            {
                 continue;
+            }
             if (!stages.Where(stage => stage.WorkflowId == workflow).Select(stage => stage.Stage).Order()
                     .SequenceEqual(Enumerable.Range(1, kpis.Length)))
             {

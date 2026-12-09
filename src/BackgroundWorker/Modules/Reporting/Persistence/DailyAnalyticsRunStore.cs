@@ -166,14 +166,18 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db, ILogger
                 if (chartSet.ManagerId != scope.ManagerId || chartSet.ScopeId != scope.EntityId ||
                     chartSet.SnapshotId != report.Evidence.SnapshotId || chartSet.EvidenceId != report.Evidence.Id ||
                     chartSet.VersionRef != "report-version/" + report.Candidate.Id)
+                {
                     throw new InvalidDataException("Chart set identity does not match pinned report.");
+                }
 
                 var bundle = new ChartBundle(chartSet.Policy, chartSet.Charts, chartSet.UnavailableCharts);
                 var source = new ChartSource("report", report.Candidate.Id, chartSet.VersionRef,
                     scope.EntityId, report.Evidence.SnapshotId);
                 var queries = report.Evidence.QueryIds.ToHashSet(StringComparer.Ordinal);
                 if (ChartSpecValidator.ValidateBundle(bundle, source, report.Evidence.Id, queries) is not null)
+                {
                     throw new InvalidDataException("Chart bundle does not match pinned report evidence.");
+                }
 
                 var bytes = ChartSpecSerializer.SerializeBundle(bundle);
                 db.Add(new StoredReportChartSet(resultId, scope.ManagerId, report.Candidate.Id,

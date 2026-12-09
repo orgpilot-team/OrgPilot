@@ -20,13 +20,15 @@ internal sealed record WorkflowStageView(string WorkflowId, int Stage, DateOnly 
 internal sealed record WorkflowStateResponse(EvidenceSnapshot Snapshot, string ScopeId, DateOnly Cutoff,
     Guid QueryId, string Outcome, IReadOnlyList<WorkflowStageView> Stages);
 
-internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlScopedQuery query,
+internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvidencePort query,
     ReportEvidenceService reports, ScopedEvidenceService evidence)
 {
     internal DashboardHierarchyResponse? ReadHierarchy(DecisionActor actor, EvidenceProjection projection)
     {
         if (Access(actor, projection) is not { OrganizationHierarchy: { } hierarchy } access)
+        {
             return null;
+        }
         return new(projection.Snapshot, access.ScopeId, hierarchy);
     }
 
@@ -36,16 +38,22 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
         if (current.Snapshot.OrganizationVersion != actor.OrganizationVersion ||
             Access(actor, current) is not { } access ||
             await query.ReadCutoffAsync(current.Snapshot.Id, token) is not { } cutoff)
+        {
             return null;
+        }
         if (from > through || through > cutoff || through.DayNumber - from.DayNumber > 30)
+        {
             throw new ArgumentException("Invalid dashboard date window.");
+        }
 
         var dates = new List<DashboardDateEntry>();
         foreach (var row in await query.ReadDashboardDatesAsync(from, through, token))
         {
             if (await query.ReadProjectionAsync(row.SnapshotId, token) is not { } pinned ||
                 Access(actor, pinned) is null)
+            {
                 continue;
+            }
             dates.Add(new(row.Date, pinned.Snapshot, row.CorrectionReason is null ? "as_reported" : "restated",
                 row.CorrectionReason));
         }
@@ -57,18 +65,28 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
     {
         if (Access(actor, projection) is null || !CurrentlyAuthorized(actor, projection,
                 new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, selection.ScopeId)))
+        {
             return null;
+        }
         selection = selection with { DashboardRead = true };
         if (!selection.IsValid())
+        {
             throw new ArgumentException("Invalid registered metric history selection.");
+        }
         if (await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
+        {
             return null;
+        }
         if (selection.PeriodEnd > cutoff)
+        {
             throw new ArgumentException("A history selection cannot extend beyond its pinned cutoff.");
+        }
         var result = await reports.ReadRegisteredMetricsForActorAsync(new(actor.Id), projection.Snapshot,
             selection, null, token);
         if (result.Outcome == "refused_out_of_scope")
+        {
             return null;
+        }
         var points = result.Rows.Select(row => ToPoint(row.Metric)).ToArray();
         var cursor = result.Truncated && points.Length > 0 ? points[^1] : null;
         return new(projection.Snapshot, selection.ScopeId, cutoff, selection.PeriodStart, selection.PeriodEnd,
@@ -80,20 +98,30 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
     {
         if (Access(actor, projection) is null || !CurrentlyAuthorized(actor, projection,
                 new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, selection.ScopeId)))
+        {
             return null;
+        }
         selection = selection with { DashboardRead = true };
         if (!selection.IsValid() || selection.Measures.Count != 1 || selection.BeforePeriod is not null ||
             (selection.DimensionType is not null && selection.DimensionValue is null))
+        {
             throw new ArgumentException("A comparison requires a single registered measure and exact dimension.");
+        }
         var days = selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber + 1;
         var monthToDate = selection.Measures[0] is "K_ORG_REV_MTD_ATTAIN" or "K_ENT_CONTRACT_MTD";
         if (days > (monthToDate ? RegisteredMetricSelection.DashboardMaximumRecords : 30) ||
             selection.PeriodStart.DayNumber < days)
+        {
             throw new ArgumentException("A comparison exceeds the bounded history window.");
+        }
         if (await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
+        {
             return null;
+        }
         if (selection.PeriodEnd > cutoff)
+        {
             throw new ArgumentException("A comparison cannot extend beyond its pinned cutoff.");
+        }
 
         var currentSelection = selection with { Limit = RegisteredMetricSelection.DashboardMaximumRecords };
         var previousSelection = currentSelection with
@@ -104,11 +132,15 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
         var current = await reports.ReadRegisteredMetricsForActorAsync(new(actor.Id), projection.Snapshot,
             currentSelection, null, token);
         if (current.Outcome == "refused_out_of_scope")
+        {
             return null;
+        }
         var previous = await reports.ReadRegisteredMetricsForActorAsync(new(actor.Id), projection.Snapshot,
             previousSelection, null, token);
         if (previous.Outcome == "refused_out_of_scope")
+        {
             return null;
+        }
         string? method = null;
         decimal? currentRevenue = null, previousRevenue = null;
         if (days > 1 && current.Outcome == "available" && previous.Outcome == "available" &&
@@ -140,7 +172,9 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
                     currentRevenue = await query.ReadPopulationPeriodAsync(grant, currentSelection, currentIds[0], token);
                     previousRevenue = await query.ReadPopulationPeriodAsync(grant, previousSelection, previousIds[0], token);
                     if (currentRevenue.HasValue || previousRevenue.HasValue)
+                    {
                         method = monthToDate ? "registered_month_to_date" : "registered_population";
+                    }
                 }
             }
         }
@@ -154,7 +188,9 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
         if (Access(actor, projection) is null || !CurrentlyAuthorized(actor, projection,
                 new(EvidenceResource.SalesTarget, EvidencePurpose.MonitorPerformance, scopeId)) ||
             await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
+        {
             return null;
+        }
 
         var result = await evidence.ReadForActorAsync(new(actor.Id), projection.Snapshot,
             new(EvidenceResource.SalesTarget, EvidencePurpose.MonitorPerformance, scopeId), token);
@@ -167,11 +203,15 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
         if (Access(actor, projection) is null || !CurrentlyAuthorized(actor, projection,
                 new(EvidenceResource.Workflow, EvidencePurpose.MonitorWorkflows, scopeId)) ||
             await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
+        {
             return null;
+        }
         var result = await evidence.ReadForActorAsync(new(actor.Id), projection.Snapshot,
             new(EvidenceResource.Workflow, EvidencePurpose.MonitorWorkflows, scopeId), token);
         if (result.Outcome == "refused_out_of_scope")
+        {
             return null;
+        }
         return new(projection.Snapshot, scopeId, cutoff, result.QueryId, result.Outcome,
             result.Rows.Select(ToStage).ToArray());
     }
@@ -190,7 +230,9 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
             policy.DescribeDashboardAccess(new(actor.Id), projection) is not { } historical ||
             current.ScopeId != actor.ScopeId || historical.ScopeId != current.ScopeId ||
             historical.Role != current.Role || historical.OrganizationHierarchy is not { } hierarchy)
+        {
             return null;
+        }
         var allowed = current.VisibleScopes.Select(scope => scope.Id).ToHashSet(StringComparer.Ordinal);
         var scopes = historical.VisibleScopes.Where(scope => allowed.Contains(scope.Id)).ToArray();
         var visible = scopes.Select(scope => scope.Id).ToHashSet(StringComparer.Ordinal);

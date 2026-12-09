@@ -8,7 +8,9 @@ public static class PeriodRevenueSql
     {
         if (definition.Window != KpiWindow.Day || definition.Dimension is not null ||
             !BaselineKpiSql.IsKnown(definition))
+        {
             return null;
+        }
 
         return definition.KpiId switch
         {

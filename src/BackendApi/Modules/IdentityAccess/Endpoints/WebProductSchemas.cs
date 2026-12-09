@@ -23,7 +23,9 @@ internal static class WebProductSchemas
         if (type == typeof(ChartPoint) || type == typeof(ChartTargetSpec))
         {
             if (schema.Properties is null || !schema.Properties.ContainsKey("value"))
+            {
                 throw new InvalidOperationException("Chart value schema is missing.");
+            }
             schema.Properties["value"] = new OpenApiSchema
             {
                 Type = type == typeof(ChartPoint)
@@ -57,17 +59,23 @@ internal static class WebProductSchemas
             SetProperty(schema, "crit", NullableExactDecimal());
         }
         if (type == typeof(NativePreviewPoint))
+        {
             SetProperty(schema, "value", NullableExactDecimal());
+        }
         if (type == typeof(SharedVisualizationSetting) || type == typeof(VisualizationPreviewView) ||
             type == typeof(VisualizationPreviewCommand))
+        {
             SetProperty(schema, "chartType", StringEnum("line", "bar"));
+        }
         if (type == typeof(DashboardPeriodComparison))
         {
             SetProperty(schema, "outcome", StringEnum("available", "data_unavailable", "incomplete", "non_comparable"));
             SetProperty(schema, "difference", NullableExactDecimal());
         }
         if (type == typeof(DashboardPeriodWindow))
+        {
             SetProperty(schema, "value", NullableExactDecimal());
+        }
         if (type == typeof(DashboardSalesTarget))
         {
             SetProperty(schema, "outcome", StringEnum("available", "data_unavailable"));
@@ -119,7 +127,9 @@ internal static class WebProductSchemas
     private static void SetProperty(OpenApiSchema schema, string name, OpenApiSchema value)
     {
         if (schema.Properties is null || !schema.Properties.ContainsKey(name))
+        {
             throw new InvalidOperationException($"Expected product response property '{name}'.");
+        }
         schema.Properties[name] = value;
     }
 
@@ -143,7 +153,9 @@ internal static class WebProductSchemas
     private static OpenApiSchema Translate(JsonObject node, JsonObject root, int depth)
     {
         if (depth > 32 || node.Any(pair => !SupportedKeywords.Contains(pair.Key)))
+        {
             throw new InvalidDataException("Unsupported formal schema keyword or depth.");
+        }
         if (node["$ref"] is JsonValue reference)
         {
             var path = reference.GetValue<string>();
@@ -151,7 +163,9 @@ internal static class WebProductSchemas
             if (node.Count != 1 || !path.StartsWith(prefix, StringComparison.Ordinal) ||
                 root["$defs"] is not JsonObject definitions ||
                 definitions[path[prefix.Length..]] is not JsonObject target)
+            {
                 throw new InvalidDataException("Unsupported formal schema reference.");
+            }
             return Translate(target, root, depth + 1);
         }
 
@@ -174,16 +188,26 @@ internal static class WebProductSchemas
             MaxItems = node["maxItems"]?.GetValue<int>()
         };
         if (node["properties"] is JsonObject properties)
+        {
             result.Properties = properties.ToDictionary(pair => pair.Key,
                 pair => (IOpenApiSchema)Translate(pair.Value!.AsObject(), root, depth + 1), StringComparer.Ordinal);
+        }
         if (node["required"] is JsonArray required)
+        {
             result.Required = required.Select(value => value!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+        }
         if (node["items"] is JsonObject items)
+        {
             result.Items = Translate(items, root, depth + 1);
+        }
         if (node["additionalProperties"] is JsonValue additional)
+        {
             result.AdditionalPropertiesAllowed = additional.GetValue<bool>();
+        }
         if (node["enum"] is JsonArray allowed)
+        {
             result.Enum = allowed.Select(value => value!.DeepClone()).ToList();
+        }
         return result;
     }
 

@@ -13,8 +13,8 @@ public interface IKpiVersionCatalog
     Task<EligibleKpiVersion?> FindEligibleAsync(string definitionId, string? receiptId,
         CancellationToken cancellationToken = default);
     Task<bool> ContainsAllAsync(string[] kpiIds, CancellationToken cancellationToken = default);
-    Task<EligibleKpiVersion?> FindOperationalBaseAsync(string definitionId,string receiptId,
-        CancellationToken cancellationToken = default) => FindEligibleAsync(definitionId,receiptId,cancellationToken);
+    Task<EligibleKpiVersion?> FindOperationalBaseAsync(string definitionId, string receiptId,
+        CancellationToken cancellationToken = default) => FindEligibleAsync(definitionId, receiptId, cancellationToken);
 
     // The evaluation parity path is deliberately separate. Other catalog implementations
     // cannot accidentally admit product derivatives through their old eligibility method.
@@ -95,40 +95,52 @@ public sealed class PostgreSqlKpiCatalog(string connectionString) : IKpiVersionC
         return certified with { Target = target, Warn = warn };
     }
 
-    public async Task<EligibleKpiVersion?> FindOperationalBaseAsync(string id,string receipt,
+    public async Task<EligibleKpiVersion?> FindOperationalBaseAsync(string id, string receipt,
         CancellationToken cancellationToken = default)
     {
-        var certified=await FindEligibleAsync(id,receipt,cancellationToken);
-        if(certified is not null) return certified;
-        await using var connection=new NpgsqlConnection(connectionString);
+        var certified = await FindEligibleAsync(id, receipt, cancellationToken);
+        if(certified is not null)
+        {
+            return certified;
+        }
+        await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
-        await using var command=new NpgsqlCommand("""
+        await using var command = new NpgsqlCommand("""
             SELECT "KpiId","EntityId","Direction","EscalateAfterDays","Warn","Crit","Target",
                 "OriginalDefinitionId","OriginalReceiptId","PostgreSql","Dependencies"
             FROM kpi.product_management_bases WHERE "Id"=@id AND "ReceiptId"=@receipt
-            """,connection);
-        command.Parameters.AddWithValue("id",id);
-        command.Parameters.AddWithValue("receipt",receipt);
-        await using var r=await command.ExecuteReaderAsync(cancellationToken);
-        if(!await r.ReadAsync(cancellationToken)) return null;
-        var value=new EligibleKpiVersion(r.GetString(0),r.GetInt32(2),r.GetInt32(3),
-            ReadNumber(r,4),ReadNumber(r,5),ReadNumber(r,6),r.GetString(1));
-        if(r.IsDBNull(7))
+            """, connection);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("receipt", receipt);
+        await using var r = await command.ExecuteReaderAsync(cancellationToken);
+        if(!await r.ReadAsync(cancellationToken))
         {
-            var plan=NativeKpiSql.Parse(r.GetString(9),value.EntityId!);
-            if(receipt!=PostgreSqlManagedKpiRegistry.NativeReceipt(id) ||
-                !r.GetFieldValue<string[]>(10).SequenceEqual([plan.Source],StringComparer.Ordinal)) return null;
+            return null;
+        }
+        var value = new EligibleKpiVersion(r.GetString(0), r.GetInt32(2), r.GetInt32(3),
+            ReadNumber(r, 4), ReadNumber(r, 5), ReadNumber(r, 6), r.GetString(1));
+        if (r.IsDBNull(7))
+        {
+            var plan = NativeKpiSql.Parse(r.GetString(9), value.EntityId!);
+            if (receipt != PostgreSqlManagedKpiRegistry.NativeReceipt(id) ||
+                !r.GetFieldValue<string[]>(10).SequenceEqual([plan.Source],StringComparer.Ordinal))
+            {
+                return null;
+            }
         }
         else
         {
-            var originalReceipt=r.GetString(8);
-            var original=await FindEligibleAsync(r.GetString(7),originalReceipt,cancellationToken);
-            if(original is null || original.KpiId!=value.KpiId || original.EntityId!=value.EntityId ||
-                original.Direction!=value.Direction ||
-                receipt!=PostgreSqlManagedKpiRegistry.MetadataReceipt(id,originalReceipt)) return null;
+            var originalReceipt = r.GetString(8);
+            var original = await FindEligibleAsync(r.GetString(7), originalReceipt, cancellationToken);
+            if (original is null || original.KpiId != value.KpiId || original.EntityId != value.EntityId ||
+                original.Direction != value.Direction ||
+                receipt!=PostgreSqlManagedKpiRegistry.MetadataReceipt(id,originalReceipt))
+            {
+                return null;
+            }
         }
-        return value.EscalateAfterDays>=0 &&
-            PostgreSqlManagedKpiRegistry.ValidThresholds(value.Direction,value.Target,value.Warn,value.Crit)?value:null;
+        return value.EscalateAfterDays >= 0 &&
+            PostgreSqlManagedKpiRegistry.ValidThresholds(value.Direction, value.Target, value.Warn, value.Crit)?value:null;
     }
 
     public async Task<bool> ContainsAllAsync(string[] kpiIds, CancellationToken cancellationToken = default)

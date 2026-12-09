@@ -95,8 +95,8 @@ internal static class ReplayRestatementChainChecks
             disabledPins.ActiveConfiguration!.KpiVersions.Single(v => v.KpiId == nativeRef.KpiId).Disabled &&
             pinnedThreshold == disabledPins.KpiVersions!.Single(v => v.KpiId == thresholdBase.KpiId),
             "Availability pinning excludes disabled native calculations without rewriting other KPI pins");
-        var disabledSnapshot=SnapshotBuilder.Build(3,thresholdPrepared.Projection.Snapshot.Cutoff,disabledPins,history);
-        Require(disabledSnapshot.Versions.KpiVersions!.All(v=>v.KpiId!=nativeRef.KpiId),
+        var disabledSnapshot = SnapshotBuilder.Build(3, thresholdPrepared.Projection.Snapshot.Cutoff, disabledPins, history);
+        Require(disabledSnapshot.Versions.KpiVersions!.All(v => v.KpiId != nativeRef.KpiId),
             "Canonical snapshot construction accepts disabled additional KPI tombstones");
         var nativeRun = await kpiCalculator.CalculateAsync(thresholdPrepared.Projection, nativeRef.DefinitionId);
         var nativeDefinition = await scope.ServiceProvider.GetRequiredService<IKpiRegistry>().ReadAsync(nativeRef.DefinitionId);
@@ -164,7 +164,7 @@ internal static class ReplayRestatementChainChecks
         var gateway = new PostgreSqlScopedQuery(api);
         var evidence = new ReportEvidenceService(new ManagerIdentityResolver([]), new AccessPolicy(), gateway,
             new AuditService(new PostgreSqlAuditStore(api)));
-        var publisher = new ReportPublisher(api, schemas, evidence);
+        var publisher = new ReportPublisher(new PostgreSqlReportPublicationStore(api), schemas, evidence);
         var trace = ActivityTraceId.CreateRandom().ToHexString();
         var output = Directory.CreateTempSubdirectory("orgpilot-restatement-chain-");
         try
@@ -233,59 +233,59 @@ internal static class ReplayRestatementChainChecks
 
         // Exercise real canonical input after the historical publication checks so
         // the separate native projection cannot change their latest-snapshot selection.
-        var originalProjection=await gateway.ReadProjectionAsync(originalSnapshot.Id,default)
-            ??throw new InvalidDataException("Original scoped projection missing.");
-        var senior=originalProjection.Organization.Managers.Single(m=>m.ScopeId=="ORG");
-        var request=new EvidenceRequest(EvidenceResource.Metrics,EvidencePurpose.MonitorPerformance,"ORG");
-        var grant=new AccessPolicy().Authorize(new(senior.Id),originalProjection,request)
-            ??throw new InvalidDataException("Original senior metric grant missing.");
-        const string orderSql="SELECT CAST(created_at AS date) AS d, COUNT(*) AS value FROM orders GROUP BY CAST(created_at AS date)";
-        var actualPreview=await gateway.ReadNativePreviewAsync(grant,orderSql,cutoff,cutoff,default);
-        Require(actualPreview.Count==1&&decimal.Parse(actualPreview[0].Value!,System.Globalization.CultureInfo.InvariantCulture)==originalOrders,
+        var originalProjection = await gateway.ReadProjectionAsync(originalSnapshot.Id, default)
+            ?? throw new InvalidDataException("Original scoped projection missing.");
+        var senior = originalProjection.Organization.Managers.Single(m => m.ScopeId == "ORG");
+        var request = new EvidenceRequest(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, "ORG");
+        var grant = new AccessPolicy().Authorize(new(senior.Id), originalProjection, request)
+            ?? throw new InvalidDataException("Original senior metric grant missing.");
+        const string orderSql = "SELECT CAST(created_at AS date) AS d, COUNT(*) AS value FROM orders GROUP BY CAST(created_at AS date)";
+        var actualPreview = await gateway.ReadNativePreviewAsync(grant, orderSql, cutoff, cutoff, default);
+        Require(actualPreview.Count == 1 && decimal.Parse(actualPreview[0].Value!, System.Globalization.CultureInfo.InvariantCulture) == originalOrders,
             "Live native SQL preview matches actual original Worker order count");
-        await using(var noGrant=api.CreateCommand("SELECT count(*) FROM kpi.preview_native_daily(@snapshot,'ORG',@sql,@date,@date)"))
+        await using (var noGrant = api.CreateCommand("SELECT count(*) FROM kpi.preview_native_daily(@snapshot,'ORG',@sql,@date,@date)"))
         {
-            noGrant.Parameters.AddWithValue("snapshot",originalSnapshot.Id);
-            noGrant.Parameters.AddWithValue("sql",orderSql);
-            noGrant.Parameters.AddWithValue("date",cutoff);
-            Require(Convert.ToInt64(await noGrant.ExecuteScalarAsync())==0,
+            noGrant.Parameters.AddWithValue("snapshot", originalSnapshot.Id);
+            noGrant.Parameters.AddWithValue("sql", orderSql);
+            noGrant.Parameters.AddWithValue("date", cutoff);
+            Require(Convert.ToInt64(await noGrant.ExecuteScalarAsync()) == 0,
                 "Native preview database function refuses unbound reads");
         }
-        Require((await gateway.ReadNativeCatalogAsync(grant,null,6,default)).Count==0,
+        Require((await gateway.ReadNativeCatalogAsync(grant, null, 6, default)).Count == 0,
             "Historical baseline snapshot cannot discover an unpinned additional definition");
         await scope.ServiceProvider.GetRequiredService<IScopedEvidenceProjectionStore>().SaveAsync(
-            thresholdPrepared.Projection,new Dictionary<string,KpiDefinition>{{nativeDefinition.KpiId,nativeDefinition}},
-            [nativeRun],[],originalProjection.Organization,default);
-        var nativeProjection=await gateway.ReadProjectionAsync(thresholdPrepared.Projection.Snapshot.Id,default)
-            ??throw new InvalidDataException("Native scoped projection missing.");
-        var nativeSenior=nativeProjection.Organization.Managers.Single(m=>m.ScopeId=="ORG");
-        var nativeGrant=new AccessPolicy().Authorize(new(nativeSenior.Id),nativeProjection,request)
-            ??throw new InvalidDataException("Native senior metric grant missing.");
-        var nativeCatalog=await gateway.ReadNativeCatalogAsync(nativeGrant,null,6,default);
-        Require(nativeCatalog.Single().DefinitionId==nativeRef.DefinitionId,
+            thresholdPrepared.Projection, new Dictionary<string, KpiDefinition>{{nativeDefinition.KpiId, nativeDefinition}},
+            [nativeRun], [], originalProjection.Organization, default);
+        var nativeProjection = await gateway.ReadProjectionAsync(thresholdPrepared.Projection.Snapshot.Id, default)
+            ?? throw new InvalidDataException("Native scoped projection missing.");
+        var nativeSenior = nativeProjection.Organization.Managers.Single(m => m.ScopeId == "ORG");
+        var nativeGrant = new AccessPolicy().Authorize(new(nativeSenior.Id), nativeProjection, request)
+            ?? throw new InvalidDataException("Native senior metric grant missing.");
+        var nativeCatalog = await gateway.ReadNativeCatalogAsync(nativeGrant, null, 6, default);
+        Require(nativeCatalog.Single().DefinitionId == nativeRef.DefinitionId,
             "Native catalog discovers the exact pinned additional KPI without a hardcoded identifier list");
-        await using(var configurationDb=new ConfigurationDbContext(configurationOptions.Options))
+        await using (var configurationDb = new ConfigurationDbContext(configurationOptions.Options))
         {
-            var dashboard=new ProductAdditionalKpiService(new AccessPolicy(),gateway,evidence,new SharedVisualizationReader(configurationDb),
-                new OrgPilot.ChartPresentation.Validation.ChartPolicy(),new AuditService(new PostgreSqlAuditStore(api)));
-            var actor=new OrgPilot.BackendApi.Modules.ManagerInteraction.DecisionActor(nativeSenior.Id,"ORG",nativeProjection.Organization,
-                nativeProjection.Snapshot.OrganizationVersion,3,thresholdPrepared.Projection.Snapshot.Cutoff,DateTimeOffset.UnixEpoch);
-            var page=await dashboard.ReadAsync(actor,nativeProjection,"ORG",cutoff,cutoff.AddDays(1),null,5,false,default)
-                ??throw new InvalidDataException("Native dashboard delivery missing.");
-            var item=page.Items.Single();
-            var expectedPoints=nativeRun.Points.Where(n=>n.Date>=cutoff&&n.Date<=cutoff.AddDays(1)&&n.Status=="available"&&n.Value.HasValue).ToArray();
-            Require(expectedPoints.Length>0&&item.Points.Length==expectedPoints.Length&&
-                item.Definition.DefinitionId==nativeRef.DefinitionId&&item.Visualization.ChartType=="line"&&
-                item.Points.All(p=>expectedPoints.Any(n=>n.Date==p.Period&&
-                    n.Value!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)==p.Value)),
+            var dashboard = new ProductAdditionalKpiService(new AccessPolicy(), gateway, evidence, new SharedVisualizationReader(configurationDb),
+                new OrgPilot.ChartPresentation.Validation.ChartPolicy(), new AuditService(new PostgreSqlAuditStore(api)));
+            var actor = new OrgPilot.BackendApi.Modules.ManagerInteraction.DecisionActor(nativeSenior.Id, "ORG", nativeProjection.Organization,
+                nativeProjection.Snapshot.OrganizationVersion, 3, thresholdPrepared.Projection.Snapshot.Cutoff, DateTimeOffset.UnixEpoch);
+            var page = await dashboard.ReadAsync(actor, nativeProjection, "ORG", cutoff, cutoff.AddDays(1), null, 5, false, default)
+                ?? throw new InvalidDataException("Native dashboard delivery missing.");
+            var item = page.Items.Single();
+            var expectedPoints = nativeRun.Points.Where(n => n.Date >= cutoff && n.Date <= cutoff.AddDays(1) && n.Status == "available" && n.Value.HasValue).ToArray();
+            Require(expectedPoints.Length>0 && item.Points.Length == expectedPoints.Length &&
+                item.Definition.DefinitionId == nativeRef.DefinitionId && item.Visualization.ChartType == "line" &&
+                item.Points.All(p => expectedPoints.Any(n => n.Date == p.Period &&
+                    n.Value!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) == p.Value)),
                 "Additional KPI dashboard only returns verified pinned Worker values");
-            Require(await dashboard.ReadAsync(actor,nativeProjection,"unauthorized-scope",cutoff,cutoff.AddDays(1),null,5,false,default) is null,
+            Require(await dashboard.ReadAsync(actor, nativeProjection, "unauthorized-scope", cutoff, cutoff.AddDays(1), null, 5, false, default) is null,
                 "Additional KPI dashboard refuses unauthorized scope");
         }
 
-        var discovery = await OrgPilot.BackendApi.Modules.ManagerInteraction.NativeQuestionCatalog.ReadAsync(gateway,nativeGrant,default);
+        var discovery = await OrgPilot.BackendApi.Modules.ManagerInteraction.NativeQuestionCatalog.ReadAsync(gateway, nativeGrant, default);
         Require(discovery.Items.Single().Measure == nativeRef.KpiId && !discovery.Truncated &&
-            (await OrgPilot.BackendApi.Modules.ManagerInteraction.NativeQuestionCatalog.ReadAsync(gateway,grant,default)).Items.Length == 0,
+            (await OrgPilot.BackendApi.Modules.ManagerInteraction.NativeQuestionCatalog.ReadAsync(gateway, grant, default)).Items.Length == 0,
             "Assistant discovers only native metadata pinned in the authorized snapshot");
         var audit = new AuditService(new PostgreSqlAuditStore(api));
         var registeredReads = new ScopedEvidenceService(new ManagerIdentityResolver([]), new AccessPolicy(), gateway, audit);
@@ -340,58 +340,58 @@ internal static class ReplayRestatementChainChecks
         // The test-only authority submits actual approved configuration in this
         // disposable database after all existing historical acceptance checks.
         // The product-only worker sees those approvals through its normal reader.
-        await using(var productDb=new ConfigurationDbContext(configurationOptions.Options))
+        await using (var productDb = new ConfigurationDbContext(configurationOptions.Options))
         {
-            var productAuthority=new ProductProfileFixtureAuthority(nativeSenior.Id);
-            var productService=new ConfigurationService(new ConfigurationStore(productDb),productAuthority,
+            var productAuthority = new ProductProfileFixtureAuthority(nativeSenior.Id);
+            var productService = new ConfigurationService(new ConfigurationStore(productDb), productAuthority,
                 new ConfigurationValidator(new PostgreSqlKpiCatalog(apiConnection)));
-            var prefix="product-profile-acceptance:"+Guid.NewGuid().ToString("N");
-            var org=await productService.SubmitAsync(CandidateKind.Organization,"ORG",1,nativeSenior.Id,prefix+":org",
-                new OrganizationRevision([new("ORG",null,nativeSenior.Id)],[],[new(nativeSenior.Id,"ORG")],[]));
-            await productService.ApproveAsync(org.Id,nativeSenior.Id,1);
-            var receipt=thresholdReceipt??throw new InvalidDataException("Certified fixture receipt missing.");
-            var initialBase=await productService.SubmitAsync(CandidateKind.KpiDefinition,thresholdBase.KpiId,1,
-                nativeSenior.Id,prefix+":certified",new KpiChange(thresholdBase.KpiId,thresholdBase.Id,receipt.Id));
-            await productService.ApproveAsync(initialBase.Id,nativeSenior.Id,1);
-            var baseProof=new OperationalThresholdProof(thresholdBase.Id,receipt.Id,thresholdBase.EntityId);
-            var inactive=await productService.SubmitValidatedAsync(CandidateKind.KpiDefinition,thresholdBase.KpiId,2,
-                nativeSenior.Id,ProductKpiAvailabilityChange.Prefix+prefix,
-                new ProductKpiAvailabilityChange(thresholdBase.KpiId,thresholdBase.Id,baseProof,true,
-                    initialBase.Id,org.Id,EvidenceProjectionVersion.Current),default);
-            await productService.ApproveAsync(inactive.Id,nativeSenior.Id,2);
-            var nativeDraft=new ManagedKpiDraft(nativeDefinition.KpiId,nativeDefinition.EntityId,nativeDefinition.Name,
-                nativeDefinition.Unit,nativeDefinition.PostgreSql,nativeDefinition.Direction,nativeDefinition.Target,
-                nativeDefinition.Warn,nativeDefinition.Crit,nativeDefinition.EscalateAfterDays,nativeDefinition.Precision??0);
-            var nativeCandidate=await productService.SubmitAsync(CandidateKind.KpiDefinition,nativeRef.KpiId,2,
-                nativeSenior.Id,ProductManagedKpiChange.Prefix+prefix,
-                new ProductManagedKpiChange(nativeRef.KpiId,nativeRef.DefinitionId,nativeRef.ThresholdProof!,
-                    nativeDraft,null,null,null,null,org.Id,EvidenceProjectionVersion.Current));
-            await productService.ApproveAsync(nativeCandidate.Id,nativeSenior.Id,2);
+            var prefix = "product-profile-acceptance:"+Guid.NewGuid().ToString("N");
+            var org = await productService.SubmitAsync(CandidateKind.Organization, "ORG", 1, nativeSenior.Id, prefix+":org",
+                new OrganizationRevision([new("ORG", null, nativeSenior.Id)], [], [new(nativeSenior.Id, "ORG")], []));
+            await productService.ApproveAsync(org.Id, nativeSenior.Id, 1);
+            var receipt = thresholdReceipt ?? throw new InvalidDataException("Certified fixture receipt missing.");
+            var initialBase = await productService.SubmitAsync(CandidateKind.KpiDefinition, thresholdBase.KpiId, 1,
+                nativeSenior.Id, prefix+":certified", new KpiChange(thresholdBase.KpiId, thresholdBase.Id, receipt.Id));
+            await productService.ApproveAsync(initialBase.Id, nativeSenior.Id, 1);
+            var baseProof = new OperationalThresholdProof(thresholdBase.Id, receipt.Id, thresholdBase.EntityId);
+            var inactive = await productService.SubmitValidatedAsync(CandidateKind.KpiDefinition, thresholdBase.KpiId, 2,
+                nativeSenior.Id, ProductKpiAvailabilityChange.Prefix+prefix,
+                new ProductKpiAvailabilityChange(thresholdBase.KpiId, thresholdBase.Id, baseProof, true,
+                    initialBase.Id, org.Id, EvidenceProjectionVersion.Current), default);
+            await productService.ApproveAsync(inactive.Id, nativeSenior.Id, 2);
+            var nativeDraft = new ManagedKpiDraft(nativeDefinition.KpiId, nativeDefinition.EntityId, nativeDefinition.Name,
+                nativeDefinition.Unit, nativeDefinition.PostgreSql, nativeDefinition.Direction, nativeDefinition.Target,
+                nativeDefinition.Warn, nativeDefinition.Crit, nativeDefinition.EscalateAfterDays, nativeDefinition.Precision ?? 0);
+            var nativeCandidate = await productService.SubmitAsync(CandidateKind.KpiDefinition, nativeRef.KpiId, 2,
+                nativeSenior.Id, ProductManagedKpiChange.Prefix+prefix,
+                new ProductManagedKpiChange(nativeRef.KpiId, nativeRef.DefinitionId, nativeRef.ThresholdProof!,
+                    nativeDraft, null, null, null, null, org.Id, EvidenceProjectionVersion.Current));
+            await productService.ApproveAsync(nativeCandidate.Id, nativeSenior.Id, 2);
 
-            var active=await new ActiveConfigurationReader(workerConnection).ReadAsync(3,default);
-            Require(active.OrganizationRevisionId==org.Id && active.KpiVersions.Any(v=>v.KpiId==thresholdBase.KpiId&&v.Disabled),
+            var active = await new ActiveConfigurationReader(workerConnection).ReadAsync(3, default);
+            Require(active.OrganizationRevisionId == org.Id && active.KpiVersions.Any(v => v.KpiId == thresholdBase.KpiId && v.Disabled),
                 "Product worker reads actual approved organization and disabled registration");
-            var minimal=Directory.CreateTempSubdirectory("orgpilot-registry-only-");
+            var minimal = Directory.CreateTempSubdirectory("orgpilot-registry-only-");
             try
             {
-                foreach(var path in new[]{"calendar/calendar_days.csv","config/monthly_targets.csv",
-                    "config/reference_views.sql","config/escalation_rules.csv","config/workflow_definitions.csv"})
+                foreach (var path in new[]{"calendar/calendar_days.csv", "config/monthly_targets.csv",
+                    "config/reference_views.sql", "config/escalation_rules.csv", "config/workflow_definitions.csv"})
                 {
-                    var destination=Path.Combine(minimal.FullName,path);
+                    var destination = Path.Combine(minimal.FullName, path);
                     Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                    File.Copy(Path.Combine(dataDirectory,path),destination);
+                    File.Copy(Path.Combine(dataDirectory, path), destination);
                 }
-                var productSources=await SnapshotInputReferences.PinProductAsync(minimal.FullName,archive,active,default);
-                var prepared=await processor.PrepareProductAsync(productSources,3,cutoff.AddDays(1),active,history);
-                Require(prepared.Baseline.Count==0 && prepared.Projection.Snapshot.Versions.ProductRegistryOnly &&
-                    prepared.Projection.Snapshot.Versions.KpiVersions!.Single().DefinitionId==nativeRef.DefinitionId,
+                var productSources = await SnapshotInputReferences.PinProductAsync(minimal.FullName, archive, active, default);
+                var prepared = await processor.PrepareProductAsync(productSources, 3, cutoff.AddDays(1), active, history);
+                Require(prepared.Baseline.Count == 0 && prepared.Projection.Snapshot.Versions.ProductRegistryOnly &&
+                    prepared.Projection.Snapshot.Versions.KpiVersions!.Single().DefinitionId == nativeRef.DefinitionId,
                     "Product preparation needs no evaluation KPI dictionary or organization files");
-                var productRuns=await processor.CalculateAsync(prepared.Projection);
-                Require(productRuns.Count==1&&productRuns[0].Points.SequenceEqual(nativeRun.Points),
+                var productRuns = await processor.CalculateAsync(prepared.Projection);
+                Require(productRuns.Count == 1 && productRuns[0].Points.SequenceEqual(nativeRun.Points),
                     "Product worker calculates only enabled registry definitions without evaluation baseline");
-                var productReport=await analytics.BuildAsync(prepared.Projection,productRuns,null,[],default);
-                Require(productReport.Reports.Count==1 && productReport.Workflows.Count==0 &&
-                    productReport.Reports.Single().Candidate.Numbers.All(n=>n.KpiId==nativeRef.KpiId),
+                var productReport = await analytics.BuildAsync(prepared.Projection, productRuns, null, [], default);
+                Require(productReport.Reports.Count == 1 && productReport.Workflows.Count == 0 &&
+                    productReport.Reports.Single().Candidate.Numbers.All(n => n.KpiId == nativeRef.KpiId),
                     "Product report derives its audience and values from enabled registrations, without inventing absent workflow stages");
             }
             finally { minimal.Delete(true); }
@@ -461,8 +461,8 @@ internal static class ReplayRestatementChainChecks
 
     private sealed class ProductProfileFixtureAuthority(string actor) : IConfigurationAuthority
     {
-        public Task DemandAsync(string actorId,CandidateKind kind,string key,CancellationToken token) =>
-            actorId==actor ? Task.CompletedTask : throw new UnauthorizedAccessException();
+        public Task DemandAsync(string actorId, CandidateKind kind, string key, CancellationToken token) =>
+            actorId == actor ? Task.CompletedTask : throw new UnauthorizedAccessException();
     }
 
 }

@@ -8,7 +8,7 @@ using OrgPilot.Foundation.Configuration;
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
 internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHocEvidenceQueryPort, IReportEvidencePort,
-    ICommandReceiptPort, IPinnedArchivePort, INativeKpiEvidencePort, IQuestionEvidencePort
+    ICommandReceiptPort, IPinnedArchivePort, INativeKpiEvidencePort, IQuestionEvidencePort, IDashboardEvidencePort, IPublishedReportReadPort
 {
     private const int MaximumRows = 256;
     private const decimal MaximumAdHocPlanCost = 10_000;
@@ -28,7 +28,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             : null;
     }
 
-    internal async Task<EvidenceProjection?> ReadProjectionAtCutoffAsync(DateOnly cutoff, CancellationToken token)
+    public async Task<EvidenceProjection?> ReadProjectionAtCutoffAsync(DateOnly cutoff, CancellationToken token)
     {
         await using var command = dataSource.CreateCommand("""
             SELECT scoped_evidence.resolve_dashboard_snapshot(@cutoff)
@@ -38,10 +38,13 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             ? await ReadProjectionAsync(snapshotId, token) : null;
     }
 
-    internal async Task<IReadOnlyList<(DateOnly Date, string SnapshotId, string? CorrectionReason)>> ReadDashboardDatesAsync(
+    public async Task<IReadOnlyList<(DateOnly Date, string SnapshotId, string? CorrectionReason)>> ReadDashboardDatesAsync(
         DateOnly from, DateOnly through, CancellationToken token)
     {
-        if (from > through || through.DayNumber - from.DayNumber > 30) return [];
+        if (from > through || through.DayNumber - from.DayNumber > 30)
+        {
+            return [];
+        }
         await using var command = dataSource.CreateCommand("""
             SELECT * FROM scoped_evidence.read_dashboard_dates(@from,@through)
             """);
@@ -50,8 +53,10 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         var rows = new List<(DateOnly, string, string?)>();
         await using var reader = await command.ExecuteReaderAsync(token);
         while (await reader.ReadAsync(token))
+        {
             rows.Add((reader.GetFieldValue<DateOnly>(0), reader.GetString(1),
                 reader.IsDBNull(2) ? null : reader.GetString(2)));
+        }
         return rows;
     }
 
@@ -200,13 +205,15 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    internal async Task<IReadOnlyList<ScopedPublishedReportVersion>> ReadPublishedReportVersionsAsync(
+    public async Task<IReadOnlyList<ScopedPublishedReportVersion>> ReadPublishedReportVersionsAsync(
         EvidenceGrant grant, string? versionRef, string? beforeVersionRef, int limit,
         CancellationToken cancellationToken)
     {
         if (grant.Request.Resource != EvidenceResource.ReportPackage ||
             grant.Request.Purpose != EvidencePurpose.MonitorPerformance || limit is < 1 or > 501)
+        {
             return [];
+        }
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -234,12 +241,14 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return versions;
     }
 
-    internal async Task<StoredPublishedReport?> ReadPublishedReportAsync(EvidenceGrant grant, string versionRef,
+    public async Task<StoredPublishedReport?> ReadPublishedReportAsync(EvidenceGrant grant, string versionRef,
         CancellationToken cancellationToken)
     {
         if (grant.Request.Resource != EvidenceResource.ReportPackage ||
             grant.Request.Purpose != EvidencePurpose.MonitorPerformance)
+        {
             return null;
+        }
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -256,7 +265,9 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
                 result = new(reader.GetString(0), reader.GetString(1),
                     reader.IsDBNull(2) ? null : reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3));
                 if (await reader.ReadAsync(cancellationToken))
+                {
                     result = null;
+                }
             }
         }
 
@@ -300,7 +311,9 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
     {
         if (grant.Request.Resource != EvidenceResource.ReportPackage ||
             grant.Request.Purpose != EvidencePurpose.MonitorPerformance)
+        {
             return null;
+        }
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -319,7 +332,9 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
                     reader.GetString(3), reader.GetString(4));
                 // An ambiguous association must never be selected by arbitrary row order.
                 if (await reader.ReadAsync(cancellationToken))
+                {
                     result = null;
+                }
             }
         }
 
@@ -335,7 +350,9 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             grant.Request.ScopeId != chart.ScopeRef || grant.Snapshot.Id != chart.SnapshotId ||
             grant.Request.Measure is { } measure && measure != chart.MeasureRef ||
             chart.Series.Length != 1 || chart.Series[0].Points.Length is < 2 or > 2000)
+        {
             return false;
+        }
 
         // The trusted typed decimal is serialized as a JSON number for exact PostgreSQL numeric
         // comparison only; the browser representation remains a lossless decimal string.
@@ -367,7 +384,9 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         if (grant.Request.Resource != EvidenceResource.Metrics ||
             grant.Request.Purpose != EvidencePurpose.MonitorPerformance ||
             grant.Request.Measure is not { } measure || rows.Count is < 1 or > 256)
+        {
             return false;
+        }
 
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -429,7 +448,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return verified;
     }
 
-    internal async Task<decimal?> ReadPopulationPeriodAsync(EvidenceGrant grant, RegisteredMetricSelection selection,
+    public async Task<decimal?> ReadPopulationPeriodAsync(EvidenceGrant grant, RegisteredMetricSelection selection,
         string sourceQueryId, CancellationToken token)
     {
         if (!selection.IsValid() || grant.Request.Resource != EvidenceResource.Metrics ||
@@ -437,7 +456,9 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             grant.Request.Measure != selection.Measures[0] || grant.Request.ScopeId != selection.ScopeId ||
             (selection.DimensionType is null) != (selection.DimensionValue is null) ||
             selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber is < 1 or > 30)
+        {
             return null;
+        }
         await using var connection = await dataSource.OpenConnectionAsync(token);
         await using var transaction = await connection.BeginTransactionAsync(token);
         await BindGrantAsync(connection, transaction, grant, useReaderRole: false, token);
@@ -458,7 +479,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return value is decimal amount ? amount : null;
     }
 
-    internal async Task<decimal?> ReadPeriodRevenueAsync(EvidenceGrant grant, RegisteredMetricSelection selection,
+    public async Task<decimal?> ReadPeriodRevenueAsync(EvidenceGrant grant, RegisteredMetricSelection selection,
         string sourceQueryId, CancellationToken cancellationToken)
     {
         if (!selection.IsValid() || grant.Request.Resource != EvidenceResource.Metrics ||
@@ -466,7 +487,9 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             grant.Request.Measure != selection.Measures[0] || grant.Request.ScopeId != selection.ScopeId ||
             selection.DimensionType is not null || selection.DimensionValue is not null ||
             selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber >= 30)
+        {
             return null;
+        }
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
@@ -484,13 +507,15 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return value is decimal amount ? amount : null;
     }
 
-    internal async Task<string?> ReadPeriodAggregationAsync(EvidenceGrant grant,
+    public async Task<string?> ReadPeriodAggregationAsync(EvidenceGrant grant,
         IReadOnlyList<string> queryIds, CancellationToken cancellationToken)
     {
         if (grant.Request.Resource != EvidenceResource.Metrics ||
             grant.Request.Purpose != EvidencePurpose.MonitorPerformance ||
             grant.Request.Measure is not { } measure || queryIds.Count is < 1 or > 40)
+        {
             return null;
+        }
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
@@ -578,7 +603,9 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         if (grant.Request.Resource != EvidenceResource.Metrics ||
             grant.Request.Purpose != EvidencePurpose.MonitorPerformance || from > through ||
             through.DayNumber - from.DayNumber > 30)
+        {
             return [];
+        }
         var plan = NativeKpiSql.Parse(canonicalSql, grant.Request.ScopeId);
         await using var connection = await dataSource.OpenConnectionAsync(token);
         await using var tx = await connection.BeginTransactionAsync(token);
@@ -590,15 +617,17 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             SELECT period,value FROM kpi.preview_native_daily(@snapshot,@scope,@sql,@from,@through)
             """, connection, tx))
         {
-            command.Parameters.AddWithValue("snapshot",grant.Snapshot.Id);
-            command.Parameters.AddWithValue("scope",grant.Request.ScopeId);
-            command.Parameters.AddWithValue("sql",plan.Sql);
-            command.Parameters.AddWithValue("from",from);
-            command.Parameters.AddWithValue("through",through);
+            command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+            command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+            command.Parameters.AddWithValue("sql", plan.Sql);
+            command.Parameters.AddWithValue("from", from);
+            command.Parameters.AddWithValue("through", through);
             await using var reader = await command.ExecuteReaderAsync(token);
             while (await reader.ReadAsync(token))
+            {
                 result.Add(new(reader.GetFieldValue<DateOnly>(0), reader.IsDBNull(1) ? null :
                     reader.GetDecimal(1).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            }
         }
         await tx.RollbackAsync(token);
         return result;
@@ -609,24 +638,28 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
     {
         if (grant.Request.Resource != EvidenceResource.Metrics ||
             grant.Request.Purpose != EvidencePurpose.MonitorPerformance || limit is < 1 or > 11)
+        {
             return [];
+        }
         await using var connection = await dataSource.OpenConnectionAsync(token);
         await using var tx = await connection.BeginTransactionAsync(token);
         await BindGrantAsync(connection, tx, grant, useReaderRole: false, token);
         var rows = new List<NativeCatalogEntry>();
         await using (var command = new NpgsqlCommand("""
             SELECT * FROM kpi.read_scoped_native_catalog(@snapshot,@scope,@after,@limit)
-            """,connection,tx))
+            """, connection, tx))
         {
-            command.Parameters.AddWithValue("snapshot",grant.Snapshot.Id);
-            command.Parameters.AddWithValue("scope",grant.Request.ScopeId);
-            command.Parameters.AddWithValue("after",NpgsqlDbType.Text,(object?)after??DBNull.Value);
-            command.Parameters.AddWithValue("limit",limit);
+            command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+            command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+            command.Parameters.AddWithValue("after", NpgsqlDbType.Text, (object?)after ?? DBNull.Value);
+            command.Parameters.AddWithValue("limit", limit);
             await using var r = await command.ExecuteReaderAsync(token);
             string? Number(int i) => r.IsDBNull(i) ? null : r.GetDecimal(i).ToString(System.Globalization.CultureInfo.InvariantCulture);
             while (await r.ReadAsync(token))
-                rows.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),
-                    r.IsDBNull(4)?null:r.GetInt32(4),Number(5),Number(6),Number(7)));
+            {
+                rows.Add(new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
+                    r.IsDBNull(4)?null:r.GetInt32(4), Number(5), Number(6), Number(7)));
+            }
         }
         await tx.RollbackAsync(token);
         return rows;

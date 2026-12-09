@@ -41,8 +41,10 @@ internal static class ScopedEvidenceChecks
             q03Dashboard.QueryId == q03.QueryId && q03Dashboard.SourceQueryIds.Count > 0,
             "Dashboard Q03 preserves the actual scoped result, exact values and source receipts.");
         if (OpenApiWireChecks.Enabled)
+        {
             Check(OpenApiWireChecks.Matches("DashboardSalesTarget", q03Dashboard),
                 "Actual serialized Q03 dashboard result conforms to web-v1.");
+        }
         var q03Denied = await ReadAsync("M03", sales, target);
         Check(DashboardSalesTarget.FromRead(sales, "U_SAL", new DateOnly(2026, 9, 29), q03Denied) is null,
             "Dashboard Q03 cannot turn a denied evidence read into a visible result.");

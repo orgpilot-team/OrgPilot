@@ -4,9 +4,9 @@ using OrgPilot.Foundation.Configuration;
 namespace OrgPilot.BackendApi.Modules.Configuration;
 
 // Read only the KPI-owned eligibility views. Do not read SQL or unregistered definitions.
-internal sealed class ProductKpiScopeReader(NpgsqlDataSource source)
+internal sealed class ProductKpiScopeReader(NpgsqlDataSource source) : IProductKpiScopeReader
 {
-    internal async Task<IReadOnlyDictionary<string, string[]>> ReadAsync(string[] kpiIds,
+    public async Task<IReadOnlyDictionary<string, string[]>> ReadAsync(string[] kpiIds,
         CancellationToken cancellationToken, IReadOnlyList<KpiVersionReference>? pins = null)
     {
         await using var command = source.CreateCommand("""
@@ -21,7 +21,9 @@ internal sealed class ProductKpiScopeReader(NpgsqlDataSource source)
             var kpi = reader.GetString(0);
             var pin = pins?.SingleOrDefault(v => v.KpiId == kpi);
             if (pin is not null && (pin.Disabled || pin.DefinitionId != reader.GetString(2)))
+            {
                 continue;
+            }
             rows.Add((kpi, reader.GetString(1)));
         }
 

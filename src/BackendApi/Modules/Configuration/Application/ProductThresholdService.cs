@@ -15,9 +15,9 @@ internal sealed record ThresholdPreview(string CandidateId, string KpiId, string
 // a historical snapshot, arbitrary eligible version or client-supplied receipt never grants authority.
 // The product registration lifecycle must establish an approved initial KPI pointer.
 internal sealed class ProductThresholdService(IProductConfigurationPersistence persistence, IConfigurationStore store,
-    ConfigurationValidator validator, ConfigurationVersionReader versions,
+    ConfigurationValidator validator, IConfigurationVersionReader versions,
     CurrentConfigurationAuthorization authorization, IKpiVersionCatalog catalog,
-    PostgreSqlThresholdRegistry registry, IConfiguration configuration, TimeProvider time)
+    IOperationalThresholdRegistry registry, IConfiguration configuration, TimeProvider time)
 {
     internal async Task<ThresholdPreview> PreviewAsync(VerifiedLogin? login, ThresholdPreviewRequest request,
         CancellationToken cancellationToken)
@@ -151,9 +151,13 @@ internal sealed class ProductThresholdService(IProductConfigurationPersistence p
             var availability = JsonSerializer.Deserialize<ProductKpiAvailabilityChange>(current.PayloadJson)
                 ?? throw new InvalidDataException("Invalid current KPI availability.");
             if (availability.KpiId != current.Key || availability.ThresholdProof.EntityId != entityId)
+            {
                 throw new InvalidDataException("Current KPI scope differs.");
+            }
             if (availability.Disabled && !allowDisabled)
+            {
                 throw new InvalidOperationException("Disabled KPI must be explicitly re-enabled first.");
+            }
             return (availability.DefinitionVersion, availability.ThresholdProof);
         }
 
@@ -162,7 +166,9 @@ internal sealed class ProductThresholdService(IProductConfigurationPersistence p
             var managed = JsonSerializer.Deserialize<ProductManagedKpiChange>(current.PayloadJson)
                 ?? throw new InvalidDataException("Invalid current managed KPI.");
             if (managed.KpiId != current.Key || managed.ThresholdProof.EntityId != entityId)
+            {
                 throw new InvalidDataException("Current managed KPI scope differs.");
+            }
             return (managed.DefinitionVersion, managed.ThresholdProof);
         }
         if (current.CommandId.StartsWith(ProductThresholdChange.CommandPrefix, StringComparison.Ordinal))

@@ -12,7 +12,10 @@ internal static class ReportChartPolicyChecks
     {
         void Check(bool condition, string message)
         {
-            if (!condition) throw new InvalidDataException(message);
+            if (!condition)
+            {
+                throw new InvalidDataException(message);
+            }
         }
         var date = new DateOnly(2026, 9, 26);
         var definition = new KpiDefinition("def", "KPI", "unit", "فروش", "IRR", 1, "threshold",

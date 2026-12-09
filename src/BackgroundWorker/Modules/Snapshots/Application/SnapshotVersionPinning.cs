@@ -24,7 +24,9 @@ public static class SnapshotVersionPinning
         }
 
         if (productRegistryOnly && active.OrganizationRevisionId is null)
+        {
             throw new InvalidDataException("A product run requires an approved organization.");
+        }
         var dictionary = sources.KpiDictionary.Sha256;
         var versions = baseline.ToDictionary(d => d.KpiId, d =>
         {
@@ -41,12 +43,14 @@ public static class SnapshotVersionPinning
             {
                 if (change.ThresholdProof is null || (!productRegistryOnly &&
                     (!change.KpiId.StartsWith("P_", StringComparison.Ordinal) || versions.ContainsKey(change.KpiId))))
+                {
                     throw new InvalidDataException("An availability tombstone is not valid for this computation profile.");
+                }
                 continue;
             }
 
             if (!productRegistryOnly && !versions.ContainsKey(change.KpiId) &&
-                (change.ThresholdProof is null || !change.KpiId.StartsWith("P_",StringComparison.Ordinal)))
+                (change.ThresholdProof is null || !change.KpiId.StartsWith("P_", StringComparison.Ordinal)))
             {
                 throw new InvalidDataException("Configuration references an unknown baseline KPI.");
             }

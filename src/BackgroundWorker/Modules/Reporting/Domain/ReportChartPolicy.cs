@@ -29,7 +29,9 @@ public static class ReportChartPolicy
         ReportChartSet Result() => new(candidate.Id, version, scope.ManagerId, scope.EntityId,
             evidence.SnapshotId, evidence.Id, policy, charts.ToImmutable(), unavailable.ToImmutable());
         if (candidate.EvidenceId != evidence.Id || candidate.Scope != evidence.Scope)
+        {
             return Result();
+        }
 
         var source = new ChartSource("report", candidate.Id, version, scope.EntityId, evidence.SnapshotId);
         var priorities = evidence.RecipientContext?.PriorityKpiIds ?? [];
@@ -85,10 +87,14 @@ public static class ReportChartPolicy
             cutoff.DayNumber - policy.ReportTrendDays + 1)) : cutoff;
         var rows = run.Points.Where(p => p.Date >= from && p.Date <= cutoff).ToArray();
         if (rows.Length == 0 || scalar && rows.Length < 2 || !scalar && rows.Length < 2)
+        {
             return new("unavailable", null, "data_unavailable");
+        }
         if (rows.Any(p => scalar ? p.Dimension is not null : string.IsNullOrWhiteSpace(p.Dimension)) ||
             rows.Any(p => p.Status != "available" && p.Value is not null))
+        {
             return new("unavailable", null, "incompatible_shape");
+        }
 
         string Category(KpiPoint p) => scalar ? p.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : p.Dimension!;
         var ordered = rows.OrderBy(Category, StringComparer.Ordinal).ToArray();

@@ -8,12 +8,30 @@ namespace OrgPilot.BackgroundWorker.Persistence.Migrations;
 [Migration("20261209130000_ScopedPeriodPopulation")]
 public sealed class ScopedPeriodPopulation : Migration
 {
-    protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.Sql("""
-        CREATE TABLE kpi.period_population (
-            query_id varchar(64) PRIMARY KEY REFERENCES kpi.query_runs("Id"),
-            result_hash text NOT NULL,
-            values_json jsonb NOT NULL
-        );
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.CreateTable(
+            name: "period_population",
+            schema: "kpi",
+            columns: table => new
+            {
+                query_id = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                result_hash = table.Column<string>(type: "text", nullable: false),
+                values_json = table.Column<string>(type: "jsonb", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("period_population_pkey", row => row.query_id);
+                table.ForeignKey(
+                    name: "period_population_query_id_fkey",
+                    column: row => row.query_id,
+                    principalSchema: "kpi",
+                    principalTable: "query_runs",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.NoAction);
+            });
+
+        migrationBuilder.Sql("""
         REVOKE ALL ON kpi.period_population FROM PUBLIC;
         CREATE FUNCTION kpi.record_period_population(p_query text,p_hash text,p_values jsonb)
         RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
@@ -65,12 +83,16 @@ public sealed class ScopedPeriodPopulation : Migration
         GRANT EXECUTE ON FUNCTION kpi.record_period_population(text,text,jsonb) TO orgpilot_worker;
         GRANT EXECUTE ON FUNCTION kpi.read_scoped_period_population(text,text,text,text,date,date,text,text) TO orgpilot_api;
         """);
+    }
 
-    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.Sql("""
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.Sql("""
         DROP FUNCTION kpi.read_scoped_period_population(text,text,text,text,date,date,text,text);
         DROP FUNCTION kpi.record_period_population(text,text,jsonb);
-        DROP TABLE kpi.period_population;
         """);
+        migrationBuilder.DropTable(name: "period_population", schema: "kpi");
+    }
 
     protected override void BuildTargetModel(ModelBuilder modelBuilder) => BuildModel(modelBuilder);
 

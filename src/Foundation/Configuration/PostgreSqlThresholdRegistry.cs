@@ -17,7 +17,7 @@ public sealed record OperationalThresholdPreview(string BaseDefinitionId, string
 // Semantic Registry port. This validates and registers an immutable metadata-only derivative.
 // Configuration Service still owns current authorization, confirmation, active base and D+1 activation.
 // The original evaluation parity catalog stays unchanged.
-public sealed class PostgreSqlThresholdRegistry(string connectionString, IKpiVersionCatalog catalog)
+public sealed class PostgreSqlThresholdRegistry(string connectionString, IKpiVersionCatalog catalog) : IOperationalThresholdRegistry
 {
     public async Task<OperationalThresholdPreview> PreviewAsync(OperationalThresholdRequest request,
         CancellationToken cancellationToken = default) =>

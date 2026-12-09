@@ -58,6 +58,10 @@ builder.Services.AddScoped<ConfigurationValidator>();
 builder.Services.AddScoped<IConfigurationStore, ConfigurationStore>();
 builder.Services.AddScoped<ConfigurationVersionReader>();
 builder.Services.AddScoped<SharedVisualizationReader>();
+builder.Services.AddScoped<IConfigurationVersionReader>(services => services.GetRequiredService<ConfigurationVersionReader>());
+builder.Services.AddScoped<ISharedVisualizationReader>(services => services.GetRequiredService<SharedVisualizationReader>());
+builder.Services.AddSingleton<IManagedKpiRegistry>(services => services.GetRequiredService<PostgreSqlManagedKpiRegistry>());
+builder.Services.AddSingleton<IOperationalThresholdRegistry>(services => services.GetRequiredService<PostgreSqlThresholdRegistry>());
 
 if (migrateReportAnalysis)
 {
@@ -136,6 +140,8 @@ builder.Services.AddScoped<IScopedQueryPort>(services => services.GetRequiredSer
 builder.Services.AddScoped<IAdHocEvidenceQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<INativeKpiEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<IQuestionEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<IDashboardEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<IPublishedReportReadPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<IReportEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<ICommandReceiptPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<IAuditStore>(services =>
@@ -169,10 +175,9 @@ builder.Services.AddScoped<ReportWriterService>();
 builder.Services.AddScoped<WriterEvidenceAuthorization>();
 builder.Services.AddScoped(services => new PostgreSqlScheduledReportStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
-builder.Services.AddScoped(services => new ReportPublisher(
-    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs"),
-    services.GetRequiredService<SubmissionSchemas>(),
-    services.GetRequiredService<ReportEvidenceService>()));
+builder.Services.AddScoped<IReportPublicationStore>(services => new PostgreSqlReportPublicationStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<ReportPublisher>();
 builder.Services.AddScoped<ScheduledReportCompletion>();
 builder.Services.AddSingleton<SubmissionSchemas>(_ => new(builder.Configuration["DATA_DIR"]
     ?? throw new InvalidOperationException("DATA_DIR is required for submission export.")));

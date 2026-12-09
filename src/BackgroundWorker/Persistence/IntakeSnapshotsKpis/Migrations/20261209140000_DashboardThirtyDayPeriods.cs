@@ -8,12 +8,30 @@ namespace OrgPilot.BackgroundWorker.Persistence.Migrations;
 [Migration("20261209140000_DashboardThirtyDayPeriods")]
 public sealed class DashboardThirtyDayPeriods : Migration
 {
-    protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.Sql("""
-        CREATE TABLE kpi.long_period_population (
-            query_id varchar(64) PRIMARY KEY REFERENCES kpi.query_runs("Id"),
-            result_hash text NOT NULL,
-            values_json jsonb NOT NULL
-        );
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.CreateTable(
+            name: "long_period_population",
+            schema: "kpi",
+            columns: table => new
+            {
+                query_id = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                result_hash = table.Column<string>(type: "text", nullable: false),
+                values_json = table.Column<string>(type: "jsonb", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("long_period_population_pkey", row => row.query_id);
+                table.ForeignKey(
+                    name: "long_period_population_query_id_fkey",
+                    column: row => row.query_id,
+                    principalSchema: "kpi",
+                    principalTable: "query_runs",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.NoAction);
+            });
+
+        migrationBuilder.Sql("""
         REVOKE ALL ON kpi.long_period_population FROM PUBLIC;
         CREATE FUNCTION kpi.read_scoped_dashboard_metric_history(p_snapshot text, p_scope text,
             p_measures text[], p_from date, p_to date, p_dimension_type text, p_dimension_value text, p_limit int)
@@ -182,8 +200,11 @@ public sealed class DashboardThirtyDayPeriods : Migration
             kpi.read_scoped_long_period_population(text,text,text,text,date,date,text,text) TO orgpilot_api;
         GRANT EXECUTE ON FUNCTION kpi.record_long_period_population(text,text,jsonb) TO orgpilot_worker;
         """);
+    }
 
-    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.Sql("""
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.Sql("""
         CREATE OR REPLACE FUNCTION kpi.read_scoped_period_aggregation(p_snapshot text,p_scope text,p_measure text,p_queries text[])
         RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
         AS $body$
@@ -233,8 +254,9 @@ public sealed class DashboardThirtyDayPeriods : Migration
         DROP FUNCTION kpi.record_long_period_population(text,text,jsonb);
         DROP FUNCTION kpi.read_scoped_dashboard_period_revenue(text,text,text,text,date,date);
         DROP FUNCTION kpi.read_scoped_dashboard_metric_history(text,text,text[],date,date,text,text,int);
-        DROP TABLE kpi.long_period_population;
         """);
+        migrationBuilder.DropTable(name: "long_period_population", schema: "kpi");
+    }
 
     protected override void BuildTargetModel(ModelBuilder modelBuilder) => BuildModel(modelBuilder);
 

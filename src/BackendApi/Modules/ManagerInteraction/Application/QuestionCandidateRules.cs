@@ -66,7 +66,9 @@ internal static class QuestionCandidateRules
             !generated.TryGetProperty("chart_intent", out var original) ||
             supplied.ValueKind != JsonValueKind.Object || original.ValueKind != JsonValueKind.Object ||
             !Unique(supplied) || !Unique(original) || !JsonElement.DeepEquals(supplied, original))
+        {
             return null;
+        }
 
         try
         {

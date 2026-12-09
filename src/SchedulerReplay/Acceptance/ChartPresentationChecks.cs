@@ -15,7 +15,9 @@ internal static class ChartPresentationChecks
         void Check(bool condition, string message)
         {
             if (!condition)
+            {
                 throw new InvalidDataException(message);
+            }
             count++;
         }
 

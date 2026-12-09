@@ -4,7 +4,7 @@ using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.BackendApi.Modules.Configuration;
 
-public sealed class ConfigurationVersionReader(ConfigurationDbContext db)
+public sealed class ConfigurationVersionReader(ConfigurationDbContext db) : IConfigurationVersionReader
 {
     public Task<ActiveConfiguration> ResolveAsync(int businessDay, CancellationToken cancellationToken = default) =>
         ResolveAsync(businessDay, null, cancellationToken);
@@ -33,7 +33,7 @@ public sealed class ConfigurationVersionReader(ConfigurationDbContext db)
     // product business ordinal yet, only the uniquely completed genesis may be selected.
     // Once later product revisions exist, a trusted calendar is required; never pick a
     // future approved revision or use an analytical snapshot as a configuration clock.
-    internal async Task<ConfigurationCandidate?> ReadCurrentOrganizationAsync(int? trustedBusinessDay,
+    public async Task<ConfigurationCandidate?> ReadCurrentOrganizationAsync(int? trustedBusinessDay,
         CancellationToken cancellationToken)
     {
         if (trustedBusinessDay is < 1)

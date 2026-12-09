@@ -523,8 +523,10 @@ internal static class ExtendedEvidenceChecks
             comparison.Previous.SourceQueryIds.SequenceEqual(["query-org"]),
             "Adjacent equal-window comparison preserves exact verified observed values and separate read receipts.");
         if (OpenApiWireChecks.Enabled)
+        {
             Check(OpenApiWireChecks.Matches("DashboardPeriodComparison", comparison),
                 "Actual serialized period comparison conforms to web-v1.");
+        }
         Check(await productDashboard.ReadComparisonAsync(productTeam, projection, comparisonSelection, default) is null,
             "Period comparison denies another manager's scope.");
         var missingComparison = await productDashboard.ReadComparisonAsync(productActor, projection,
@@ -629,8 +631,10 @@ internal static class ExtendedEvidenceChecks
             "Product hierarchy returns current authorized configurable level metadata");
         var productWorkflow = await productDashboard.ReadWorkflowsAsync(productActor, projection, "ORG", default);
         if (OpenApiWireChecks.Enabled)
+        {
             Check(OpenApiWireChecks.Matches("WorkflowStateResponse", productWorkflow),
                 "Actual serialized authorized workflow state conforms to web-v1.");
+        }
         Check(productWorkflow is { Outcome: "available", Stages.Count: 1 } &&
             productWorkflow.Stages[0] is { WorkflowId: "WF1", Backlog: 5, MedianHours: null },
             "Product workflow state preserves scoped facts and unavailable numeric fields");
@@ -1661,8 +1665,10 @@ internal static class ExtendedEvidenceChecks
                     firstJob, default) is null,
                 "Question status rechecks the current assignment and organization even for the same manager identity.");
             if (OpenApiWireChecks.Enabled)
+            {
                 Check(OpenApiWireChecks.Matches("QuestionStatusView", firstStatus),
                     "Actual serialized question fallback conforms to web-v1.");
+            }
             Check(firstAccepted is not null && firstStatus is { State: "succeeded", Answer: not null } &&
                 firstStatus.Answer.Value.GetProperty("rows")[0].GetProperty("value").GetDecimal() == 17m &&
                 await productQuestions.ReadStatusAsync(productTeam, firstJob, default) is null &&
@@ -1756,8 +1762,10 @@ internal static class ExtendedEvidenceChecks
             }
             var afterCorruption = await productQuestions.ReadStatusAsync(productActor, chartJob, default);
             if (OpenApiWireChecks.Enabled)
+            {
                 Check(OpenApiWireChecks.Matches("QuestionStatusView", afterCorruption),
                     "Corrupted optional chart fallback remains conformant to web-v1.");
+            }
             Check(afterCorruption is { Presentation.Charts.Length: 0, Presentation.UnavailableCharts.Length: 1 } &&
                 afterCorruption.Answer?.GetRawText() == chartStatus!.Answer?.GetRawText(),
                 "Persisted chart values that disagree with the accepted answer are isolated even with a matching hash.");
@@ -1793,8 +1801,10 @@ internal static class ExtendedEvidenceChecks
                 await productQuestions.ReadStatusAsync(productTeam, modelChartJob, default) is null,
                 "A model chart is persisted under the accepted answer version, exact scoped rows and immutable receipt.");
             if (OpenApiWireChecks.Enabled)
+            {
                 Check(OpenApiWireChecks.Matches("QuestionStatusView", modelChartStatus),
                     "Model-proposed chart delivery conforms to web-v1.");
+            }
 
             // A previously accepted model chart must retain the same explicit failure state
             // as an explicit manager chart when its stored values no longer match the answer.
@@ -1816,8 +1826,10 @@ internal static class ExtendedEvidenceChecks
                 corruptedModelChart.Answer?.GetRawText() == modelChartStatus!.Answer?.GetRawText(),
                 "A corrupted accepted model chart is withheld with an explicit unavailable state; the answer survives.");
             if (OpenApiWireChecks.Enabled)
+            {
                 Check(OpenApiWireChecks.Matches("QuestionStatusView", corruptedModelChart),
                     "Corrupted model chart fallback conforms to web-v1.");
+            }
 
             var tamperedJob = await productQuestions.SubmitAsync(productActor, modelChartRequest with
                 { QuestionId = fixtureId + "-product-tampered-chart" }, default);

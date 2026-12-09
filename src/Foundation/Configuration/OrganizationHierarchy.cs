@@ -38,13 +38,17 @@ public static class OrganizationHierarchy
                 level.NameFa.Length > 100 || level.NameFa.Any(char.IsControl) || level.Order < 0) ||
             levels.Select(level => level.Id).Distinct(StringComparer.Ordinal).Count() != levels.Count ||
             levels.Select(level => level.Order).Distinct().Count() != levels.Count)
+        {
             return false;
+        }
 
         var order = levels.ToDictionary(level => level.Id, level => level.Order, StringComparer.Ordinal);
         var nodes = Nodes(revision);
         if (nodes.Select(node => node.Id).Distinct(StringComparer.Ordinal).Count() != nodes.Count ||
             nodes.Any(node => !order.ContainsKey(node.LevelId)))
+        {
             return false;
+        }
         var byId = nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
         foreach (var node in nodes)
         {
@@ -52,7 +56,9 @@ public static class OrganizationHierarchy
                 (!byId.TryGetValue(parent, out var parentNode) ||
                     parentNode.PresentationClassification == "terminal" ||
                     order[parentNode.LevelId] > order[node.LevelId]))
+            {
                 return false;
+            }
         }
         return true;
     }

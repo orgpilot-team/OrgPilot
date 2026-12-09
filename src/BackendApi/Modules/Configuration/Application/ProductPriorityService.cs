@@ -15,8 +15,8 @@ internal sealed record ProductPriorityPayload(string ManagerId, string[] Ordered
     string OrganizationVersion, string? BasePriorityId, string PolicyVersion);
 
 internal sealed class ProductPriorityService(IProductConfigurationPersistence persistence, IConfigurationStore store,
-    ConfigurationValidator validator, ConfigurationVersionReader versions,
-    CurrentConfigurationAuthorization authorization, AccessPolicy policy, ProductKpiScopeReader scopes,
+    ConfigurationValidator validator, IConfigurationVersionReader versions,
+    CurrentConfigurationAuthorization authorization, AccessPolicy policy, IProductKpiScopeReader scopes,
     IConfiguration configuration, TimeProvider time)
 {
     private const string CommandPrefix = "product:priority:";
@@ -86,11 +86,15 @@ internal sealed class ProductPriorityService(IProductConfigurationPersistence pe
         var scheduledKpis = ConfigurationVersionReader.References(next).KpiVersions;
         if (payload.OrderedKpiIds.Any(id => scheduledKpis.Any(v => v.KpiId == id && v.Disabled) ||
             id.StartsWith("P_", StringComparison.Ordinal) && !scheduledKpis.Any(v => v.KpiId == id && !v.Disabled)))
+        {
             throw new InvalidOperationException("KPI is scheduled to be unavailable.");
+        }
         var scheduledScopes = await scopes.ReadAsync(payload.OrderedKpiIds, cancellationToken, scheduledKpis);
         if (payload.OrderedKpiIds.Any(id => !scheduledScopes.TryGetValue(id, out var entities) ||
             entities.Length != 1 || !policy.CanConfigureOperationalScope(access.Actor, access.Organization, entities[0])))
+        {
             throw new InvalidOperationException("KPI priority is outside the next-day scope.");
+        }
         var service = CreateService(login, day, access.OrganizationVersion, candidate.CommandId);
         await service.ApproveAsync(candidate.Id, access.Actor.Id, day, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -116,7 +120,9 @@ internal sealed class ProductPriorityService(IProductConfigurationPersistence pe
         var registered = await scopes.ReadAsync(ordered, cancellationToken, pinned);
         if (ordered.Any(id => pinned.Any(v => v.KpiId == id && v.Disabled) ||
             id.StartsWith("P_", StringComparison.Ordinal) && !pinned.Any(v => v.KpiId == id && !v.Disabled)))
+        {
             throw new InvalidOperationException("KPI priority requires an enabled applicable registration.");
+        }
         foreach (var kpi in ordered)
         {
             if (!registered.TryGetValue(kpi, out var entities) || entities.Length != 1)
