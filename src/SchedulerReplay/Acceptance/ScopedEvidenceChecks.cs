@@ -79,6 +79,20 @@ internal static class ScopedEvidenceChecks
         var revenueGrant = new AccessPolicy().Authorize(new("M01"), latestProjection, kpi)!;
         Check(await gateway.ReadPeriodAggregationAsync(revenueGrant, countQueries, default) is null,
             "An authorized count receipt cannot confer an aggregation method on a different measure.");
+        var revenueSelection = countCurrent with { Measures = ["K_ORG_NET_REV"] };
+        var revenueHistory = await gateway.ReadVerifiedMetricHistoryAsync(revenueGrant, revenueSelection, default);
+        Check(revenueHistory.Count > 0, "Revenue history is available for real persisted receipts.");
+        var revenuePoint = revenueHistory[0].Metric;
+        var revenueDay = revenueSelection with { PeriodStart = revenuePoint.Period, PeriodEnd = revenuePoint.Period };
+        Check(await gateway.ReadPeriodRevenueAsync(revenueGrant, revenueDay, revenuePoint.QueryId, default) == revenuePoint.Value,
+            "Persisted exact revenue reproduces the authorized registered daily value.");
+        Check(await gateway.ReadPeriodRevenueAsync(revenueGrant, revenueDay, countQueries[0], default) is null,
+            "A count query cannot read exact revenue.");
+        Check(await gateway.ReadPeriodRevenueAsync(revenueGrant with { Snapshot = revenueGrant.Snapshot with { Id = sales.Id } },
+                revenueDay, revenuePoint.QueryId, default) is null,
+            "A query from another snapshot cannot read exact revenue.");
+        Check(await gateway.ReadPopulationPeriodAsync(countGrant, countCurrent, countQueries[0], default) is null,
+            "A count query has no raw-population aggregate projection.");
         Check((await ReadAsync("M01", latest, kpi with { ScopeId = "U_SAL", Measure = null })).Rows.Count > 0,
             "Executive unit drill");
         Check((await ReadAsync("M01", latest, kpi with { ScopeId = "T_WH", Measure = null })).Outcome == "refused_out_of_scope",

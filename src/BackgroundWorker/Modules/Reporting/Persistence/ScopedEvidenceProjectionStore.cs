@@ -90,6 +90,7 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
 
             await SaveMetricHistoryAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
             await SaveExactRevenueAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
+            await SavePopulationPeriodsAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return;
         }
@@ -132,7 +133,31 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
 
         await SaveMetricHistoryAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
         await SaveExactRevenueAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
+        await SavePopulationPeriodsAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    private async Task SavePopulationPeriodsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        ProjectionData projection, IReadOnlyDictionary<string, KpiDefinition> definitions, IReadOnlyList<KpiRun> runs,
+        HashSet<string> scopeIds, CancellationToken token)
+    {
+        var reader = new PostgreSqlKpiQuery(connectionString);
+        foreach (var run in runs.OrderBy(run => run.KpiId, StringComparer.Ordinal))
+        {
+            var definition = definitions[run.KpiId];
+            if (!scopeIds.Contains(definition.EntityId) || PeriodPopulationSql.Resolve(definition) is null)
+                continue;
+            var periods = await reader.ReadPopulationPeriodsAsync(projection, definition, run, token);
+            if (periods.Count == 0) continue;
+            await using var command = new NpgsqlCommand("""
+                SELECT kpi.record_period_population(@query,@hash,@values)
+                """, connection, transaction);
+            command.Parameters.AddWithValue("query", run.QueryId);
+            command.Parameters.AddWithValue("hash", run.ResultHash);
+            AddJson(command, "values", periods);
+            if (await command.ExecuteScalarAsync(token) is not true)
+                throw new InvalidDataException("Population period projection differs from its immutable query.");
+        }
     }
 
     private async Task SaveExactRevenueAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,

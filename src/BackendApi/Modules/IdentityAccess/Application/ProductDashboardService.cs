@@ -97,6 +97,18 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
                     previousRevenue = await query.ReadPeriodRevenueAsync(grant, previousSelection, previousIds[0], token);
                 }
             }
+            else if (method is null)
+            {
+                var currentIds = current.Rows.Select(row => row.Metric.QueryId).Distinct(StringComparer.Ordinal).ToArray();
+                var previousIds = previous.Rows.Select(row => row.Metric.QueryId).Distinct(StringComparer.Ordinal).ToArray();
+                if (currentIds.Length == 1 && previousIds.Length == 1)
+                {
+                    currentRevenue = await query.ReadPopulationPeriodAsync(grant, currentSelection, currentIds[0], token);
+                    previousRevenue = await query.ReadPopulationPeriodAsync(grant, previousSelection, previousIds[0], token);
+                    if (currentRevenue.HasValue || previousRevenue.HasValue)
+                        method = "registered_population";
+                }
+            }
         }
         return DashboardPeriodComparison.Build(projection.Snapshot, cutoff, currentSelection, previousSelection,
             current, previous, method, currentRevenue, previousRevenue);

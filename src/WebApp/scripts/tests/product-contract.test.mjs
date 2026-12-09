@@ -105,3 +105,25 @@ test('question status accepts null pending content and binds accepted content to
   assert.equal(readQuestionStatus({ ...accepted, presentation: { ...accepted.presentation,
     content: { ...answer, answer_fa: 'changed' } } }, context), null)
 })
+
+
+test('dashboard period contract preserves exact decimal strings, coverage and unavailable values', () => {
+  const snapshot = { id: 'snapshot-1', organizationVersion: 'org-v1', policyVersion: 'policy-v1' }
+  const window = { from: '2026-11-29', through: '2026-11-30',
+    queryId: '00000000-0000-0000-0000-000000000001', observedDays: 2, expectedDays: 2,
+    value: '9007199254740993.125', sourceQueryIds: ['query-1'] }
+  const comparison = { snapshot, scopeId: 'ORG', measure: 'KPI', cutoff: '2026-11-30',
+    outcome: 'available', method: 'registered_population', current: window,
+    previous: { ...window, from: '2026-11-27', through: '2026-11-28', value: '9007199254740993.000' },
+    difference: '0.125', definitionId: 'definition-1', unit: 'count' }
+  assert.equal(validateOperationResponse('GetDashboardPeriodComparison', 200, comparison), true)
+  assert.equal(validateOperationResponse('GetDashboardPeriodComparison', 200,
+    { ...comparison, current: { ...window, value: 9007199254740992 } }), false)
+  assert.equal(validateOperationResponse('GetDashboardPeriodComparison', 200,
+    { ...comparison, outcome: 'invented' }), false)
+  assert.equal(validateOperationResponse('GetDashboardPeriodComparison', 200,
+    { ...comparison, outcome: 'data_unavailable', difference: null, method: null,
+      definitionId: null, unit: null, current: { ...window, value: null },
+      previous: { ...comparison.previous, value: null } }), true)
+  assert.equal(validateOperationResponse('GetDashboardPeriodComparison', 403, undefined), true)
+})

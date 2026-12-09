@@ -121,6 +121,37 @@ internal static class KpiSqlChecks
             throw new InvalidDataException("Exact period revenue must round only after summing and refuse unknown SQL.");
         Console.WriteLine("PASS Exact period revenue: rounding after aggregation, negative refunds and registered SQL binding.");
 
+        var rateTranslation = BaselineKpiSql.Definitions["K_ORG_ONTIME"];
+        var rateDefinition = revenueDefinition with
+        {
+            KpiId = "K_ORG_ONTIME", ReferenceSql = rateTranslation.ReferenceSql,
+            PostgreSql = rateTranslation.PostgreSql, Dependencies = rateTranslation.Dependencies,
+            Window = rateTranslation.Window
+        };
+        var periodSql = PeriodPopulationSql.Resolve(rateDefinition)
+            ?? throw new InvalidDataException("Population query missing.");
+        const string populationFixture = """
+            WITH cal(d) AS (VALUES (date '2026-09-24'),(date '2026-09-25')),
+            order_fact(delivered_at,promised_by) AS (
+                VALUES (timestamp '2026-09-24 12:00',timestamp '2026-09-24 13:00'),
+                       (timestamp '2026-09-25 12:00',timestamp '2026-09-25 11:00'),
+                       (timestamp '2026-09-25 13:00',timestamp '2026-09-25 12:00'),
+                       (timestamp '2026-09-25 14:00',timestamp '2026-09-25 13:00')
+            )
+            """;
+        await using (var population = new NpgsqlCommand(populationFixture + ",\n" + periodSql[5..], postgres, transaction))
+        await using (var result = await population.ExecuteReaderAsync())
+        {
+            var seen = false;
+            while (await result.ReadAsync())
+                if (result.GetFieldValue<DateOnly>(0) == new DateOnly(2026,9,24) &&
+                    result.GetFieldValue<DateOnly>(1) == new DateOnly(2026,9,25))
+                    seen = result.GetDecimal(3) == 25m;
+            if (!seen) throw new InvalidDataException("Period rate must use the full population, not daily mean 50%.");
+        }
+        Console.WriteLine("PASS Population-weighted period rate uses all four orders.");
+
+
 
         await CheckAsync(postgres, transaction, "K_WF1_SLA", """
             CREATE TABLE order_fact(created_at TEXT, paid_at TEXT, picked_at TEXT,

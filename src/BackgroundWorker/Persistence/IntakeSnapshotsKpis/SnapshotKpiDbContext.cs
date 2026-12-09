@@ -28,6 +28,17 @@ public sealed class SnapshotKpiDbContext(DbContextOptions<SnapshotKpiDbContext> 
             entity.HasOne<StoredKpiRun>().WithOne().HasForeignKey<StoredPeriodRevenueRow>(row => row.QueryId)
                 .OnDelete(DeleteBehavior.NoAction).HasConstraintName("period_revenue_query_id_fkey");
         });
+        model.Entity<StoredPeriodPopulationRow>(entity =>
+        {
+            entity.ToTable("period_population", "kpi");
+            entity.HasKey(row => row.QueryId).HasName("period_population_pkey");
+            entity.Property(row => row.QueryId).HasColumnName("query_id")
+                .HasColumnType("character varying(64)").HasMaxLength(64).ValueGeneratedNever();
+            entity.Property(row => row.ResultHash).HasColumnName("result_hash").HasColumnType("text").IsRequired();
+            entity.Property(row => row.Values).HasColumnName("values_json").HasColumnType("jsonb").IsRequired();
+            entity.HasOne<StoredKpiRun>().WithOne().HasForeignKey<StoredPeriodPopulationRow>(row => row.QueryId)
+                .OnDelete(DeleteBehavior.NoAction).HasConstraintName("period_population_query_id_fkey");
+        });
         model.HasDefaultSchema("intake");
         model.Entity<StoredBatch>(e =>
         {

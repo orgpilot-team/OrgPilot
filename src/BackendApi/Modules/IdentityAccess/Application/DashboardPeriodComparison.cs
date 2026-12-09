@@ -58,7 +58,7 @@ internal sealed record DashboardPeriodComparison(EvidenceSnapshot Snapshot, stri
             if (expected == 1)
                 return Result("available", "observed_value", current.Rows[0].Metric.Value,
                     previous.Rows[0].Metric.Value, first.Metric.DefinitionId, first.Metric.Unit);
-            if (aggregationMethod == "sum_exact_revenue")
+            if (aggregationMethod is "sum_exact_revenue" or "registered_population")
                 return currentRevenue.HasValue && previousRevenue.HasValue
                     ? Result("available", aggregationMethod, currentRevenue, previousRevenue,
                         first.Metric.DefinitionId, first.Metric.Unit)

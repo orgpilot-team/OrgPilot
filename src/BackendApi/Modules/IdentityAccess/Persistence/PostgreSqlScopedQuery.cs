@@ -402,6 +402,34 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return verified;
     }
 
+    internal async Task<decimal?> ReadPopulationPeriodAsync(EvidenceGrant grant, RegisteredMetricSelection selection,
+        string sourceQueryId, CancellationToken token)
+    {
+        if (!selection.IsValid() || grant.Request.Resource != EvidenceResource.Metrics ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance || selection.Measures.Count != 1 ||
+            grant.Request.Measure != selection.Measures[0] || grant.Request.ScopeId != selection.ScopeId ||
+            (selection.DimensionType is null) != (selection.DimensionValue is null) ||
+            selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber is < 1 or > 19)
+            return null;
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var transaction = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, token);
+        await using var command = new NpgsqlCommand("""
+            SELECT kpi.read_scoped_period_population(@snapshot,@scope,@measure,@query,@from,@through,@dimension_type,@dimension_value)
+            """, connection, transaction);
+        command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+        command.Parameters.AddWithValue("scope", selection.ScopeId);
+        command.Parameters.AddWithValue("measure", selection.Measures[0]);
+        command.Parameters.AddWithValue("query", sourceQueryId);
+        command.Parameters.AddWithValue("from", selection.PeriodStart);
+        command.Parameters.AddWithValue("through", selection.PeriodEnd);
+        command.Parameters.AddWithValue("dimension_type", NpgsqlDbType.Text, (object?)selection.DimensionType ?? DBNull.Value);
+        command.Parameters.AddWithValue("dimension_value", NpgsqlDbType.Text, (object?)selection.DimensionValue ?? DBNull.Value);
+        var value = await command.ExecuteScalarAsync(token);
+        await transaction.RollbackAsync(token);
+        return value is decimal amount ? amount : null;
+    }
+
     internal async Task<decimal?> ReadPeriodRevenueAsync(EvidenceGrant grant, RegisteredMetricSelection selection,
         string sourceQueryId, CancellationToken cancellationToken)
     {

@@ -42,6 +42,49 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
             ? exact : [];
     }
 
+    public async Task<IReadOnlyList<KpiPeriodValue>> ReadPopulationPeriodsAsync(ProjectionData data,
+        KpiDefinition definition, KpiRun run, CancellationToken token = default)
+    {
+        if (PeriodPopulationSql.Resolve(definition) is not { } sql ||
+            run.DefinitionId != definition.Id || run.KpiId != definition.KpiId ||
+            run.SnapshotId != data.Snapshot.Id || run.ProjectionHash != data.Hash ||
+            run.Sql != definition.PostgreSql || run.Unit != definition.Unit || run.Precision != definition.Precision ||
+            run.ResultHash != OrgPilot.BackgroundWorker.Modules.Intake.IntakeFingerprint.Of(run.Points))
+            return [];
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(token);
+        await using var transaction = await connection.BeginTransactionAsync(token);
+        await using (var settings = new NpgsqlCommand(
+            "SET TRANSACTION READ ONLY; SET LOCAL TIME ZONE 'Asia/Tehran'; SET LOCAL statement_timeout = '60s'",
+            connection, transaction))
+            await settings.ExecuteNonQueryAsync(token);
+        await using var command = new NpgsqlCommand(PostgreSqlProjection.Bind(sql), connection, transaction);
+        command.Parameters.AddWithValue("data", data.InputFor(definition.Dependencies));
+        var rows = new List<KpiPeriodValue>();
+        await using (var reader = await command.ExecuteReaderAsync(token))
+        {
+            while (await reader.ReadAsync(token))
+            {
+                if (reader.IsDBNull(3)) continue;
+                rows.Add(new(reader.GetFieldValue<DateOnly>(0), reader.GetFieldValue<DateOnly>(1),
+                    reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetDecimal(3)));
+            }
+        }
+        var daily = run.Points.Where(point => point.Status == "available" && point.Value.HasValue)
+            .ToDictionary(point => (point.Date, point.Dimension));
+        var reproduced = rows.Where(row => row.From == row.Through &&
+            daily.TryGetValue((row.From, row.Dimension), out var point) && point.Value == row.Value)
+            .Select(row => (row.From, row.Dimension)).ToHashSet();
+        if (reproduced.Count != daily.Count) return [];
+        return rows.Where(row => row.Through > row.From && row.Through <= data.Snapshot.Cutoff &&
+            row.Through.DayNumber - row.From.DayNumber < 20 &&
+            Enumerable.Range(0, row.Through.DayNumber - row.From.DayNumber + 1)
+                .All(offset => reproduced.Contains((row.From.AddDays(offset), row.Dimension))))
+            .OrderBy(row => row.From).ThenBy(row => row.Through).ThenBy(row => row.Dimension, StringComparer.Ordinal)
+            .ToArray();
+    }
+
     private async Task<IReadOnlyList<KpiPoint>> ExecuteAsync(ProjectionData data, KpiDefinition definition,
         string sql, CancellationToken cancellationToken)
     {
