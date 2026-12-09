@@ -14,7 +14,7 @@ public interface IConfigurationStore
 public sealed class ConfigurationService(IConfigurationStore store, IConfigurationAuthority authority,
     ConfigurationValidator validator)
 {
-    public async Task<ConfigurationCandidate> SubmitAsync<T>(CandidateKind kind, string key, int businessDay,
+    public Task<ConfigurationCandidate> SubmitAsync<T>(CandidateKind kind, string key, int businessDay,
         string actorId, string commandId, T payload, CancellationToken cancellationToken = default) =>
         SubmitCoreAsync(kind, key, businessDay, actorId, commandId, payload, false, cancellationToken);
 
