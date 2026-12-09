@@ -493,6 +493,27 @@ internal static class ExtendedEvidenceChecks
             "Product metric history preserves exact strings and verified query lineage");
         Check(await productDashboard.ReadHistoryAsync(productTeam, projection, metricSelection, default) is null,
             "Product history denies another manager's scope");
+        var comparisonSelection = metricSelection with
+        {
+            PeriodStart = new DateOnly(2026, 11, 30), PeriodEnd = new DateOnly(2026, 11, 30)
+        };
+        var comparison = await productDashboard.ReadComparisonAsync(productActor, projection, comparisonSelection, default);
+        Check(comparison is { Outcome: "available", Method: "observed_value", Current.Value: "17",
+                Previous.Value: "13", Difference: "4", DefinitionId: "fixture-def" } &&
+            comparison.Current.QueryId != comparison.Previous.QueryId &&
+            comparison.Current.SourceQueryIds.SequenceEqual(["query-org"]) &&
+            comparison.Previous.SourceQueryIds.SequenceEqual(["query-org"]),
+            "Adjacent equal-window comparison preserves exact verified observed values and separate read receipts.");
+        Check(await productDashboard.ReadComparisonAsync(productTeam, projection, comparisonSelection, default) is null,
+            "Period comparison denies another manager's scope.");
+        var missingComparison = await productDashboard.ReadComparisonAsync(productActor, projection,
+            comparisonSelection with { PeriodStart = new DateOnly(2026, 11, 29), PeriodEnd = new DateOnly(2026, 11, 29) }, default);
+        Check(missingComparison is { Outcome: "data_unavailable", Difference: null },
+            "A missing previous observation is not inferred or replaced with zero.");
+        var multiDayComparison = await productDashboard.ReadComparisonAsync(productActor, projection,
+            comparisonSelection with { PeriodStart = new DateOnly(2026, 11, 29) }, default);
+        Check(multiDayComparison is { Outcome: "data_unavailable" or "incomplete" or "non_comparable", Difference: null },
+            "Multi-day observations without an approved aggregation method never produce a fabricated aggregate.");
         Check(productDashboard.ReadHierarchy(productActor, projection) is { Hierarchy.ManagedLevelId: "organization" } &&
             productDashboard.ReadHierarchy(productTeam, projection) is { Hierarchy.ManagedLevelId: "team" },
             "Product hierarchy returns current authorized configurable level metadata");
