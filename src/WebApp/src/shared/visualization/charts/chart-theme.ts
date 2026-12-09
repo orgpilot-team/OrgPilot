@@ -19,6 +19,7 @@ function createChartTheme(name: ThemeName, colors: ThemeColors) {
   const axisLine = { show: true, lineStyle: { color: colors['border-control'] } }
 
   return {
+    colors,
     theme: {
       backgroundColor: colors['surface-input'],
       color: [primary, comparison],

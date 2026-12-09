@@ -1,0 +1,50 @@
+.lab-analytical-specimens {
+  display: grid;
+  gap: var(--didrah-space-gap);
+}
+
+.lab-analytical-intro,
+.lab-analytical-snapshot {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-secondary);
+}
+
+.lab-analytical-intro h3,
+.lab-analytical-specimens > h3 {
+  margin: 0;
+  color: var(--didrah-color-text-primary);
+  font: var(--didrah-type-heading-3);
+}
+
+.lab-analytical-intro p,
+.lab-analytical-snapshot dd {
+  margin: 0;
+}
+
+.lab-analytical-snapshot > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem var(--didrah-space-compact);
+}
+
+.lab-analytical-snapshot dt,
+.lab-analytical-intro summary {
+  color: var(--didrah-color-text-primary);
+}
+
+.lab-analytical-intro summary {
+  inline-size: fit-content;
+  cursor: pointer;
+}
+
+.lab-analytical-intro summary:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.lab-analytical-intro code {
+  overflow-wrap: anywhere;
+}

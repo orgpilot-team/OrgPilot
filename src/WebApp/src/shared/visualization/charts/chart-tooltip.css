@@ -1,0 +1,29 @@
+.didrah-sales-chart-tooltip bdi {
+  font-variant-numeric: tabular-nums;
+}
+
+.didrah-sales-chart-tooltip {
+  display: grid;
+  gap: var(--didrah-space-compact);
+  min-inline-size: 8rem;
+  text-align: start;
+  white-space: normal;
+}
+
+.didrah-sales-chart-tooltip > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--didrah-space-inset);
+}
+
+.didrah-sales-chart-tooltip > div > span {
+  color: var(--didrah-color-text-secondary);
+}
+
+.didrah-sales-chart-tooltip-key {
+  display: inline-block;
+  inline-size: 0.95rem;
+  margin-inline-end: var(--didrah-space-compact);
+  border-block-start: 2px solid;
+  vertical-align: middle;
+}

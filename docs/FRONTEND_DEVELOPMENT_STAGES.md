@@ -487,11 +487,21 @@ Production needs the Backend-owned versioned contract, separate supporting-recor
 | WC-06.2-R4.1 | Approved with refinements. Use the proposed common consumption contract for development and coordinate the production contract with Backend. |
 | WC-06.2-R4.2 | Implemented for development. Aggregate fixtures and validation cover the nine snapshots and 12 stages. Record types and the fixture plan are ready for review. |
 | WC-06.2-R4.3 | Implemented for development. Four pinned record populations and the separately authorized mock record read are ready for review. |
-| WC-06.2-R4.4 | Pending approval of R4.3. Continue the contract handoff under Issue #46 with the verified aggregate and record fixtures. |
-| WC-06.2-R5 | Pending. Design the analytical rows and the authorized drill-down interaction for review. |
-| WC-06.2-R6 | Pending. Implement and validate the approved Frontend design and interaction. |
+| WC-06.2-R4.4 | Accepted for Frontend work. Production contract handoff remains open under Issue #46. |
+| WC-06.2-R5 | The project lead approved the [row specimens](https://www.figma.com/design/jIZCX6ePeKGnEn3YfJBIOs?node-id=102-458) and [WF1.2 composition](https://www.figma.com/design/jIZCX6ePeKGnEn3YfJBIOs?node-id=108-458) as the structural baseline for R6.1. |
+| WC-06.2-R6.1 | Shared rows and five presentation patterns implemented in the Design System Lab. The project lead reported that the components passed the initial manual visual review. Commit approval is pending. |
 
-**Resume at WC-06.2-R4.4 after approval of R4.3.** Use the verified fixtures to review the production contract dependencies under Issue #46. Keep visual design in R5 and Frontend interaction implementation in R6.
+Review the **نمایش‌های تحلیلی** section at `/design-system#analytical-visualizations` in the local development Lab. The first collection uses verified day 70 aggregate values. Separate specimens show a target-only warning, zero, a duration over 24 hours, both category modes, and clearly labeled synthetic states. The supporting-record button is disabled for this checkpoint. The Figma connector did not grant access during implementation. The Lab applies the specified refinements with the existing Design System. [Lab specimens](../src/WebApp/src/app/design-system-lab/AnalyticalSpecimens.tsx)
+
+TypeScript, both client builds and 28 Node checks passed. The Python suite passed nine checks, and the fixture comparison found no differences. The production build excludes the Lab. The checks did not start a development server or verify appearance in a browser. [Analytical checks](../src/WebApp/scripts/tests/analytical-visualizations.test.mjs)
+
+**R6.1-R1 refinement.** The project lead accepted the row structure. The Lab added labeled axes and markers, separate population and severity colors, and an ECharts waterfall for the day 70 workload. TypeScript, both client builds and 32 Node checks passed. The waterfall checks verified its geometry, resizing and disposal through the SVG renderer in both themes.
+
+**R6.1-R2 refinement.** The Lab uses the shared ECharts host for all four chart patterns. It uses the Dashboard theme and tooltip. The waterfall shows brand totals, neutral changes, and whole Persian words at compact widths. The row presents historical readings and factual context. TypeScript, the production build, the offline Lab build, and 35 Node checks passed. The checks used both themes and the SVG renderer. The production assets exclude the Lab and Workflow fixtures. [Analytical checks](../src/WebApp/scripts/tests/analytical-visualizations.test.mjs)
+
+**R6.1 pre-commit audit.** The comparison against `df0b1249` found equal chart options, formatted values, and static markup in 16 Dashboard and shared chart cases. Eleven of these cases produced equal SVG results at two sizes. The Dashboard production CSS kept the same selectors and declarations after the tooltip rules moved. TypeScript and both production builds passed. The audit ran 49 existing Node checks and the nine Team composition checks with an offline test loader. It did not repeat manual visual review or run a browser.
+
+**Next checkpoint.** Wait for the project lead to approve the R6.1 commit. Resume at WC-06.2-R6.2 when the project lead authorizes Workflow integration.
 
 ## First-install organization setup
 
