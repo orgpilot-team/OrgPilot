@@ -247,7 +247,7 @@ public sealed class NativePreviewAndCatalog : Migration
         GRANT EXECUTE ON FUNCTION kpi.preview_native_daily(text,text,text,date,date) TO orgpilot_api;
 
         CREATE FUNCTION kpi.read_scoped_native_catalog(p_snapshot text,p_scope text,p_after text,p_limit int)
-        RETURNS TABLE(kpi_id text,definition_id text,name_fa text,unit text,precision int,
+        RETURNS TABLE(kpi_id text,definition_id text,name_fa text,unit text,display_precision int,
             target numeric,warn numeric,crit numeric)
         LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $body$
             SELECT d."KpiId",d."Id"::text,d."Name",d."Unit",d."Precision",d."Target",d."Warn",d."Crit"
