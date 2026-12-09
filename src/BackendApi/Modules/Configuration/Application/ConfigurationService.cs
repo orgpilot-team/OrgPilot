@@ -48,6 +48,11 @@ public sealed class ConfigurationService(IConfigurationStore store, IConfigurati
             throw new InvalidOperationException("The initial organization can only be activated by completed first-install provisioning.");
         }
 
+        if (candidate.ActorId != actorId)
+        {
+            throw new UnauthorizedAccessException("Only the submitting manager can confirm this configuration candidate.");
+        }
+
         await authority.DemandAsync(actorId, candidate.Kind, candidate.Key, cancellationToken);
         if (businessDay != candidate.SubmittedDay)
         {

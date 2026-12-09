@@ -60,7 +60,10 @@ internal sealed class CommandAuthorizationService(IManagerIdentityResolver ident
             var expected = grant.Request.Kind switch
             {
                 CommandKind.ManagerPriority => CandidateKind.ManagerPriority,
-                CommandKind.KpiThreshold => CandidateKind.KpiDefinition,
+                // The legacy Replay command selects an independently certified definition variant.
+                // A product Target/Warn permission is not authority to replace a full KPI definition.
+                // Keep it fail-closed until exact scoped payload/base-version validation is wired.
+                CommandKind.KpiThreshold when grant.EvaluationReplay => CandidateKind.KpiDefinition,
                 CommandKind.OrganizationRevision => CandidateKind.Organization,
                 _ => throw new UnauthorizedAccessException("The command kind is not configurable.")
             };

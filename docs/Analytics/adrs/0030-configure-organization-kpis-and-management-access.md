@@ -81,3 +81,17 @@ The Backend hierarchy must be extensible: store configurable level/type identity
 Frontend continues to render the existing three levels and compositions, consumes the Backend's trusted classification and follows authorized hierarchy recursively. No new level-type management UI is part of Stage 7. Future expansion requires a separately authorized UI and appropriate access/configuration policy, not a redesign of the hierarchy contract.
 
 Issue #30 remains the implementation tracker. Exact additive Session fields, migrations, validation and compatibility tests must be designed in Stage 7; the architectural direction and MVP scope are now accepted. See [Doc 04](../docs/04-security-and-trust.md#browser-session-and-scope-isolation) and [Doc 09](../docs/09-web-application-components.md#role-based-dashboard-ui).
+
+## Stage 7 operational access clarification (2026-12-09)
+
+**Accepted by the project lead.** This table makes the existing scoped operational and advanced configuration decision explicit. It is a product permission matrix, not a change to the provisional evaluation Replay grants or to evidence-read projections.
+
+| Operation | Senior Manager | Unit Manager | Team Supervisor |
+|---|---|---|---|
+| Personal report priority | Own report only | Own report only | Own report only |
+| Target and Warn | Organization and its existing descendants | Assigned unit and authorized subordinate teams | Assigned team only |
+| KPI definition and SQL | Authorized | Denied | Denied |
+| Critical threshold and escalation rules | Authorized | Denied | Denied |
+| Organization structure | Authorized | Denied | Denied |
+
+A Target/Warn grant must never authorize replacement of arbitrary definition metadata, SQL, ownership, critical thresholds or escalation. The Backend binds the change to the exact registered KPI and its authorized entity, checks the current base version and preserves the applicable Semantic Registry eligibility requirements. The submitting manager confirms the exact proposal; revalidate identity, scope, base and payload before registering and auditing the immutable candidate. Activate analytical changes at D+1 using the trusted business calendar, without rewriting historical reports. Do not infer authority from a browser or model, and keep the trusted evaluation profile separate. The advanced Management Center and first-install boundaries remain unchanged.

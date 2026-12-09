@@ -43,7 +43,8 @@ internal enum CommandPurpose { ConfigureManagement }
 
 internal sealed record CommandRequest(CommandKind Kind, CommandPurpose Purpose, string ScopeId, string ResourceId);
 
-internal sealed record CommandGrant(string ManagerId, EvidenceSnapshot Snapshot, CommandRequest Request);
+internal sealed record CommandGrant(string ManagerId, EvidenceSnapshot Snapshot, CommandRequest Request,
+    bool EvaluationReplay = false);
 
 internal sealed class AccessPolicy
 {
@@ -162,8 +163,7 @@ internal sealed class AccessPolicy
     {
         if (string.IsNullOrWhiteSpace(request.ScopeId) || string.IsNullOrWhiteSpace(request.ResourceId) ||
             request.ResourceId.Length > 100 || projection.Snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
-            ResolveAssignment(actor, projection) is not { } assignment ||
-            !evaluationReplay && assignment.Role != ManagementRole.SeniorManager)
+            ResolveAssignment(actor, projection) is not { } assignment)
         {
             return null;
         }
@@ -172,9 +172,7 @@ internal sealed class AccessPolicy
         var allows = (request.Kind, request.Purpose) switch
         {
             (CommandKind.ManagerPriority, CommandPurpose.ConfigureManagement) =>
-                evaluationReplay
-                    ? request.ScopeId == assignment.ScopeId && request.ResourceId == actor.Id
-                    : org.Managers.Any(manager => manager.Id == request.ResourceId && manager.ScopeId == request.ScopeId),
+                request.ScopeId == assignment.ScopeId && request.ResourceId == actor.Id,
             (CommandKind.OrganizationRevision, CommandPurpose.ConfigureManagement) =>
                 assignment.Role == ManagementRole.SeniorManager && request.ScopeId == assignment.ScopeId &&
                 request.ResourceId == assignment.ScopeId,
@@ -182,12 +180,22 @@ internal sealed class AccessPolicy
                 evaluationReplay
                     ? assignment.Role is ManagementRole.UnitManager or ManagementRole.SeniorManager &&
                         AllowsMetricScope(assignment, org, request.ScopeId)
-                    : org.Units.Any(unit => unit.Id == request.ScopeId) || org.Teams.Any(team => team.Id == request.ScopeId),
+                    : AllowsOperationalConfigurationScope(assignment, org, request.ScopeId),
             _ => false
         };
 
-        return allows ? new(actor.Id, projection.Snapshot, request) : null;
+        return allows ? new(actor.Id, projection.Snapshot, request, evaluationReplay) : null;
     }
+
+    // Operational configuration authority does not enlarge any evidence-read projection.
+    // Senior management can address every existing entity, including the organization itself;
+    // subordinate managers remain within their current authorized metric scope.
+    private static bool AllowsOperationalConfigurationScope(ManagementAssignment assignment,
+        OrganizationRevision organization, string scopeId) =>
+        assignment.Role == ManagementRole.SeniorManager
+            ? organization.Units.Any(unit => unit.Id == scopeId) ||
+                organization.Teams.Any(team => team.Id == scopeId)
+            : AllowsMetricScope(assignment, organization, scopeId);
 
     internal bool CanManageConfiguration(AuthenticatedManager actor, OrganizationRevision organization) =>
         ResolveAssignment(actor, organization) is { Role: ManagementRole.SeniorManager };

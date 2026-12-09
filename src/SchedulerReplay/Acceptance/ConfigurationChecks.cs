@@ -40,6 +40,21 @@ internal static class ConfigurationChecks
             command + ":priority", new ManagerPriority("M01", [definition.KpiId]));
         Require((await service.ResolveAsync(day + 1)).Version == initialTomorrow.Version,
             "Unapproved candidates do not activate");
+        // A second otherwise-authorized principal must not confirm someone else's exact proposal.
+        var otherActor = actor + "-other";
+        var otherService = new ConfigurationService(new ConfigurationStore(db), new FixtureAuthority(otherActor),
+            new ConfigurationValidator(new PostgreSqlKpiCatalog(connection)));
+        var otherRejected = false;
+        try
+        {
+            await otherService.ApproveAsync(priority.Id, otherActor, day);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            otherRejected = true;
+        }
+        Require(otherRejected && !(await service.ResolveAsync(day + 1)).CandidateIds().Contains(priority.Id),
+            "A different manager cannot confirm or activate another manager's proposal");
         foreach (var candidate in new[] { kpi, org, priority })
         {
             await service.ApproveAsync(candidate.Id, actor, day);
