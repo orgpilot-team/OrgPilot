@@ -287,14 +287,55 @@ internal static class ReplayRestatementChainChecks
         Require(discovery.Items.Single().Measure == nativeRef.KpiId && !discovery.Truncated &&
             (await OrgPilot.BackendApi.Modules.ManagerInteraction.NativeQuestionCatalog.ReadAsync(gateway,grant,default)).Items.Length == 0,
             "Assistant discovers only native metadata pinned in the authorized snapshot");
-        var answerRead = await new ScopedEvidenceService(new ManagerIdentityResolver([]),new AccessPolicy(),gateway,
-            new AuditService(new PostgreSqlAuditStore(api))).ReadForActorAsync(new(nativeSenior.Id),nativeProjection.Snapshot,
-                request with { Measure = nativeRef.KpiId },default);
-        Require(answerRead.Outcome == "available" && answerRead.Rows.All(row =>
+        var audit = new AuditService(new PostgreSqlAuditStore(api));
+        var registeredReads = new ScopedEvidenceService(new ManagerIdentityResolver([]), new AccessPolicy(), gateway, audit);
+        var nativeRequest = request with { Measure = nativeRef.KpiId };
+        // The synthetic late-order drop deliberately contains no web_sessions.
+        // History may still contain previous values, but current-day reads must not reuse them.
+        var unavailable = await registeredReads.ReadForActorAsync(new(nativeSenior.Id), nativeProjection.Snapshot,
+            nativeRequest, default);
+        Require(unavailable.Outcome == "data_unavailable" && unavailable.Rows.Count == 0,
+            "Assistant registered read refuses to substitute historical values for an absent current source");
+
+        // Use the real, read-only day_002 drop for the positive current-day case.
+        // Keep the synthetic restatement history independent of this complete input.
+        var currentCutoff = cutoff.AddDays(1);
+        var actualDrop = await processor.IngestAsync(dataDirectory, 2, currentCutoff);
+        var complete = await processor.PrepareAsync(dataDirectory, 3, currentCutoff, thresholdVersions,
+            [.. history.Take(2), actualDrop]);
+        var currentRun = await kpiCalculator.CalculateAsync(complete.Projection, nativeRef.DefinitionId);
+        await kpiCalculator.RecheckForReportAsync(complete.Projection, currentRun, default);
+        var currentPoint = currentRun.Points.Single(p => p.Date == currentCutoff && p.Dimension is null);
+        Require(currentPoint.Status == "available" && currentPoint.Value.HasValue,
+            "The real current source produces a measured native KPI value");
+        await scope.ServiceProvider.GetRequiredService<IScopedEvidenceProjectionStore>().SaveAsync(
+            complete.Projection, new Dictionary<string, KpiDefinition> { { nativeDefinition.KpiId, nativeDefinition } },
+            [currentRun], [], originalProjection.Organization, default);
+        var completeProjection = await gateway.ReadProjectionAsync(complete.Projection.Snapshot.Id, default)
+            ?? throw new InvalidDataException("Complete native scoped projection missing.");
+        var completeSenior = completeProjection.Organization.Managers.Single(m => m.ScopeId == "ORG");
+
+        bool MatchesCurrentPoint(JsonElement row) =>
             row.GetProperty("measure").GetString() == nativeRef.KpiId &&
             row.GetProperty("scope_id").GetString() == "ORG" &&
-            row.GetProperty("source_query_id").GetString() == nativeRun.QueryId),
+            row.GetProperty("period").GetString() == currentCutoff.ToString("yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture) &&
+            row.GetProperty("source_query_id").GetString() == currentRun.QueryId &&
+            row.GetProperty("value").GetDecimal() == currentPoint.Value;
+
+        var answerRead = await registeredReads.ReadForActorAsync(new(completeSenior.Id), completeProjection.Snapshot,
+            nativeRequest, default);
+        Require(answerRead.Outcome == "available" && answerRead.Rows.Count == 1 &&
+            answerRead.Rows.All(MatchesCurrentPoint),
             "Assistant registered read uses actual native Worker evidence, not model values");
+
+        var adHoc = new AdHocEvidenceService(new ManagerIdentityResolver([]), new AccessPolicy(), gateway, audit);
+        var sql = $"SELECT scope_id, period, measure, value, source_query_id FROM metrics WHERE measure = '{nativeRef.KpiId}'";
+        var adHocRead = await adHoc.ReadForActorAsync(new(completeSenior.Id), completeProjection.Snapshot,
+            request, "native-assistant-acceptance", sql, default);
+        Require(adHocRead.Outcome == "available" && adHocRead.Rows.Count == 1 &&
+            adHocRead.Rows.All(MatchesCurrentPoint),
+            "Assistant validated ad-hoc SQL returns the same pinned native value and query lineage");
 
         // The test-only authority submits actual approved configuration in this
         // disposable database after all existing historical acceptance checks.
