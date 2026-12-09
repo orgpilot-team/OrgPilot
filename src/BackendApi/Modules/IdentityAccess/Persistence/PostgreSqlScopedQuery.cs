@@ -8,7 +8,7 @@ using OrgPilot.Foundation.Configuration;
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
 internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHocEvidenceQueryPort, IReportEvidencePort,
-    ICommandReceiptPort, IPinnedArchivePort, INativeKpiEvidencePort
+    ICommandReceiptPort, IPinnedArchivePort, INativeKpiEvidencePort, IQuestionEvidencePort
 {
     private const int MaximumRows = 256;
     private const decimal MaximumAdHocPlanCost = 10_000;
@@ -361,7 +361,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return verified;
     }
 
-    internal async Task<bool> VerifyQuestionChartRowsAsync(EvidenceGrant grant, string sourceQueryId,
+    public async Task<bool> VerifyQuestionChartRowsAsync(EvidenceGrant grant, string sourceQueryId,
         IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> rows, CancellationToken cancellationToken)
     {
         if (grant.Request.Resource != EvidenceResource.Metrics ||

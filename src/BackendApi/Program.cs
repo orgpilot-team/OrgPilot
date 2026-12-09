@@ -122,6 +122,7 @@ builder.Services.AddScoped(services => new PostgreSqlSignalDispositionStore(
 builder.Services.AddScoped<SignalDispositionService>();
 builder.Services.AddScoped(services => new PostgreSqlQuestionStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<IQuestionStore>(services => services.GetRequiredService<PostgreSqlQuestionStore>());
 builder.Services.AddScoped<InteractiveQuestionService>();
 builder.Services.AddScoped(services => new PostgreSqlDocumentStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
@@ -134,6 +135,7 @@ builder.Services.AddScoped(services =>
 builder.Services.AddScoped<IScopedQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<IAdHocEvidenceQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<INativeKpiEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<IQuestionEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<IReportEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<ICommandReceiptPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<IAuditStore>(services =>

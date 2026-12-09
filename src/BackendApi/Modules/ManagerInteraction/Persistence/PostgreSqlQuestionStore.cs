@@ -9,17 +9,9 @@ using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 
 namespace OrgPilot.BackendApi.Modules.ManagerInteraction;
 
-internal sealed record StoredQuestionCandidate(string PayloadJson, string? ModelCompletion);
-
-internal sealed record AcceptedQuestion(string ResultRef, string ValidationReceiptRef);
-
-internal sealed record StoredQuestionStatus(TrustedAgentJobContext Context, string State,
-    string? ResultRef, string? ValidationReceiptRef, string? FailureCode, string? PayloadJson, string TraceId,
-    string? ChartBundleJson = null);
-
-internal sealed class PostgreSqlQuestionStore(NpgsqlDataSource source)
+internal sealed class PostgreSqlQuestionStore(NpgsqlDataSource source) : IQuestionStore
 {
-    internal async Task<StoredQuestionCandidate?> ReadCandidateAsync(AgentJobFence fence, string candidateRef,
+    public async Task<StoredQuestionCandidate?> ReadCandidateAsync(AgentJobFence fence, string candidateRef,
         CancellationToken cancellationToken)
     {
         await using var command = source.CreateCommand("""
@@ -31,7 +23,7 @@ internal sealed class PostgreSqlQuestionStore(NpgsqlDataSource source)
             ? new(reader.GetString(0), Optional(reader, 1)) : null;
     }
 
-    internal async Task<AcceptedQuestion?> ReadAcceptedAsync(AgentJobFence fence, string candidateRef,
+    public async Task<AcceptedQuestion?> ReadAcceptedAsync(AgentJobFence fence, string candidateRef,
         CancellationToken cancellationToken)
     {
         await using var command = source.CreateCommand("""
@@ -41,7 +33,7 @@ internal sealed class PostgreSqlQuestionStore(NpgsqlDataSource source)
         return await ReadAcceptanceAsync(command, cancellationToken);
     }
 
-    internal async Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef,
+    public async Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef,
         Guid? queryId, string answerJson, CancellationToken cancellationToken, ChartBundle? chartBundle = null)
     {
         await using var command = source.CreateCommand("""
@@ -58,7 +50,7 @@ internal sealed class PostgreSqlQuestionStore(NpgsqlDataSource source)
         return await ReadAcceptanceAsync(command, cancellationToken);
     }
 
-    internal async Task<StoredQuestionStatus?> ReadStatusAsync(string jobId, string actorId,
+    public async Task<StoredQuestionStatus?> ReadStatusAsync(string jobId, string actorId,
         string organizationVersion, string policyVersion, CancellationToken cancellationToken)
     {
         await using var command = source.CreateCommand("""

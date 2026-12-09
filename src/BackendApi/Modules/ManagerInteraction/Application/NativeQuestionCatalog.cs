@@ -11,7 +11,7 @@ internal static class NativeQuestionCatalog
 {
     internal const int MaximumItems = 20;
 
-    internal static async Task<QuestionMetricCatalog> ReadAsync(INativeKpiEvidencePort query, EvidenceGrant grant,
+    internal static async Task<QuestionMetricCatalog> ReadAsync(INativeKpiCatalogPort query, EvidenceGrant grant,
         CancellationToken token)
     {
         if (grant.Request.Resource != EvidenceResource.Metrics ||

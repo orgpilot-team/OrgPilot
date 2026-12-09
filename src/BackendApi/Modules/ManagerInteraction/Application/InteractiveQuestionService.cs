@@ -30,7 +30,7 @@ internal sealed record QuestionStatusView(string State, string? ResultRef, strin
     PresentationResponse<JsonElement>? Presentation = null);
 
 internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IAgentJobRepository jobs,
-    PostgreSqlQuestionStore store, PostgreSqlScopedQuery query, AccessPolicy policy,
+    IQuestionStore store, IQuestionEvidencePort query, AccessPolicy policy,
     ConfigurationVersionReader versions, IConfiguration configuration, TimeProvider time,
     ScopedEvidenceService registered, AdHocEvidenceService adHoc, SubmissionSchemas schemas,
     SubmissionExporter exporter, DocumentProcessingRunner documents)
