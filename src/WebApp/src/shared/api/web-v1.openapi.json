@@ -926,6 +926,162 @@
         }
       }
     },
+    "/api/account/dashboard/comparison": {
+      "get": {
+        "tags": [
+          "ProductDashboardEndpoints"
+        ],
+        "operationId": "GetDashboardPeriodComparison",
+        "parameters": [
+          {
+            "name": "scopeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "measure",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "through",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "dimensionType",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dimensionValue",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expectedSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardPeriodComparison"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/dashboard/sales-target": {
+      "get": {
+        "tags": [
+          "ProductDashboardEndpoints"
+        ],
+        "operationId": "GetDashboardSalesTarget",
+        "parameters": [
+          {
+            "name": "scopeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expectedSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardSalesTarget"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/account/dashboard/workflows": {
       "get": {
         "tags": [
@@ -1730,6 +1886,188 @@
           },
           "label": {
             "type": "string"
+          }
+        }
+      },
+      "DashboardPeriodComparison": {
+        "required": [
+          "snapshot",
+          "scopeId",
+          "measure",
+          "cutoff",
+          "outcome",
+          "method",
+          "current",
+          "previous",
+          "difference",
+          "definitionId",
+          "unit"
+        ],
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "$ref": "#/components/schemas/EvidenceSnapshot"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "measure": {
+            "type": "string"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date"
+          },
+          "outcome": {
+            "enum": [
+              "available",
+              "data_unavailable",
+              "incomplete",
+              "non_comparable"
+            ],
+            "type": "string"
+          },
+          "method": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "current": {
+            "$ref": "#/components/schemas/DashboardPeriodWindow"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/DashboardPeriodWindow"
+          },
+          "difference": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "definitionId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DashboardPeriodWindow": {
+        "required": [
+          "from",
+          "through",
+          "queryId",
+          "observedDays",
+          "expectedDays",
+          "value",
+          "sourceQueryIds"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "through": {
+            "type": "string",
+            "format": "date"
+          },
+          "queryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "observedDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "expectedDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "value": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceQueryIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "DashboardSalesTarget": {
+        "required": [
+          "snapshot",
+          "scopeId",
+          "cutoff",
+          "queryId",
+          "outcome",
+          "netRevenueMillionToman",
+          "proportionalTargetAttainmentPct",
+          "sourceQueryIds"
+        ],
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "$ref": "#/components/schemas/EvidenceSnapshot"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date"
+          },
+          "queryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "enum": [
+              "available",
+              "data_unavailable"
+            ],
+            "type": "string"
+          },
+          "netRevenueMillionToman": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "proportionalTargetAttainmentPct": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceQueryIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

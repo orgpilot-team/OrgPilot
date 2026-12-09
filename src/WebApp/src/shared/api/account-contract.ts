@@ -142,6 +142,41 @@ export type DashboardMetricPoint = {
   readonly "label": string
 }
 
+export type DashboardPeriodComparison = {
+  readonly "snapshot": EvidenceSnapshot
+  readonly "scopeId": string
+  readonly "measure": string
+  readonly "cutoff": string
+  readonly "outcome": "available" | "data_unavailable" | "incomplete" | "non_comparable"
+  readonly "method": null | string
+  readonly "current": DashboardPeriodWindow
+  readonly "previous": DashboardPeriodWindow
+  readonly "difference": null | string
+  readonly "definitionId": null | string
+  readonly "unit": null | string
+}
+
+export type DashboardPeriodWindow = {
+  readonly "from": string
+  readonly "through": string
+  readonly "queryId": string
+  readonly "observedDays": number | string
+  readonly "expectedDays": number | string
+  readonly "value": null | string
+  readonly "sourceQueryIds": ReadonlyArray<string>
+}
+
+export type DashboardSalesTarget = {
+  readonly "snapshot": EvidenceSnapshot
+  readonly "scopeId": string
+  readonly "cutoff": string
+  readonly "queryId": string
+  readonly "outcome": "available" | "data_unavailable"
+  readonly "netRevenueMillionToman": null | string
+  readonly "proportionalTargetAttainmentPct": null | string
+  readonly "sourceQueryIds": ReadonlyArray<string>
+}
+
 export type DashboardScope = {
   readonly "id": string
   readonly "parentId": null | string
