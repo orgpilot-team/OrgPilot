@@ -7,21 +7,65 @@ trap cleanup EXIT
 
 product config --quiet
 identity config --quiet
-product build backend-api database-migrate background-worker worker-database-migrate web-app scheduler-replay analytics-acceptance
-product up -d --wait --wait-timeout 240 backend-api background-worker web-app scheduler-replay
+product build backend-api database-migrate background-worker worker-database-migrate web-app scheduler-replay analytics-acceptance agent-runtime
+# Exercise the Python runner contract without a model provider or product data.
+docker build -f deploy/Dockerfile.agent --target tests -t orgpilot-agent-tests:ci .
+docker run --rm --network none orgpilot-agent-tests:ci
+product up -d --wait --wait-timeout 240 backend-api background-worker web-app scheduler-replay agent-runtime
+# Existing administrator provisioning, after the owning migrations have created the views.
+product exec -T postgresql psql -U orgpilot_admin -d orgpilot < deploy/postgresql/scoped-evidence-reader.sql
+product run --rm --no-deps agent-runtime --check
 wait_http http://127.0.0.1:5080/health/ready
 wait_http http://127.0.0.1:5081/dashboard
 # Only intended Web-facing routes may reach the API.
 [[ "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:5081/health/ready)" == 404 ]]
+[[ "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:5081/internal/agent-jobs/report-analysis/input)" == 404 ]]
 product run --rm --no-deps scheduler-replay --check
 
 acceptance() {
   product run --rm --no-deps analytics-acceptance "$@"
 }
 acceptance --check-migrations
+
+# Exercise an existing installation's schema adoption separately from the fresh product stack.
+# Only the disposable GitHub-hosted database is used; the main acceptance data is untouched.
+product exec -T postgresql psql -U orgpilot_admin -d orgpilot -v ON_ERROR_STOP=1 <<'SQL'
+CREATE DATABASE orgpilot_schema_upgrade;
+REVOKE CONNECT, TEMPORARY ON DATABASE orgpilot_schema_upgrade FROM PUBLIC;
+GRANT CONNECT, CREATE ON DATABASE orgpilot_schema_upgrade TO orgpilot_migrator;
+GRANT CONNECT ON DATABASE orgpilot_schema_upgrade TO orgpilot_api, orgpilot_worker;
+SQL
+product exec -T postgresql psql -U orgpilot_admin -d orgpilot_schema_upgrade -v ON_ERROR_STOP=1 <<'SQL'
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+CREATE SCHEMA foundation AUTHORIZATION orgpilot_migrator;
+SQL
+product run --rm --no-deps \
+  -e "ConnectionStrings__SchemaUpgrade=Host=postgresql;Database=orgpilot_schema_upgrade;Username=orgpilot_migrator;Password=$ORGPILOT_MIGRATOR_PASSWORD;Timeout=5;GSS Encryption Mode=Disable" \
+  analytics-acceptance --check-schema-adoption-upgrade --isolated-empty-database
+product exec -T postgresql psql -U orgpilot_admin -d orgpilot -v ON_ERROR_STOP=1 \
+  -c 'DROP DATABASE orgpilot_schema_upgrade WITH (FORCE)'
+acceptance --check-agent-job-gateway --isolated-empty-database
 acceptance --check-manager-identity
 acceptance --check-command-authorization
 acceptance --check-account-provisioning
+
+# Stage 6 deterministic component gates. No model endpoint or credentials are required.
+acceptance --check-report-writer
+acceptance --check-chart-presentation
+acceptance --check-decision-review
+acceptance --check-decision-effects
+acceptance --check-document-parser
+# Sparse CI checkout excludes the dataset. Copy only the two contract schemas to a readable fixture directory.
+git sparse-checkout add docs/arka_dataset/output_contract
+test -f docs/arka_dataset/output_contract/qa_answer_schema.json
+test -f docs/arka_dataset/output_contract/brief_schema.json
+schema_dir="${RUNNER_TEMP}/orgpilot-stage6-schemas"
+install -d -m 755 "$schema_dir" "$schema_dir/output_contract"
+install -m 644 docs/arka_dataset/output_contract/{qa_answer_schema,brief_schema}.json "$schema_dir/output_contract/"
+for check in --check-question-answer --check-submission-export; do
+  product run --rm --no-deps -v "$schema_dir:/stage6-data:ro" \
+    -e DATA_DIR=/stage6-data analytics-acceptance "$check"
+done
 
 # The existing supported login topology is host Backend + separate Keycloak.
 # Do not assume the Compose Backend can reach a host-loopback issuer.
@@ -44,6 +88,33 @@ mkdir -p "$Archive__RootPath"
 # Run storage and interrupted-provider recovery together against the same disposable empty installation.
 dotnet run --project src/SchedulerReplay/Acceptance/OrgPilot.Acceptance.csproj -c Release -- \
   --check-first-install-recovery --isolated-empty-database
+# Run fixture-writing evidence tests only after the isolated first-install checks.
+# Reuse the Compose Backend to exercise the actual private HTTP transport.
+product up -d --wait --wait-timeout 60 backend-api
+contract_file="$PWD/src/WebApp/src/shared/api/web-v1.openapi.json"
+test -s "$contract_file"
+product run --rm --no-deps -v "$schema_dir:/stage6-data:ro" \
+  -v "$contract_file:/stage7-web-v1.openapi.json:ro" \
+  -e WEB_API_CONTRACT_PATH=/stage7-web-v1.openapi.json \
+  -e DATA_DIR=/stage6-data \
+  -e "Backend__BaseUrl=http://backend-api:8080" \
+  -e "ConnectionStrings__EvidenceFixture=Host=postgresql;Database=orgpilot;Username=orgpilot_admin;Password=$ORGPILOT_POSTGRES_PASSWORD;Timeout=5;GSS Encryption Mode=Disable" \
+  analytics-acceptance --check-extended-evidence
+# The representative restatement chain starts with the first two reference drops.
+# The remaining drops are available only to certify otherwise unpopulated KPI definitions
+# at the known reference cutoff; this is not the final evaluation Replay.
+git sparse-checkout add docs/arka_dataset/calendar docs/arka_dataset/config docs/arka_dataset/org \
+  docs/arka_dataset/drops docs/arka_dataset/output_contract
+restatement_dir="${RUNNER_TEMP}/orgpilot-restatement-data"
+install -d -m 755 "$restatement_dir" "$restatement_dir/drops"
+for part in calendar config org drops output_contract; do
+  cp -R "docs/arka_dataset/$part" "$restatement_dir/$(dirname "$part")/"
+done
+find "$restatement_dir" -type d -exec chmod 755 {} +
+find "$restatement_dir" -type f -exec chmod 644 {} +
+product run --rm --no-deps -v "$restatement_dir:/restatement-data:ro" \
+  -e DATA_DIR=/restatement-data analytics-acceptance --check-restatement-rebuild
+product stop backend-api
 dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$STATE/host-api"
 dotnet "$STATE/host-api/OrgPilot.BackendApi.dll" > "$STATE/host-api.log" 2>&1 &
 echo "$!" > "$STATE/host-api.pid"
@@ -62,6 +133,7 @@ echo "PASS fresh Compose deployment, migration reconciliation, authorization, pr
   echo '- Fresh isolated PostgreSQL and separate Keycloak; no Replay/dataset mounts.'
   echo '- API, Worker, Scheduler and Web images built; readiness and Web route checked.'
   echo '- Migration, identity, authorization, provisioning, first-install storage, interrupted-provider recovery, current-organization configuration authority, D+1 and restricted grant checks passed.'
+  echo '- Stage 6 offline model transport, Writer, decision, document, QA and submission component checks passed.'
   echo '- Actual host Backend OIDC challenge and anonymous session denial checked.'
   echo '- Browser sign-in and the new Bootstrap HTTP flow are not yet certified.'
 } >> "$GITHUB_STEP_SUMMARY"

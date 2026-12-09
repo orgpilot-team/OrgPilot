@@ -7,5 +7,6 @@ public interface IDailyAnalyticsRunStore
 
     /// <summary>Commits the shared result and each manager's report independently, verifying existing content.</summary>
     /// <exception cref="IncompleteManagerReportsException">One or more manager reports could not be saved.</exception>
-    Task SaveAsync(DailyAnalyticsResult result, CancellationToken cancellationToken);
+    Task SaveAsync(DailyAnalyticsResult result, CancellationToken cancellationToken,
+        IReadOnlyList<ReportChartSet>? chartSets = null);
 }

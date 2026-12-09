@@ -1,0 +1,164 @@
+using System.Text.Json;
+using OrgPilot.BackendApi.Modules.IdentityAccess;
+using OrgPilot.BackendApi.Modules.ManagerInteraction;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
+using OrgPilot.BackendApi.Modules.RunControl;
+using OrgPilot.Foundation.Archive;
+using OrgPilot.ChartPresentation.Contracts;
+using OrgPilot.ChartPresentation.Validation;
+
+namespace OrgPilot.Acceptance;
+
+internal static class QuestionAnswerChecks
+{
+    internal static void Run(string dataDirectory)
+    {
+        var passed = 0;
+        var actor = new AuthenticatedManager("manager-A");
+        var query = Guid.NewGuid();
+        using var evidence = JsonDocument.Parse("""{"measure":"KPI","value":17.125,"source_query_id":"registered-source"}""");
+        var answer = ScopedQuestionAnswerService.FromAuthorizedRead("Q07", actor,
+            new(query, "available", [evidence.RootElement]));
+        var output = JsonSerializer.SerializeToElement(answer);
+        var row = output.GetProperty("rows")[0];
+        Check(new SubmissionSchemas(dataDirectory).IsValid("qa_answer_schema.json", output) &&
+            output.GetProperty("answer_status").GetString() == "answered" &&
+            row.GetProperty("query_id").GetGuid() == query && row.GetProperty("value").GetDecimal() == 17.125m &&
+            row.GetProperty("source_query_id").GetString() == "registered-source" &&
+            !output.TryGetProperty("sql", out _), "QA preserves exact query values and lineage in the formal schema");
+
+        foreach (var state in new[] { "data_unavailable", "refused_out_of_scope" })
+        {
+            var empty = ScopedQuestionAnswerService.FromAuthorizedRead("Q07", actor, new(query, state, []));
+            Check(empty.AnswerStatus == state && !JsonSerializer.SerializeToElement(empty).TryGetProperty("rows", out _),
+                "Non-answer state remains distinct without evidence rows: " + state);
+        }
+
+        using var forged = JsonDocument.Parse("""{"query_id":"fake","value":300}""");
+        Check(IsRejected(new(query, "refused_out_of_scope", [evidence.RootElement])) &&
+            IsRejected(new(query, "execution_failed", [])) &&
+            IsRejected(new(Guid.Empty, "available", [evidence.RootElement])) &&
+            IsRejected(new(query, "available", [forged.RootElement])),
+            "Failed execution, leaked rows and fake query IDs never produce a QA response");
+
+        const string modelSql = "SELECT measure,value FROM metrics";
+        var completion = JsonSerializer.Serialize(new { kind = "adhoc", sql = modelSql });
+        var candidate = JsonSerializer.Serialize(new { kind = "adhoc", sql = modelSql, model_call_id = Guid.NewGuid() });
+        Check(QuestionCandidateRules.Parse("registered", """{"kind":"registered"}""", null)?.Kind == "registered" &&
+            QuestionCandidateRules.Parse("registered", """{"kind":"registered","value":999}""", null) is null,
+            "Registered question routes cannot supply fabricated evidence");
+        Check(QuestionCandidateRules.Parse("adhoc", candidate, completion)?.Sql == modelSql &&
+            QuestionCandidateRules.Parse("adhoc", candidate, null) is null &&
+            QuestionCandidateRules.Parse("adhoc", candidate, """{"kind":"adhoc","sql":"SELECT value FROM metrics"}""") is null,
+            "Ad-hoc routes must match the persisted model completion");
+        Check(QuestionCandidateRules.Parse("refused", """{"kind":"registered"}""", null) is null &&
+            QuestionCandidateRules.Parse("adhoc", """{"kind":"adhoc","kind":"clarification","sql":null}""", completion) is null,
+            "Question routes cannot override authorization or contain ambiguous fields");
+
+        var chartProposal = new { type = "line", measure_ref = "KPI", grouping = "date" };
+        var proposedCompletion = JsonSerializer.Serialize(new { kind = "adhoc", sql = modelSql, chart_intent = chartProposal });
+        var proposedCandidate = JsonSerializer.Serialize(new
+        {
+            kind = "adhoc", sql = modelSql, model_call_id = Guid.NewGuid(), chart_intent = chartProposal
+        });
+        Check(QuestionCandidateRules.Parse("adhoc", proposedCandidate, proposedCompletion)?.ProposedChart ==
+            new ChartIntent("line", "KPI", Grouping: "date"),
+            "Model chart intent matches the persisted completion without providing values.");
+        var forgedProposal = JsonSerializer.Serialize(new
+        {
+            kind = "adhoc", sql = modelSql, model_call_id = Guid.NewGuid(),
+            chart_intent = new { type = "line", measure_ref = "other", grouping = "date" }
+        });
+        Check(QuestionCandidateRules.Parse("adhoc", forgedProposal, proposedCompletion) is
+            { Sql: modelSql, ProposedChart: null }, "Changed optional chart intent is withheld without losing the query.");
+        var valueProposal = JsonSerializer.Serialize(new
+        {
+            kind = "adhoc", sql = modelSql, chart_intent = new { type = "line", measure_ref = "KPI", value = 999 }
+        });
+        var valueCandidate = JsonSerializer.Serialize(new
+        {
+            kind = "adhoc", sql = modelSql, model_call_id = Guid.NewGuid(),
+            chart_intent = new { type = "line", measure_ref = "KPI", value = 999 }
+        });
+        Check(QuestionCandidateRules.Parse("adhoc", valueCandidate, valueProposal) is
+            { Sql: modelSql, ProposedChart: null }, "Model chart values are never admitted as intent.");
+
+        using var chartRows = JsonDocument.Parse("""
+            [{"scope_id":"unit","period":"2026-10-10","measure":"KPI","value":9007199254740993.125,"source_query_id":"source"},
+             {"scope_id":"unit","period":"2026-10-09","measure":"KPI","value":null,"source_query_id":"source"}]
+            """);
+        var chartAnswer = ScopedQuestionAnswerService.FromAuthorizedRead("Q07", actor,
+            new(query, "available", chartRows.RootElement.EnumerateArray().ToArray()));
+        var chartSource = new ChartSource("answer", "Q07", "job/answer", "unit", "snapshot");
+        var chartIntent = new ChartIntent("line", "KPI", Grouping: "date");
+        var definition = new ScopedReportDefinition("definition", "KPI", "unit", "شاخص", "IRR",
+            1, "threshold", null, null, null, 3, []);
+        var definitions = new Dictionary<string, ScopedReportDefinition> { ["source"] = definition };
+        var chartPolicy = new ChartPolicy();
+        var cutoff = new DateOnly(2026, 10, 10);
+        var chart = QuestionChartProjection.Build(chartIntent, chartSource, chartAnswer, query, definitions, cutoff, chartPolicy).Chart;
+        Check(chart is not null && chart.Series[0].Points.Select(p => p.Value)
+                .SequenceEqual(new decimal?[] { null, 9007199254740993.125m }) &&
+            chart.Series[0].Points.All(p => p.Lineage.QueryId == query.ToString() && p.Lineage.EvidenceRef == "source"),
+            "Interactive chart preserves exact values, missing points, receipt and source lineage.");
+        Check(QuestionChartProjection.Build(chartIntent, chartSource, chartAnswer, Guid.NewGuid(), definitions,
+            cutoff, chartPolicy).Code == "invalid_lineage", "Unrelated query receipt cannot generate a chart.");
+        Check(QuestionChartProjection.Build(chartIntent, chartSource with { ScopeRef = "other" }, chartAnswer, query,
+            definitions, cutoff, chartPolicy).Code == "invalid_lineage", "Cross-scope chart is refused.");
+        Check(QuestionChartProjection.Build(chartIntent with { Type = "donut" }, chartSource, chartAnswer, query,
+            definitions, cutoff, chartPolicy).Code == "incompatible_shape", "An unproven whole is not manufactured.");
+        Check(QuestionChartProjection.Build(chartIntent, chartSource, chartAnswer, query,
+            definitions, cutoff.AddDays(-1), chartPolicy).Code == "invalid_lineage", "Future points beyond cutoff are refused.");
+        Check(QuestionChartProjection.Build(chartIntent, chartSource, chartAnswer, query,
+            definitions, cutoff, chartPolicy with { MaxPointsPerSeries = 1 }).Code == "chart_limit",
+            "Oversized interactive chart is not silently truncated.");
+        Check(new SubmissionSchemas(dataDirectory).IsValid("qa_answer_schema.json",
+            JsonSerializer.SerializeToElement(chartAnswer)), "The optional chart does not change formal QA.");
+
+        var day = new DateOnly(2026, 10, 10);
+        var question = new ScriptedInput("question", 80, day, "manager-A", "question", 0,
+            "چرا فروش گزارش پیوست با داشبورد فرق دارد؟");
+        var unrelated = new ScriptedInput("unrelated", 80, day, "manager-B", "upload", 1,
+            "other", new ArchiveReference(new string('a', 64), 10), "uploads/other.csv");
+        var attachment = unrelated with { Id = "attachment", ManagerId = "manager-A", Position = 2 };
+        ScriptedInput[] events = [question, unrelated, attachment];
+        Check(ReplayAttachmentRouting.FindAttachment(question, events) == attachment &&
+            ReplayAttachmentRouting.Order(events).Select(entry => entry.Id)
+                .SequenceEqual(new[] { "unrelated", "attachment", "question" }),
+            "A question waits for its same-day, same-manager attachment even when listed first");
+        Check(ReplayAttachmentRouting.FindAttachment(question, [question, unrelated]) is null &&
+            ReplayAttachmentRouting.FindAttachment(question,
+                [question, attachment, attachment with { Id = "second" }]) is null &&
+            ReplayAttachmentRouting.FindAttachment(question,
+                [question, attachment with { Day = 81 }]) is null &&
+            ReplayAttachmentRouting.FindAttachment(question with { Content = "فروش دیروز چقدر بود؟" }, events) is null,
+            "Attachment resolution rejects unrelated, future, ambiguous and unrequested documents");
+
+        Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
+        return;
+
+        bool IsRejected(EvidenceRead read)
+        {
+            try
+            {
+                _ = ScopedQuestionAnswerService.FromAuthorizedRead("Q07", actor, read);
+                return false;
+            }
+            catch (InvalidDataException)
+            {
+                return true;
+            }
+        }
+
+        void Check(bool result, string name)
+        {
+            if (!result)
+            {
+                throw new InvalidDataException("Question answer check failed: " + name);
+            }
+
+            passed++;
+            Console.WriteLine("PASS " + name);
+        }
+    }
+}

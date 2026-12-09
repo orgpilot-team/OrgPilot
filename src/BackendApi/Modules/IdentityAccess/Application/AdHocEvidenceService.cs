@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
@@ -15,11 +16,16 @@ internal sealed class AdHocEvidenceService(IManagerIdentityResolver identities, 
     IAdHocEvidenceQueryPort query, AuditService auditService)
 {
     internal async Task<EvidenceRead> ReadAsync(VerifiedLogin? login, EvidenceSnapshot snapshot,
-        EvidenceRequest request, string questionId, string sql, CancellationToken cancellationToken)
+        EvidenceRequest request, string questionId, string sql, CancellationToken cancellationToken) =>
+        await ReadForActorAsync(await identities.ResolveAsync(login, cancellationToken), snapshot, request,
+            questionId, sql, cancellationToken);
+
+    internal async Task<EvidenceRead> ReadForActorAsync(AuthenticatedManager? actor, EvidenceSnapshot snapshot,
+        EvidenceRequest request, string questionId, string sql, CancellationToken cancellationToken,
+        AgentJobFence? fence = null)
     {
         using var audit = new Activity("evidence.ad-hoc-read").SetIdFormat(ActivityIdFormat.W3C).Start();
         var id = Guid.NewGuid();
-        var actor = await identities.ResolveAsync(login, cancellationToken);
         if (actor is null || snapshot.PolicyVersion != EvidenceProjectionVersion.Current)
         {
             return new(id, "refused_out_of_scope", []);
@@ -46,7 +52,7 @@ internal sealed class AdHocEvidenceService(IManagerIdentityResolver identities, 
         var outcome = rows.Count == 0 ? "data_unavailable" : "available";
         var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows)));
         await query.RecordAsync(new(id, actor.Id, snapshot, request, outcome, hash, audit.TraceId.ToHexString(),
-            questionId, sql), cancellationToken);
+            questionId, sql, fence?.JobId, fence?.AttemptNumber), cancellationToken);
         await auditService.RecordAsync(new(AuditEventKind.EvidenceRead, actor.Id, snapshot.Id,
             snapshot.OrganizationVersion, snapshot.PolicyVersion, "ad-hoc", "monitor-performance", request.ScopeId,
             outcome, hash, null, questionId, sql, audit.TraceId.ToHexString(), null), cancellationToken);

@@ -118,7 +118,8 @@ internal sealed class FirstInstallStore(ConfigurationDbContext db, Configuration
         }
 
         var candidate = await _configuration.ReadCandidateAsync(candidateId, cancellationToken);
-        if (candidate != plan.BuildCandidate() ||
+        // A reservation bound before the additive level contract must still be recoverable.
+        if ((candidate != plan.BuildCandidate() && candidate != plan.BuildCandidate(includeLevels: false)) ||
             !await HasExactBindingAsync(connection, transaction, plan, providerLogin, cancellationToken))
         {
             return false;

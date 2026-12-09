@@ -6,12 +6,15 @@ COPY src/BackendApi/OrgPilot.BackendApi.csproj src/BackendApi/
 COPY src/BackgroundWorker/OrgPilot.BackgroundWorker.csproj src/BackgroundWorker/
 COPY src/SchedulerReplay/OrgPilot.SchedulerReplay.csproj src/SchedulerReplay/
 COPY src/Foundation/OrgPilot.Foundation.csproj src/Foundation/
+COPY src/shared-dotnet/ChartPresentation/OrgPilot.ChartPresentation.csproj src/shared-dotnet/ChartPresentation/
 COPY src/SchedulerReplay/Acceptance/OrgPilot.Acceptance.csproj src/SchedulerReplay/Acceptance/
 RUN dotnet restore OrgPilot.slnx
 COPY src/BackendApi/ src/BackendApi/
 COPY src/BackgroundWorker/ src/BackgroundWorker/
 COPY src/SchedulerReplay/ src/SchedulerReplay/
 COPY src/Foundation/ src/Foundation/
+COPY src/shared-dotnet/ src/shared-dotnet/
+COPY src/contracts/ src/contracts/
 
 FROM build AS api-publish
 RUN dotnet publish src/BackendApi/OrgPilot.BackendApi.csproj -c Release --no-restore -o /publish
@@ -35,6 +38,9 @@ COPY --from=acceptance-publish /publish/ ./
 ENTRYPOINT ["dotnet", "OrgPilot.Acceptance.dll"]
 
 FROM runtime AS backend-api
+USER root
+RUN mkdir /submission && chown "$APP_UID" /submission
+USER $APP_UID
 COPY --from=api-publish /publish/ ./
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "OrgPilot.BackendApi.dll"]
@@ -46,3 +52,10 @@ ENTRYPOINT ["dotnet", "OrgPilot.BackgroundWorker.dll"]
 FROM runtime AS scheduler-replay
 COPY --from=scheduler-publish /publish/ ./
 ENTRYPOINT ["dotnet", "OrgPilot.SchedulerReplay.dll"]
+
+# Reuse the existing second migration service; report analysis has a real FK
+# to the Worker occurrence schema and must run after both Worker contexts.
+FROM runtime AS worker-and-report-migrations
+COPY --from=worker-publish /publish/ /worker/
+COPY --from=api-publish /publish/ /backend/
+ENTRYPOINT ["/bin/sh", "-c", "dotnet /worker/OrgPilot.BackgroundWorker.dll --migrate && exec dotnet /backend/OrgPilot.BackendApi.dll --migrate-report-analysis"]

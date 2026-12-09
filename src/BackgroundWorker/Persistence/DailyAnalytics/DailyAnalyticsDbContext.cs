@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OrgPilot.BackgroundWorker.Persistence.Models;
 using OrgPilot.BackgroundWorker.Modules.Signals;
 
 namespace OrgPilot.BackgroundWorker.Persistence;
@@ -22,10 +23,18 @@ internal sealed record StoredSignalSuppression(string ResultId, string EpisodeId
 internal sealed record StoredReport(string ResultId, string ManagerId, string ScopeId, string OrganizationVersion,
     string ReportId, string EvidenceId, string Candidate, string Evidence, string? TraceId);
 
+internal sealed record StoredReportChartSet(string ResultId, string ManagerId, string ReportId,
+    string VersionRef, string ScopeId, string SnapshotId, string EvidenceId, string PolicyVersion,
+    string ContentJson, string ContentHash);
+
 public sealed class DailyAnalyticsDbContext(DbContextOptions<DailyAnalyticsDbContext> options) : DbContext(options)
 {
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+        configurationBuilder.Conventions.Remove(typeof(Microsoft.EntityFrameworkCore.Metadata.Conventions.ForeignKeyIndexConvention));
+
     protected override void OnModelCreating(ModelBuilder model)
     {
+        DecisionEffectMapping.Configure(model);
         model.HasDefaultSchema("report_evidence");
         model.Entity<StoredDailyAnalyticsRun>(entity =>
         {
@@ -33,6 +42,7 @@ public sealed class DailyAnalyticsDbContext(DbContextOptions<DailyAnalyticsDbCon
             entity.HasKey(x => x.Id);
             entity.HasOne<StoredDailyAnalyticsRun>().WithMany().HasForeignKey(x => x.PredecessorId)
                 .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => x.PredecessorId);
             entity.HasIndex(x => new { x.SnapshotId, x.PredecessorId });
         });
         model.Entity<StoredWorkflowObservation>(entity =>
@@ -57,6 +67,7 @@ public sealed class DailyAnalyticsDbContext(DbContextOptions<DailyAnalyticsDbCon
                 .HasForeignKey<StoredSignalOccurrence>(x => new { x.ResultId, x.EpisodeId });
             entity.HasOne<StoredWorkflowObservation>().WithMany()
                 .HasForeignKey(x => new { x.ResultId, x.WorkflowObservationId });
+            entity.HasIndex(x => new { x.ResultId, x.WorkflowObservationId });
         });
         model.Entity<StoredSignalRecipient>(entity =>
         {
@@ -79,6 +90,18 @@ public sealed class DailyAnalyticsDbContext(DbContextOptions<DailyAnalyticsDbCon
             entity.HasKey(x => new { x.ResultId, x.EpisodeId, x.ManagerId });
             entity.HasOne<StoredSignalRecipient>().WithOne()
                 .HasForeignKey<StoredSignalSuppression>(x => new { x.ResultId, x.EpisodeId, x.ManagerId });
+        });
+        model.Entity<StoredReportChartSet>(entity =>
+        {
+            entity.ToTable("report_chart_sets", table =>
+            {
+                table.HasCheckConstraint("CK_report_chart_sets_VersionRef", "\"VersionRef\" = 'report-version/' || \"ReportId\"");
+                table.HasCheckConstraint("CK_report_chart_sets_ContentHash", "\"ContentHash\" ~ '^[0-9a-f]{64}$'");
+            });
+            entity.HasKey(x => new { x.ResultId, x.ManagerId });
+            entity.HasIndex(x => x.VersionRef).IsUnique();
+            entity.HasOne<StoredReport>().WithOne().HasForeignKey<StoredReportChartSet>(x => new { x.ResultId, x.ManagerId })
+                .OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<StoredReport>(entity =>
         {

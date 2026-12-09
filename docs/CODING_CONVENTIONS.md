@@ -34,6 +34,25 @@ Use domain-driven design to choose module boundaries. Apply tactical DDD where a
 
 Put a module-owned EF Core context and its model snapshot and migrations under the module's `Persistence` and `Persistence/Migrations` directories, respectively. Put a context that spans multiple modules under the host's `Persistence/<Context>` with its own `Migrations` directory. Keep small entity mappings in the owning context and extract mapping files alongside it when they make the model easier to read. EF Core migration ownership follows the context and its transaction boundary. One context can own tables in several PostgreSQL schemas. When scaffolding, specify the owning context and its existing migrations output directory. Keep published migration IDs, CLR mappings, and history-table locations stable when moving files. Apply the Foundation and Backend API contexts before the Worker contexts through the existing migration commands. [Development migration setup](../README.md#backend-development-setup)
 
+### EF Core modeling and migrations
+
+#### Entity model and schema ownership
+
+- Define application-owned relational tables through EF Core entity mappings in their owning `DbContext`. Use Fluent API (`OnModelCreating` or `IEntityTypeConfiguration<T>`) for table and column mappings, keys, relationships, indexes, defaults, and constraints wherever the provider supports them.
+- Keep the EF Core model and Model Snapshot consistent with the managed database schema, including tables accessed by another runtime or through SQL functions. Mapping a table does not require using EF Core for every read or write.
+- Use scaffolded EF Core migrations for supported schema changes. Do not use handwritten SQL as a substitute for supported entity mappings or migration operations.
+
+#### PostgreSQL-specific SQL
+
+- Use explicit SQL migrations for database functions, procedures, triggers, row-level security policies, grants, and other database-specific capabilities without a suitable EF Core equivalent. Preserve parameterized SQL and existing transaction, locking, and authorization boundaries where required by the architecture.
+- Document any exception to model-managed schema definitions in the migration and its change review, identifying the unsupported capability, reason, ownership, and verification method. Convenience alone is not sufficient justification.
+
+#### Existing schemas and verification
+
+- Do not rewrite published migrations or reset migration history to introduce mappings for existing tables. Reconcile existing schemas through reviewed, data-preserving compatibility migrations and a matching Model Snapshot; do not recreate or drop existing tables merely to introduce EF Core mappings.
+- Before accepting a persistence change, review generated migration operations, model snapshot changes, and any handwritten DDL. Verify that there are no unintended schema changes or pending model changes, and that both fresh database migration and upgrades from the affected existing schema succeed.
+- Apply these checks in the relevant EF Core skill, code review, and automated CI verification. Record and review exceptions explicitly; a passing functional test does not waive the modeling requirements.
+
 ### Backend localization
 
 Put human-facing text in `Modules/<Module>/Resources` with the owning feature. Keep a neutral `.resx` and companion culture files such as `.fa.resx` together with their resource marker. Use `IStringLocalizer<T>` at the API boundary, and use `Accept-Language` to select the response language. Preserve the feature's neutral fallback and add translations using the same keys. The internal replay API currently falls back to English and supports Persian. Domain rules, stable error codes, query results, and persisted replay state are culture independent. Product report and UI language requirements continue to follow the implementation contract.

@@ -35,10 +35,66 @@ internal static class ScopedEvidenceChecks
                 ["net_revenue_million_toman", "proportional_target_attainment_pct"]) &&
             q03.Rows.Select(row => row.GetProperty("value").GetDecimal()).SequenceEqual([4726.8m, 102.8m]),
             "Q03 matches the reference revenue and proportional sales target at the pinned cutoff");
+        var q03Dashboard = DashboardSalesTarget.FromRead(sales, "U_SAL", new DateOnly(2026, 9, 29), q03);
+        Check(q03Dashboard is { Outcome: "available", NetRevenueMillionToman: "4726.8",
+                ProportionalTargetAttainmentPct: "102.8" } &&
+            q03Dashboard.QueryId == q03.QueryId && q03Dashboard.SourceQueryIds.Count > 0,
+            "Dashboard Q03 preserves the actual scoped result, exact values and source receipts.");
+        if (OpenApiWireChecks.Enabled)
+        {
+            Check(OpenApiWireChecks.Matches("DashboardSalesTarget", q03Dashboard),
+                "Actual serialized Q03 dashboard result conforms to web-v1.");
+        }
+        var q03Denied = await ReadAsync("M03", sales, target);
+        Check(DashboardSalesTarget.FromRead(sales, "U_SAL", new DateOnly(2026, 9, 29), q03Denied) is null,
+            "Dashboard Q03 cannot turn a denied evidence read into a visible result.");
+        Check(DashboardSalesTarget.FromRead(sales, "U_SAL", new DateOnly(2026, 9, 30), q03) is
+            { Outcome: "data_unavailable", NetRevenueMillionToman: null, ProportionalTargetAttainmentPct: null },
+            "Dashboard Q03 rejects evidence from another cutoff.");
+        Check(DashboardSalesTarget.FromRead(sales, "U_SAL", new DateOnly(2026, 9, 29),
+                q03 with { Rows = [q03.Rows[0]] }) is
+            { Outcome: "data_unavailable", NetRevenueMillionToman: null, ProportionalTargetAttainmentPct: null },
+            "Dashboard Q03 never infers missing revenue or attainment.");
         Console.WriteLine($"Q03 values: {string.Join(", ", q03.Rows.Select(row => row.GetProperty("value").GetDecimal()))}");
         Check((await ReadAsync("M03", sales, target)).Outcome == "refused_out_of_scope", "Sales target rejects another unit");
         var executiveKpi = await ReadAsync("M01", latest, kpi);
         Check(executiveKpi.Rows.Count == 1, "Executive organization KPI");
+        var latestProjection = await gateway.ReadProjectionAsync(latest.Id, default)
+            ?? throw new InvalidDataException("Missing latest projection.");
+        var cutoff = await gateway.ReadCutoffAsync(latest.Id, default)
+            ?? throw new InvalidDataException("Missing latest cutoff.");
+        var countGrant = new AccessPolicy().Authorize(new("M01"), latestProjection,
+            kpi with { Measure = "K_ORG_ORDERS" })!;
+        var countCurrent = new RegisteredMetricSelection("ORG", ["K_ORG_ORDERS"],
+            cutoff.AddDays(-1), cutoff, null, null, 20);
+        var countPrevious = countCurrent with { PeriodStart = cutoff.AddDays(-3), PeriodEnd = cutoff.AddDays(-2) };
+        var currentCounts = await gateway.ReadVerifiedMetricHistoryAsync(countGrant, countCurrent, default);
+        var previousCounts = await gateway.ReadVerifiedMetricHistoryAsync(countGrant, countPrevious, default);
+        Check(currentCounts.Count > 0 && previousCounts.Count > 0,
+            "Real registered order count history has verified observations in both adjacent periods.");
+        var countQueries = currentCounts.Concat(previousCounts).Select(row => row.Metric.QueryId)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        Check(await gateway.ReadPeriodAggregationAsync(countGrant, countQueries, default) == "sum_daily_counts",
+            "Exact registered order count SQL authorizes additive aggregation against real receipts.");
+        Check(await gateway.ReadPeriodAggregationAsync(countGrant, [.. countQueries, "unknown-query"], default) is null,
+            "An unverified query cannot obtain a registered period method.");
+        var revenueGrant = new AccessPolicy().Authorize(new("M01"), latestProjection, kpi)!;
+        Check(await gateway.ReadPeriodAggregationAsync(revenueGrant, countQueries, default) is null,
+            "An authorized count receipt cannot confer an aggregation method on a different measure.");
+        var revenueSelection = countCurrent with { Measures = ["K_ORG_NET_REV"] };
+        var revenueHistory = await gateway.ReadVerifiedMetricHistoryAsync(revenueGrant, revenueSelection, default);
+        Check(revenueHistory.Count > 0, "Revenue history is available for real persisted receipts.");
+        var revenuePoint = revenueHistory[0].Metric;
+        var revenueDay = revenueSelection with { PeriodStart = revenuePoint.Period, PeriodEnd = revenuePoint.Period };
+        Check(await gateway.ReadPeriodRevenueAsync(revenueGrant, revenueDay, revenuePoint.QueryId, default) == revenuePoint.Value,
+            "Persisted exact revenue reproduces the authorized registered daily value.");
+        Check(await gateway.ReadPeriodRevenueAsync(revenueGrant, revenueDay, countQueries[0], default) is null,
+            "A count query cannot read exact revenue.");
+        Check(await gateway.ReadPeriodRevenueAsync(revenueGrant with { Snapshot = revenueGrant.Snapshot with { Id = sales.Id } },
+                revenueDay, revenuePoint.QueryId, default) is null,
+            "A query from another snapshot cannot read exact revenue.");
+        Check(await gateway.ReadPopulationPeriodAsync(countGrant, countCurrent, countQueries[0], default) is null,
+            "A count query has no raw-population aggregate projection.");
         Check((await ReadAsync("M01", latest, kpi with { ScopeId = "U_SAL", Measure = null })).Rows.Count > 0,
             "Executive unit drill");
         Check((await ReadAsync("M01", latest, kpi with { ScopeId = "T_WH", Measure = null })).Outcome == "refused_out_of_scope",

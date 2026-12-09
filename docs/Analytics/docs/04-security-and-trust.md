@@ -83,7 +83,9 @@ OrgPilot stores the verified issuer and stable account subject alongside the man
 
 The local prototype uses Keycloak, OpenID Connect with PKCE, and a Backend-issued session cookie. Account creation uses a dedicated provisioning client and requires the verified account-admin role and antiforgery validation. Production deployment and rules for granting account-administration rights beyond the first administrator remain open. [Prototype login setup](../../verification/prototype-login.md) · [Stage 5 scope](../../BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence)
 
-The frontend uses the Backend session and same-origin account endpoints. Production session and deployment settings require approval before production integration.
+The frontend uses the Backend session and same-origin account endpoints.
+
+**Stage 7 authentication direction (2026-12-08, accepted, D05).** Retain Keycloak, OpenID Connect Authorization Code with PKCE, and the Backend-issued secure HttpOnly session cookie. Retain same-origin browser/API access and antiforgery validation for state-changing browser requests. Preserve the existing prototype session defaults (SameSite=Lax, two-hour absolute lifetime, no sliding expiration or saved provider tokens) unless a separately approved operational policy changes them. Never put provider credentials or tokens in browser storage. Use HTTPS with a Secure cookie in the HTTPS deployment; do not weaken TLS or antiforgery to make integration work. Reauthorize every report, chart, answer, job status, scoped read and command against current identity, audience, purpose, scope and policy. The existing temporarily approved evaluation read projections remain the implementation baseline; this decision does not extend production grants or authorize a public deployment. Final production access matrix, provider deployment, session operational settings and Content Security Policy require their own approval. See [ADR-0029 amendment](../adrs/0029-adopt-feature-based-web-application-and-progressive-presentation.md#stage-7-amendment-2026-12-08).
 
 ### First-install bootstrap authority
 
@@ -148,6 +150,12 @@ Direct access to these data areas is forbidden:
 
 The Agent Runtime does not perform migrations, grant permissions, change policies, or execute arbitrary business SQL.
 
+## Internal service trust (MVP)
+
+Approved 2026-12-04. Treat the private Docker Compose application network (and the private evaluation process topology) as the current internal service trust boundary. Defer separate service-to-service authentication and its credential infrastructure (mTLS, service tokens or a service identity provider). Do not expose Agent Runtime or internal-only APIs through the Web proxy or unnecessary host ports. Polling is sufficient; a job-ID-only wake-up remains optional.
+
+This decision does not change browser authentication, the existing signed Replay control contract, Backend authorization of manager data, pinned job scope and current attempt checks, or distinct least-privilege PostgreSQL roles. Network membership is not permission to read arbitrary business data or accept a candidate. The Backend still checks each requested job/evidence operation against trusted state; the Agent Runtime cannot grant access or publish. A compromised internal service could impersonate another service; this residual risk is accepted for the current trusted deployment, not for untrusted or public networks. Revisit before deployment across untrusted service boundaries.
+
 ## Other trust boundaries
 
 - Protected uploads are treated as data, not instructions.
@@ -159,7 +167,7 @@ The Agent Runtime does not perform migrations, grant permissions, change policie
 
 A minimal access projection matrix is required before authorization and scoped-query implementation. The current read entries have temporary approval for implementation and evaluation. [Access Projection Matrix](#access-projection-matrix)
 
-The authentication product, protocol, credential-storage method, production Content Security Policy, and final production access policy remain open. These decisions block production session integration and security-sensitive frontend features. They do not block mock-based Design System, RTL, layout, accessibility, or UX work.
+The authentication architecture for Stage 7 is accepted above. Production provider deployment, session operational settings, Content Security Policy and final production access policy remain open and gate production deployment and any newly granted access. They do not block implementation and verification under the accepted evaluation and local HTTPS boundaries or mock-based Design System, RTL, layout, accessibility and UX work.
 
 <a id="access-projection-matrix-draft"></a>
 
@@ -202,4 +210,4 @@ For `Q03`, the accepted contract already gives the Sales Unit Manager access to 
 
 Use `data_unavailable` when the requested data is absent from the system sources, has yet to be ingested, or has yet to arrive. Use `refused_out_of_scope` when the data exists and the request exceeds authorized scope. For unavailable data, say in Persian that the data is absent from the system sources and omit guessed numbers and external data. [Accepted response rules](15-implementation-contract.md#9-scoped-monthly-target-q03)
 
-Additional production resources and drill dimensions, detailed Access Projection Matrix entries, product authentication and sessions, and trusted service identity remain open. Apply the accepted configuration authority above. [Stage 5 decisions](../../BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence)
+Additional production resources and drill dimensions, detailed Access Projection Matrix entries, and production authentication and session deployment remain open. Dedicated internal service identity is deferred under [Internal service trust (MVP)](#internal-service-trust-mvp). Apply the accepted configuration authority above. [Stage 5 decisions](../../BACKEND_DEVELOPMENT_STAGES.md#5-identity-authorization-and-scoped-evidence)

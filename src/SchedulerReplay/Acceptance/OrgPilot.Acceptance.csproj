@@ -5,7 +5,9 @@
   <ItemGroup>
     <ProjectReference Include="../../BackgroundWorker/OrgPilot.BackgroundWorker.csproj" />
     <ProjectReference Include="../../BackendApi/OrgPilot.BackendApi.csproj" />
+    <ProjectReference Include="../../shared-dotnet/ChartPresentation/OrgPilot.ChartPresentation.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <EmbeddedResource Include="../../contracts/agent-report-v1.fixtures.json" LogicalName="agent-report-v1.fixtures.json" />
   </ItemGroup>
   <Target Name="ExcludeReferencedHostSettings" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>

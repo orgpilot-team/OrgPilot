@@ -97,7 +97,7 @@ The shared library must not:
 - Contain React or ECharts code
 - Select colors, fonts, spacing, or responsive layout
 
-The repository location and folder layout are pending a separate architecture decision. The library remains a build-time dependency of Backend API and Background Worker. Its future physical location will not make it a C4 component.
+The physical library location is accepted in [ADR-0028 Stage 7 amendment (D01)](../adrs/0028-use-echarts-and-internal-chart-contract.md#stage-7-amendment-2026-12-08): `src/shared-dotnet/ChartPresentation/OrgPilot.ChartPresentation.csproj`, with `Contracts/`, `Building/`, `Validation/` and `Serialization/`. The library remains a build-time dependency of Backend API and Background Worker, not a C4 component or a Frontend dependency.
 
 ## 4. Scheduled report chart flow
 
@@ -133,11 +133,11 @@ The Web Application maps `ChartSpec` to an ECharts option. The mapping owns:
 
 The mapping must preserve point order, values, units, target values, and evidence identity. It must not calculate, regroup, interpolate, or correct business data.
 
-The mapping must not round an authoritative KPI. If a tooltip, label, or table needs formatted numeric text, it uses the approved display representation or formatting metadata from the accepted wire contract. The exact numeric display contract remains open.
+The mapping must not round an authoritative KPI. **Accepted 2026-12-08 (D07):** keep the exact authoritative numeric value, unit, display precision and optional formatted display text distinct. Preserve null as null. Do not recalculate, aggregate, interpolate or round KPI data in the browser. Where JavaScript numeric precision cannot represent the exact value, preserve a lossless representation for authoritative display and evidence; any numeric renderer conversion is presentation-only and must not silently change business meaning. Verify large integers, money and decimal fractions against the actual wire representation. If faithful rendering is impossible, use an explicit chart-unavailable state and retain exact validated content. Exact JSON field names, decimal encoding and formatting metadata belong to the OpenAPI schema delivered in Stage 7.
 
 ### Shared visualization configuration
 
-Use one setting per additional KPI. The authorized Senior Manager manages it in Management Center. Supply a default compatible with the KPI's semantics and result structure. Use renderer-neutral metadata and restrict selection to compatible supported patterns. Select the exact allowlist during implementation. The Design System and reusable components own styling.
+Use one setting per additional KPI. The authorized Senior Manager manages it in Management Center. Supply a default compatible with the KPI's semantics and result structure. Use renderer-neutral metadata and restrict selection to compatible supported patterns. Use the initial accepted allowlist and compatible result-shape policy in §12. The Design System and reusable components own styling.
 
 The setting does not accept arbitrary ECharts options, scripts, custom styles, layout placement, or per-manager or composition-specific overrides. Personal visualization settings are outside the initial MVP. [Management Center](09-web-application-components.md#management-center-ui)
 
@@ -154,11 +154,11 @@ The following checks are required before delivery:
 - Labels and text are treated as data and cannot execute code.
 - The response contains no cross-scope series or unrestricted raw rows.
 - The OpenAPI response version is supported by the Web Application.
-- The complete response passes runtime validation before it enters a cache or renderer.
+- The response envelope, validated content, version and scope context pass runtime validation before data enters a cache or renderer; each chart passes independent validation before it is accepted.
 
 The browser is not an authorization boundary. Hidden series, disabled controls, or frontend filters do not replace Backend authorization.
 
-If one chart fails browser validation, the Web Application isolates that chart and shows its explicit unavailable state. It preserves the validated content and any other independently valid chart. Browser validation does not replace Backend validation or authorization.
+**Accepted 2026-12-08 (D07):** reject the entire response if its envelope, validated content or authorization/scope context is invalid or incompatible; withhold unauthorized data. If only an independently separable chart fails schema or semantic checks, is unsupported, oversized or cannot render, isolate that chart with an explicit unavailable state. Preserve valid content and other independently valid charts. Do not cache or render the rejected chart. A missing value stays null and an unsupported chart type is not converted to another type. Browser validation does not replace Backend validation or authorization.
 
 ## 8. Submission separation
 
@@ -202,7 +202,9 @@ Renderer-neutral generated types must not import React, Ant Design, Motion, ECha
 
 A build or CI check must detect a changed Backend wire contract that has not produced the corresponding generated frontend artifacts and contract tests.
 
-The exact OpenAPI file path, generation command, schema version value, and compatibility window remain open until the Backend API project structure exists. This document does not invent those values.
+**Accepted 2026-12-08 (D02).** Extend the existing Backend-generated `web-v1` document (current `info.version` is `1.0.0`) exposed for contract generation at `/openapi/web-v1.json`. The checked-in generated artifact remains `src/WebApp/src/shared/api/web-v1.openapi.json`. Extend the existing Node.js generator at `src/WebApp/scripts/account-contract.mjs` and the drift check in `.github/workflows/web-contract.yml` (or rename the generator coherently while preserving the same workflow). Generation is a build/development operation, not a runtime service: the generator starts the built Backend, obtains OpenAPI, emits shared renderer-neutral types and supports explicit write/check modes. CI checks drift and fails; it does not commit generated changes. Preserve existing `account-contract.ts` consumers through compatible extension or a coordinated generated re-export. Derive runtime validation from the same artifact. No UI integration or independent handwritten wire authority is introduced here.
+
+All three primary Web interfaces and Management Center consume the shared API contract. Feature-specific view models remain local. The HTTP major version, chart schema version and report/chart-policy version evolve independently and are recorded with applicable responses and persisted charts. Actual request/response/error fields and compatibility tests are Stage 7 implementation outputs. The retirement window for a future obsolete major version is not fixed yet; do not retire a supported version without a coordinated decision.
 
 ## 12. Chart-type policy, structures, and limits
 
@@ -219,15 +221,31 @@ Each allowlisted type must define:
 
 An ECharts Custom Series is permitted only behind an approved semantic chart type. Custom rendering code is fixed frontend code. A response cannot supply JavaScript, callbacks, drawing commands, HTML, or ECharts option fragments.
 
-The exact initial allowlist remains open. It must be derived from approved manager scenarios before production chart integration. The frontend must not accept an arbitrary type while this decision is open.
+**Accepted initial allowlist (2026-12-08, D03):**
 
-Exact limits are also open and must be accepted before production integration:
+| Semantic type | Initial intended result shape |
+|---|---|
+| `line` | Ordered time-series trend. |
+| `bar` | Comparison across ordered categories or authorized organizational scopes. |
+| `grouped_bar` | Aligned comparison of compatible same-unit series. |
+| `stacked_bar` | Additive components of a meaningful common-unit total. |
+| `donut` | Nonnegative parts of a meaningful whole, only when the evidence supports that interpretation. |
 
-- Maximum charts per response.
-- Maximum series per chart.
-- Maximum points per series and per chart.
-- Maximum categories, targets, lineage references, and label lengths.
-- Maximum response size where applicable.
+Define the per-type constraints listed above and the initial versioned report chart policy against approved manager scenarios and existing Frontend mappers before enabling each type. A type in the allowlist does not imply that every KPI shape is compatible. Workflow graph/state has its own authorized data contract, not a new arbitrary chart type. Other types require an explicit policy extension.
+
+**Accepted initial configurable defaults (2026-12-08).** These are implementation defaults, not measured performance results.
+
+| Limit | Initial default |
+|---|---:|
+| Charts per response | 10 |
+| Series per chart | 8 |
+| Points per series | 365 |
+| Total points per chart | 2000 |
+| Categories per chart | 365 |
+| Label length | 256 characters |
+| Chart response size | 2 MiB (2097152 bytes) |
+
+Store effective bounds in a validated, versioned policy/configuration shared by Backend and Worker; expose compatible bounds in the wire contract or validated policy metadata for Frontend validation. Do not silently relax the consumer contract through a deployment setting. The existing optional single target line is preserved; choose a bounded lineage-reference limit during 7.1/7.2 and record it before integration. Bounds must be checked on construction, persistence, delivery and browser validation. Version policy changes so historical specifications remain reproducible. Keep response-size enforcement distinct from truncation of validated content.
 
 Limits are enforced during construction, before persistence, before delivery, and during browser validation. The frontend does not silently truncate, sample, regroup, or aggregate an oversized chart. The product returns an explicit chart-unavailable state unless an approved Backend policy creates a new valid bounded specification from authorized data.
 
@@ -235,11 +253,11 @@ The exact series and point wire structures belong to OpenAPI. They must include 
 
 ## 13. Compatibility and unsupported behavior
 
-The wire contract must define a supported-version policy before production integration. An unknown incompatible version is not mapped by best effort. It produces an explicit chart-unavailable state while validated content remains visible.
+The accepted versioning policy (D02/D07, 2026-12-08) is to preserve existing consumers within a supported HTTP major version. Unknown incompatible chart schema or type is not mapped by best effort; it produces an explicit chart-unavailable state while independently validated content remains visible. An incompatible envelope or content version is rejected under §7.
 
 An unsupported chart type is not changed automatically to another type because that change can alter meaning. The response produces an explicit unsupported state. A different chart type requires a new valid `ChartSpec` from an approved Backend policy.
 
-Additive compatibility, required-field changes, enumerations, and version retirement rules belong to the accepted OpenAPI contract. Their exact values remain open.
+Additive optional fields may evolve within a major version only if existing consumers continue to validate and behave correctly. Removing or changing required fields, changing meaning or numeric representation, or expanding a closed enum incompatibly requires a new major version or an explicitly compatible migration. Test current consumers and retain supported versions until a coordinated retirement decision. Record the exact version matrix in the published OpenAPI contract.
 
 ## 14. Safe labels, tooltips, and mapping tests
 
@@ -263,5 +281,5 @@ Frontend mapping tests are required for every allowlisted chart type. They must 
 - Keyboard and screen-reader behavior.
 - Correct initialization, update, resize, and disposal without retained renderer resources.
 
-Production API integration and mapping against real responses remain blocked until the OpenAPI schema, allowlist, limits, numeric display contract, and compatibility policy are approved. Mapper prototypes can use clearly separated non-production mock contracts and must not establish an alternative wire authority.
+The Stage 7 architectural direction, initial allowlist, configurable defaults, numeric and compatibility principles are accepted. Production API integration and mapping against real responses remain gated on the completed, verified OpenAPI schema, per-type constraints, effective policy bounds, exact numeric representation and applicable security approval. Mapper prototypes can use clearly separated non-production mock contracts and must not establish an alternative wire authority.
 

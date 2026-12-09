@@ -1,3 +1,4 @@
+using OrgPilot.Foundation.Configuration;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -6,6 +7,8 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Npgsql;
 using OrgPilot.BackendApi.Modules.Configuration;
+using OrgPilot.BackendApi.Modules.ManagerInteraction;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackendApi.Persistence;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
@@ -13,7 +16,7 @@ namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 internal static class ProductLogin
 {
     internal const string SessionOperation = "GetAccountSession";
-    private const string SessionScheme = "OrgPilotSession";
+    internal const string SessionScheme = "OrgPilotSession";
     private const string LoginScheme = "OrgPilotLogin";
     private const string AccountAdmin = "AccountAdministration";
     private const string AccountPath = "/api/account";
@@ -44,6 +47,26 @@ internal static class ProductLogin
             services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
         builder.Services.AddScoped<FirstInstallApplication>();
         builder.Services.AddScoped<CurrentConfigurationAuthorization>();
+        builder.Services.AddScoped(services => new ProductKpiScopeReader(
+            services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+        builder.Services.AddScoped<IProductKpiScopeReader>(services => services.GetRequiredService<ProductKpiScopeReader>());
+        builder.Services.AddScoped<IProductConfigurationPersistence>(services =>
+            new ProductConfigurationPersistence(services.GetRequiredService<ConfigurationDbContext>(),
+                services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+        builder.Services.AddScoped<ProductPriorityService>();
+        builder.Services.AddScoped<ProductThresholdService>();
+        builder.Services.AddScoped<ProductManagementService>();
+        builder.Services.AddScoped<ProductVisualizationService>();
+        builder.Services.AddScoped<ProductNativePreviewService>();
+        builder.Services.AddScoped(services => new ProductManagementReadService(
+            services.GetRequiredService<IProductConfigurationPersistence>(),
+            services.GetRequiredService<IConfigurationVersionReader>(),
+            services.GetRequiredService<CurrentConfigurationAuthorization>(),
+            services.GetRequiredService<IKpiVersionCatalog>(),
+            services.GetRequiredService<IManagedKpiRegistry>(),
+            services.GetRequiredService<AuditService>(),
+            services.GetRequiredService<IConfiguration>(),
+            services.GetRequiredService<TimeProvider>()));
         builder.Services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-OrgPilot-Antiforgery";
@@ -123,6 +146,11 @@ internal static class ProductLogin
         var loginReturn = frontend is null ? SessionPath : new Uri(frontend, "/dashboard").AbsoluteUri;
         var logoutReturn = frontend?.AbsoluteUri ?? SessionPath;
         var accounts = app.MapGroup(AccountPath);
+        accounts.MapDecisionFollowUp();
+        accounts.MapManagerQuestions();
+        accounts.MapManagerDocuments();
+        accounts.MapProductReports();
+        accounts.MapProductDashboard();
         accounts.MapGet("/login", () => Results.Challenge(
             new AuthenticationProperties { RedirectUri = loginReturn }, [LoginScheme]));
         accounts.MapGet("/session", ReadSessionAsync)
@@ -150,18 +178,26 @@ internal static class ProductLogin
         {
             accounts.MapPost("/first-install", ConfirmFirstInstallAsync).RequireAuthorization(AccountAdmin);
             accounts.MapGet("/configuration-access", async (HttpContext context,
-                CurrentConfigurationAuthorization authorization, CancellationToken cancellationToken) =>
+                CurrentConfigurationAuthorization authorization, IConfiguration configuration, TimeProvider time,
+                CancellationToken cancellationToken) =>
             {
                 context.Response.Headers.CacheControl = "no-store";
-                return await authorization.CanManageAsync(ReadLogin(context.User), null, cancellationToken)
+                var (_, _, day) = ProductBusinessCalendar.Resolve(configuration, time);
+                return await authorization.CanManageAsync(ReadLogin(context.User), day, cancellationToken)
                     ? Results.NoContent()
                     : Results.StatusCode(StatusCodes.Status403Forbidden);
-            }).RequireAuthorization(policy =>
+            }).WithName("GetConfigurationAccess").Produces(204).Produces(401).Produces(403)
+                .RequireAuthorization(policy =>
                 policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
+            accounts.MapProductPriority();
+            accounts.MapProductThreshold();
+            accounts.MapProductManagement();
         }
-        accounts.MapGet("/evidence", ReadEvidenceAsync).RequireAuthorization(policy =>
+        accounts.MapGet("/evidence", ReadEvidenceAsync).WithName("GetScopedEvidence")
+            .Produces<EvidenceRead>().Produces(401).Produces(403).Produces(409).RequireAuthorization(policy =>
             policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
-        accounts.MapGet("/evidence/source", ReadPinnedSourceAsync).RequireAuthorization(policy =>
+        accounts.MapGet("/evidence/source", ReadPinnedSourceAsync).WithName("GetPinnedEvidenceSource")
+            .Produces<PinnedEvidenceSource>().Produces(401).Produces(403).RequireAuthorization(policy =>
             policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
     }
 
@@ -187,7 +223,7 @@ internal static class ProductLogin
 
         var result = await archive.ReadAsync(grant, reference, cancellationToken);
         return result.Outcome == "available"
-            ? Results.Ok(new { reference = result.ReferenceName, sha256 = result.ContentHash })
+            ? Results.Ok(new PinnedEvidenceSource(result.ReferenceName!, result.ContentHash!))
             : Results.StatusCode(StatusCodes.Status403Forbidden);
     }
 
@@ -221,14 +257,21 @@ internal static class ProductLogin
                 dashboard.Snapshot.OrganizationVersion,
                 dashboard.Snapshot.PolicyVersion,
                 dashboard.Snapshot.Id,
-                dashboard.VisibleScopes)));
+                dashboard.VisibleScopes, dashboard.OrganizationHierarchy?.ManagedLevelId,
+                dashboard.OrganizationHierarchy?.PresentationClassification)));
     }
+
+    internal sealed record PinnedEvidenceSource(string Reference, string Sha256);
 
     internal sealed record AccountSessionResponse(string? ManagerId, bool CanManageAccounts, string? AntiforgeryToken,
         string PageAccess, IReadOnlyList<string> Capabilities, DashboardSessionResponse? Dashboard);
 
     internal sealed record DashboardSessionResponse(string Role, string ManagedScopeType, string ScopeId,
-        string OrganizationVersion, string PolicyVersion, string SnapshotId, IReadOnlyList<DashboardScope> VisibleScopes);
+        string OrganizationVersion, string PolicyVersion, string SnapshotId, IReadOnlyList<DashboardScope> VisibleScopes,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        string? ManagedLevelId = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        string? PresentationClassification = null);
 
     private static async Task<IResult> ConfirmFirstInstallAsync(ConfirmFirstInstallRequest request,
         HttpContext context, IAntiforgery antiforgery, FirstInstallApplication application,
@@ -309,7 +352,7 @@ internal static class ProductLogin
             projection.Snapshot, new(resource, purpose, scopeId, measure), cancellationToken));
     }
 
-    private static VerifiedLogin? ReadLogin(ClaimsPrincipal principal) =>
+    internal static VerifiedLogin? ReadLogin(ClaimsPrincipal principal) =>
         principal.FindFirst(IssuerClaim)?.Value is { } issuer && principal.FindFirst("sub")?.Value is { } subject
             ? new(issuer, subject)
             : null;

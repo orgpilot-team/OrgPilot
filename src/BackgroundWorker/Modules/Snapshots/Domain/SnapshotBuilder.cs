@@ -5,6 +5,8 @@ using OrgPilot.Foundation.Replay;
 
 namespace OrgPilot.BackgroundWorker.Modules.Snapshots;
 
+public sealed record HistoricalKnowledge(string OriginalSnapshotId, int KnowledgeThroughDropDay);
+
 public sealed record PinnedVersions(string Organization, string Policy, string KpiDefinitions,
     string Configuration, string Calendar, string ManagerPriority)
 {
@@ -35,6 +37,10 @@ public sealed record PinnedVersions(string Organization, string Policy, string K
     {
         get; init;
     }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HistoricalKnowledge? Restatement { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ProductRegistryOnly { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? BaselineOrganizationDay
     {
@@ -73,10 +79,22 @@ public static class SnapshotBuilder
              IntakeFingerprint.Of(active.CandidateIds) != active.Version ||
              IntakeFingerprint.Of(active.ManagerPriorities) != versions.ManagerPriority ||
              versions.KpiVersions is null || IntakeFingerprint.Of(versions.KpiVersions) != versions.KpiDefinitions ||
-             active.KpiVersions.Any(v => !versions.KpiVersions.Contains(v)) ||
+             active.KpiVersions.Any(v => v.Disabled
+                 ? v.ThresholdProof is null || (!versions.ProductRegistryOnly && !v.KpiId.StartsWith("P_", StringComparison.Ordinal)) ||
+                    versions.KpiVersions.Any(p => p.KpiId == v.KpiId)
+                 : !versions.KpiVersions.Contains(v)) ||
              (active.OrganizationRevisionId is not null && active.OrganizationRevisionId != versions.Organization)))
         {
             throw new InvalidDataException("Active configuration and snapshot versions disagree.");
+        }
+
+        if (versions.ProductRegistryOnly &&
+            (versions.ActiveConfiguration is not { OrganizationRevisionId: not null } product ||
+             versions.KpiVersions is null ||
+             !versions.KpiVersions.SequenceEqual(product.KpiVersions.Where(v => !v.Disabled)
+                 .OrderBy(v => v.KpiId, StringComparer.Ordinal))))
+        {
+            throw new InvalidDataException("Product computation pins must be exactly the approved enabled registry.");
         }
 
         if (versions.Sources is { } sources &&
@@ -89,19 +107,28 @@ public static class SnapshotBuilder
         }
 
         var ordered = batches.OrderBy(b => b.Drop.DropDay).ToArray();
-        if (!ordered.Select(b => b.Drop.DropDay).SequenceEqual(Enumerable.Range(0, reportDay)))
+        var through = versions.Restatement?.KnowledgeThroughDropDay ?? reportDay - 1;
+        if (through < reportDay - 1 || versions.Restatement is { } restatement &&
+            (through == reportDay - 1 || string.IsNullOrWhiteSpace(restatement.OriginalSnapshotId)))
+            throw new InvalidDataException("A restatement requires additional pinned knowledge.");
+        if (!ordered.Select(b => b.Drop.DropDay).SequenceEqual(Enumerable.Range(0, through + 1)))
         {
             throw new InvalidDataException("Exactly one version per drop through report day minus one is required.");
         }
 
-        if (ordered.Any(b => b.Drop.BusinessDate > cutoff))
+        if (versions.Restatement is null && ordered.Any(b => b.Drop.BusinessDate > cutoff))
         {
             throw new InvalidDataException("A future drop cannot enter a snapshot.");
         }
 
-        var issues = ordered.SelectMany(b => b.Issues).Where(i => i.Type != "missing").ToList();
+        // Keep all actual batches pinned for reproducibility, but never incorporate
+        // facts whose effective dates lie after the report's historical cutoff.
+        bool RelevantIssue(IntakeIssue issue) => versions.Restatement is null ||
+            (issue.EffectiveDate is { } effective ? effective <= cutoff : issue.DropDay < reportDay);
+        var issues = ordered.SelectMany(b => b.Issues).Where(i => i.Type != "missing" && RelevantIssue(i)).ToList();
         var facts = new List<CanonicalFact>();
         foreach (var group in ordered.SelectMany(b => b.Facts)
+                     .Where(f => versions.Restatement is null || f.EffectiveDate <= cutoff)
                      .GroupBy(f => (f.Source, f.Key))
                      .OrderBy(g => g.Key.Source, StringComparer.Ordinal)
                      .ThenBy(g => g.Key.Key, StringComparer.Ordinal))
@@ -127,7 +154,7 @@ public static class SnapshotBuilder
             }
         }
 
-        foreach (var issue in ordered.SelectMany(b => b.Issues).Where(i => i.Type == "missing"))
+        foreach (var issue in ordered.SelectMany(b => b.Issues).Where(i => i.Type == "missing" && RelevantIssue(i)))
         {
             // Baseline drop format declares row counts, not original missing-day coverage.
             // Treat observed later records for the missing source/date as arrival evidence.
@@ -148,7 +175,7 @@ public static class SnapshotBuilder
             {
                 issues.Add(issue);
             }
-            else if (arrival == reportDay - 1)
+            else if (arrival == through)
             {
                 issues.Add(issue with
                 {

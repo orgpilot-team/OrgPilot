@@ -24,7 +24,9 @@ public static class ReplayStages
 public sealed record ReplayRun(string Id, string ReplayId, int DropDay, DateOnly Cutoff, DateOnly BusinessDate,
     PinnedDrop Drop, SnapshotInputReferences Sources, ConfigurationVersionReferences Configuration,
     IReadOnlyList<string> EarlierBatchIds, string? PreviousAnalyticsId, ArchiveReference? Script,
-    IReadOnlyList<ReplayInputReceipt> Inputs);
+    IReadOnlyList<ReplayInputReceipt> Inputs,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool RequiresManagerInteractions = false);
 
 public sealed record ReplayInputReceipt(string Id, int Position, string Kind, string State, string? CandidateId);
 

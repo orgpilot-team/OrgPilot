@@ -99,12 +99,12 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **DSL identifier:** `decisionTracker`;
 - **Display name:** Decision and Follow-Up.
 - **Purpose:** Store validated decision cards, process human review, and record confirmed decisions, signal disposition, and follow-up contracts.
-- **Responsibilities:** Verify authority, release valid cards, process confirm/edit/reject commands, record authorized `CloseSignal` and `ReferSignal` commands, store decisions, owners, actions, and deadlines, and request drafts.
-- **Inputs:** Validated card, authenticated review or signal-disposition command, or authorized manual decision.
+- **Responsibilities:** Verify authority, release valid cards, process confirm/edit/reject commands, record authorized `CloseSignal` and `ReferSignal` commands, and request drafts. Commit a confirmed decision with its task plan and record authorized task progress and actual execution under the [decision follow-up policy](../adrs/0010-require-human-decision-control.md#decision-authority-and-execution-follow-up).
+- **Inputs:** Validated card, authenticated review, task update or signal-disposition command, or authorized manual decision.
 - **Outputs:** Review state, signal-disposition record, revision job, and versioned decision and follow-up records. This component absorbs Decision Confirmation Service (`decisionConfirmationService` in the current DSL): card and review state belong to the `Decision` aggregate.
-- **Owned state:** Card versions, review state, and decision/follow-up state in PostgreSQL.
+- **Owned state:** Card versions, review state, confirmed decisions, assigned tasks, and execution history in PostgreSQL.
 - **Dependencies:** Authorization Service, PostgreSQL, Agent Runtime Gateway, and Document Processing Runner.
-- **Security boundary:** An authorized human reviews and confirms each card.
+- **Security boundary:** Check full affected scope for confirmation and check authorization and assignment for task updates.
 - **Forbidden responsibilities:** Execute actions or auto-confirm drafts.
 - **Failure behavior:** Reject incomplete or unauthorized input.
 - **Idempotency:** Decision ID and command version prevent duplicate confirmation.
@@ -258,7 +258,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 
 - **DSL identifier:** `reportApi`;
 - **Display name:** Report and Dashboard API.
-- **Purpose:** Deliver authorized reports, dashboards, workflows, answers, chart specifications, agent job status, or failures.
+- **Purpose:** Deliver authorized reports, dashboards, workflows, answers, decision worklists, chart specifications, agent job status, or failures.
 - **Responsibilities:** Recheck audience and purpose, run approved reads, return bounded responses, and assemble the internal Presentation response. For a published report, read the stored `ChartSpec` records for the same immutable report version. For a validated interactive answer, use the Shared Chart Presentation Library to create a deterministic `ChartSpec` from the validated `ChartIntent` and persisted bounded query result. Publish the exact versioned Web wire schema through the Backend OpenAPI contract and validate serialized responses against it.
 - **Inputs:** Trusted scope and product read request (including job ID for status), validated content reference, stored report `ChartSpec`, or validated interactive `ChartIntent` plus bounded query result.
 - **Outputs:** Authorized Presentation response, authorized status response, explicit failure, and the corresponding versioned OpenAPI response schema. A Presentation response contains validated content and zero or more `ChartSpec` values. This component absorbs Agent Job Status API (`agentJobStatusService` in the current DSL): job status is an authorized read with no owned state. A job ID never grants result access.
@@ -270,7 +270,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Idempotency:** Reads repeat for the same version. Interactive chart construction is stable for the same validated result, `ChartIntent`, and chart-contract version.
 - **Observability:** Record type, version, scope reference, result, latency, and trace ID.
 - **Related ADRs:** ADR-0003, ADR-0004, ADR-0005, ADR-0009, ADR-0028.
-- **Open issues:** Exact OpenAPI artifact path, schema version value, compatibility window, initial chart allowlist, chart limits, and numeric display contract remain open under doc 17.
+- **Stage 7 design:** The architecture direction, web-v1 artifact, compatibility principles, initial chart allowlist and configurable defaults, and numeric/failure semantics are accepted under [Doc 17](17-chart-presentation-contract.md#11-openapi-wire-contract-and-typescript-generation). Complete the exact wire schema, per-type constraints, effective policy bounds, numeric representation and verification before production integration. Production access grants remain subject to Doc 04.
 
 <a id="audit-service"></a>
 

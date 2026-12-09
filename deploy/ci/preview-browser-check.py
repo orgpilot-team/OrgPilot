@@ -21,7 +21,27 @@ with sync_playwright() as playwright:
     context = browser.new_context()
     page = context.new_page()
     page.set_default_timeout(30_000)
+    phase = "anonymous API TLS probe"
     try:
+        require(context.request.get(origin + "/api/account/session").status == 401,
+                "Playwright API client trusts the temporary CA and anonymous session is denied")
+        product_paths = [
+            "/api/account/reports",
+            "/api/account/reports/version?versionRef=report-version/absent",
+            "/api/account/dashboard/dates?from=2026-11-01&through=2026-11-30",
+            "/api/account/dashboard/hierarchy",
+            "/api/account/dashboard/history?scopeId=ORG&measure=KPI&from=2026-11-29&through=2026-11-30",
+            "/api/account/dashboard/comparison?scopeId=ORG&measure=KPI&from=2026-11-30&through=2026-11-30",
+            "/api/account/dashboard/sales-target?scopeId=U_SAL",
+            "/api/account/dashboard/workflows?scopeId=ORG",
+            "/api/account/questions/absent",
+            "/api/account/documents/absent",
+            "/api/account/decisions",
+        ]
+        for route in product_paths:
+            require(context.request.get(origin + route).status == 401,
+                    "Anonymous product read denied: " + route)
+        phase = "browser OIDC login"
         # Navigate directly to the supported Backend OIDC entry point through the gateway.
         page.goto(origin + "/api/account/login", wait_until="domcontentloaded")
         page.locator("#username").fill(os.environ["ORGPILOT_FIRST_ADMIN_USERNAME"])
@@ -32,6 +52,7 @@ with sync_playwright() as playwright:
         page.locator('input[type="submit"], button[type="submit"]').first.click()
         page.wait_for_url(origin + "/dashboard", wait_until="domcontentloaded")
         require(page.url == origin + "/dashboard", "Real administrator returns to Web Dashboard origin")
+        phase = "authenticated session API"
         response = context.request.get(origin + "/api/account/session")
         require(response.status == 200, "Authenticated Backend session")
         session = response.json()
@@ -39,13 +60,28 @@ with sync_playwright() as playwright:
                 "Account administrator is not a management identity")
         require(session["pageAccess"] == "forbidden" and session["capabilities"] == []
                 and session["dashboard"] is None, "Unbound administrator has no dashboard or evidence grants")
+        phase = "unbound account administrator product denial"
+        for route in product_paths:
+            denied_response = context.request.get(origin + route, max_redirects=0)
+            require(denied_response.status == 403,
+                    f"Unbound account administrator cannot read manager product data: {route} "
+                    f"(expected 403, received {denied_response.status})")
+        question = {"questionId": "preview-denied-question", "conversationId": "preview-denied-session",
+                    "text": "شاخص را نمایش بده", "scopeId": "ORG", "resource": "metrics",
+                    "mode": "registered", "measure": "KPI"}
+        require(context.request.post(origin + "/api/account/questions", data=question,
+                                      headers={"X-OrgPilot-Antiforgery": session["antiforgeryToken"]}).status == 403,
+                "An authenticated unbound account cannot submit a question even with a valid CSRF token")
         payload = {"username": "unused-manager", "temporaryPassword": secrets.token_hex(24),
                    "managerId": "nonexistent"}
+        phase = "missing antiforgery token"
         denied = context.request.post(origin + "/api/account/managers", data=payload)
         require(denied.status == 400, "Missing antiforgery token is rejected")
+        phase = "authorized account mutation without projection"
         absent = context.request.post(origin + "/api/account/managers", data=payload,
                                       headers={"X-OrgPilot-Antiforgery": session["antiforgeryToken"]})
         require(absent.status == 409, "Existing manager endpoint cannot bind without an authoritative projection")
+        phase = "analytical evidence denial"
         require(context.request.get(origin + "/api/account/evidence?resource=Metrics&purpose=MonitorPerformance"
                                     "&scopeId=ORG").status == 409,
                 "No analytical snapshot is manufactured")
@@ -54,7 +90,23 @@ with sync_playwright() as playwright:
         # Report only the error category and fixed assertion labels.
         if isinstance(exc, AssertionError):
             raise SystemExit(str(exc)) from None
-        raise SystemExit("Preview browser check failed: " + type(exc).__name__) from None
+        # Emit a fixed phase and allowlisted category only; never the raw exception.
+        categories = {
+            "SELF_SIGNED_CERT_IN_CHAIN": "untrusted certificate chain",
+            "DEPTH_ZERO_SELF_SIGNED_CERT": "untrusted self-signed certificate",
+            "UNABLE_TO_VERIFY_LEAF_SIGNATURE": "unverified leaf certificate",
+            "UNABLE_TO_GET_ISSUER_CERT_LOCALLY": "untrusted issuer",
+            "self signed certificate": "untrusted certificate chain",
+            "unable to verify the first certificate": "unverified leaf certificate",
+            "ERR_CERT_AUTHORITY_INVALID": "untrusted browser certificate",
+            "ERR_TLS_CERT_ALTNAME_INVALID": "certificate hostname mismatch",
+            "ECONNREFUSED": "connection refused",
+            "ENOTFOUND": "DNS lookup failed",
+            "ETIMEDOUT": "connection timeout",
+        }
+        category = next((label for code, label in categories.items() if code in str(exc)),
+                        type(exc).__name__)
+        raise SystemExit("Preview browser check failed at " + phase + ": " + category) from None
     finally:
         context.close()
         browser.close()

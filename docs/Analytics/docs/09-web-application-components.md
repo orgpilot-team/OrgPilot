@@ -75,6 +75,8 @@ The table lists the approved C4 Level 3 components. Home is an approved frontend
 
 Home is an independent feature (AS-D13). Home owns daily priorities, signals, pending actions, operational follow-ups, and decision status summaries from authorized data. Related features can link to these summaries. [Feature delivery scope](../../FRONTEND_DEVELOPMENT_STAGES.md#product-breakdown-within-stage-2)
 
+The decision worklist shows Senior Managers authorized cross-unit and organization-wide decisions, their linked tasks, responsible assignees, due times, prerequisites, progress, overdue work, history, and effect results when available. Senior Managers, Unit Managers, and Team Supervisors also see their own assigned tasks and can report progress or execution when authorized. Home uses Backend-supplied scope and state for these views. [Decision and follow-up policy](../adrs/0010-require-human-decision-control.md#decision-authority-and-execution-follow-up)
+
 <a id="conversational-assistant-ui"></a>
 
 ### Conversational Assistant UI
@@ -112,7 +114,7 @@ Use one Assistant feature for all three manager roles. Adapt the content, sugges
 
 ### Role-Based Dashboard UI
 
-**MD-D01 — Approved architecture.** Use one Management Dashboard feature at `/dashboard`. Select the Senior, Unit, or Team composition from the trusted Backend classification under the [ADR-0030 amendment](../adrs/0030-configure-organization-kpis-and-management-access.md#amendment-2026-12-02). Fail safely if the classification is unknown or invalid. Show an unavailable state and withhold scope-sensitive content. Use Backend capabilities for navigation under the [security boundary](04-security-and-trust.md#access-policy). The Session contract for the separate classification remains open under [Issue #30](https://github.com/orgpilot-team/OrgPilot/issues/30).
+**MD-D01 — Approved architecture.** Use one Management Dashboard feature at `/dashboard`. Select the Senior, Unit, or Team composition from the trusted Backend classification under the [ADR-0030 amendment](../adrs/0030-configure-organization-kpis-and-management-access.md#amendment-2026-12-02). Fail safely if the classification is unknown or invalid. Show an unavailable state and withhold scope-sensitive content. Use Backend capabilities for navigation under the [security boundary](04-security-and-trust.md#access-policy). The exact additive Session contract for the separate classification remains implementation work under [Issue #30](https://github.com/orgpilot-team/OrgPilot/issues/30). Apply the [accepted MVP scope](../adrs/0030-configure-organization-kpis-and-management-access.md#stage-7-mvp-amendment-2026-12-08): the Web Application presents the existing three default levels and compositions only, without an additional level-type creation UI; hierarchy navigation remains recursive and Backend-authorized.
 
 Each composition owns its layout, orchestration, interactions, and feature-specific presentation. Reuse Dashboard components in the Dashboard feature, general UI in the shared Design System, and reusable charts and workflow visuals in shared visualization. Use the fixed compositions and approved chart capabilities. Do not add per-manager or per-entity compositions, arbitrary server-defined or model-generated layouts, a generic Dashboard builder, or a dynamic widget engine. [Shared ownership](#application-shell-and-shared-ownership) · [Frontend decisions and status](../../FRONTEND_DEVELOPMENT_STAGES.md#management-dashboard-md-01)
 

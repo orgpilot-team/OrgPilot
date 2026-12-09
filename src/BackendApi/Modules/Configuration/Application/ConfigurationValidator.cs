@@ -12,6 +12,68 @@ public sealed class ConfigurationValidator(IKpiVersionCatalog catalog)
         {
             case CandidateKind.KpiDefinition:
                 {
+                    if (candidate.CommandId.StartsWith(ProductKpiAvailabilityChange.Prefix, StringComparison.Ordinal))
+                    {
+                        var availability = Read<ProductKpiAvailabilityChange>(candidate.PayloadJson);
+                        if (availability.KpiId != candidate.Key || !NativeKpiSql.ValidId(candidate.Key) ||
+                            availability.ThresholdProof is null || availability.PolicyVersion != EvidenceProjectionVersion.Current ||
+                             await catalog.FindOperationalEligibleAsync(availability.DefinitionVersion,
+                                availability.ThresholdProof, cancellationToken) is not { } availabilityVersion ||
+                            availabilityVersion.KpiId != candidate.Key || availabilityVersion.EntityId != availability.ThresholdProof.EntityId)
+                        {
+                            throw new InvalidDataException("Only an explicitly registered eligible KPI can change availability.");
+                        }
+                        return ConfigurationFingerprint.Of(new { candidate.Id, Validator = "product-availability-v1",
+                            availability.ThresholdProof, availability.Disabled });
+                    }
+
+                    if (candidate.CommandId.StartsWith(ProductManagedKpiChange.Prefix, StringComparison.Ordinal))
+                    {
+                        var managed = Read<ProductManagedKpiChange>(candidate.PayloadJson);
+                        var eligible = await catalog.FindOperationalEligibleAsync(managed.DefinitionVersion,
+                            managed.ThresholdProof, cancellationToken);
+                        if (managed.KpiId != candidate.Key || managed.Draft.KpiId != candidate.Key ||
+                            managed.PolicyVersion != EvidenceProjectionVersion.Current ||
+                            eligible is null || eligible.KpiId != candidate.Key ||
+                            eligible.EntityId != managed.Draft.EntityId || eligible.Target != managed.Draft.Target ||
+                            eligible.Warn != managed.Draft.Warn || eligible.Crit != managed.Draft.Crit ||
+                            eligible.Direction != managed.Draft.Direction ||
+                            eligible.EscalateAfterDays != managed.Draft.EscalateAfterDays)
+                        {
+                            throw new InvalidDataException("Managed KPI validation evidence is missing or inconsistent.");
+                        }
+                        return ConfigurationFingerprint.Of(new { candidate.Id, Validator = "product-management-v1", managed.ThresholdProof });
+                    }
+
+                    if (candidate.CommandId.StartsWith(ProductThresholdChange.CommandPrefix, StringComparison.Ordinal))
+                    {
+                        var operational = Read<ProductThresholdChange>(candidate.PayloadJson);
+                        if (operational.KpiId != candidate.Key || operational.ThresholdProof is null ||
+                            operational.CurrentDefinitionId == operational.DefinitionVersion ||
+                            operational.PolicyVersion != EvidenceProjectionVersion.Current)
+                        {
+                            throw new InvalidDataException("Invalid product threshold candidate.");
+                        }
+
+                        var before = await catalog.FindOperationalEligibleAsync(operational.CurrentDefinitionId,
+                            operational.ThresholdProof, cancellationToken);
+                        var after = await catalog.FindOperationalEligibleAsync(operational.DefinitionVersion,
+                            operational.ThresholdProof, cancellationToken);
+                        if (before is null || after is null || before.KpiId != candidate.Key ||
+                            after.KpiId != candidate.Key || after.Target != operational.Target ||
+                            after.Warn != operational.Warn || (before.Target == after.Target && before.Warn == after.Warn))
+                        {
+                            throw new InvalidDataException("Operational threshold registration is not eligible.");
+                        }
+
+                        return ConfigurationFingerprint.Of(new
+                        {
+                            candidate.Id,
+                            Validator = "operational-threshold-v1",
+                            operational.ThresholdProof
+                        });
+                    }
+
                     var change = Read<KpiChange>(candidate.PayloadJson);
                     if (change.KpiId != candidate.Key)
                     {
@@ -35,6 +97,24 @@ public sealed class ConfigurationValidator(IKpiVersionCatalog catalog)
                     }
 
                     return change.ParityReceiptId;
+                }
+            case CandidateKind.SharedVisualization:
+                {
+                    var setting = Read<SharedVisualizationChange>(candidate.PayloadJson);
+                    if (!candidate.CommandId.StartsWith(SharedVisualizationChange.Prefix, StringComparison.Ordinal) ||
+                        candidate.EffectiveDay != candidate.SubmittedDay || setting.KpiId != candidate.Key ||
+                        !setting.KpiId.StartsWith("P_", StringComparison.Ordinal) ||
+                        setting.PolicyVersion != EvidenceProjectionVersion.Current ||
+                        !SharedVisualizationChange.IsSupported(setting.ChartType) ||
+                        setting.Proof is null ||
+                        setting.Proof.CertifiedReceiptId != PostgreSqlManagedKpiRegistry.NativeReceipt(setting.Proof.CertifiedDefinitionId) ||
+                        await catalog.FindOperationalEligibleAsync(setting.DefinitionId, setting.Proof, cancellationToken)
+                            is not { } presentationVersion ||
+                        presentationVersion.KpiId != setting.KpiId || presentationVersion.EntityId != setting.Proof.EntityId)
+                    {
+                        throw new InvalidDataException("Shared visualization requires a compatible registered native KPI.");
+                    }
+                    return ConfigurationFingerprint.Of(new { candidate.Id, Validator = "shared-visualization-v1" });
                 }
             case CandidateKind.Organization:
                 if (candidate.Key != "ORG")
@@ -120,6 +200,11 @@ public sealed class ConfigurationValidator(IKpiVersionCatalog catalog)
             {
                 throw new InvalidDataException("Invalid staff team.");
             }
+        }
+
+        if (!OrganizationHierarchy.HasValidLevels(revision))
+        {
+            throw new InvalidDataException("Invalid organization level definitions or assignments.");
         }
 
         foreach (var manager in managers.Values)

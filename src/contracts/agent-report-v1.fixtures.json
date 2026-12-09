@@ -1,0 +1,1740 @@
+[
+  {
+    "message_type": "AnalysisOutput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_status": "completed",
+      "summary": null,
+      "impact": [],
+      "probable_causes": [
+        {
+          "text_fa": "کاهش فروش با شواهد همسو است",
+          "evidence_ids": [
+            "a",
+            "b"
+          ],
+          "cause_id": "c1",
+          "confidence": 0.6
+        }
+      ],
+      "alternative_causes": [],
+      "decision_options": [],
+      "limitations": []
+    }
+  },
+  {
+    "message_type": "AnalysisOutput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_status": "completed",
+      "summary": null,
+      "impact": [],
+      "probable_causes": [
+        {
+          "text_fa": "کاهش فروش با شواهد همسو است",
+          "evidence_ids": [
+            "a",
+            "a"
+          ],
+          "cause_id": "c1",
+          "confidence": 0.6
+        }
+      ],
+      "alternative_causes": [],
+      "decision_options": [],
+      "limitations": []
+    }
+  },
+  {
+    "message_type": "AnalysisOutput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_status": "insufficient_evidence",
+      "summary": null,
+      "impact": [],
+      "probable_causes": [],
+      "alternative_causes": [],
+      "decision_options": [],
+      "limitations": [
+        {
+          "reason": "missing_data",
+          "text_fa": "شواهد کافی نیست",
+          "evidence_ids": []
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "AnalysisOutput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_status": "insufficient_evidence",
+      "summary": null,
+      "impact": [],
+      "probable_causes": [],
+      "alternative_causes": [],
+      "decision_options": [],
+      "limitations": []
+    }
+  },
+  {
+    "message_type": "AnalysisOutput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_status": "completed",
+      "summary": null,
+      "impact": [],
+      "probable_causes": [
+        {
+          "text_fa": "کاهش فروش با شواهد همسو است",
+          "evidence_ids": [
+            "a",
+            "b"
+          ],
+          "cause_id": "c1",
+          "confidence": 0.6
+        }
+      ],
+      "alternative_causes": [],
+      "decision_options": [],
+      "limitations": [],
+      "analysis_depth": "shallow"
+    }
+  },
+  {
+    "message_type": "AnalysisInput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "signal": {
+        "signal_id": "sig",
+        "kpi_id": "kpi",
+        "entity_id": "scope",
+        "dimension": null,
+        "owner_manager_id": null,
+        "observed_on": "2026-10-20",
+        "severity": "warning",
+        "detection_reason": "fixture",
+        "value_ref": "N1",
+        "baseline_ref": null,
+        "deviation_ref": null
+      },
+      "kpi_definition": null,
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "data_issues": []
+    }
+  },
+  {
+    "message_type": "AnalysisInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "signal": {
+        "signal_id": "sig",
+        "kpi_id": "kpi",
+        "entity_id": "scope",
+        "dimension": null,
+        "owner_manager_id": null,
+        "observed_on": "2026-02-31",
+        "severity": "warning",
+        "detection_reason": "fixture",
+        "value_ref": "N1",
+        "baseline_ref": null,
+        "deviation_ref": null
+      },
+      "kpi_definition": null,
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "data_issues": []
+    }
+  },
+  {
+    "message_type": "AnalysisInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "signal": {
+        "signal_id": "sig",
+        "kpi_id": "kpi",
+        "entity_id": "scope",
+        "dimension": null,
+        "owner_manager_id": null,
+        "observed_on": "2026-10-20",
+        "severity": "warning",
+        "detection_reason": "fixture",
+        "value_ref": "N1",
+        "baseline_ref": null,
+        "deviation_ref": null
+      },
+      "kpi_definition": null,
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "event",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "data_issues": []
+    }
+  },
+  {
+    "message_type": "WriterInput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "manager_context": {
+        "manager_id": "m",
+        "management_level": "unit",
+        "scope_name_fa": "واحد",
+        "report_length": "standard",
+        "preferred_kpi_ids": [],
+        "priority_kpi_ids": []
+      },
+      "report_context": {
+        "report_day": 62,
+        "data_through": "2026-10-20",
+        "items": [],
+        "health_summary": null,
+        "open_items": [],
+        "decision_followups": [],
+        "data_issues": []
+      },
+      "validated_insights": [],
+      "approved_numbers": []
+    }
+  },
+  {
+    "message_type": "WriterInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "manager_context": {
+        "manager_id": "m",
+        "management_level": "unit",
+        "scope_name_fa": "واحد",
+        "report_length": "standard",
+        "preferred_kpi_ids": [],
+        "priority_kpi_ids": []
+      },
+      "report_context": {
+        "report_day": 62,
+        "data_through": "2026-10-20",
+        "items": [],
+        "health_summary": null,
+        "open_items": [],
+        "decision_followups": [],
+        "data_issues": []
+      },
+      "validated_insights": [],
+      "approved_numbers": [
+        {
+          "id": "a",
+          "value": "1",
+          "unit": "count",
+          "label_fa": "عدد"
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "WriterOutput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "summary_fa": "وضعیت بررسی شد",
+      "item_narratives": [],
+      "followup_narratives": [],
+      "health_summary_fa": null
+    }
+  },
+  {
+    "message_type": "WriterOutput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "summary_fa": "وضعیت بررسی شد",
+      "item_narratives": [],
+      "followup_narratives": [],
+      "health_summary_fa": null,
+      "probable_causes": []
+    }
+  },
+  {
+    "message_type": "SemanticReviewInput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "candidate_type": "analyzer",
+      "candidate_ref": "candidate",
+      "claims": [
+        {
+          "claim_ref": "c",
+          "field_path": "/summary",
+          "text_fa": "شواهد",
+          "evidence_ids": [
+            "N1"
+          ],
+          "uncertainty_fa": null
+        }
+      ],
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "validation_rules": [
+        {
+          "rule_id": "SV-01",
+          "rubric": "Support",
+          "version": "1"
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "SemanticReviewInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "candidate_type": "writer",
+      "candidate_ref": "candidate",
+      "claims": [
+        {
+          "claim_ref": "c",
+          "field_path": "/summary",
+          "text_fa": "شواهد",
+          "evidence_ids": [
+            "N1"
+          ],
+          "uncertainty_fa": null
+        }
+      ],
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "validation_rules": [
+        {
+          "rule_id": "SV-01",
+          "rubric": "Support",
+          "version": "1"
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "SemanticReviewOutput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "verdict": "pass",
+      "findings": []
+    }
+  },
+  {
+    "message_type": "SemanticReviewOutput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "verdict": "reject",
+      "findings": []
+    }
+  },
+  {
+    "message_type": "SemanticReviewOutput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "verdict": "pass",
+      "findings": [
+        {
+          "rule_id": "SV-01",
+          "claim_ref": "c",
+          "reason_fa": "علت",
+          "evidence_ids": []
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": true,
+    "payload": {
+      "operation_id": "metric_history",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "kpi_id": "KPI"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "metric_history",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "kpi_id": "KPI",
+        "actor_id": "M1"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": true,
+    "payload": {
+      "operation_id": "metric_breakdown",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "kpi_id": "KPI",
+        "dimension_type": "channel",
+        "limit": 20
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "metric_breakdown",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "kpi_id": "KPI",
+        "dimension_type": "channel",
+        "limit": 20,
+        "actor_id": "M1"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": true,
+    "payload": {
+      "operation_id": "related_metrics",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "kpi_ids": [
+          "KPI",
+          "OTHER"
+        ]
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "related_metrics",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "kpi_ids": [
+          "KPI",
+          "OTHER"
+        ],
+        "actor_id": "M1"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": true,
+    "payload": {
+      "operation_id": "related_events",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "event_types": [
+          "capacity_change"
+        ]
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "related_events",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "event_types": [
+          "capacity_change"
+        ],
+        "actor_id": "M1"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": true,
+    "payload": {
+      "operation_id": "workload_capacity",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "workload_capacity",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "actor_id": "M1"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": true,
+    "payload": {
+      "operation_id": "workflow_observations",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "workflow_id": "W1",
+        "stage": 1
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "workflow_observations",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "workflow_id": "W1",
+        "stage": 1,
+        "actor_id": "M1"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": true,
+    "payload": {
+      "operation_id": "signal_history",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "signal_id": "SIG1"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "signal_history",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "signal_id": "SIG1",
+        "actor_id": "M1"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": true,
+    "payload": {
+      "operation_id": "decision_history",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "decision_id": "D1"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "decision_history",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "decision_id": "D1",
+        "actor_id": "M1"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": true,
+    "payload": {
+      "operation_id": "scoped_sql",
+      "parameters": {
+        "sql": "SELECT measure, value FROM metric_history"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "scoped_sql",
+      "parameters": {
+        "sql": "SELECT measure, value FROM metric_history",
+        "actor_id": "M1"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "metric_history",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "kpi_id": "KPI",
+        "dimension_value": "retail"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "metric_history",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-02-30",
+        "period_end": "2026-11-30",
+        "kpi_id": "KPI"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "metric_breakdown",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "kpi_id": "KPI",
+        "dimension_type": "channel",
+        "limit": 0
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "related_metrics",
+      "parameters": {
+        "entity_id": "ORG",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "kpi_ids": [
+          "KPI",
+          "KPI"
+        ]
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "unregistered",
+      "parameters": {}
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceRequest",
+    "valid": false,
+    "payload": {
+      "operation_id": "scoped_sql",
+      "parameters": {
+        "sql": "SELECT measure FROM metrics",
+        "scope_id": "ORG"
+      }
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "available",
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "evidence_refs": [
+        "N1"
+      ],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "available",
+      "evidence": [],
+      "evidence_refs": [
+        "N1"
+      ],
+      "truncated": true,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "data_unavailable",
+      "evidence": [],
+      "evidence_refs": [],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "data_unavailable",
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "evidence_refs": [
+        "N1"
+      ],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "refused_out_of_scope",
+      "evidence": [],
+      "evidence_refs": [],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "refused_out_of_scope",
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "evidence_refs": [
+        "N1"
+      ],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "invalid_request",
+      "evidence": [],
+      "evidence_refs": [],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "invalid_request",
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "evidence_refs": [
+        "N1"
+      ],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "limit_reached",
+      "evidence": [],
+      "evidence_refs": [],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "limit_reached",
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "evidence_refs": [
+        "N1"
+      ],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "execution_failed",
+      "evidence": [],
+      "evidence_refs": [],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "execution_failed",
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "evidence_refs": [
+        "N1"
+      ],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "available",
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "evidence_refs": [],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "available",
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "evidence_refs": [
+        "N1",
+        "N1"
+      ],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "SupplementaryEvidenceResult",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "request_id": "request-1",
+      "status": "success",
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "evidence_refs": [
+        "N1"
+      ],
+      "truncated": false,
+      "message_fa": null
+    }
+  },
+  {
+    "message_type": "AnalyzerModelInput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_input": {
+        "schema_version": "1.0",
+        "signal": {
+          "signal_id": "sig",
+          "kpi_id": "kpi",
+          "entity_id": "scope",
+          "dimension": null,
+          "owner_manager_id": null,
+          "observed_on": "2026-10-20",
+          "severity": "warning",
+          "detection_reason": "fixture",
+          "value_ref": "N1",
+          "baseline_ref": null,
+          "deviation_ref": null
+        },
+        "kpi_definition": null,
+        "evidence": [
+          {
+            "id": "N1",
+            "kind": "metric",
+            "entity_id": "scope",
+            "period_start": "2026-10-20",
+            "period_end": "2026-10-20",
+            "source_refs": [
+              "query-ref"
+            ],
+            "payload": {
+              "kpi_id": "kpi",
+              "dimension_type": null,
+              "dimension_value": null,
+              "measure": "metric",
+              "value": null,
+              "unit": "count",
+              "query_id": "query",
+              "definition_id": "def",
+              "precision": 0
+            }
+          }
+        ],
+        "data_issues": []
+      },
+      "supplementary_results": [
+        {
+          "schema_version": "1.0",
+          "request_id": "r1",
+          "status": "available",
+          "evidence": [],
+          "evidence_refs": [
+            "N1"
+          ],
+          "truncated": true,
+          "message_fa": null
+        },
+        {
+          "schema_version": "1.0",
+          "request_id": "r2",
+          "status": "refused_out_of_scope",
+          "evidence": [],
+          "evidence_refs": [],
+          "truncated": false,
+          "message_fa": "دسترسی مجاز نیست"
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "AnalyzerModelInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_input": {
+        "schema_version": "1.0",
+        "signal": {
+          "signal_id": "sig",
+          "kpi_id": "kpi",
+          "entity_id": "scope",
+          "dimension": null,
+          "owner_manager_id": null,
+          "observed_on": "2026-10-20",
+          "severity": "warning",
+          "detection_reason": "fixture",
+          "value_ref": "N1",
+          "baseline_ref": null,
+          "deviation_ref": null
+        },
+        "kpi_definition": null,
+        "evidence": [
+          {
+            "id": "N1",
+            "kind": "metric",
+            "entity_id": "scope",
+            "period_start": "2026-10-20",
+            "period_end": "2026-10-20",
+            "source_refs": [
+              "query-ref"
+            ],
+            "payload": {
+              "kpi_id": "kpi",
+              "dimension_type": null,
+              "dimension_value": null,
+              "measure": "metric",
+              "value": null,
+              "unit": "count",
+              "query_id": "query",
+              "definition_id": "def",
+              "precision": 0
+            }
+          }
+        ],
+        "data_issues": []
+      },
+      "supplementary_results": [
+        {
+          "schema_version": "1.0",
+          "request_id": "r1",
+          "status": "available",
+          "evidence": [],
+          "evidence_refs": [
+            "N1"
+          ],
+          "truncated": true,
+          "message_fa": null
+        },
+        {
+          "schema_version": "1.0",
+          "request_id": "r2",
+          "status": "refused_out_of_scope",
+          "evidence": [],
+          "evidence_refs": [
+            "N1"
+          ],
+          "truncated": false,
+          "message_fa": "دسترسی مجاز نیست"
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "AnalyzerModelInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_input": {
+        "schema_version": "1.0",
+        "signal": {
+          "signal_id": "sig",
+          "kpi_id": "kpi",
+          "entity_id": "scope",
+          "dimension": null,
+          "owner_manager_id": null,
+          "observed_on": "2026-10-20",
+          "severity": "warning",
+          "detection_reason": "fixture",
+          "value_ref": "N1",
+          "baseline_ref": null,
+          "deviation_ref": null
+        },
+        "kpi_definition": null,
+        "evidence": [
+          {
+            "id": "N1",
+            "kind": "metric",
+            "entity_id": "scope",
+            "period_start": "2026-10-20",
+            "period_end": "2026-10-20",
+            "source_refs": [
+              "query-ref"
+            ],
+            "payload": {
+              "kpi_id": "kpi",
+              "dimension_type": null,
+              "dimension_value": null,
+              "measure": "metric",
+              "value": null,
+              "unit": "count",
+              "query_id": "query",
+              "definition_id": "def",
+              "precision": 0
+            }
+          }
+        ],
+        "data_issues": []
+      },
+      "supplementary_results": [
+        {
+          "schema_version": "1.0",
+          "request_id": "r1",
+          "status": "available",
+          "evidence": [],
+          "evidence_refs": [
+            "N1"
+          ],
+          "truncated": true,
+          "message_fa": null,
+          "sql": "SELECT 1"
+        },
+        {
+          "schema_version": "1.0",
+          "request_id": "r2",
+          "status": "refused_out_of_scope",
+          "evidence": [],
+          "evidence_refs": [],
+          "truncated": false,
+          "message_fa": "دسترسی مجاز نیست"
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "AnalyzerModelInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_input": {
+        "schema_version": "1.0",
+        "signal": {
+          "signal_id": "sig",
+          "kpi_id": "kpi",
+          "entity_id": "scope",
+          "dimension": null,
+          "owner_manager_id": null,
+          "observed_on": "2026-10-20",
+          "severity": "warning",
+          "detection_reason": "fixture",
+          "value_ref": "N1",
+          "baseline_ref": null,
+          "deviation_ref": null
+        },
+        "kpi_definition": null,
+        "evidence": [
+          {
+            "id": "N1",
+            "kind": "metric",
+            "entity_id": "scope",
+            "period_start": "2026-10-20",
+            "period_end": "2026-10-20",
+            "source_refs": [
+              "query-ref"
+            ],
+            "payload": {
+              "kpi_id": "kpi",
+              "dimension_type": null,
+              "dimension_value": null,
+              "measure": "metric",
+              "value": null,
+              "unit": "count",
+              "query_id": "query",
+              "definition_id": "def",
+              "precision": 0
+            }
+          }
+        ],
+        "data_issues": []
+      },
+      "supplementary_results": [
+        {
+          "schema_version": "1.0",
+          "request_id": "r1",
+          "status": "available",
+          "evidence": [
+            {
+              "id": "N1",
+              "kind": "metric",
+              "entity_id": "scope",
+              "period_start": "2026-10-20",
+              "period_end": "2026-10-20",
+              "source_refs": [
+                "query-ref"
+              ],
+              "payload": {
+                "kpi_id": "kpi",
+                "dimension_type": null,
+                "dimension_value": null,
+                "measure": "metric",
+                "value": null,
+                "unit": "count",
+                "query_id": "query",
+                "definition_id": "def",
+                "precision": 0
+              }
+            }
+          ],
+          "evidence_refs": [
+            "N1"
+          ],
+          "truncated": true,
+          "message_fa": null
+        },
+        {
+          "schema_version": "1.0",
+          "request_id": "r2",
+          "status": "refused_out_of_scope",
+          "evidence": [],
+          "evidence_refs": [],
+          "truncated": false,
+          "message_fa": "دسترسی مجاز نیست"
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "AnalyzerModelInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "analysis_input": {
+        "schema_version": "1.0",
+        "signal": {
+          "signal_id": "sig",
+          "kpi_id": "kpi",
+          "entity_id": "scope",
+          "dimension": null,
+          "owner_manager_id": null,
+          "observed_on": "2026-10-20",
+          "severity": "warning",
+          "detection_reason": "fixture",
+          "value_ref": "N1",
+          "baseline_ref": null,
+          "deviation_ref": null
+        },
+        "kpi_definition": null,
+        "evidence": [
+          {
+            "id": "N1",
+            "kind": "metric",
+            "entity_id": "scope",
+            "period_start": "2026-10-20",
+            "period_end": "2026-10-20",
+            "source_refs": [
+              "query-ref"
+            ],
+            "payload": {
+              "kpi_id": "kpi",
+              "dimension_type": null,
+              "dimension_value": null,
+              "measure": "metric",
+              "value": null,
+              "unit": "count",
+              "query_id": "query",
+              "definition_id": "def",
+              "precision": 0
+            }
+          }
+        ],
+        "data_issues": []
+      }
+    }
+  },
+  {
+    "message_type": "SemanticReviewInput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "candidate_type": "analyzer",
+      "candidate_ref": "candidate",
+      "claims": [
+        {
+          "claim_ref": "c",
+          "field_path": "/summary",
+          "text_fa": "شواهد",
+          "evidence_ids": [
+            "N1"
+          ],
+          "uncertainty_fa": null
+        }
+      ],
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "validation_rules": [
+        {
+          "rule_id": "SV-01",
+          "rubric": "Support",
+          "version": "1"
+        }
+      ],
+      "supplementary_results": [
+        {
+          "schema_version": "1.0",
+          "request_id": "r",
+          "status": "data_unavailable",
+          "evidence": [],
+          "evidence_refs": [],
+          "truncated": false,
+          "message_fa": null
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "SemanticReviewInput",
+    "valid": true,
+    "payload": {
+      "schema_version": "1.0",
+      "candidate_type": "writer",
+      "candidate_ref": "candidate",
+      "claims": [
+        {
+          "claim_ref": "c",
+          "field_path": "/summary",
+          "text_fa": "شواهد",
+          "evidence_ids": [],
+          "uncertainty_fa": null
+        }
+      ],
+      "evidence": [],
+      "validation_rules": [
+        {
+          "rule_id": "SV-01",
+          "rubric": "Support",
+          "version": "1"
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "SemanticReviewInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "candidate_type": "analyzer",
+      "candidate_ref": "candidate",
+      "claims": [
+        {
+          "claim_ref": "c",
+          "field_path": "/summary",
+          "text_fa": "شواهد",
+          "evidence_ids": [
+            "N1"
+          ],
+          "uncertainty_fa": null
+        }
+      ],
+      "evidence": [
+        {
+          "id": "N1",
+          "kind": "metric",
+          "entity_id": "scope",
+          "period_start": "2026-10-20",
+          "period_end": "2026-10-20",
+          "source_refs": [
+            "query-ref"
+          ],
+          "payload": {
+            "kpi_id": "kpi",
+            "dimension_type": null,
+            "dimension_value": null,
+            "measure": "metric",
+            "value": null,
+            "unit": "count",
+            "query_id": "query",
+            "definition_id": "def",
+            "precision": 0
+          }
+        }
+      ],
+      "validation_rules": [
+        {
+          "rule_id": "SV-01",
+          "rubric": "Support",
+          "version": "1"
+        }
+      ],
+      "supplementary_results": [
+        {
+          "schema_version": "1.0",
+          "request_id": "r",
+          "status": "data_unavailable",
+          "evidence": [],
+          "evidence_refs": [
+            "unapproved"
+          ],
+          "truncated": false,
+          "message_fa": null
+        }
+      ]
+    }
+  },
+  {
+    "message_type": "SemanticReviewInput",
+    "valid": false,
+    "payload": {
+      "schema_version": "1.0",
+      "candidate_type": "writer",
+      "candidate_ref": "candidate",
+      "claims": [
+        {
+          "claim_ref": "c",
+          "field_path": "/summary",
+          "text_fa": "شواهد",
+          "evidence_ids": [],
+          "uncertainty_fa": null
+        }
+      ],
+      "evidence": [],
+      "validation_rules": [
+        {
+          "rule_id": "SV-01",
+          "rubric": "Support",
+          "version": "1"
+        }
+      ],
+      "supplementary_results": [
+        {
+          "schema_version": "1.0",
+          "request_id": "r",
+          "status": "data_unavailable",
+          "evidence": [],
+          "evidence_refs": [],
+          "truncated": false,
+          "message_fa": null
+        }
+      ]
+    }
+  }
+]

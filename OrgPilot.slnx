@@ -5,5 +5,6 @@
     <Project Path="src/SchedulerReplay/OrgPilot.SchedulerReplay.csproj" />
     <Project Path="src/SchedulerReplay/Acceptance/OrgPilot.Acceptance.csproj" />
     <Project Path="src/Foundation/OrgPilot.Foundation.csproj" />
+    <Project Path="src/shared-dotnet/ChartPresentation/OrgPilot.ChartPresentation.csproj" />
   </Folder>
 </Solution>

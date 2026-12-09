@@ -70,6 +70,16 @@ internal sealed class ReplayRunStore(ConfigurationDbContext db) : IReplayRunStor
             JOIN run_control.jobs intake ON intake.run_id = r.id AND intake.stage = @intake
             JOIN run_control.jobs evidence ON evidence.run_id = r.id AND evidence.stage = @evidence
             WHERE r.replay_id = @replay AND r.drop_day < @day AND r.state = 'succeeded'
+                AND (NOT COALESCE((r.plan->>'RequiresManagerInteractions')::boolean,false)
+                     OR NOT EXISTS (
+                         SELECT 1 FROM jsonb_array_elements(r.plan->'Inputs') input
+                         WHERE input->>'Kind' IN ('question','upload','decision')
+                           AND NOT EXISTS (
+                               SELECT 1 FROM run_control.interaction_receipts receipt
+                               WHERE receipt.run_id = r.id AND receipt.input_id = input->>'Id'
+                                 AND receipt.kind = input->>'Kind'
+                                 AND (receipt.state IN ('applied','exported')
+                                      OR (receipt.kind = 'question' AND receipt.state = 'artifact_failed')))))
             ORDER BY r.drop_day
             """, replayId);
         command.Parameters.AddWithValue("day", day);

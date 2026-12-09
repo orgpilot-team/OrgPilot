@@ -4,7 +4,7 @@ using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.BackendApi.Modules.Configuration;
 
-public sealed class ConfigurationVersionReader(ConfigurationDbContext db)
+public sealed class ConfigurationVersionReader(ConfigurationDbContext db) : IConfigurationVersionReader
 {
     public Task<ActiveConfiguration> ResolveAsync(int businessDay, CancellationToken cancellationToken = default) =>
         ResolveAsync(businessDay, null, cancellationToken);
@@ -13,8 +13,9 @@ public sealed class ConfigurationVersionReader(ConfigurationDbContext db)
         CancellationToken cancellationToken)
     {
         var prefix = "replay:" + replayId + ":";
-        var candidates = db.Candidates.AsNoTracking().Where(candidate => replayId == null
-            ? !candidate.CommandId.StartsWith("replay:") : candidate.CommandId.StartsWith(prefix));
+        var candidates = db.Candidates.AsNoTracking().Where(candidate =>
+            candidate.Kind != CandidateKind.SharedVisualization && (replayId == null
+            ? !candidate.CommandId.StartsWith("replay:") : candidate.CommandId.StartsWith(prefix)));
         var rows = await (from c in candidates
                           join a in db.Approvals.AsNoTracking() on c.Id equals a.CandidateId
                           where c.EffectiveDay <= businessDay && a.ApprovedDay < businessDay
@@ -32,7 +33,7 @@ public sealed class ConfigurationVersionReader(ConfigurationDbContext db)
     // product business ordinal yet, only the uniquely completed genesis may be selected.
     // Once later product revisions exist, a trusted calendar is required; never pick a
     // future approved revision or use an analytical snapshot as a configuration clock.
-    internal async Task<ConfigurationCandidate?> ReadCurrentOrganizationAsync(int? trustedBusinessDay,
+    public async Task<ConfigurationCandidate?> ReadCurrentOrganizationAsync(int? trustedBusinessDay,
         CancellationToken cancellationToken)
     {
         if (trustedBusinessDay is < 1)
@@ -97,6 +98,32 @@ public sealed class ConfigurationVersionReader(ConfigurationDbContext db)
         var kpis = active.Candidates.Where(c => c.Kind == CandidateKind.KpiDefinition)
             .Select(c =>
             {
+                if (c.CommandId.StartsWith(ProductKpiAvailabilityChange.Prefix, StringComparison.Ordinal))
+                {
+                    var availability = JsonSerializer.Deserialize<ProductKpiAvailabilityChange>(c.PayloadJson)
+                        ?? throw new InvalidDataException("Invalid active KPI availability candidate.");
+                    return new KpiVersionReference(availability.KpiId, availability.DefinitionVersion)
+                        { ThresholdProof = availability.ThresholdProof, Disabled = availability.Disabled };
+                }
+
+                if (c.CommandId.StartsWith(ProductManagedKpiChange.Prefix, StringComparison.Ordinal))
+                {
+                    var managed = JsonSerializer.Deserialize<ProductManagedKpiChange>(c.PayloadJson)
+                        ?? throw new InvalidDataException("Invalid active managed KPI candidate.");
+                    return new KpiVersionReference(managed.KpiId, managed.DefinitionVersion)
+                        { ThresholdProof = managed.ThresholdProof };
+                }
+
+                if (c.CommandId.StartsWith(ProductThresholdChange.CommandPrefix, StringComparison.Ordinal))
+                {
+                    var operational = JsonSerializer.Deserialize<ProductThresholdChange>(c.PayloadJson)
+                        ?? throw new InvalidDataException("Invalid active operational threshold candidate.");
+                    return new KpiVersionReference(operational.KpiId, operational.DefinitionVersion)
+                    {
+                        ThresholdProof = operational.ThresholdProof
+                    };
+                }
+
                 var change = JsonSerializer.Deserialize<KpiChange>(c.PayloadJson)
                     ?? throw new InvalidDataException("Invalid active KPI candidate.");
                 return new KpiVersionReference(change.KpiId, change.DefinitionVersion);

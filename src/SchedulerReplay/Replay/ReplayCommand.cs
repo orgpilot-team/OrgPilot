@@ -13,6 +13,7 @@ internal sealed class ReplayCommand(RunStatusClient client, TimeProvider time, I
             throw new ArgumentOutOfRangeException(nameof(last), $"Replay requires a range within 0–{calendar.LastDropDay}.");
         }
 
+        var missingReportCoverage = false;
         for (var day = first; day <= last; day++)
         {
             var cutoff = calendar.CutoffFor(day);
@@ -43,6 +44,15 @@ internal sealed class ReplayCommand(RunStatusClient client, TimeProvider time, I
                 if (status.State == "incomplete")
                 {
                     var failure = status.Stages.FirstOrDefault(stage => stage.State == "failed");
+                    if (failure is not null && status.Stages.Where(stage => stage.State == "failed")
+                        .All(stage => stage.Stage is "report-publication" or "qa-export") &&
+                        status.Stages.Any(stage => stage.Stage == ReplayStages.ReportEvidence && stage.State == "succeeded"))
+                    {
+                        missingReportCoverage = true;
+                        logger.LogError("Replay drop {Day} has incomplete report coverage.", day);
+                        continue;
+                    }
+
                     logger.LogError("Replay stopped at drop {Day}, stage {Stage}, reason {Reason}.",
                         day, failure?.Stage, failure?.Failure);
                     return 1;
@@ -55,7 +65,7 @@ internal sealed class ReplayCommand(RunStatusClient client, TimeProvider time, I
             }
         }
 
-        return 0;
+        return missingReportCoverage ? 1 : 0;
     }
 
     private static void EnsurePinnedDay(ReplayStatus status, string runId, int day, DateOnly cutoff)

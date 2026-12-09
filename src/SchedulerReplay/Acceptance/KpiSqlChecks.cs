@@ -94,6 +94,122 @@ internal static class KpiSqlChecks
 
         Console.WriteLine("PASS KPI two-hour boundaries: 12 PostgreSQL/SQLite cases; null and team filters");
 
+        var revenueTranslation = BaselineKpiSql.Definitions["K_ORG_NET_REV"];
+        var revenueDefinition = new KpiDefinition("fixture", "K_ORG_NET_REV", "ORG", "Revenue", "million_toman",
+            1, "", null, null, null, 0, null, "M01", 1,
+            revenueTranslation.ReferenceSql, revenueTranslation.PostgreSql,
+            revenueTranslation.Dependencies, revenueTranslation.Window, "fixture");
+        var exactSql = PeriodRevenueSql.Resolve(revenueDefinition)
+            ?? throw new InvalidDataException("Registered revenue query missing.");
+        const string revenueFixture = """
+            WITH revenue_daily(d,b2c,b2b,marketplace) AS (
+                VALUES (date '2026-09-24', 1040000::numeric, 0::numeric, 0::numeric),
+                       (date '2026-09-25', 1040000::numeric, 0::numeric, 0::numeric),
+                       (date '2026-09-26', -50000::numeric, 0::numeric, 0::numeric)
+            )
+            """;
+        await using var exactRevenue = new NpgsqlCommand(revenueFixture + "\n" + exactSql, postgres, transaction);
+        await using var roundedRevenue = new NpgsqlCommand(revenueFixture + "\n" + revenueDefinition.PostgreSql,
+            postgres, transaction);
+        var exactAmounts = await ReadAsync(exactRevenue);
+        var roundedAmounts = await ReadAsync(roundedRevenue);
+        if (exactAmounts.Length != 3 || exactAmounts[0].Value != 1040000m ||
+            PeriodRevenueSql.ToMillions(exactAmounts.Take(2).Sum(point => point.Value!.Value)) != 2.1m ||
+            roundedAmounts.Take(2).Sum(point => point.Value!.Value) != 2.0m ||
+            PeriodRevenueSql.ToMillions(exactAmounts[2].Value!.Value) != -0.1m ||
+            PeriodRevenueSql.Resolve(revenueDefinition with { PostgreSql = "SELECT 1" }) is not null)
+        {
+            throw new InvalidDataException("Exact period revenue must round only after summing and refuse unknown SQL.");
+        }
+        Console.WriteLine("PASS Exact period revenue: rounding after aggregation, negative refunds and registered SQL binding.");
+
+        var rateTranslation = BaselineKpiSql.Definitions["K_ORG_ONTIME"];
+        var rateDefinition = revenueDefinition with
+        {
+            KpiId = "K_ORG_ONTIME", ReferenceSql = rateTranslation.ReferenceSql,
+            PostgreSql = rateTranslation.PostgreSql, Dependencies = rateTranslation.Dependencies,
+            Window = rateTranslation.Window
+        };
+        var periodSql = PeriodPopulationSql.Resolve(rateDefinition)
+            ?? throw new InvalidDataException("Population query missing.");
+        const string populationFixture = """
+            WITH cal(d) AS (VALUES (date '2026-09-24'),(date '2026-09-25')),
+            order_fact(delivered_at,promised_by) AS (
+                VALUES (timestamp '2026-09-24 12:00',timestamp '2026-09-24 13:00'),
+                       (timestamp '2026-09-25 12:00',timestamp '2026-09-25 11:00'),
+                       (timestamp '2026-09-25 13:00',timestamp '2026-09-25 12:00'),
+                       (timestamp '2026-09-25 14:00',timestamp '2026-09-25 13:00')
+            )
+            """;
+        await using (var population = new NpgsqlCommand(populationFixture + ",\n" + periodSql[5..], postgres, transaction))
+        await using (var result = await population.ExecuteReaderAsync())
+        {
+            var seen = false;
+            while (await result.ReadAsync())
+            {
+                if (result.GetFieldValue<DateOnly>(0) == new DateOnly(2026, 9, 24) &&
+                    result.GetFieldValue<DateOnly>(1) == new DateOnly(2026, 9, 25))
+                {
+                    seen = result.GetDecimal(3) == 25m;
+                }
+            }
+            if (!seen)
+            {
+                throw new InvalidDataException("Period rate must use the full population, not daily mean 50%.");
+            }
+        }
+        Console.WriteLine("PASS Population-weighted period rate uses all four orders.");
+        const string thirtyDayPopulation = """
+            WITH cal(d) AS (SELECT date '2026-09-01'+n FROM generate_series(0,29) n),
+            order_fact(delivered_at,promised_by) AS (
+                SELECT d+time '12:00',d+CASE WHEN d<date '2026-09-16' THEN time '13:00' ELSE time '11:00' END
+                FROM cal
+            )
+            """;
+        await using (var population = new NpgsqlCommand(thirtyDayPopulation + ",\n" + periodSql[5..], postgres, transaction))
+        await using (var result = await population.ExecuteReaderAsync())
+        {
+            var seen = false;
+            while (await result.ReadAsync())
+            {
+                if (result.GetFieldValue<DateOnly>(0) == new DateOnly(2026, 9, 1) &&
+                    result.GetFieldValue<DateOnly>(1) == new DateOnly(2026, 9, 30))
+                {
+                    seen = result.GetDecimal(3) == 50m;
+                }
+            }
+            if (!seen)
+            {
+                throw new InvalidDataException("Thirty-day population calculation missing or incorrect.");
+            }
+        }
+        Console.WriteLine("PASS Thirty-day population calculation includes the entire selected range.");
+
+        var mtdTranslation = BaselineKpiSql.Definitions["K_ENT_CONTRACT_MTD"];
+        var mtdDefinition = revenueDefinition with
+        {
+            KpiId = "K_ENT_CONTRACT_MTD", ReferenceSql = mtdTranslation.ReferenceSql,
+            PostgreSql = mtdTranslation.PostgreSql, Dependencies = mtdTranslation.Dependencies,
+            Window = mtdTranslation.Window
+        };
+        // Month boundaries are intentionally not Gregorian.
+        var monthStart = new DateOnly(2026, 9, 23);
+        var calendar = Enumerable.Range(0, 31).ToDictionary(i => monthStart.AddDays(i), i => i + 1);
+        var cumulative = Enumerable.Range(0, 31).Select(i =>
+            new KpiPoint(monthStart.AddDays(i), null, i + 1m)).ToArray();
+        var mtd = PeriodPopulationSql.MonthToDateValues(mtdDefinition, calendar, cumulative);
+        if (mtd.Count != 30 || mtd[^1].From != monthStart || mtd[^1].Through != monthStart.AddDays(30) ||
+            mtd[^1].Value != 31m || mtd.Any(value => value.From != monthStart) ||
+            PeriodPopulationSql.MonthToDateValues(mtdDefinition, calendar, cumulative.Skip(1).ToArray()).Count != 0 ||
+            PeriodPopulationSql.MonthToDateValues(mtdDefinition with { PostgreSql = "SELECT 1" }, calendar, cumulative).Count != 0)
+        {
+            throw new InvalidDataException("MTD must use the complete pinned calendar window and exact registered query.");
+        }
+        Console.WriteLine("PASS Calendar-aligned MTD uses the cumulative endpoint, including a 31-day month.");
+
+
+
+
         await CheckAsync(postgres, transaction, "K_WF1_SLA", """
             CREATE TABLE order_fact(created_at TEXT, paid_at TEXT, picked_at TEXT,
                 handed_over_at TEXT, delivered_at TEXT, promised_by TEXT);

@@ -1,0 +1,55 @@
+"""Lease-fenced question protocol; the Backend establishes actor and evidence scope."""
+from typing import Annotated, Literal
+
+from pydantic import Field
+
+from jobs.contracts import Claim, NonEmpty, QuestionChartIntent, StoredContract
+from .report_backend import AnalysisBackend
+
+
+class QuestionDocumentContext(StoredContract):
+    job_id: NonEmpty
+    receipt_ref: NonEmpty
+    validation_receipt_ref: NonEmpty
+    fragments: list[NonEmpty]
+
+
+class QuestionMetricOption(StoredContract):
+    measure: Annotated[str, Field(min_length=1, max_length=64)]
+    label: Annotated[str, Field(min_length=1, max_length=200)]
+    unit: Annotated[str, Field(min_length=1, max_length=50)]
+
+
+class QuestionMetricCatalog(StoredContract):
+    items: Annotated[list[QuestionMetricOption], Field(max_length=20)]
+    truncated: bool
+
+
+class QuestionInput(StoredContract):
+    question_id: NonEmpty
+    text: NonEmpty
+    mode: Literal["registered", "adhoc", "refused", "refused-individual"]
+    resource: Literal["metrics", "workflow", "workload", "workload-totals", "sales-target", "decision-effects"]
+    scope_id: NonEmpty
+    measure: NonEmpty | None
+    cutoff: NonEmpty
+    document: QuestionDocumentContext | None = None
+    chart_intent: QuestionChartIntent | None = None
+    registered_metrics: QuestionMetricCatalog | None = None
+
+
+class AcceptedQuestion(StoredContract):
+    result_ref: NonEmpty
+    validation_receipt_ref: NonEmpty
+
+
+class QuestionBackend(AnalysisBackend):
+    _path = "/internal/agent-jobs/questions"
+
+    async def question_input(self, claim: Claim) -> QuestionInput | None:
+        return await self._post(claim, "/input", {"fence": self._fence(claim)}, QuestionInput)
+
+    async def accept_question(self, claim: Claim, candidate_ref: str) -> AcceptedQuestion | None:
+        return await self._post(claim, "/accept",
+                                {"fence": self._fence(claim), "candidateRef": candidate_ref},
+                                AcceptedQuestion)

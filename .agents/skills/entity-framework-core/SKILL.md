@@ -146,6 +146,10 @@ private static readonly Func<AppDbContext, int, Task<Product?>> GetProductById =
 var product = await GetProductById(db, productId);
 ```
 
+## Repository-specific schema modeling gate
+
+Follow [Coding conventions — EF Core modeling and migrations](../../../docs/CODING_CONVENTIONS.md#ef-core-modeling-and-migrations) as the authoritative standard. Before changing persistence, identify the owning context and all tables affected. Model provider-supported schema elements with Fluent API, keep the snapshot aligned, and use scaffolded migrations for subsequent changes. Do not replace published migrations when adopting an existing SQL-created table. Preserve database-specific security, transaction and locking behavior; document unsupported mapping features explicitly. Use the existing migration reconciliation acceptance gate to detect pending model changes and missing table ownership, columns, constraints and indexes. Treat any mismatch as an open finding, not a reason to suppress EF's warning.
+
 ## Migration Patterns
 
 ### Creating Migrations

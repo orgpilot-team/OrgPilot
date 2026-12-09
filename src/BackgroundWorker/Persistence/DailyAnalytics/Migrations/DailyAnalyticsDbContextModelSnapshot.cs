@@ -23,6 +23,153 @@ namespace OrgPilot.BackgroundWorker.Persistence.DailyAnalyticsMigrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.Models.EffectDecisionKeyRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.HasKey("Id")
+                        .HasName("decisions_pkey");
+
+                    b.ToTable("decisions", "decision_follow_up", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.Models.EffectQueryRunKeyRow", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("Id");
+
+                    b.HasKey("Id")
+                        .HasName("query_runs_pkey");
+
+                    b.ToTable("query_runs", "kpi", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.Models.EffectSnapshotKeyRow", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("Id");
+
+                    b.HasKey("Id")
+                        .HasName("snapshots_pkey");
+
+                    b.ToTable("snapshots", "snapshots", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.Models.StoredEffectAssessmentRow", b =>
+                {
+                    b.Property<string>("AssessmentId")
+                        .HasColumnType("text")
+                        .HasColumnName("assessment_id");
+
+                    b.Property<string>("Assessment")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("assessment");
+
+                    b.Property<Guid>("DecisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decision_id");
+
+                    b.Property<DateOnly>("EvaluatedThrough")
+                        .HasColumnType("date")
+                        .HasColumnName("evaluated_through");
+
+                    b.Property<string>("ExecutionRef")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("execution_ref");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at")
+                        .HasDefaultValueSql("clock_timestamp()");
+
+                    b.Property<string>("ScopeId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("scope_id");
+
+                    b.Property<string>("SnapshotId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("snapshot_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.HasKey("AssessmentId")
+                        .HasName("effect_assessments_pkey");
+
+                    b.HasIndex("DecisionId", "EvaluatedThrough", "RecordedAt")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("assessments_by_decision");
+
+                    b.ToTable("effect_assessments", "decision_follow_up", t =>
+                        {
+                            t.HasCheckConstraint("effect_assessments_assessment_check", "jsonb_typeof(assessment) = 'object'");
+
+                            t.HasCheckConstraint("effect_assessments_status_check", "status IN ('too_early','insufficient_data','not_isolatable','improved','worsened','no_change')");
+                        });
+                });
+
+            modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.StoredDailyAnalyticsRun", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly>("Cutoff")
+                        .HasColumnType("date");
+
+                    b.Property<string>("PolicyVersion")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("PredecessorId")
+                        .HasColumnType("text");
+
+                    b.Property<int>("ReportDay")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SnapshotId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("TraceId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PredecessorId");
+
+                    b.HasIndex("SnapshotId", "PredecessorId");
+
+                    b.ToTable("daily_results", "report_evidence");
+                });
+
             modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.StoredReport", b =>
                 {
                     b.Property<string>("ResultId")
@@ -69,6 +216,59 @@ namespace OrgPilot.BackgroundWorker.Persistence.DailyAnalyticsMigrations
                     b.ToTable("internal_reports", "report_evidence", t =>
                         {
                             t.HasCheckConstraint("CK_internal_reports_TraceId", "\"TraceId\" IS NOT NULL AND \"TraceId\" ~ '^[0-9a-f]{32}$' AND \"TraceId\" <> repeat('0', 32)");
+                        });
+                });
+
+            modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.StoredReportChartSet", b =>
+                {
+                    b.Property<string>("ResultId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ManagerId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ContentJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("EvidenceId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("PolicyVersion")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ReportId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ScopeId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SnapshotId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("VersionRef")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("ResultId", "ManagerId");
+
+                    b.HasIndex("VersionRef")
+                        .IsUnique();
+
+                    b.ToTable("report_chart_sets", "report_evidence", t =>
+                        {
+                            t.HasCheckConstraint("CK_report_chart_sets_ContentHash", "\"ContentHash\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_report_chart_sets_VersionRef", "\"VersionRef\" = 'report-version/' || \"ReportId\"");
                         });
                 });
 
@@ -257,45 +457,6 @@ namespace OrgPilot.BackgroundWorker.Persistence.DailyAnalyticsMigrations
                     b.ToTable("suppressions", "signals");
                 });
 
-            modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.StoredDailyAnalyticsRun", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ContentHash")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<DateOnly>("Cutoff")
-                        .HasColumnType("date");
-
-                    b.Property<string>("PolicyVersion")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("PredecessorId")
-                        .HasColumnType("text");
-
-                    b.Property<int>("ReportDay")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("SnapshotId")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("TraceId")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("PredecessorId");
-
-                    b.HasIndex("SnapshotId", "PredecessorId");
-
-                    b.ToTable("daily_results", "report_evidence");
-                });
-
             modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.StoredWorkflowObservation", b =>
                 {
                     b.Property<string>("ResultId")
@@ -380,11 +541,52 @@ namespace OrgPilot.BackgroundWorker.Persistence.DailyAnalyticsMigrations
                     b.ToTable("workflow_observations", "workflow");
                 });
 
+            modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.Models.StoredEffectAssessmentRow", b =>
+                {
+                    b.HasOne("OrgPilot.BackgroundWorker.Persistence.Models.EffectDecisionKeyRow", null)
+                        .WithMany()
+                        .HasForeignKey("DecisionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("effect_assessments_decision_id_fkey");
+
+                    b.HasOne("OrgPilot.BackgroundWorker.Persistence.Models.EffectSnapshotKeyRow", null)
+                        .WithMany()
+                        .HasForeignKey("SnapshotId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("effect_assessments_snapshot_id_fkey");
+                });
+
+            modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.StoredDailyAnalyticsRun", b =>
+                {
+                    b.HasOne("OrgPilot.BackgroundWorker.Persistence.StoredDailyAnalyticsRun", null)
+                        .WithMany()
+                        .HasForeignKey("PredecessorId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("OrgPilot.BackgroundWorker.Persistence.Models.EffectSnapshotKeyRow", null)
+                        .WithMany()
+                        .HasForeignKey("SnapshotId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_daily_results_snapshot");
+                });
+
             modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.StoredReport", b =>
                 {
                     b.HasOne("OrgPilot.BackgroundWorker.Persistence.StoredDailyAnalyticsRun", null)
                         .WithMany()
                         .HasForeignKey("ResultId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.StoredReportChartSet", b =>
+                {
+                    b.HasOne("OrgPilot.BackgroundWorker.Persistence.StoredReport", null)
+                        .WithOne()
+                        .HasForeignKey("OrgPilot.BackgroundWorker.Persistence.StoredReportChartSet", "ResultId", "ManagerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -409,6 +611,18 @@ namespace OrgPilot.BackgroundWorker.Persistence.DailyAnalyticsMigrations
 
             modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.StoredSignalOccurrence", b =>
                 {
+                    b.HasOne("OrgPilot.BackgroundWorker.Persistence.Models.EffectQueryRunKeyRow", null)
+                        .WithMany()
+                        .HasForeignKey("QueryId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_occurrences_query_run");
+
+                    b.HasOne("OrgPilot.BackgroundWorker.Persistence.StoredWorkflowObservation", null)
+                        .WithMany()
+                        .HasForeignKey("ResultId", "CauseReference")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_occurrences_cause");
+
                     b.HasOne("OrgPilot.BackgroundWorker.Persistence.StoredSignalEpisode", null)
                         .WithOne()
                         .HasForeignKey("OrgPilot.BackgroundWorker.Persistence.StoredSignalOccurrence", "ResultId", "EpisodeId")
@@ -436,14 +650,6 @@ namespace OrgPilot.BackgroundWorker.Persistence.DailyAnalyticsMigrations
                         .HasForeignKey("OrgPilot.BackgroundWorker.Persistence.StoredSignalSuppression", "ResultId", "EpisodeId", "ManagerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-                });
-
-            modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.StoredDailyAnalyticsRun", b =>
-                {
-                    b.HasOne("OrgPilot.BackgroundWorker.Persistence.StoredDailyAnalyticsRun", null)
-                        .WithMany()
-                        .HasForeignKey("PredecessorId")
-                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("OrgPilot.BackgroundWorker.Persistence.StoredWorkflowObservation", b =>

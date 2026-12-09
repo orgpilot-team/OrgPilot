@@ -40,10 +40,11 @@ internal static class CommandAuthorizationChecks
         Check((await DecideAsync("senior", priority with { ResourceId = "M02" })).Outcome == "refused_out_of_scope",
             "A priority change must match the target manager's scope");
         var unitPriority = priority with { ResourceId = "M02", ScopeId = "U_SAL" };
-        Check((await DecideAsync("senior", unitPriority)).Outcome == "authorized",
-            "The senior manager can configure an existing subordinate manager's priority");
-        Check((await DecideAsync("unit", unitPriority)).Outcome == "refused_out_of_scope",
-            "A unit manager cannot configure their own priority in the MVP");
+        Check((await DecideAsync("senior", unitPriority)).Outcome == "refused_out_of_scope",
+            "Even a senior manager cannot change another manager's personal priority");
+        var unitOwnPriority = await DecideAsync("unit", unitPriority);
+        Check(unitOwnPriority.Outcome == "authorized" && unitOwnPriority.Grant?.ManagerId == "M02",
+            "A unit manager can configure their own personal priority");
 
         var organizationRevision = new CommandRequest(CommandKind.OrganizationRevision,
             CommandPurpose.ConfigureManagement, "ORG", "ORG");
@@ -60,12 +61,14 @@ internal static class CommandAuthorizationChecks
             "The senior manager can revise a threshold in a subordinate team");
         Check((await DecideAsync("senior", threshold with { ScopeId = "unknown" })).Outcome == "refused_out_of_scope",
             "The senior manager cannot configure an unknown scope");
-        Check((await DecideAsync("unit", threshold)).Outcome == "refused_out_of_scope",
-            "A unit manager cannot revise a KPI threshold in the MVP, even inside their own unit");
+        var unitThreshold = await DecideAsync("unit", threshold);
+        Check(unitThreshold.Outcome == "authorized" && unitThreshold.Grant?.EvaluationReplay == false,
+            "A unit manager can request a Target/Warn change for an authorized subordinate team");
         Check((await DecideAsync("ops", threshold)).Outcome == "refused_out_of_scope",
             "A unit manager cannot revise a KPI threshold in another unit");
-        Check((await DecideAsync("team", threshold)).Outcome == "refused_out_of_scope",
-            "A team supervisor cannot revise a KPI threshold");
+        var teamThreshold = await DecideAsync("team", threshold);
+        Check(teamThreshold.Outcome == "authorized" && teamThreshold.Grant?.ManagerId == "M05",
+            "A team supervisor can request a Target/Warn change for their own team");
         Check((await DecideAsync("unit", threshold with { ScopeId = "ORG" })).Outcome == "refused_out_of_scope",
             "A KPI threshold revision is refused at organization scope for a unit manager");
 
@@ -93,12 +96,48 @@ internal static class CommandAuthorizationChecks
         Check(receipts.Receipts.Count == 18 && receipts.Receipts.All(receipt => receipt.TraceId.Length == 32),
             "Every command decision persists a receipt with a correlation identifier");
         Check(receipts.Receipts.Any(receipt => receipt.Outcome == "refused_out_of_scope") &&
-            receipts.Receipts.Count(receipt => receipt.Outcome == "authorized") == 4,
+            receipts.Receipts.Count(receipt => receipt.Outcome == "authorized") == 6,
             "Refused and authorized decisions are both recorded");
         Check(audit.Events.Count == receipts.Receipts.Count && receipts.Receipts.Zip(audit.Events).All(pair =>
                 pair.Second.Kind == AuditEventKind.CommandDecision && pair.First.TraceId == pair.Second.TraceId &&
                 pair.First.Outcome == pair.Second.Outcome),
             "The live command service audits both authorized and refused decisions with the receipt trace");
+        var policy = new AccessPolicy();
+        var teamPriority = priority with { ScopeId = "T_SAL", ResourceId = "M05" };
+        Check(policy.AuthorizeCommand(new("M05"), projection, teamPriority) is not null,
+            "A team supervisor can set their own priority");
+        Check(policy.AuthorizeCommand(new("M02"), projection, teamPriority) is null &&
+            policy.AuthorizeCommand(new("M05"), projection, unitPriority) is null,
+            "Personal priorities cannot be changed by a superior or subordinate");
+        Check(policy.AuthorizeCommand(new("M01"), projection, threshold with { ScopeId = "ORG" }) is not null &&
+            policy.AuthorizeCommand(new("M01"), projection, threshold with { ScopeId = "T_WH" }) is not null,
+            "Senior operational authority covers the organization and existing descendants");
+        Check(policy.AuthorizeCommand(new("M02"), projection, threshold with { ScopeId = "U_SAL" }) is not null &&
+            policy.AuthorizeCommand(new("M05"), projection, threshold with { ScopeId = "U_SAL" }) is null &&
+            policy.AuthorizeCommand(new("M05"), projection, threshold with { ScopeId = "T_WH" }) is null,
+            "Subordinate operational authority is limited to the assigned scope and authorized teams");
+        Check(policy.CanManageConfiguration(new("M01"), organization) &&
+            !policy.CanManageConfiguration(new("M02"), organization) &&
+            !policy.CanManageConfiguration(new("M05"), organization),
+            "Advanced Management Center authority remains exclusively with the senior manager");
+        Check(policy.AuthorizeEvaluationCommand(new("M05"), projection, threshold) is null,
+            "Product team Target/Warn authority does not expand the provisional Replay grants");
+
+        var unitAuthority = CommandAuthorizationService.AuthorityFor(unitOwnPriority.Grant!);
+        await unitAuthority.DemandAsync("M02", CandidateKind.ManagerPriority, "M02", default);
+        await ExpectRefusedAsync(() => unitAuthority.DemandAsync("M02", CandidateKind.ManagerPriority, "M05", default),
+            "A unit priority grant cannot mutate a team supervisor's priority");
+        foreach (var operational in new[] { unitThreshold.Grant!, teamThreshold.Grant! })
+        {
+            await ExpectRefusedAsync(() => CommandAuthorizationService.AuthorityFor(operational)
+                    .DemandAsync(operational.ManagerId, CandidateKind.KpiDefinition, threshold.ResourceId, default),
+                "A product Target/Warn grant cannot replace an entire definition or its SQL and critical rules");
+        }
+        var seniorOperational = policy.AuthorizeCommand(new("M01"), projection, threshold)!;
+        await ExpectRefusedAsync(() => CommandAuthorizationService.AuthorityFor(seniorOperational)
+                .DemandAsync("M01", CandidateKind.KpiDefinition, threshold.ResourceId, default),
+            "A senior operational grant is not an advanced definition-edit grant");
+
         var replay = new EvidenceProjection(snapshot with { Id = "replay-test-day-1" }, organization);
         var replayDecision = await service.AuthorizePinnedReplayAsync(new("M01"), replay, priority, "replay-test", default);
         Check(replayDecision is { Outcome: "authorized", Grant.Snapshot.Id: "replay-test-day-1" } &&
@@ -106,8 +145,13 @@ internal static class CommandAuthorizationChecks
             "Replay authorizes the trusted pinned organization before a read projection exists");
         Check((await service.AuthorizePinnedReplayAsync(new("M02"), replay, priority, "replay-denied", default))
             .Outcome == "refused_out_of_scope", "Replay also enforces the pinned manager's command scope");
-        Check((await service.AuthorizePinnedReplayAsync(new("M02"), replay, threshold, "replay-evaluation-scope", default))
-            .Outcome == "authorized", "The trusted evaluation replay still accepts its provisional unit threshold grant");
+        var replayThreshold = await service.AuthorizePinnedReplayAsync(new("M02"), replay, threshold,
+            "replay-evaluation-scope", default);
+        Check(replayThreshold is { Outcome: "authorized", Grant.EvaluationReplay: true },
+            "The trusted evaluation replay still accepts its provisional unit threshold grant");
+        await CommandAuthorizationService.AuthorityFor(replayThreshold.Grant!)
+            .DemandAsync("M02", CandidateKind.KpiDefinition, threshold.ResourceId, default);
+        Check(true, "A trusted Replay threshold grant retains its existing certified-variant path");
         Check((await service.AuthorizePinnedReplayAsync(new("M03"), replay, threshold, "replay-evaluation-denied", default))
             .Outcome == "refused_out_of_scope", "The evaluation replay still rejects a threshold outside the manager's unit");
 
