@@ -91,8 +91,10 @@ public sealed class PostgreSqlThresholdRegistry(string connectionString, IKpiVer
             throw new InvalidDataException("Registered base identity or scope differs from the exact request.");
         }
 
-        var target = Normalize(request.Target);
-        var warn = Normalize(request.Warn);
+        // Preserve the canonical base representation of fields whose numeric values
+        // have not changed. Only newly supplied values need decimal normalization.
+        var target = request.Target == original.Target ? original.Target : Normalize(request.Target);
+        var warn = request.Warn == original.Warn ? original.Warn : Normalize(request.Warn);
         if ((target == original.Target && warn == original.Warn) ||
             original.Direction is not (1 or -1) || original.EscalateAfterDays < 0 ||
             (warn is null) != (original.Crit is null) ||

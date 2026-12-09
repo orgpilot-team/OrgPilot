@@ -10,7 +10,7 @@ namespace OrgPilot.Acceptance;
 // and the fixture authority is never registered in the Backend API.
 internal static class ConfigurationChecks
 {
-    public static async Task RunAsync(ConfigurationDbContext db, string connection, int day,
+    public static async Task<ConfigurationVersionReferences> RunAsync(ConfigurationDbContext db, string connection, int day,
         KpiDefinition definition, ParityReceipt receipt, IKpiRegistry registry)
     {
         const string actor = "configuration-acceptance-fixture";
@@ -132,11 +132,11 @@ internal static class ConfigurationChecks
 
         // Registry registration is append-only and independent of the rolled-back configuration
         // fixture. The disposable CI database retains the inactive derivative; no receipt is minted.
-        await CheckOperationalThresholdAsync(db, connection, definition, receipt, registry, day);
+        return await CheckOperationalThresholdAsync(db, connection, definition, receipt, registry, day);
 
     }
 
-    private static async Task CheckOperationalThresholdAsync(ConfigurationDbContext db, string connection,
+    private static async Task<ConfigurationVersionReferences> CheckOperationalThresholdAsync(ConfigurationDbContext db, string connection,
         KpiDefinition definition, ParityReceipt receipt, IKpiRegistry registry, int day)
     {
         var catalog = new PostgreSqlKpiCatalog(connection);
@@ -174,9 +174,19 @@ internal static class ConfigurationChecks
         Check(registered == preview && await thresholds.RegisterAsync(request, preview.DefinitionId) == preview,
             "Registration is idempotent and uses the exact confirmed threshold preview");
         var restored = await registry.ReadAsync(preview.DefinitionId);
-        var expected = definition with { Id = preview.DefinitionId, Target = target, Warn = definition.Warn };
-        Check(System.Text.Json.JsonSerializer.Serialize(restored) == System.Text.Json.JsonSerializer.Serialize(expected),
+        var expected = definition with { Id = preview.DefinitionId, Target = preview.Target, Warn = preview.Warn };
+        Check(restored.Target == target && restored.Warn == definition.Warn &&
+            OrgPilot.BackgroundWorker.Modules.Intake.IntakeFingerprint.Of(restored with { Id = "" }) == preview.DefinitionId &&
+            System.Text.Json.JsonSerializer.Serialize(restored) == System.Text.Json.JsonSerializer.Serialize(expected),
             "The Worker restores the registered canonical definition with unchanged SQL, ownership and other metadata");
+        // A manager entering the same warning with a different scale must not change its
+        // identity. The normalized changed target is already represented in the preview.
+        var scaled = await thresholds.PreviewAsync(request with
+        {
+            Target = decimal.Parse(target.ToString("F6", System.Globalization.CultureInfo.InvariantCulture),
+                System.Globalization.CultureInfo.InvariantCulture)
+        });
+        Check(scaled == preview, "Equivalent decimal input produces the same immutable version");
         Check(await catalog.FindEligibleAsync(preview.DefinitionId, null) is null,
             "A metadata derivative never fabricates evaluation parity eligibility");
 
@@ -193,6 +203,7 @@ internal static class ConfigurationChecks
 
         // Use the same shared Configuration Service and production validator. Keep activation
         // in an isolated rolled-back fixture; the product registry remains append-only.
+        ConfigurationVersionReferences activated;
         await using (var activation = await db.Database.BeginTransactionAsync())
         {
             const string actor = "threshold-activation-fixture";
@@ -210,6 +221,7 @@ internal static class ConfigurationChecks
             Check((await service.ResolveAsync(day)).Version == before.Version,
                 "Threshold approval cannot alter current-day configuration");
             var next = ConfigurationVersionReader.References(await service.ResolveAsync(day + 1));
+            activated = next;
             var pinned = next.KpiVersions.Single(row => row.KpiId == definition.KpiId);
             Check(pinned.DefinitionId == preview.DefinitionId && pinned.ThresholdProof == proof,
                 "D+1 configuration carries the certified proof with the exact new definition");
@@ -254,6 +266,7 @@ internal static class ConfigurationChecks
                     'kpi.register_operational_threshold(text,text,text)', 'EXECUTE')
             """);
         Check(await grants.ExecuteScalarAsync() is true, "Threshold registration does not grant raw registry writes");
+        return activated;
 
         static async Task RefuseAsync(Func<Task<OperationalThresholdPreview>> operation)
         {

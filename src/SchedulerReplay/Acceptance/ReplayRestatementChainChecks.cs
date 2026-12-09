@@ -14,6 +14,7 @@ using OrgPilot.BackgroundWorker.Modules.RunOrchestration;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
 using OrgPilot.BackgroundWorker.Persistence;
 using OrgPilot.Foundation.Archive;
+using OrgPilot.Foundation.Configuration;
 using OrgPilot.Foundation.Replay;
 
 namespace OrgPilot.Acceptance;
@@ -61,13 +62,43 @@ internal static class ReplayRestatementChainChecks
         // or silently rely on the optional --check-configuration CLI switch.
         var configurationOptions = new DbContextOptionsBuilder<ConfigurationDbContext>();
         ConfigurationDbContext.Configure(configurationOptions, apiConnection);
+        var thresholdBase = original.Baseline.Single(definition => definition.KpiId == "K_ORG_ONTIME");
+        ConfigurationVersionReferences thresholdVersions;
         await using (var configurationDb = new ConfigurationDbContext(configurationOptions.Options))
         {
-            await ConfigurationChecks.RunAsync(configurationDb, apiConnection, 2,
-                original.Baseline.Single(definition => definition.KpiId == "K_ORG_ONTIME"),
-                thresholdReceipt ?? throw new InvalidDataException("Certified threshold fixture is absent."),
+            thresholdVersions = await ConfigurationChecks.RunAsync(configurationDb, apiConnection, 2,
+                thresholdBase, thresholdReceipt ?? throw new InvalidDataException("Certified threshold fixture is absent."),
                 scope.ServiceProvider.GetRequiredService<IKpiRegistry>());
         }
+
+        // Use the exact D+1 references resolved from the approved fixture, not a fabricated
+        // proof or a fresh parity receipt. The configuration fixture itself was rolled back.
+        var thresholdRef = thresholdVersions.KpiVersions.Single(v => v.KpiId == thresholdBase.KpiId);
+        var thresholdPrepared = await processor.PrepareAsync(dataDirectory, 3,
+            original.Projection.Snapshot.Cutoff.AddDays(1), thresholdVersions, history);
+        var pinnedThreshold = thresholdPrepared.Projection.Snapshot.Versions.KpiVersions!
+            .Single(v => v.KpiId == thresholdBase.KpiId);
+        Require(pinnedThreshold == thresholdRef && thresholdRef.ThresholdProof is not null,
+            "D+1 Worker snapshot pins the approved operational definition and its certified proof");
+        var kpiCalculator = scope.ServiceProvider.GetRequiredService<KpiCalculator>();
+        var thresholdRun = await kpiCalculator.CalculateAsync(thresholdPrepared.Projection, thresholdRef.DefinitionId);
+        var baselineRun = KpiQuery.CreateRun(thresholdPrepared.Projection, thresholdBase,
+            await calculator.ExecuteCandidateAsync(thresholdPrepared.Projection, thresholdBase));
+        Require(thresholdRun.DefinitionId == thresholdRef.DefinitionId &&
+            thresholdRun.Sql == baselineRun.Sql && thresholdRun.Points.SequenceEqual(baselineRun.Points) &&
+            thresholdRun.ResultHash == baselineRun.ResultHash && thresholdRun.QueryId != baselineRun.QueryId,
+            "Real Worker executes a pinned threshold derivative with identical SQL results and distinct lineage");
+        await kpiCalculator.RecheckForReportAsync(thresholdPrepared.Projection, thresholdRun, default);
+        var unpinnedRejected = false;
+        try
+        {
+            await kpiCalculator.CalculateAsync(original.Projection, thresholdRef.DefinitionId);
+        }
+        catch (InvalidDataException)
+        {
+            unpinnedRejected = true;
+        }
+        Require(unpinnedRejected, "Historical snapshot cannot calculate an unpinned operational derivative");
 
         var replay = "restatement-chain-" + Guid.NewGuid().ToString("N");
         var historicalId = replay + "-day-1";
