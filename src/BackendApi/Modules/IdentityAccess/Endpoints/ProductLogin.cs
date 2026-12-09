@@ -49,6 +49,7 @@ internal static class ProductLogin
         builder.Services.AddScoped(services => new ProductKpiScopeReader(
             services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
         builder.Services.AddScoped<ProductPriorityService>();
+        builder.Services.AddScoped<ProductThresholdService>();
         builder.Services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-OrgPilot-Antiforgery";

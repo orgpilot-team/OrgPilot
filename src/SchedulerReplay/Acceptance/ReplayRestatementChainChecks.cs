@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -44,6 +45,7 @@ internal static class ReplayRestatementChainChecks
         // A definition with no population on the first day cannot receive a
         // passing parity receipt. Certify those definitions against the known
         // populated reference cutoff, using the independent SQLite oracle.
+        ParityReceipt? thresholdReceipt = null;
         var pending = await CertifyAsync(original.Projection, original.Baseline, allowEmpty: true);
         if (pending.Count > 0)
         {
@@ -53,6 +55,19 @@ internal static class ReplayRestatementChainChecks
             await CertifyAsync(reference.Projection, pending, allowEmpty: false);
         }
         Require(true, "Every pinned KPI definition is eligible through independent PostgreSQL/SQLite parity");
+
+        // Exercise actual configuration and threshold registration against a genuine
+        // certified baseline in the regular CI path. Do not repeat all parity queries
+        // or silently rely on the optional --check-configuration CLI switch.
+        var configurationOptions = new DbContextOptionsBuilder<ConfigurationDbContext>();
+        ConfigurationDbContext.Configure(configurationOptions, apiConnection);
+        await using (var configurationDb = new ConfigurationDbContext(configurationOptions.Options))
+        {
+            await ConfigurationChecks.RunAsync(configurationDb, apiConnection, 2,
+                original.Baseline.Single(definition => definition.KpiId == "K_ORG_ONTIME"),
+                thresholdReceipt ?? throw new InvalidDataException("Certified threshold fixture is absent."),
+                scope.ServiceProvider.GetRequiredService<IKpiRegistry>());
+        }
 
         var replay = "restatement-chain-" + Guid.NewGuid().ToString("N");
         var historicalId = replay + "-day-1";
@@ -181,6 +196,10 @@ internal static class ReplayRestatementChainChecks
                     throw new InvalidDataException("Restatement chain parity failed for " + definition.KpiId +
                         ": " + string.Join(",", parity.Differences.Take(4)));
                 await ParityCheck.PersistAsync(parityConnection, parity);
+                if (definition.KpiId == "K_ORG_ONTIME")
+                {
+                    thresholdReceipt = parity;
+                }
             }
             return missing;
         }
