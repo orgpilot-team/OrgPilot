@@ -106,19 +106,3 @@
 .didrah-metric-status [data-severity="critical"] {
   color: var(--didrah-color-status-critical);
 }
-
-.didrah-metric-action {
-  margin-block-start: var(--didrah-space-compact);
-}
-
-.didrah-metric-action :where(button, a) {
-  max-inline-size: 100%;
-  min-block-size: 2rem;
-  block-size: auto;
-  white-space: normal;
-}
-
-.didrah-metric-action :focus-visible {
-  outline: 2px solid var(--didrah-color-focus-ring);
-  outline-offset: 2px;
-}

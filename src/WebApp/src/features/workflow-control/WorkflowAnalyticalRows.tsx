@@ -66,22 +66,18 @@ function severity(metric: StageMetric) {
 }
 
 function MetricSummary({ metric }: { metric: StageMetric }) {
-  const { value, definition, population, records } = metric
+  const { value, definition, population } = metric
   const status = severity(metric)
   const reading: ComponentProps<typeof MetricValue>['reading'] = value.value === null
     ? { availability: 'unavailable', label: availabilityLabels[value.availability] }
     : { text: readingText(value.value, definition.unit, definition.precision), unit: metricUnit(definition.unit, population.grain) }
-  const evaluation = status ? { severity: status, label: definition.rule.kind === 'target-only' ? 'هدف' : undefined } : undefined
+  const evaluation = status && status !== 'unknown' ? { severity: status, label: 'وضعیت:' } : undefined
   const partial = value.value !== null && value.availability === 'partial'
   const undefinedEvaluation = definition.rule.kind !== 'informational' && metric.result.evaluation.severity === 'undefined'
   return (
     <>
-      <MetricValue reading={reading} evaluation={evaluation} action={records.length ? records.map(({ groupId }) => (
-        <button key={groupId} type="button" disabled>
-          {records.length > 1 ? `سوابق پشتیبان: ${groupLabels[groupId] ?? 'جمعیت انتخاب‌شده'}` : 'سوابق پشتیبان'}
-          {' (غیرفعال)'}
-        </button>
-      )) : undefined} />
+      <MetricValue reading={reading} evaluation={evaluation} />
+      {status === 'unknown' && <p className="workflow-analysis__quality">ارزیابی‌نشده</p>}
       {undefinedEvaluation && <p className="workflow-analysis__quality">بدون سطح هشدار</p>}
       {partial && <p className="workflow-analysis__quality">{availabilityLabels.partial}</p>}
       {value.freshness === 'stale' && <p className="workflow-analysis__quality">داده به‌روز نیست</p>}

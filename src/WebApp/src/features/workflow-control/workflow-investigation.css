@@ -338,15 +338,6 @@
   margin: 0;
 }
 
-.workflow-analysis .didrah-metric-action button {
-  padding-inline: var(--didrah-space-compact);
-  border: 1px solid var(--didrah-color-border-control);
-  border-radius: var(--didrah-radius-panel);
-  color: var(--didrah-color-text-muted);
-  background: transparent;
-  font: var(--didrah-type-caption);
-}
-
 .workflow-evidence-footer {
   display: flex;
   flex-wrap: wrap;

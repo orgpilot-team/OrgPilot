@@ -1,4 +1,3 @@
-import { Button } from 'antd'
 import { formatDuration } from '../../shared/design-system/format/format-duration'
 import { AnalyticalRow, AnalyticalRows } from '../../shared/design-system/patterns/analytical/AnalyticalRow'
 import { MetricValue } from '../../shared/design-system/patterns/analytical/MetricValue'
@@ -55,7 +54,6 @@ function WarehousePickingSpecimens() {
           <summary>شناسهٔ نسخهٔ اولیهٔ داده</summary>
           <code dir="ltr">{warehouseDay70.snapshotId}</code>
         </details>
-        <p>دکمهٔ مشاهدهٔ سفارش‌ها در این نمونه غیرفعال است.</p>
       </header>
       <AnalyticalRows>
         <AnalyticalRow
@@ -140,10 +138,7 @@ function WarehousePickingSpecimens() {
           title="سفارش‌های دارای تأخیر در آماده‌سازی"
           description="سفارش‌هایی که در روز مرجع آماده شدند و از پرداخت موفق تا آماده‌سازی آن‌ها بیش از ۱۲ ساعت گذشت."
           summary={(
-            <MetricValue
-              reading={{ ...countReading(timelyPicking.late), unit: 'سفارش' }}
-              action={<Button disabled>مشاهدهٔ سفارش‌های دارای تأخیر</Button>}
-            />
+            <MetricValue reading={{ ...countReading(timelyPicking.late), unit: 'سفارش' }} />
           )}
         />
         <AnalyticalRow

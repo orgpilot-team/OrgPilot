@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import './analytical-row.css'
 
 const availabilityLabels = {
@@ -21,10 +20,9 @@ type MetricValueProps = {
   reading: { text: string; unit?: string } | { availability: keyof typeof availabilityLabels; label?: string }
   evaluation?: { severity: AnalyticalSeverity; label?: string }
   targetDeviation?: string
-  action?: ReactNode
 }
 
-export function MetricValue({ reading, evaluation, targetDeviation, action }: MetricValueProps) {
+export function MetricValue({ reading, evaluation, targetDeviation }: MetricValueProps) {
   return (
     <div className="didrah-metric-value">
       {'text' in reading ? (
@@ -40,7 +38,6 @@ export function MetricValue({ reading, evaluation, targetDeviation, action }: Me
         </p>
       )}
       {targetDeviation && <p className="didrah-metric-deviation">{targetDeviation}</p>}
-      {action && <div className="didrah-metric-action">{action}</div>}
     </div>
   )
 }

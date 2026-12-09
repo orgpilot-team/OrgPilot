@@ -196,8 +196,8 @@ test('RTL rows preserve reading order, visible status, and distinct historical c
   assert.match(median, /کمتر بهتر است.*role="img".*آستانهٔ هشدار.*آستانهٔ بحرانی/)
   assert.match(ratio, /آماده‌سازی تا ۱۲ ساعت.*۱۸۵.*آماده‌سازی با تأخیر.*۳۳۳.*کل آماده‌سازی‌های مشمول.*۵۱۸.*بحرانی/)
   assert.match(backlog, /زمان مشاهده.*۲۲:۰۰.*data-severity="normal".*عادی.*۴۸ سفارش بیشتر از هدف/)
-  assert.doesNotMatch(late, /didrah-analytical-visualization/)
-  assert.match(late, /۳۳۳.*<button\b[^>]*disabled.*مشاهدهٔ سفارش‌های دارای تأخیر/)
+  assert.doesNotMatch(late, /didrah-analytical-visualization|<button\b/)
+  assert.match(late, /didrah-metric-reading.*<bdi>۳۳۳<\/bdi>/)
   assert.match(flow, /مقادیر و مانده‌ها.*آغاز روز.*۳۲۰.*ورود.*\+۳۹۷.*مانده ۷۱۷.*تکمیل.*−۵۱۸.*مانده ۱۹۹.*لغو.*−۱۱.*مانده ۱۸۸.*پایان روز.*۱۸۸.*۱۳۲.*سفارش کمتر/)
   assert.doesNotMatch(flow, /data-severity=/)
 })
@@ -527,7 +527,6 @@ test('visual tokens resolve in both themes and the RTL grid uses logical propert
   }
   assert.match(layout, /border-inline:\s*1px/)
   assert.match(layout, /text-align:\s*start/)
-  assert.match(layout, /:focus-visible/)
   assert.match(visual, /\.didrah-population-key\[data-segment="secondary"\] \{\s*background:\s*var\(--didrah-color-text-muted\)/)
   assert.match(visual, /summary:focus-visible/)
 })

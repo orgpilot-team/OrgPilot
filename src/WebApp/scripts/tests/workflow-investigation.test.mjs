@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { build } from 'vite'
 import fixture from '../../src/features/workflow-control/fixtures/workflow-reference-data.json' with { type: 'json' }
 import supportingFixture from '../../src/features/workflow-control/fixtures/workflow-supporting-records.json' with { type: 'json' }
+import { advertiseRecordSelections, readSupportingFixture } from '../../src/features/workflow-control/fixtures/mock-workflow-records.ts'
 import { workflowStageIds } from '../../src/features/workflow-control/workflow-control-model.ts'
 import { requestForObservationDate, selectedStage, stageTabIndex } from '../../src/features/workflow-control/workflow-investigation-selection.ts'
 
@@ -126,7 +127,9 @@ test('each workflow exposes its registered stages in RTL order and associates ev
 
 test('WF1 preserves payment cohorts, the promised deadline and the optional follow-up populations', () => {
   const payment = render('WF1', 'WF1.1', day70)
-  assert.match(rowFor(payment, 'نرخ پرداخت ناموفق'), /شاخص رسمی.*۱۴.*۴۱۱/)
+  const paymentFailure = rowFor(payment, 'نرخ پرداخت ناموفق')
+  assert.match(paymentFailure, /شاخص رسمی.*۱۴.*۴۱۱/)
+  assert.match(paymentFailure, /وضعیت:<\/span><strong data-severity="normal">عادی/)
   assert.match(rowFor(payment, 'رعایت تعهد زمانی مرحله'), /سنجهٔ تکمیلی مرحله.*۳۹۷.*۱۰۰٪/)
   const channels = rowFor(renderSupplement('WF1', 'WF1.1', day70), 'نرخ پرداخت ناموفق به تفکیک کانال')
   assert.match(channels, /۴٫۲۷٪.*۲۳۴.*۲٫۲۶٪.*۱۷۷/)
@@ -165,7 +168,7 @@ test('WF1.2 keeps the 22:00 backlog and the stage closing balance independent on
   const supplement = renderSupplement('WF1', 'WF1.2', day70)
   const balance = rowFor(supplement, 'تغییر حجم کار فعال')
   assert.match(balance, /۳۲۰.*\+۳۹۷.*−۵۱۸.*−۱۱.*۱۸۸/)
-  assert.match(rowFor(supplement, 'میانهٔ زمان پرداخت موفق تا جمع‌آوری'), /هدف<\/span><strong data-severity="warning"/)
+  assert.match(rowFor(supplement, 'میانهٔ زمان پرداخت موفق تا جمع‌آوری'), /وضعیت:<\/span><strong data-severity="warning">هشدار/)
   assert.doesNotMatch(supplement, /میانه زمان جمع‌آوری \(واحد عملیات\)/)
 })
 
@@ -214,19 +217,24 @@ test('WF3 preserves acquisition, mature contact, abandonment and proposal popula
   assert.match(rowFor(renderSupplement('WF3', 'WF3.4'), 'نتیجهٔ فرصت‌های بسته‌شده'), /برد.*۳.*باخت.*۹.*۱۲/)
 })
 
-test('only contract-authorized selections provide a disabled supporting-record action at the matching snapshot', () => {
-  for (const { selection, projectionId } of supportingFixture.populations) {
-    const { snapshotId, workflowId, stageId, resultId, groupId } = selection
-    const pin = structuredClone(fixture.snapshots.find(({ snapshot }) => snapshot.id === snapshotId))
+test('the MVP analytical rows omit record buttons even when record selections are authorized', () => {
+  const populations = readSupportingFixture(supportingFixture, fixture.snapshots)
+  assert.ok(populations)
+  assert.equal(populations.length, 4)
+  for (const { selection } of populations) {
+    const { snapshotId, workflowId, stageId } = selection
+    const aggregate = fixture.snapshots.find(({ snapshot }) => snapshot.id === snapshotId)
+    const pin = advertiseRecordSelections(aggregate, populations)
     const stage = stageFor(pin, workflowId, stageId)
-    const renderBoth = () => render(workflowId, stageId, pin) + renderSupplement(workflowId, stageId, pin)
-    assert.doesNotMatch(renderBoth(), /سوابق پشتیبان/)
-    stage.recordSelections.push({ resultId, groupId, projectionId, filterKeys: [], sortKeys: [] })
-    const sections = ['primary', 'supplementary'].flatMap((section) => stageAnalytics(pin, workflowId, stage, section).metrics)
-    assert.deepEqual(sections.flatMap(({ records }) => records), [selection])
-    assert.equal((renderBoth().match(/<button type="button" disabled="">سوابق پشتیبان/g) ?? []).length, 1)
-    const otherPin = snapshotId === latest.snapshot.id ? day70 : latest
-    assert.doesNotMatch(render(workflowId, stageId, otherPin) + renderSupplement(workflowId, stageId, otherPin), /سوابق پشتیبان/)
+    const renderBoth = (snapshot) => render(workflowId, stageId, snapshot) + renderSupplement(workflowId, stageId, snapshot)
+    const records = ['primary', 'supplementary'].flatMap((section) =>
+      stageAnalytics(pin, workflowId, stage, section).metrics.flatMap((metric) => metric.records))
+    assert.deepEqual(records, [selection])
+    for (const snapshot of [aggregate, pin]) {
+      const rows = [...renderBoth(snapshot).matchAll(/<article\b[^>]*>.*?<\/article>/g)]
+      assert.ok(rows.length > 0, stageId)
+      for (const [row] of rows) assert.doesNotMatch(row, /<button\b/)
+    }
   }
 })
 
@@ -243,7 +251,7 @@ test('supplementary regions start hidden and do not render chart containers or r
 test('evidence preserves independent evaluated severities and data quality', () => {
   const synthetic = fixture.scenarios['display-states']
   const picking = render('WF1', 'WF1.2', synthetic)
-  assert.match(picking, /class="didrah-metric-status"><strong data-severity="critical"/)
+  assert.match(picking, /class="didrah-metric-status"><span>وضعیت:<\/span><strong data-severity="critical"/)
   assert.match(stageCard(picking, 'WF1.2'), /data-bottleneck="detected">گلوگاه شناسایی شد/)
   assert.match(stageCard(picking, 'WF1.2'), /aria-selected="true"[^>]*data-severity="warning"/)
   assert.match(stageCard(render('WF1', 'WF1.1', synthetic), 'WF1.2'), /aria-selected="false"[^>]*data-severity="warning"/)
@@ -257,6 +265,9 @@ test('evidence preserves independent evaluated severities and data quality', () 
     stageFor(statuses, 'WF2', stageId).health.severity = severity
   }
   const complaints = render('WF2', 'WF2.1', statuses)
+  const firstResponseMedian = rowFor(complaints, 'میانهٔ زمان ثبت شکایت تا پاسخ اول')
+  assert.match(firstResponseMedian, /workflow-analysis__quality">ارزیابی‌نشده/)
+  assert.doesNotMatch(firstResponseMedian, /didrah-metric-status|وضعیت:/)
   assert.match(stageCard(complaints, 'WF2.1'), /data-severity="critical"/)
   assert.doesNotMatch(stageCard(complaints, 'WF2.2'), /data-severity=/)
   assert.match(stageCard(complaints, 'WF2.3'), /data-severity="normal"/)
