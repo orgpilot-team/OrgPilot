@@ -176,4 +176,25 @@ Frozen against PR #47 head `9f5d3abdb44c5f2f6f663519e372e52a111e823a` after both
 
 Review basis: the 192-file PR diff inventory at the frozen head, prior focused architecture and security review and CI, current domain model §0.1, Coding Conventions (EF modeling, readability and completion), ADR-0030, chart contract and existing repository skills applicable to these areas. The review is a combination of inventory/static checks, targeted source inspection and existing acceptance evidence; it does not claim manual inspection of every line. The earlier separate evidence, configuration and question port changes passed before this consolidated increment. Agent Runtime behavior, generated frontend consumer contract, Docker build and durable lifecycle remain unchanged in this final correction; the existing offline agent, consumer, deployment, security and lifecycle acceptance stays in the final gates. No new architectural decision, schema contract, renderer, SQL capability, dataset or provider request was introduced.
 
-Final verification of this increment is pending. The previously documented boundaries and Stage 8 deferrals remain unchanged. Do not expand this fixed list after CI unless correcting an actual failure of these criteria; record unrelated observations separately without implementing them.
+Final verification of this increment passed; see the dated closure record below. The previously documented boundaries and Stage 8 deferrals remain unchanged. Do not expand this fixed list after CI unless correcting an actual failure of these criteria; record unrelated observations separately without implementing them.
+
+## Final Stage 7.8 closure — 2026-12-09
+
+**Complete in the approved model-independent Backend technical scope.** The frozen five-item list above is satisfied. The four technical remediation items were consolidated into the single implementation commit `84bb2afd31b7ac311534d830a7ed0ab30465589e`; no additional technical scope was introduced after that commit. The fifth item is completed by this record and the PR closure summary. All four required jobs succeeded, and their actual logs were inspected.
+
+| Required job | Outcome | Evidence |
+|---|---|---|
+| Web API contract / account-contract | Pass | [148592074514](https://github.com/orgpilot-team/OrgPilot/actions/runs/48384759738/job/148592074514) |
+| Product integration / integration | Pass | [148592074558](https://github.com/orgpilot-team/OrgPilot/actions/runs/48384759487/job/148592074558) |
+| Product integration / bootstrap-http | Pass | [148592074516](https://github.com/orgpilot-team/OrgPilot/actions/runs/48384759487/job/148592074516) |
+| Product integration / preview-gateway | Pass | [148592073960](https://github.com/orgpilot-team/OrgPilot/actions/runs/48384759487/job/148592073960) |
+
+| Frozen item | Final evidence |
+|---|---|
+| 1. Persistence boundaries | Application-owned contracts and composition-root registrations introduced; previous grants, scoped operations, durable fences and immutable publication checks retained; full integration and HTTP gates passed. |
+| 2. Coding conventions | Targeted braces and whitespace corrections in changed C# sections; tested build reports zero warnings and errors. Prior source/diff review is recorded above; not a claim that every line or every skill reference received exhaustive manual inspection. |
+| 3. Migration conventions | Three period-evidence tables use EF migration operations while retaining the original IDs, types, keys, constraints and SQL-function grants. All nine EF contexts reconcile with migration snapshots and histories; integration passes. |
+| 4. Populated upgrade | Actual log: populated pre-presentation database upgraded to all current migrations; existing run, job, model call, accepted answer and published report unchanged; historical chart fields remain null; new period tables and restricted grants present. Upgrade harness reported 6 passed, 0 failed, 0 skipped. |
+| 5. Acceptance and closure | All four CI jobs green. 55 offline Python agent tests passed; 15 consumer contract tests passed, zero failed; real integration and HTTP checks passed, including unauthorized scope denial, immutable restatement, missing-source refusal and native Worker evidence. |
+
+The earlier pending status and open review notes are superseded by this bounded closure record, not by a claim of exhaustive independent audit. The reviewed architecture, fixed corrective scope, actual behavior and applicable skill evidence together support technical completion; no known mandatory item in the frozen list remains. The public web-v1 contract remains unchanged (42 operations). No paid-model evaluation, full evaluation replay, frontend implementation, production rollout, or Stage 8 certification is claimed. PR #47 remains unmerged. Any unrelated observation belongs to a separate authorized work item rather than reopening Stage 7. The closure record changes documentation only; the exact implementation tested is the SHA above.
