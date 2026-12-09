@@ -22,6 +22,12 @@ public static class NativeKpiSql
                 "web_sessions AS (SELECT DATE '2026-01-01' AS date, 2::numeric AS sessions)", 2),
             new("SELECT date AS d, SUM(clicks) AS value FROM mkt_daily GROUP BY date", "mkt_daily",
                 "mkt_daily AS (SELECT DATE '2026-01-01' AS date, 2::numeric AS clicks)", 2),
+            new("SELECT date AS d, SUM(impressions) AS value FROM mkt_daily GROUP BY date", "mkt_daily",
+                "mkt_daily AS (SELECT DATE '2026-01-01' AS date, 2::numeric AS impressions)", 2),
+            new("SELECT date AS d, SUM(leads) AS value FROM mkt_daily GROUP BY date", "mkt_daily",
+                "mkt_daily AS (SELECT DATE '2026-01-01' AS date, 2::numeric AS leads)", 2),
+            new("SELECT date AS d, SUM(spend_toman) AS value FROM mkt_daily GROUP BY date", "mkt_daily",
+                "mkt_daily AS (SELECT DATE '2026-01-01' AS date, 2::numeric AS spend_toman)", 2),
             new("SELECT CAST(created_at AS date) AS d, COUNT(*) AS value FROM orders GROUP BY CAST(created_at AS date)",
                 "orders", "orders AS (SELECT TIMESTAMP '2026-01-01 12:00:00' AS created_at)", 1)
         } : new NativeKpiPlan[]

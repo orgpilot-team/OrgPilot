@@ -32,7 +32,8 @@ public sealed class ConfigurationService(IConfigurationStore store, IConfigurati
         }
 
         await authority.DemandAsync(actorId, kind, key, cancellationToken);
-        var candidate = new ConfigurationCandidate("", kind, key, businessDay, checked(businessDay + 1),
+        var candidate = new ConfigurationCandidate("", kind, key, businessDay,
+            kind == CandidateKind.SharedVisualization ? businessDay : checked(businessDay + 1),
             actorId, commandId, JsonSerializer.Serialize(payload));
         candidate = candidate with
         {

@@ -363,6 +363,41 @@ with sync_playwright() as playwright:
         require_status(management_post(manager, "availability/preview", dict(availability_request, kpiId="HTTP_TARGET",
                        currentDefinitionId=threshold_base), priority_headers), 400, "Protected baseline disabling is refused")
 
+        # The loopback transport fixture has a scoped projection but no real
+        # ingestion batches for this native aggregate. It must not fabricate points.
+        live_request={"scopeId":"ORG","sql":native_request["sql"],"expectedSnapshotId":"http-command-fixture",
+                      "from":"2026-11-30","through":"2026-11-30"}
+        require_status(management_post(anonymous,"kpi/sql-preview",live_request),401,"Anonymous live SQL preview denied")
+        require_status(management_post(manager,"kpi/sql-preview",live_request),403,"Live preview requires antiforgery")
+        require_status(management_post(admin,"kpi/sql-preview",live_request,{"X-OrgPilot-Antiforgery":token}),
+                       403,"Unbound administrator cannot read native preview")
+        require_status(management_post(manager,"kpi/sql-preview",dict(live_request,sql="SELECT pg_sleep(10)"),priority_headers),
+                       409,"Native preview rejects unapproved SQL")
+        require_status(management_post(manager,"kpi/sql-preview",dict(live_request,expectedSnapshotId="stale"),priority_headers),
+                       409,"Live preview requires the exact current projection")
+        live=management_post(manager,"kpi/sql-preview",live_request,priority_headers)
+        require_status(live,200,"Live preview explicitly handles absent canonical input")
+        require(live.json()["outcome"]=="data_unavailable" and live.json()["points"]==[],
+                "No source rows never become fabricated KPI values")
+        visual_request={"commandId":str(uuid.uuid4()),"kpiId":"P_HTTP_SESSIONS","entityId":"ORG",
+                        "definitionId":native_candidate["definitionId"],"baseVersion":None,"chartType":"bar"}
+        require_status(management_post(manager,"visualization/preview",visual_request),403,"Shared setting requires antiforgery")
+        require_status(management_post(admin,"visualization/preview",visual_request,{"X-OrgPilot-Antiforgery":token}),
+                       403,"Unbound administrator cannot change shared setting")
+        require_status(management_post(manager,"visualization/preview",dict(visual_request,chartType="donut"),priority_headers),
+                       400,"Incompatible chart type is rejected")
+        require_status(management_post(manager,"visualization/preview",visual_request,priority_headers),
+                       409,"A scheduled native registration is not yet an active visualization target")
+        additional_url=origin+"/api/account/dashboard/additional-kpis"
+        require_status(anonymous.request.get(additional_url,params={"scopeId":"ORG","from":"2026-11-30","through":"2026-11-30"}),401,
+                       "Anonymous additional dashboard read denied")
+        require_status(manager.request.get(additional_url,params={"scopeId":"ORG","from":"2026-11-30","through":"2026-11-30",
+                       "expectedSnapshotId":"stale"}),409,"Additional dashboard rejects stale snapshot")
+        additional=manager.request.get(additional_url,params={"scopeId":"ORG","from":"2026-11-30","through":"2026-11-30",
+                       "expectedSnapshotId":"http-command-fixture"})
+        require_status(additional,200,"Additional dashboard uses the currently pinned projection")
+        require(additional.json()["items"]==[],"Scheduled but unpinned native definition does not enter dashboard")
+
         question_url = origin + "/api/account/questions"
         headers = {"Content-Type": "application/json",
                    "X-OrgPilot-Antiforgery": current_session["antiforgeryToken"]}

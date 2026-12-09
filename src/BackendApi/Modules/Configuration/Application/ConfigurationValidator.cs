@@ -96,6 +96,22 @@ public sealed class ConfigurationValidator(IKpiVersionCatalog catalog)
 
                     return change.ParityReceiptId;
                 }
+            case CandidateKind.SharedVisualization:
+                {
+                    var setting = Read<SharedVisualizationChange>(candidate.PayloadJson);
+                    if (!candidate.CommandId.StartsWith(SharedVisualizationChange.Prefix,StringComparison.Ordinal) ||
+                        candidate.EffectiveDay != candidate.SubmittedDay || setting.KpiId != candidate.Key ||
+                        !setting.KpiId.StartsWith("P_",StringComparison.Ordinal) ||
+                        setting.PolicyVersion != EvidenceProjectionVersion.Current ||
+                        !SharedVisualizationChange.IsSupported(setting.ChartType) ||
+                        setting.Proof is null ||
+                        setting.Proof.CertifiedReceiptId != PostgreSqlManagedKpiRegistry.NativeReceipt(setting.Proof.CertifiedDefinitionId) ||
+                        await catalog.FindOperationalEligibleAsync(setting.DefinitionId,setting.Proof,cancellationToken)
+                            is not { } presentationVersion ||
+                        presentationVersion.KpiId != setting.KpiId || presentationVersion.EntityId != setting.Proof.EntityId)
+                        throw new InvalidDataException("Shared visualization requires a compatible registered native KPI.");
+                    return ConfigurationFingerprint.Of(new { candidate.Id, Validator = "shared-visualization-v1" });
+                }
             case CandidateKind.Organization:
                 if (candidate.Key != "ORG")
                 {

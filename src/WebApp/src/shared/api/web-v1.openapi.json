@@ -1230,6 +1230,121 @@
         }
       }
     },
+    "/api/account/dashboard/additional-kpis": {
+      "get": {
+        "tags": [
+          "ProductDashboardEndpoints"
+        ],
+        "operationId": "GetDashboardAdditionalKpis",
+        "parameters": [
+          {
+            "name": "scopeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "through",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "expectedSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dataThrough",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "expectedHistoricalSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdditionalKpiPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/account/dashboard/workflows": {
       "get": {
         "tags": [
@@ -1744,6 +1859,203 @@
         }
       }
     },
+    "/api/account/configuration/management/visualization": {
+      "get": {
+        "tags": [
+          "OrgPilot.BackendApi"
+        ],
+        "operationId": "GetSharedKpiVisualization",
+        "parameters": [
+          {
+            "name": "kpiId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedVisualizationSetting"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCommandError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/configuration/management/visualization/preview": {
+      "post": {
+        "tags": [
+          "OrgPilot.BackendApi"
+        ],
+        "operationId": "PreviewSharedKpiVisualization",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisualizationPreviewCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualizationPreviewView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCommandError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/configuration/management/visualization/confirm": {
+      "post": {
+        "tags": [
+          "OrgPilot.BackendApi"
+        ],
+        "operationId": "ConfirmSharedKpiVisualization",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagementConfirmationCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCommandError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/configuration/management/kpi/sql-preview": {
+      "post": {
+        "tags": [
+          "OrgPilot.BackendApi"
+        ],
+        "operationId": "PreviewNativeKpiSql",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeSqlPreviewCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeSqlPreviewView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCommandError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/account/configuration/management/organization/preview": {
       "post": {
         "tags": [
@@ -2063,6 +2375,90 @@
               {
                 "$ref": "#/components/schemas/DashboardSessionResponse"
               }
+            ]
+          }
+        }
+      },
+      "AdditionalKpiItem": {
+        "required": [
+          "definition",
+          "visualization",
+          "outcome",
+          "queryId",
+          "points",
+          "charts",
+          "chartUnavailableCode"
+        ],
+        "type": "object",
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/NativeCatalogEntry"
+          },
+          "visualization": {
+            "$ref": "#/components/schemas/SharedVisualizationSetting"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "queryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardMetricPoint"
+            }
+          },
+          "charts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChartSpec"
+            }
+          },
+          "chartUnavailableCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AdditionalKpiPage": {
+        "required": [
+          "snapshot",
+          "scopeId",
+          "from",
+          "through",
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "$ref": "#/components/schemas/EvidenceSnapshot"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "through": {
+            "type": "string",
+            "format": "date"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdditionalKpiItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         }
@@ -4275,6 +4671,156 @@
           }
         }
       },
+      "NativeCatalogEntry": {
+        "required": [
+          "kpiId",
+          "definitionId",
+          "label",
+          "unit",
+          "precision",
+          "target",
+          "warn",
+          "crit"
+        ],
+        "type": "object",
+        "properties": {
+          "kpiId": {
+            "type": "string"
+          },
+          "definitionId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "precision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "target": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warn": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "NativePreviewPoint": {
+        "required": [
+          "period",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "format": "date"
+          },
+          "value": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "NativeSqlPreviewCommand": {
+        "required": [
+          "scopeId",
+          "sql",
+          "expectedSnapshotId",
+          "from",
+          "through"
+        ],
+        "type": "object",
+        "properties": {
+          "scopeId": {
+            "type": "string"
+          },
+          "sql": {
+            "type": "string"
+          },
+          "expectedSnapshotId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "through": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "NativeSqlPreviewView": {
+        "required": [
+          "snapshotId",
+          "scopeId",
+          "sql",
+          "from",
+          "through",
+          "outcome",
+          "resultHash",
+          "points"
+        ],
+        "type": "object",
+        "properties": {
+          "snapshotId": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "sql": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "through": {
+            "type": "string",
+            "format": "date"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "resultHash": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NativePreviewPoint"
+            }
+          }
+        }
+      },
       "OrganizationHierarchyNode": {
         "required": [
           "id",
@@ -5283,6 +5829,43 @@
           }
         }
       },
+      "SharedVisualizationSetting": {
+        "required": [
+          "kpiId",
+          "definitionId",
+          "chartType",
+          "version",
+          "baseVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "kpiId": {
+            "type": "string"
+          },
+          "definitionId": {
+            "type": "string"
+          },
+          "chartType": {
+            "enum": [
+              "line",
+              "bar"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "baseVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "SignalDispositionRequest": {
         "required": [
           "reportId",
@@ -5446,6 +6029,92 @@
               "string"
             ],
             "format": "int32"
+          },
+          "effectiveDay": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "organizationVersion": {
+            "type": "string"
+          }
+        }
+      },
+      "VisualizationPreviewCommand": {
+        "required": [
+          "commandId",
+          "kpiId",
+          "entityId",
+          "definitionId",
+          "baseVersion",
+          "chartType"
+        ],
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kpiId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "definitionId": {
+            "type": "string"
+          },
+          "baseVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chartType": {
+            "enum": [
+              "line",
+              "bar"
+            ],
+            "type": "string"
+          }
+        }
+      },
+      "VisualizationPreviewView": {
+        "required": [
+          "candidateId",
+          "kpiId",
+          "definitionId",
+          "chartType",
+          "baseVersion",
+          "effectiveDay",
+          "organizationVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "candidateId": {
+            "type": "string"
+          },
+          "kpiId": {
+            "type": "string"
+          },
+          "definitionId": {
+            "type": "string"
+          },
+          "chartType": {
+            "enum": [
+              "line",
+              "bar"
+            ],
+            "type": "string"
+          },
+          "baseVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "effectiveDay": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",

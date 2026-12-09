@@ -95,6 +95,9 @@ internal static class ReplayRestatementChainChecks
             disabledPins.ActiveConfiguration!.KpiVersions.Single(v => v.KpiId == nativeRef.KpiId).Disabled &&
             pinnedThreshold == disabledPins.KpiVersions!.Single(v => v.KpiId == thresholdBase.KpiId),
             "Availability pinning excludes disabled native calculations without rewriting other KPI pins");
+        var disabledSnapshot=SnapshotBuilder.Build(3,thresholdPrepared.Projection.Snapshot.Cutoff,disabledPins,history);
+        Require(disabledSnapshot.Versions.KpiVersions!.All(v=>v.KpiId!=nativeRef.KpiId),
+            "Canonical snapshot construction accepts disabled additional KPI tombstones");
         var nativeRun = await kpiCalculator.CalculateAsync(thresholdPrepared.Projection, nativeRef.DefinitionId);
         var nativeDefinition = await scope.ServiceProvider.GetRequiredService<IKpiRegistry>().ReadAsync(nativeRef.DefinitionId);
         var expectedNative = KpiQuery.CreateRun(thresholdPrepared.Projection, nativeDefinition,
@@ -226,6 +229,58 @@ internal static class ReplayRestatementChainChecks
         finally
         {
             output.Delete(recursive: true);
+        }
+
+        // Exercise real canonical input after the historical publication checks so
+        // the separate native projection cannot change their latest-snapshot selection.
+        var originalProjection=await gateway.ReadProjectionAsync(originalSnapshot.Id,default)
+            ??throw new InvalidDataException("Original scoped projection missing.");
+        var senior=originalProjection.Organization.Managers.Single(m=>m.ScopeId=="ORG");
+        var request=new EvidenceRequest(EvidenceResource.Metrics,EvidencePurpose.MonitorPerformance,"ORG");
+        var grant=new AccessPolicy().Authorize(new(senior.Id),originalProjection,request)
+            ??throw new InvalidDataException("Original senior metric grant missing.");
+        const string orderSql="SELECT CAST(created_at AS date) AS d, COUNT(*) AS value FROM orders GROUP BY CAST(created_at AS date)";
+        var actualPreview=await gateway.ReadNativePreviewAsync(grant,orderSql,cutoff,cutoff,default);
+        Require(actualPreview.Count==1&&decimal.Parse(actualPreview[0].Value!,System.Globalization.CultureInfo.InvariantCulture)==originalOrders,
+            "Live native SQL preview matches actual original Worker order count");
+        await using(var noGrant=api.CreateCommand("SELECT count(*) FROM kpi.preview_native_daily(@snapshot,'ORG',@sql,@date,@date)"))
+        {
+            noGrant.Parameters.AddWithValue("snapshot",originalSnapshot.Id);
+            noGrant.Parameters.AddWithValue("sql",orderSql);
+            noGrant.Parameters.AddWithValue("date",cutoff);
+            Require(Convert.ToInt64(await noGrant.ExecuteScalarAsync())==0,
+                "Native preview database function refuses unbound reads");
+        }
+        Require((await gateway.ReadNativeCatalogAsync(grant,null,6,default)).Count==0,
+            "Historical baseline snapshot cannot discover an unpinned additional definition");
+        await scope.ServiceProvider.GetRequiredService<IScopedEvidenceProjectionStore>().SaveAsync(
+            thresholdPrepared.Projection,new Dictionary<string,KpiDefinition>{{nativeDefinition.KpiId,nativeDefinition}},
+            [nativeRun],[],originalProjection.Organization,default);
+        var nativeProjection=await gateway.ReadProjectionAsync(thresholdPrepared.Projection.Snapshot.Id,default)
+            ??throw new InvalidDataException("Native scoped projection missing.");
+        var nativeSenior=nativeProjection.Organization.Managers.Single(m=>m.ScopeId=="ORG");
+        var nativeGrant=new AccessPolicy().Authorize(new(nativeSenior.Id),nativeProjection,request)
+            ??throw new InvalidDataException("Native senior metric grant missing.");
+        var nativeCatalog=await gateway.ReadNativeCatalogAsync(nativeGrant,null,6,default);
+        Require(nativeCatalog.Single().DefinitionId==nativeRef.DefinitionId,
+            "Native catalog discovers the exact pinned additional KPI without a hardcoded identifier list");
+        await using(var configurationDb=new ConfigurationDbContext(configurationOptions.Options))
+        {
+            var dashboard=new ProductAdditionalKpiService(new AccessPolicy(),gateway,evidence,new SharedVisualizationReader(configurationDb),
+                new OrgPilot.ChartPresentation.Validation.ChartPolicy(),new AuditService(new PostgreSqlAuditStore(api)));
+            var actor=new OrgPilot.BackendApi.Modules.ManagerInteraction.DecisionActor(nativeSenior.Id,"ORG",nativeProjection.Organization,
+                nativeProjection.Snapshot.OrganizationVersion,3,thresholdPrepared.Projection.Snapshot.Cutoff,DateTimeOffset.UnixEpoch);
+            var page=await dashboard.ReadAsync(actor,nativeProjection,"ORG",cutoff,cutoff.AddDays(1),null,5,false,default)
+                ??throw new InvalidDataException("Native dashboard delivery missing.");
+            var item=page.Items.Single();
+            var expectedPoints=nativeRun.Points.Where(n=>n.Date>=cutoff&&n.Date<=cutoff.AddDays(1)&&n.Status=="available"&&n.Value.HasValue).ToArray();
+            Require(expectedPoints.Length>0&&item.Points.Length==expectedPoints.Length&&
+                item.Definition.DefinitionId==nativeRef.DefinitionId&&item.Visualization.ChartType=="line"&&
+                item.Points.All(p=>expectedPoints.Any(n=>n.Date==p.Period&&
+                    n.Value!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)==p.Value)),
+                "Additional KPI dashboard only returns verified pinned Worker values");
+            Require(await dashboard.ReadAsync(actor,nativeProjection,"unauthorized-scope",cutoff,cutoff.AddDays(1),null,5,false,default) is null,
+                "Additional KPI dashboard refuses unauthorized scope");
         }
 
         async Task<IReadOnlyList<KpiDefinition>> CertifyAsync(ProjectionData projection,

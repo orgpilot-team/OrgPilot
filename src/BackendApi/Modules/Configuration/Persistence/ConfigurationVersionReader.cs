@@ -13,8 +13,9 @@ public sealed class ConfigurationVersionReader(ConfigurationDbContext db)
         CancellationToken cancellationToken)
     {
         var prefix = "replay:" + replayId + ":";
-        var candidates = db.Candidates.AsNoTracking().Where(candidate => replayId == null
-            ? !candidate.CommandId.StartsWith("replay:") : candidate.CommandId.StartsWith(prefix));
+        var candidates = db.Candidates.AsNoTracking().Where(candidate =>
+            candidate.Kind != CandidateKind.SharedVisualization && (replayId == null
+            ? !candidate.CommandId.StartsWith("replay:") : candidate.CommandId.StartsWith(prefix)));
         var rows = await (from c in candidates
                           join a in db.Approvals.AsNoTracking() on c.Id equals a.CandidateId
                           where c.EffectiveDay <= businessDay && a.ApprovedDay < businessDay

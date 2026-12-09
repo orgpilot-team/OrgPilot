@@ -28,6 +28,9 @@ internal static class ProductDashboardEndpoints
             .Produces<DashboardError>(409);
         group.MapGet("/sales-target", SalesTargetAsync).WithName(SalesTargetOperation)
             .Produces<DashboardSalesTarget>().Produces(401).Produces(403).Produces<DashboardError>(409);
+        group.MapGet("/additional-kpis", AdditionalAsync).WithName("GetDashboardAdditionalKpis")
+            .Produces<AdditionalKpiPage>().Produces<DashboardError>(400).Produces(401).Produces(403)
+            .Produces<DashboardError>(409);
         group.MapGet("/workflows", WorkflowsAsync).WithName(WorkflowOperation)
             .Produces<WorkflowStateResponse>().Produces(401).Produces(403).Produces<DashboardError>(409);
     }
@@ -115,6 +118,24 @@ internal static class ProductDashboardEndpoints
         if (error is not null) return error;
         var response = await dashboard.ReadSalesTargetAsync(actor!, projection!, scopeId, token);
         return response is null ? Results.StatusCode(403) : Results.Ok(response);
+    }
+
+    private static async Task<IResult> AdditionalAsync(string scopeId,DateOnly from,DateOnly through,
+        string? after,int? limit,string? expectedSnapshotId,DateOnly? dataThrough,string? expectedHistoricalSnapshotId,
+        HttpContext http,DecisionFollowUpService actors,PostgreSqlScopedQuery query,ProductAdditionalKpiService service,
+        CancellationToken token)
+    {
+        var (actor,projection,error)=await ResolveAsync(expectedSnapshotId,dataThrough,expectedHistoricalSnapshotId,http,actors,query,token);
+        if(error is not null) return error;
+        if(after is not null&&(expectedSnapshotId is null||dataThrough is not null&&expectedHistoricalSnapshotId is null))
+            return Results.BadRequest(new DashboardError("additional_cursor_requires_snapshot"));
+        try
+        {
+            var result=await service.ReadAsync(actor!,projection!,scopeId,from,through,after,limit,dataThrough is null,token);
+            return result is null?Results.StatusCode(403):Results.Ok(result);
+        }
+        catch(ArgumentException){return Results.BadRequest(new DashboardError("invalid_additional_kpi_selection"));}
+        catch(InvalidDataException){return Results.Conflict(new DashboardError("additional_kpi_evidence_changed"));}
     }
 
     private static async Task<IResult> WorkflowsAsync(string scopeId, string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,

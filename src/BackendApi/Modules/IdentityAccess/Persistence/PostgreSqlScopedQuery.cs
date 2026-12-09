@@ -559,6 +559,66 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return results;
     }
 
+    internal async Task<IReadOnlyList<NativePreviewPoint>> ReadNativePreviewAsync(EvidenceGrant grant,
+        string canonicalSql, DateOnly from, DateOnly through, CancellationToken token)
+    {
+        if (grant.Request.Resource != EvidenceResource.Metrics ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance || from > through ||
+            through.DayNumber - from.DayNumber > 30)
+            return [];
+        var plan = NativeKpiSql.Parse(canonicalSql, grant.Request.ScopeId);
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var tx = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, tx, grant, useReaderRole: false, token);
+        await using (var settings = new NpgsqlCommand("SET LOCAL statement_timeout = '5s'", connection, tx))
+            await settings.ExecuteNonQueryAsync(token);
+        var result = new List<NativePreviewPoint>();
+        await using (var command = new NpgsqlCommand("""
+            SELECT period,value FROM kpi.preview_native_daily(@snapshot,@scope,@sql,@from,@through)
+            """, connection, tx))
+        {
+            command.Parameters.AddWithValue("snapshot",grant.Snapshot.Id);
+            command.Parameters.AddWithValue("scope",grant.Request.ScopeId);
+            command.Parameters.AddWithValue("sql",plan.Sql);
+            command.Parameters.AddWithValue("from",from);
+            command.Parameters.AddWithValue("through",through);
+            await using var reader = await command.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+                result.Add(new(reader.GetFieldValue<DateOnly>(0), reader.IsDBNull(1) ? null :
+                    reader.GetDecimal(1).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        await tx.RollbackAsync(token);
+        return result;
+    }
+
+    internal async Task<IReadOnlyList<NativeCatalogEntry>> ReadNativeCatalogAsync(EvidenceGrant grant,
+        string? after, int limit, CancellationToken token)
+    {
+        if (grant.Request.Resource != EvidenceResource.Metrics ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance || limit is < 1 or > 11)
+            return [];
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var tx = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, tx, grant, useReaderRole: false, token);
+        var rows = new List<NativeCatalogEntry>();
+        await using (var command = new NpgsqlCommand("""
+            SELECT * FROM kpi.read_scoped_native_catalog(@snapshot,@scope,@after,@limit)
+            """,connection,tx))
+        {
+            command.Parameters.AddWithValue("snapshot",grant.Snapshot.Id);
+            command.Parameters.AddWithValue("scope",grant.Request.ScopeId);
+            command.Parameters.AddWithValue("after",NpgsqlDbType.Text,(object?)after??DBNull.Value);
+            command.Parameters.AddWithValue("limit",limit);
+            await using var r = await command.ExecuteReaderAsync(token);
+            string? Number(int i) => r.IsDBNull(i) ? null : r.GetDecimal(i).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            while (await r.ReadAsync(token))
+                rows.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),
+                    r.IsDBNull(4)?null:r.GetInt32(4),Number(5),Number(6),Number(7)));
+        }
+        await tx.RollbackAsync(token);
+        return rows;
+    }
+
     public async Task<StoredCanonicalReport?> ReadCanonicalAsync(EvidenceGrant grant, string reportId,
         CancellationToken cancellationToken)
     {

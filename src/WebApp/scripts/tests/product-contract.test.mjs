@@ -248,3 +248,23 @@ test('management catalog separates unavailable entries and retains disabled defi
     kpiId:'P_SESSIONS',entityId:'ORG',definitionId:'definition',disabled:true,effectiveDay:8,organizationVersion:'org'}),true)
   assert.equal(validateOperationResponse('ConfirmKpiAvailability',204,undefined),true)
 })
+
+
+test('additional KPI metadata, preview values and shared setting have closed wire types', () => {
+  const preview = {snapshotId:'snapshot',scopeId:'ORG',sql:'SELECT approved aggregate',
+    from:'2026-01-01',through:'2026-01-01',outcome:'available',resultHash:'hash',
+    points:[{period:'2026-01-01',value:'9007199254740993.125'}]}
+  assert.equal(validateOperationResponse('PreviewNativeKpiSql',200,preview),true)
+  assert.equal(validateOperationResponse('PreviewNativeKpiSql',200,{...preview,points:[{...preview.points[0],value:20}]}),false)
+  const setting={kpiId:'P_SESSIONS',definitionId:'definition',chartType:'bar',version:'version',baseVersion:'version'}
+  assert.equal(validateOperationResponse('GetSharedKpiVisualization',200,setting),true)
+  assert.equal(validateOperationResponse('GetSharedKpiVisualization',200,{...setting,chartType:'donut'}),false)
+  const page={snapshot:{id:'snapshot',organizationVersion:'org',policyVersion:'policy'},scopeId:'ORG',
+    from:'2026-01-01',through:'2026-01-01',nextCursor:null,items:[{
+      definition:{kpiId:'P_SESSIONS',definitionId:'definition',label:'Sessions',unit:'count',precision:0,target:'20',warn:'18',crit:'15'},
+      visualization:setting,outcome:'data_unavailable',queryId:'00000000-0000-0000-0000-000000000001',
+      points:[],charts:[],chartUnavailableCode:'data_unavailable'}]}
+  assert.equal(validateOperationResponse('GetDashboardAdditionalKpis',200,page),true)
+  assert.equal(validateOperationResponse('GetDashboardAdditionalKpis',200,{...page,items:[{...page.items[0],definition:{...page.items[0].definition,target:20}}]}),false)
+  assert.equal(validateOperationResponse('ConfirmSharedKpiVisualization',204,undefined),true)
+})

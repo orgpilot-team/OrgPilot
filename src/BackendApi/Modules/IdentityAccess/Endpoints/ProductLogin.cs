@@ -52,6 +52,8 @@ internal static class ProductLogin
         builder.Services.AddScoped<ProductPriorityService>();
         builder.Services.AddScoped<ProductThresholdService>();
         builder.Services.AddScoped<ProductManagementService>();
+        builder.Services.AddScoped<ProductVisualizationService>();
+        builder.Services.AddScoped<ProductNativePreviewService>();
         builder.Services.AddScoped(services => new ProductManagementReadService(
             services.GetRequiredService<ConfigurationDbContext>(),
             services.GetRequiredService<ConfigurationVersionReader>(),

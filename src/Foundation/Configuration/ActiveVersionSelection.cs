@@ -2,7 +2,7 @@ namespace OrgPilot.Foundation.Configuration;
 
 public enum CandidateKind
 {
-    KpiDefinition, Organization, ManagerPriority
+    KpiDefinition, Organization, ManagerPriority, SharedVisualization
 }
 
 public interface IConfigurationVersionCandidate
@@ -30,7 +30,7 @@ public static class ActiveVersionSelection
     public static T[] Select<T>(int businessDay, IEnumerable<T> approved) where T : IConfigurationVersionCandidate
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(businessDay, 1);
-        return approved.Where(candidate => candidate.EffectiveDay <= businessDay)
+        return approved.Where(candidate => candidate.Kind != CandidateKind.SharedVisualization && candidate.EffectiveDay <= businessDay)
             .GroupBy(candidate => (candidate.Kind, candidate.Key))
             .Select(group => group.OrderByDescending(candidate => candidate.EffectiveDay)
                 .ThenByDescending(candidate => candidate.CommandId, StringComparer.Ordinal).First())

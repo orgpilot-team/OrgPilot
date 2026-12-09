@@ -50,6 +50,17 @@ internal static class WebProductSchemas
             SetProperty(schema, "warn", NullableExactDecimal());
             SetProperty(schema, "crit", NullableExactDecimal());
         }
+        if (type == typeof(NativeCatalogEntry))
+        {
+            SetProperty(schema, "target", NullableExactDecimal());
+            SetProperty(schema, "warn", NullableExactDecimal());
+            SetProperty(schema, "crit", NullableExactDecimal());
+        }
+        if (type == typeof(NativePreviewPoint))
+            SetProperty(schema, "value", NullableExactDecimal());
+        if (type == typeof(SharedVisualizationSetting) || type == typeof(VisualizationPreviewView) ||
+            type == typeof(VisualizationPreviewCommand))
+            SetProperty(schema, "chartType", StringEnum("line", "bar"));
         if (type == typeof(DashboardPeriodComparison))
         {
             SetProperty(schema, "outcome", StringEnum("available", "data_unavailable", "incomplete", "non_comparable"));

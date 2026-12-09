@@ -77,7 +77,10 @@ public static class SnapshotBuilder
              IntakeFingerprint.Of(active.CandidateIds) != active.Version ||
              IntakeFingerprint.Of(active.ManagerPriorities) != versions.ManagerPriority ||
              versions.KpiVersions is null || IntakeFingerprint.Of(versions.KpiVersions) != versions.KpiDefinitions ||
-             active.KpiVersions.Any(v => !versions.KpiVersions.Contains(v)) ||
+             active.KpiVersions.Any(v => v.Disabled
+                 ? v.ThresholdProof is null || !v.KpiId.StartsWith("P_", StringComparison.Ordinal) ||
+                    versions.KpiVersions.Any(p => p.KpiId == v.KpiId)
+                 : !versions.KpiVersions.Contains(v)) ||
              (active.OrganizationRevisionId is not null && active.OrganizationRevisionId != versions.Organization)))
         {
             throw new InvalidDataException("Active configuration and snapshot versions disagree.");

@@ -20,6 +20,27 @@ internal static class ProductManagementEndpoints
             ReadAsync(http, async login => Results.Ok(await service.CatalogAsync(login, mode, after, limit, expectedVersion, token))))
             .WithName("GetManagementKpis").Produces<ManagementKpiPage>()
             .Produces(400).Produces(401).Produces(403).Produces<ProductCommandError>(409);
+        group.MapGet("/visualization", (string kpiId,string entityId,HttpContext http,
+            ProductVisualizationService service,CancellationToken token)=>
+            ReadAsync(http,async login=>Results.Ok(await service.ReadAsync(login,kpiId,entityId,token))))
+            .WithName("GetSharedKpiVisualization").Produces<SharedVisualizationSetting>()
+            .Produces(400).Produces(401).Produces(403).Produces<ProductCommandError>(409);
+        group.MapPost("/visualization/preview",(VisualizationPreviewCommand request,HttpContext http,
+            IAntiforgery antiforgery,ProductVisualizationService service,CancellationToken token)=>
+            ProductPriorityEndpoints.WriteAsync(http,antiforgery,async login=>Results.Ok(await service.PreviewAsync(login,request,token))))
+            .WithName("PreviewSharedKpiVisualization").Produces<VisualizationPreviewView>()
+            .Produces(400).Produces(401).Produces(403).Produces<ProductCommandError>(409);
+        group.MapPost("/visualization/confirm",(ManagementConfirmationCommand request,HttpContext http,
+            IAntiforgery antiforgery,ProductVisualizationService service,CancellationToken token)=>
+            ProductPriorityEndpoints.WriteAsync(http,antiforgery,async login=>
+            {await service.ConfirmAsync(login,request,token);return Results.NoContent();}))
+            .WithName("ConfirmSharedKpiVisualization").Produces(204).Produces(400).Produces(401)
+            .Produces(403).Produces<ProductCommandError>(409);
+        group.MapPost("/kpi/sql-preview",(NativeSqlPreviewCommand request,HttpContext http,
+            IAntiforgery antiforgery,ProductNativePreviewService service,CancellationToken token)=>
+            ProductPriorityEndpoints.WriteAsync(http,antiforgery,async login=>Results.Ok(await service.PreviewAsync(login,request,token))))
+            .WithName("PreviewNativeKpiSql").Produces<NativeSqlPreviewView>()
+            .Produces(400).Produces(401).Produces(403).Produces<ProductCommandError>(409);
         group.MapPost("/organization/preview", (OrganizationPreviewCommand request, HttpContext http, IAntiforgery antiforgery,
             ProductManagementService service, CancellationToken token) => ProductPriorityEndpoints.WriteAsync(http, antiforgery,
                 async login => Results.Ok(await service.PreviewOrganizationAsync(login, request, token))))

@@ -210,6 +210,47 @@ internal static class ProductThresholdLifecycleChecks
             (await NativeReferenceAsync(day + 9)).DefinitionId == finalNative.DefinitionId,
             "Reactivation reuses the exact definition and preserves historical disabled state");
 
+        // Pure presentation revisions activate immediately and do not enter the
+        // analytical configuration hash, even with multiple approvals in one day.
+        var visualizationReader=new SharedVisualizationReader(db);
+        var visualization=new ProductVisualizationService(db,new ConfigurationStore(db),new ConfigurationValidator(catalog),
+            versions,authority,visualizationReader,settings,clock);
+        var analyticalBefore=await versions.ResolveAsync(day+9,ct);
+        var defaultSetting=await visualization.ReadAsync(login,"P_TICKETS",teamId,ct);
+        Check(defaultSetting.ChartType=="line"&&defaultSetting.Version is null,"Native KPI defaults to a compatible line chart");
+        var visualRequest=new VisualizationPreviewCommand(Guid.NewGuid(),"P_TICKETS",teamId,finalNative.DefinitionId,
+            defaultSetting.BaseVersion,"bar");
+        await ForbiddenAsync(()=>visualization.PreviewAsync(unitLogin,visualRequest,ct));
+        await ForbiddenAsync(()=>visualization.ReadAsync(teamLogin,"P_TICKETS",teamId,ct));
+        var visualPreview=await visualization.PreviewAsync(login,visualRequest,ct);
+        Check(visualPreview.EffectiveDay==day+9&&(await visualization.ReadAsync(login,"P_TICKETS",teamId,ct)).ChartType=="line",
+            "Unconfirmed presentation proposal is inactive and has a same-day effective ordinal");
+        await ForbiddenAsync(()=>visualization.ConfirmAsync(teamLogin,new(visualPreview.CandidateId,true),ct));
+        var competing=await visualization.PreviewAsync(login,visualRequest with {CommandId=Guid.NewGuid()},ct);
+        await visualization.ConfirmAsync(login,new(visualPreview.CandidateId,true),ct);
+        await visualization.ConfirmAsync(login,new(visualPreview.CandidateId,true),ct);
+        await RefusedAsync(()=>visualization.ConfirmAsync(login,new(competing.CandidateId,true),ct));
+        var bar=await visualization.ReadAsync(login,"P_TICKETS",teamId,ct);
+        Check(bar.ChartType=="bar"&&bar.Version==visualPreview.CandidateId&&
+            (await versions.ResolveAsync(day+9,ct)).Version==analyticalBefore.Version,
+            "Shared visualization applies immediately without changing analytical configuration");
+        var line=await visualization.PreviewAsync(login,visualRequest with {CommandId=Guid.NewGuid(),
+            BaseVersion=bar.BaseVersion,ChartType="line"},ct);
+        await visualization.ConfirmAsync(login,new(line.CandidateId,true),ct);
+        Check((await visualization.ReadAsync(login,"P_TICKETS",teamId,ct)).Version==line.CandidateId&&
+            (await visualizationReader.ReadAsync("P_TICKETS",finalNative.DefinitionId,day+9,false,ct)).Version is null,
+            "Multiple same-day presentation approvals follow the exact predecessor chain; historical reads use defaults");
+        Check((await versions.ResolveAsync(day+10,ct)).Version==(await versions.ResolveAsync(day+9,ct)).Version,
+            "Presentation changes do not enter future analytical configuration");
+
+        var expanded=await managementRegistry.PreviewAsync(new("P_IMPRESSIONS","ORG","Impressions","count",
+            "SELECT date AS d, SUM(impressions) AS value FROM mkt_daily GROUP BY date",1,20,18,15,2,0),
+            manager,null,null,ct);
+        await managementRegistry.RegisterAsync(expanded,ct);
+        Check(await catalog.FindOperationalEligibleAsync(expanded.Definition.Id,expanded.Proof,ct) is not null&&
+            await catalog.FindEligibleAsync(expanded.Definition.Id,null,ct) is null,
+            "Expanded native aggregate is registered with product evidence, never evaluation parity");
+
         async Task<KpiVersionReference> NativeReferenceAsync(int ordinal) =>
             ConfigurationVersionReader.References(await versions.ResolveAsync(ordinal, ct))
                 .KpiVersions.Single(v => v.KpiId == "P_TICKETS");

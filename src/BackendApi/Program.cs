@@ -57,6 +57,7 @@ builder.Services.AddSingleton(services => new PostgreSqlManagedKpiRegistry(produ
 builder.Services.AddScoped<ConfigurationValidator>();
 builder.Services.AddScoped<IConfigurationStore, ConfigurationStore>();
 builder.Services.AddScoped<ConfigurationVersionReader>();
+builder.Services.AddScoped<SharedVisualizationReader>();
 
 if (migrateReportAnalysis)
 {
@@ -146,6 +147,7 @@ builder.Services.AddScoped<ScopedQuestionAnswerService>();
 builder.Services.AddScoped<ReportEvidenceService>();
 builder.Services.AddScoped<ReportPresentationService>();
 builder.Services.AddScoped<ProductDashboardService>();
+builder.Services.AddScoped<ProductAdditionalKpiService>();
 builder.Services.AddScoped<AgentReportEvidenceService>();
 builder.Services.AddScoped(services => new PostgreSqlAnalysisInputStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));

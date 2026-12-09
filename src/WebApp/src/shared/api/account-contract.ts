@@ -9,6 +9,25 @@ export type AccountSessionResponse = {
   readonly "dashboard": null | DashboardSessionResponse
 }
 
+export type AdditionalKpiItem = {
+  readonly "definition": NativeCatalogEntry
+  readonly "visualization": SharedVisualizationSetting
+  readonly "outcome": string
+  readonly "queryId": string
+  readonly "points": ReadonlyArray<DashboardMetricPoint>
+  readonly "charts": ReadonlyArray<ChartSpec>
+  readonly "chartUnavailableCode": null | string
+}
+
+export type AdditionalKpiPage = {
+  readonly "snapshot": EvidenceSnapshot
+  readonly "scopeId": string
+  readonly "from": string
+  readonly "through": string
+  readonly "items": ReadonlyArray<AdditionalKpiItem>
+  readonly "nextCursor": null | string
+}
+
 export type AdoptReportDecisionRequest = {
   readonly "sourceRef": null | string
   readonly "affectedScopes": null | ReadonlyArray<string>
@@ -495,6 +514,41 @@ export type ManagerQuestionRequest = {
   readonly "chartIntent"?: null | ChartIntent
 }
 
+export type NativeCatalogEntry = {
+  readonly "kpiId": string
+  readonly "definitionId": string
+  readonly "label": string
+  readonly "unit": string
+  readonly "precision": null | number | string
+  readonly "target": null | string
+  readonly "warn": null | string
+  readonly "crit": null | string
+}
+
+export type NativePreviewPoint = {
+  readonly "period": string
+  readonly "value": null | string
+}
+
+export type NativeSqlPreviewCommand = {
+  readonly "scopeId": string
+  readonly "sql": string
+  readonly "expectedSnapshotId": string
+  readonly "from": string
+  readonly "through": string
+}
+
+export type NativeSqlPreviewView = {
+  readonly "snapshotId": string
+  readonly "scopeId": string
+  readonly "sql": string
+  readonly "from": string
+  readonly "through": string
+  readonly "outcome": string
+  readonly "resultHash": string
+  readonly "points": ReadonlyArray<NativePreviewPoint>
+}
+
 export type OrganizationHierarchyNode = {
   readonly "id": string
   readonly "parentId": null | string
@@ -723,6 +777,14 @@ export type ScopedPublishedReportVersion = {
   readonly "publishedAt": string
 }
 
+export type SharedVisualizationSetting = {
+  readonly "kpiId": string
+  readonly "definitionId": string
+  readonly "chartType": "line" | "bar"
+  readonly "version": null | string
+  readonly "baseVersion": null | string
+}
+
 export type SignalDispositionRequest = {
   readonly "reportId": null | string
   readonly "episodeId": null | string
@@ -756,6 +818,25 @@ export type ThresholdPreviewView = {
   readonly "warn": null | string
   readonly "crit": null | string
   readonly "direction": number | string
+  readonly "effectiveDay": number | string
+  readonly "organizationVersion": string
+}
+
+export type VisualizationPreviewCommand = {
+  readonly "commandId": string
+  readonly "kpiId": string
+  readonly "entityId": string
+  readonly "definitionId": string
+  readonly "baseVersion": null | string
+  readonly "chartType": "line" | "bar"
+}
+
+export type VisualizationPreviewView = {
+  readonly "candidateId": string
+  readonly "kpiId": string
+  readonly "definitionId": string
+  readonly "chartType": "line" | "bar"
+  readonly "baseVersion": null | string
   readonly "effectiveDay": number | string
   readonly "organizationVersion": string
 }

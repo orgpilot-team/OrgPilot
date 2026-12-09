@@ -41,6 +41,11 @@ internal static class WebProductOperations
         "GetManagementKpis",
         "PreviewKpiAvailability",
         "ConfirmKpiAvailability",
+        "GetSharedKpiVisualization",
+        "PreviewSharedKpiVisualization",
+        "ConfirmSharedKpiVisualization",
+        "PreviewNativeKpiSql",
+        "GetDashboardAdditionalKpis",
         "GetScopedEvidence",
         "GetPinnedEvidenceSource",
     };
