@@ -117,7 +117,88 @@ internal static class SchemaAdoptionUpgradeChecks
         Console.WriteLine("PASS historical database upgraded through all 11 metadata-only migrations");
         Console.WriteLine("PASS persisted run, job, attempt and model-call fixture is unchanged");
         Console.WriteLine("PASS PostgreSQL columns, constraints, indexes, functions, triggers, RLS and grants are unchanged");
-        Console.WriteLine("Passed: 3, Failed: 0, Skipped: 0");
+        // The historical adoption gate above deliberately stops at its frozen
+        // targets. Continue from that populated pre-presentation schema in the
+        // same isolated database, using the normal host migration order.
+        await SeedPresentationUpgradeAsync(db);
+        var oldPresentation = await ReadPresentationFixtureAsync(db);
+        foreach (var target in Targets)
+        {
+            var context = byName[target.Context];
+            await context.Database.MigrateAsync();
+            await VerifyHistoryAsync(context, context.Database.GetMigrations().Last());
+            if (context.Database.HasPendingModelChanges())
+            {
+                throw new InvalidDataException($"Pending model changes after upgrade: {target.Context}");
+            }
+        }
+
+        if (beforeRows != await ReadFixtureAsync(db) || oldPresentation != await ReadPresentationFixtureAsync(db))
+        {
+            throw new InvalidDataException("Presentation upgrade changed persisted historical data.");
+        }
+
+        await using var check = new NpgsqlCommand("""
+            SELECT
+                (SELECT chart_bundle_json IS NULL AND chart_bundle_hash IS NULL
+                    FROM agent_jobs.question_answers WHERE job_id='schema-upgrade-job')
+                AND (SELECT chart_bundle_json IS NULL AND chart_bundle_hash IS NULL
+                    FROM report_analysis.published_versions WHERE version_ref='report-version/schema-upgrade-report')
+                AND to_regclass('kpi.period_revenue') IS NOT NULL
+                AND to_regclass('kpi.period_population') IS NOT NULL
+                AND to_regclass('kpi.long_period_population') IS NOT NULL
+                AND NOT has_table_privilege('orgpilot_api','kpi.period_revenue','INSERT')
+                AND NOT has_table_privilege('orgpilot_agent_runtime','agent_jobs.question_answers','SELECT')
+            """, db);
+        if (await check.ExecuteScalarAsync() is not true)
+        {
+            throw new InvalidDataException("Presentation upgrade created chart data or expanded restricted permissions.");
+        }
+
+        Console.WriteLine("PASS populated pre-presentation database upgraded to all current migrations");
+        Console.WriteLine("PASS existing run, job, model call, accepted answer and published report are unchanged");
+        Console.WriteLine("PASS historical chart fields remain null; new period tables and restricted grants are present");
+        Console.WriteLine("Passed: 6, Failed: 0, Skipped: 0");
+    }
+
+    private static async Task SeedPresentationUpgradeAsync(NpgsqlConnection db)
+    {
+        // Storage fixtures use existing foreign keys and historical payloads;
+        // no model/provider call or attempt-owned production write is simulated.
+        await using var command = new NpgsqlCommand("""
+            INSERT INTO agent_jobs.candidates(candidate_ref,job_id,attempt_number,candidate_kind,revision,
+                input_context_ref,payload,payload_hash,trace_id)
+            VALUES ('schema-upgrade-candidate','schema-upgrade-job',1,'generation',1,'schema-upgrade-input',
+                '{}',encode(sha256(convert_to('{}','UTF8')),'hex'),'schema-upgrade');
+            INSERT INTO agent_jobs.question_answers(job_id,attempt_number,candidate_ref,receipt_ref,
+                payload,trace_id,accepted_at)
+            VALUES ('schema-upgrade-job',1,'schema-upgrade-candidate','schema-upgrade-answer-receipt',
+                '{"answer_status":"data_unavailable","rows":[]}','schema-upgrade',clock_timestamp());
+            INSERT INTO report_analysis.published_versions(version_ref,replay_id,run_id,report_id,report_day,
+                manager_id,scope_id,snapshot_id,organization_version,policy_version,configuration_version,
+                version_kind,validation_receipt_ref,payload_json,content_hash,trace_id)
+            VALUES ('report-version/schema-upgrade-report','schema-upgrade-replay','schema-upgrade-run',
+                'schema-upgrade-report',1,'schema-upgrade-manager','ORG','schema-upgrade-snapshot',
+                'schema-upgrade-org','schema-upgrade-policy','schema-upgrade-config','as_reported',
+                'schema-upgrade-report-receipt','{"manager_id":"schema-upgrade-manager","report_day":1,"items":[]}',
+                encode(sha256(convert_to('{"manager_id":"schema-upgrade-manager","report_day":1,"items":[]}',
+                    'UTF8')),'hex'),repeat('a',32));
+            """, db);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<string> ReadPresentationFixtureAsync(NpgsqlConnection db)
+    {
+        await using var command = new NpgsqlCommand("""
+            SELECT jsonb_build_array(
+                (SELECT to_jsonb(c) FROM agent_jobs.candidates c WHERE candidate_ref='schema-upgrade-candidate'),
+                to_jsonb(q)-'chart_bundle_json'-'chart_bundle_hash',
+                to_jsonb(p)-'chart_bundle_json'-'chart_bundle_hash')::text
+            FROM agent_jobs.question_answers q CROSS JOIN report_analysis.published_versions p
+            WHERE q.job_id='schema-upgrade-job' AND p.version_ref='report-version/schema-upgrade-report'
+            """, db);
+        return (string?)await command.ExecuteScalarAsync()
+            ?? throw new InvalidDataException("Historical presentation upgrade fixture is missing.");
     }
 
     private static async Task VerifyHistoryAsync(DbContext context, string target)

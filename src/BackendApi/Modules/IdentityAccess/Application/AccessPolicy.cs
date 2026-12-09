@@ -24,8 +24,14 @@ internal sealed record EvidenceGrant(string ManagerId, EvidenceSnapshot Snapshot
 
 internal sealed record DashboardScope(string Id, string? ParentId);
 
+internal sealed record DashboardHierarchyView(string ManagedLevelId, string PresentationClassification,
+    IReadOnlyList<OrganizationLevelDefinition> Levels, IReadOnlyList<OrganizationHierarchyNode> Nodes);
+
 internal sealed record DashboardAccessContext(ManagementRole Role, ManagedScopeType ManagedScopeType, string ScopeId,
-    EvidenceSnapshot Snapshot, IReadOnlyList<DashboardScope> VisibleScopes);
+    EvidenceSnapshot Snapshot, IReadOnlyList<DashboardScope> VisibleScopes)
+{
+    internal DashboardHierarchyView? OrganizationHierarchy { get; init; }
+}
 internal sealed record ProductPageAccess(string State, IReadOnlyList<string> Capabilities,
     DashboardAccessContext? Dashboard);
 
@@ -37,7 +43,8 @@ internal enum CommandPurpose { ConfigureManagement }
 
 internal sealed record CommandRequest(CommandKind Kind, CommandPurpose Purpose, string ScopeId, string ResourceId);
 
-internal sealed record CommandGrant(string ManagerId, EvidenceSnapshot Snapshot, CommandRequest Request);
+internal sealed record CommandGrant(string ManagerId, EvidenceSnapshot Snapshot, CommandRequest Request,
+    bool EvaluationReplay = false);
 
 internal sealed class AccessPolicy
 {
@@ -104,6 +111,10 @@ internal sealed class AccessPolicy
         }
 
         var org = projection.Organization;
+        if (!OrganizationHierarchy.HasValidLevels(org))
+        {
+            return null;
+        }
         var visible = org.Units.Select(unit => new DashboardScope(unit.Id, unit.ParentId))
             .Concat(org.Teams.Select(team => new DashboardScope(team.Id, team.UnitId)))
             .Where(scope => AllowsMetricScope(assignment, org, scope.Id))
@@ -113,7 +124,19 @@ internal sealed class AccessPolicy
         var hierarchy = visible.Select(scope =>
             scope.ParentId is not null && !visibleIds.Contains(scope.ParentId) ? scope with { ParentId = null } : scope)
             .ToArray();
-        return new(assignment.Role, assignment.ManagedScopeType, assignment.ScopeId, projection.Snapshot, hierarchy);
+        var nodes = OrganizationHierarchy.Nodes(org).Where(node => visibleIds.Contains(node.Id))
+            .Select(node => node.ParentId is not null && !visibleIds.Contains(node.ParentId)
+                ? node with { ParentId = null } : node).ToArray();
+        var managed = nodes.Single(node => node.Id == assignment.ScopeId);
+        var visibleLevels = nodes.Select(node => node.LevelId).ToHashSet(StringComparer.Ordinal);
+        var levelView = new DashboardHierarchyView(managed.LevelId, managed.PresentationClassification,
+            OrganizationHierarchy.Levels(org).Where(level => visibleLevels.Contains(level.Id))
+                .OrderBy(level => level.Order).ToArray(), nodes);
+        // Parent-child metadata is recursive, but the current evaluation grant matrix stays unchanged.
+        return new(assignment.Role, assignment.ManagedScopeType, assignment.ScopeId, projection.Snapshot, hierarchy)
+        {
+            OrganizationHierarchy = levelView
+        };
     }
 
     internal EvidenceGrant? AuthorizeReport(AuthenticatedManager actor, EvidenceProjection projection, string scopeId)
@@ -142,8 +165,7 @@ internal sealed class AccessPolicy
     {
         if (string.IsNullOrWhiteSpace(request.ScopeId) || string.IsNullOrWhiteSpace(request.ResourceId) ||
             request.ResourceId.Length > 100 || projection.Snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
-            ResolveAssignment(actor, projection) is not { } assignment ||
-            !evaluationReplay && assignment.Role != ManagementRole.SeniorManager)
+            ResolveAssignment(actor, projection) is not { } assignment)
         {
             return null;
         }
@@ -152,9 +174,7 @@ internal sealed class AccessPolicy
         var allows = (request.Kind, request.Purpose) switch
         {
             (CommandKind.ManagerPriority, CommandPurpose.ConfigureManagement) =>
-                evaluationReplay
-                    ? request.ScopeId == assignment.ScopeId && request.ResourceId == actor.Id
-                    : org.Managers.Any(manager => manager.Id == request.ResourceId && manager.ScopeId == request.ScopeId),
+                request.ScopeId == assignment.ScopeId && request.ResourceId == actor.Id,
             (CommandKind.OrganizationRevision, CommandPurpose.ConfigureManagement) =>
                 assignment.Role == ManagementRole.SeniorManager && request.ScopeId == assignment.ScopeId &&
                 request.ResourceId == assignment.ScopeId,
@@ -162,12 +182,29 @@ internal sealed class AccessPolicy
                 evaluationReplay
                     ? assignment.Role is ManagementRole.UnitManager or ManagementRole.SeniorManager &&
                         AllowsMetricScope(assignment, org, request.ScopeId)
-                    : org.Units.Any(unit => unit.Id == request.ScopeId) || org.Teams.Any(team => team.Id == request.ScopeId),
+                    : AllowsOperationalConfigurationScope(assignment, org, request.ScopeId),
             _ => false
         };
 
-        return allows ? new(actor.Id, projection.Snapshot, request) : null;
+        return allows ? new(actor.Id, projection.Snapshot, request, evaluationReplay) : null;
     }
+
+    // Operational configuration authority does not enlarge any evidence-read projection.
+    // Senior management can address every existing entity, including the organization itself;
+    // subordinate managers remain within their current authorized metric scope.
+    private static bool AllowsOperationalConfigurationScope(ManagementAssignment assignment,
+        OrganizationRevision organization, string scopeId) =>
+        assignment.Role == ManagementRole.SeniorManager
+            ? organization.Units.Any(unit => unit.Id == scopeId) ||
+                organization.Teams.Any(team => team.Id == scopeId)
+            : AllowsMetricScope(assignment, organization, scopeId);
+
+    internal string? PersonalPriorityScope(AuthenticatedManager actor, OrganizationRevision organization) =>
+        ResolveAssignment(actor, organization)?.ScopeId;
+
+    internal bool CanConfigureOperationalScope(AuthenticatedManager actor, OrganizationRevision organization,
+        string scopeId) => ResolveAssignment(actor, organization) is { } assignment &&
+        AllowsOperationalConfigurationScope(assignment, organization, scopeId);
 
     internal bool CanManageConfiguration(AuthenticatedManager actor, OrganizationRevision organization) =>
         ResolveAssignment(actor, organization) is { Role: ManagementRole.SeniorManager };

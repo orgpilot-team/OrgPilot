@@ -1,8 +1,9 @@
 using System.Text.Json;
+using OrgPilot.ChartPresentation.Contracts;
 
 namespace OrgPilot.BackendApi.Modules.ManagerInteraction;
 
-internal sealed record QuestionCandidate(string Kind, string? Sql);
+internal sealed record QuestionCandidate(string Kind, string? Sql, ChartIntent? ProposedChart = null);
 
 internal static class QuestionCandidateRules
 {
@@ -25,7 +26,7 @@ internal static class QuestionCandidateRules
                     ? new(kind, null) : null;
             }
 
-            if (modelCompletion is null || candidate.EnumerateObject().Count() != 3 ||
+            if (modelCompletion is null || candidate.EnumerateObject().Count() != (candidate.TryGetProperty("chart_intent", out _) ? 4 : 3) ||
                 !Guid.TryParse(Text(candidate, "model_call_id"), out var callId) || callId == Guid.Empty ||
                 !candidate.TryGetProperty("sql", out var sql))
             {
@@ -35,21 +36,47 @@ internal static class QuestionCandidateRules
             using var completion = JsonDocument.Parse(modelCompletion);
             var generated = completion.RootElement;
             if (generated.ValueKind != JsonValueKind.Object || !Unique(generated) ||
-                generated.EnumerateObject().Count() != 2 || Text(generated, "kind") != kind ||
+                generated.EnumerateObject().Count() != (generated.TryGetProperty("chart_intent", out _) ? 3 : 2) || Text(generated, "kind") != kind ||
                 !generated.TryGetProperty("sql", out var originalSql) ||
                 sql.ValueKind != originalSql.ValueKind)
             {
                 return null;
             }
 
+            var proposedChart = ReadMatchingChart(candidate, generated);
             return kind switch
             {
                 "adhoc" when sql.ValueKind == JsonValueKind.String &&
                     sql.GetString() == originalSql.GetString() &&
-                    DecisionFollowUpPolicy.HasText(sql.GetString(), 2048) => new(kind, sql.GetString()),
+                    DecisionFollowUpPolicy.HasText(sql.GetString(), 2048) => new(kind, sql.GetString(), proposedChart),
                 "clarification" when sql.ValueKind == JsonValueKind.Null => new(kind, null),
                 _ => null
             };
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // Optional presentation metadata is not an authority for the query or its values.
+    private static ChartIntent? ReadMatchingChart(JsonElement candidate, JsonElement generated)
+    {
+        if (!candidate.TryGetProperty("chart_intent", out var supplied) ||
+            !generated.TryGetProperty("chart_intent", out var original) ||
+            supplied.ValueKind != JsonValueKind.Object || original.ValueKind != JsonValueKind.Object ||
+            !Unique(supplied) || !Unique(original) || !JsonElement.DeepEquals(supplied, original))
+        {
+            return null;
+        }
+
+        try
+        {
+            var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+            var intent = supplied.Deserialize<ChartIntent>(options);
+            var expected = original.Deserialize<ChartIntent>(options);
+            return intent is not null && intent == expected && InteractiveQuestionService.ValidChartIntent(intent)
+                ? intent : null;
         }
         catch (JsonException)
         {

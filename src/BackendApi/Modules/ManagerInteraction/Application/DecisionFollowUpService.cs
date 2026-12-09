@@ -43,12 +43,7 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
             return null;
         }
 
-        var now = time.GetUtcNow();
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(configuration["DecisionFollowUp:TimeZone"] ?? "Asia/Tehran");
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
-        var day = configuration.GetValue<DateOnly?>("DecisionFollowUp:FirstBusinessDay") is { } first
-            ? today.DayNumber - first.DayNumber + 1
-            : (int?)null;
+        var (now, today, day) = ProductBusinessCalendar.Resolve(configuration, time);
         var revision = await versions.ReadCurrentOrganizationAsync(day, cancellationToken);
         if (revision is null)
         {
@@ -244,7 +239,7 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
                 !scopes.Any(scope => DecisionFollowUpPolicy.Covers(actor.Organization, scope, metric.EntityId)) ||
                 references.KpiVersions.SingleOrDefault(kpi => kpi.KpiId == metric.KpiId) is not { } reference ||
                 requireReportRevision && metric.DefinitionId != reference.DefinitionId ||
-                await catalog.FindEligibleAsync(reference.DefinitionId, null, cancellationToken) is not { } definition ||
+                await catalog.FindPinnedAsync(reference, cancellationToken) is not { } definition ||
                 definition.KpiId != metric.KpiId || definition.EntityId != metric.EntityId ||
                 !Compatible(definition.Direction, metric.Comparison))
             {
@@ -268,7 +263,7 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
                     DecisionFollowUpPolicy.Covers(actor.Organization, metrics[0].EntityId, plan.EntityId))) ||
                 references.KpiVersions.SingleOrDefault(kpi => kpi.KpiId == plan.KpiId) is not { } reference ||
                 requireReportRevision && plan.DefinitionId != reference.DefinitionId ||
-                await catalog.FindEligibleAsync(reference.DefinitionId, null, cancellationToken) is not { } definition ||
+                await catalog.FindPinnedAsync(reference, cancellationToken) is not { } definition ||
                 definition.KpiId != plan.KpiId || definition.EntityId != plan.EntityId)
             {
                 return null;

@@ -23,6 +23,10 @@ internal sealed record StoredSignalSuppression(string ResultId, string EpisodeId
 internal sealed record StoredReport(string ResultId, string ManagerId, string ScopeId, string OrganizationVersion,
     string ReportId, string EvidenceId, string Candidate, string Evidence, string? TraceId);
 
+internal sealed record StoredReportChartSet(string ResultId, string ManagerId, string ReportId,
+    string VersionRef, string ScopeId, string SnapshotId, string EvidenceId, string PolicyVersion,
+    string ContentJson, string ContentHash);
+
 public sealed class DailyAnalyticsDbContext(DbContextOptions<DailyAnalyticsDbContext> options) : DbContext(options)
 {
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
@@ -86,6 +90,18 @@ public sealed class DailyAnalyticsDbContext(DbContextOptions<DailyAnalyticsDbCon
             entity.HasKey(x => new { x.ResultId, x.EpisodeId, x.ManagerId });
             entity.HasOne<StoredSignalRecipient>().WithOne()
                 .HasForeignKey<StoredSignalSuppression>(x => new { x.ResultId, x.EpisodeId, x.ManagerId });
+        });
+        model.Entity<StoredReportChartSet>(entity =>
+        {
+            entity.ToTable("report_chart_sets", table =>
+            {
+                table.HasCheckConstraint("CK_report_chart_sets_VersionRef", "\"VersionRef\" = 'report-version/' || \"ReportId\"");
+                table.HasCheckConstraint("CK_report_chart_sets_ContentHash", "\"ContentHash\" ~ '^[0-9a-f]{64}$'");
+            });
+            entity.HasKey(x => new { x.ResultId, x.ManagerId });
+            entity.HasIndex(x => x.VersionRef).IsUnique();
+            entity.HasOne<StoredReport>().WithOne().HasForeignKey<StoredReportChartSet>(x => new { x.ResultId, x.ManagerId })
+                .OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<StoredReport>(entity =>
         {

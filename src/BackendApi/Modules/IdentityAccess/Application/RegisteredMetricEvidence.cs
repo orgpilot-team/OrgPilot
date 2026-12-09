@@ -6,12 +6,24 @@ internal sealed record RegisteredMetricSelection(string ScopeId, IReadOnlyList<s
     DateOnly PeriodStart, DateOnly PeriodEnd, string? DimensionType, string? DimensionValue, int Limit)
 {
     internal const int MaximumRecords = 20;
+    internal const int DashboardMaximumRecords = 31;
+
+    // Set only by the authenticated product read path, never by Agent input parsing.
+    internal bool DashboardRead { get; init; }
+    internal DateOnly? BeforePeriod { get; init; }
+    internal string? AfterDimensionValue { get; init; }
 
     internal bool IsValid() =>
         !string.IsNullOrWhiteSpace(ScopeId) && ScopeId.Length <= 100 &&
         Measures.Count > 0 && Measures.All(measure => !string.IsNullOrWhiteSpace(measure) && measure.Length <= 100) &&
         Measures.Distinct(StringComparer.Ordinal).Count() == Measures.Count &&
-        PeriodStart <= PeriodEnd && Limit is > 0 and <= MaximumRecords &&
+        PeriodStart <= PeriodEnd && Limit > 0 && Limit <= (DashboardRead ? DashboardMaximumRecords : MaximumRecords) &&
+        (!DashboardRead || Measures.Count == 1) &&
+        (BeforePeriod is null ? AfterDimensionValue is null :
+            DashboardRead && BeforePeriod >= PeriodStart && BeforePeriod <= PeriodEnd &&
+            (DimensionType is null ? AfterDimensionValue is null :
+                !string.IsNullOrWhiteSpace(AfterDimensionValue) && AfterDimensionValue.Length <= 200 &&
+                (DimensionValue is null || DimensionValue == AfterDimensionValue))) &&
         DimensionType is null or "channel" or "category" or "city" &&
         (DimensionValue is null || DimensionType is not null && !string.IsNullOrWhiteSpace(DimensionValue));
 }

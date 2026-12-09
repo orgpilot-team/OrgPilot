@@ -39,6 +39,8 @@ public sealed record PinnedVersions(string Organization, string Policy, string K
     }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HistoricalKnowledge? Restatement { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ProductRegistryOnly { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? BaselineOrganizationDay
     {
@@ -77,10 +79,22 @@ public static class SnapshotBuilder
              IntakeFingerprint.Of(active.CandidateIds) != active.Version ||
              IntakeFingerprint.Of(active.ManagerPriorities) != versions.ManagerPriority ||
              versions.KpiVersions is null || IntakeFingerprint.Of(versions.KpiVersions) != versions.KpiDefinitions ||
-             active.KpiVersions.Any(v => !versions.KpiVersions.Contains(v)) ||
+             active.KpiVersions.Any(v => v.Disabled
+                 ? v.ThresholdProof is null || (!versions.ProductRegistryOnly && !v.KpiId.StartsWith("P_", StringComparison.Ordinal)) ||
+                    versions.KpiVersions.Any(p => p.KpiId == v.KpiId)
+                 : !versions.KpiVersions.Contains(v)) ||
              (active.OrganizationRevisionId is not null && active.OrganizationRevisionId != versions.Organization)))
         {
             throw new InvalidDataException("Active configuration and snapshot versions disagree.");
+        }
+
+        if (versions.ProductRegistryOnly &&
+            (versions.ActiveConfiguration is not { OrganizationRevisionId: not null } product ||
+             versions.KpiVersions is null ||
+             !versions.KpiVersions.SequenceEqual(product.KpiVersions.Where(v => !v.Disabled)
+                 .OrderBy(v => v.KpiId, StringComparer.Ordinal))))
+        {
+            throw new InvalidDataException("Product computation pins must be exactly the approved enabled registry.");
         }
 
         if (versions.Sources is { } sources &&

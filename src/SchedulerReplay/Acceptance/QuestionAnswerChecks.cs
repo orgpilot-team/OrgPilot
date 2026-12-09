@@ -4,6 +4,8 @@ using OrgPilot.BackendApi.Modules.ManagerInteraction;
 using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackendApi.Modules.RunControl;
 using OrgPilot.Foundation.Archive;
+using OrgPilot.ChartPresentation.Contracts;
+using OrgPilot.ChartPresentation.Validation;
 
 namespace OrgPilot.Acceptance;
 
@@ -52,6 +54,66 @@ internal static class QuestionAnswerChecks
         Check(QuestionCandidateRules.Parse("refused", """{"kind":"registered"}""", null) is null &&
             QuestionCandidateRules.Parse("adhoc", """{"kind":"adhoc","kind":"clarification","sql":null}""", completion) is null,
             "Question routes cannot override authorization or contain ambiguous fields");
+
+        var chartProposal = new { type = "line", measure_ref = "KPI", grouping = "date" };
+        var proposedCompletion = JsonSerializer.Serialize(new { kind = "adhoc", sql = modelSql, chart_intent = chartProposal });
+        var proposedCandidate = JsonSerializer.Serialize(new
+        {
+            kind = "adhoc", sql = modelSql, model_call_id = Guid.NewGuid(), chart_intent = chartProposal
+        });
+        Check(QuestionCandidateRules.Parse("adhoc", proposedCandidate, proposedCompletion)?.ProposedChart ==
+            new ChartIntent("line", "KPI", Grouping: "date"),
+            "Model chart intent matches the persisted completion without providing values.");
+        var forgedProposal = JsonSerializer.Serialize(new
+        {
+            kind = "adhoc", sql = modelSql, model_call_id = Guid.NewGuid(),
+            chart_intent = new { type = "line", measure_ref = "other", grouping = "date" }
+        });
+        Check(QuestionCandidateRules.Parse("adhoc", forgedProposal, proposedCompletion) is
+            { Sql: modelSql, ProposedChart: null }, "Changed optional chart intent is withheld without losing the query.");
+        var valueProposal = JsonSerializer.Serialize(new
+        {
+            kind = "adhoc", sql = modelSql, chart_intent = new { type = "line", measure_ref = "KPI", value = 999 }
+        });
+        var valueCandidate = JsonSerializer.Serialize(new
+        {
+            kind = "adhoc", sql = modelSql, model_call_id = Guid.NewGuid(),
+            chart_intent = new { type = "line", measure_ref = "KPI", value = 999 }
+        });
+        Check(QuestionCandidateRules.Parse("adhoc", valueCandidate, valueProposal) is
+            { Sql: modelSql, ProposedChart: null }, "Model chart values are never admitted as intent.");
+
+        using var chartRows = JsonDocument.Parse("""
+            [{"scope_id":"unit","period":"2026-10-10","measure":"KPI","value":9007199254740993.125,"source_query_id":"source"},
+             {"scope_id":"unit","period":"2026-10-09","measure":"KPI","value":null,"source_query_id":"source"}]
+            """);
+        var chartAnswer = ScopedQuestionAnswerService.FromAuthorizedRead("Q07", actor,
+            new(query, "available", chartRows.RootElement.EnumerateArray().ToArray()));
+        var chartSource = new ChartSource("answer", "Q07", "job/answer", "unit", "snapshot");
+        var chartIntent = new ChartIntent("line", "KPI", Grouping: "date");
+        var definition = new ScopedReportDefinition("definition", "KPI", "unit", "شاخص", "IRR",
+            1, "threshold", null, null, null, 3, []);
+        var definitions = new Dictionary<string, ScopedReportDefinition> { ["source"] = definition };
+        var chartPolicy = new ChartPolicy();
+        var cutoff = new DateOnly(2026, 10, 10);
+        var chart = QuestionChartProjection.Build(chartIntent, chartSource, chartAnswer, query, definitions, cutoff, chartPolicy).Chart;
+        Check(chart is not null && chart.Series[0].Points.Select(p => p.Value)
+                .SequenceEqual(new decimal?[] { null, 9007199254740993.125m }) &&
+            chart.Series[0].Points.All(p => p.Lineage.QueryId == query.ToString() && p.Lineage.EvidenceRef == "source"),
+            "Interactive chart preserves exact values, missing points, receipt and source lineage.");
+        Check(QuestionChartProjection.Build(chartIntent, chartSource, chartAnswer, Guid.NewGuid(), definitions,
+            cutoff, chartPolicy).Code == "invalid_lineage", "Unrelated query receipt cannot generate a chart.");
+        Check(QuestionChartProjection.Build(chartIntent, chartSource with { ScopeRef = "other" }, chartAnswer, query,
+            definitions, cutoff, chartPolicy).Code == "invalid_lineage", "Cross-scope chart is refused.");
+        Check(QuestionChartProjection.Build(chartIntent with { Type = "donut" }, chartSource, chartAnswer, query,
+            definitions, cutoff, chartPolicy).Code == "incompatible_shape", "An unproven whole is not manufactured.");
+        Check(QuestionChartProjection.Build(chartIntent, chartSource, chartAnswer, query,
+            definitions, cutoff.AddDays(-1), chartPolicy).Code == "invalid_lineage", "Future points beyond cutoff are refused.");
+        Check(QuestionChartProjection.Build(chartIntent, chartSource, chartAnswer, query,
+            definitions, cutoff, chartPolicy with { MaxPointsPerSeries = 1 }).Code == "chart_limit",
+            "Oversized interactive chart is not silently truncated.");
+        Check(new SubmissionSchemas(dataDirectory).IsValid("qa_answer_schema.json",
+            JsonSerializer.SerializeToElement(chartAnswer)), "The optional chart does not change formal QA.");
 
         var day = new DateOnly(2026, 10, 10);
         var question = new ScriptedInput("question", 80, day, "manager-A", "question", 0,

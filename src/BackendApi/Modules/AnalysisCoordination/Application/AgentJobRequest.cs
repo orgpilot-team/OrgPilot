@@ -1,3 +1,6 @@
+using OrgPilot.ChartPresentation.Contracts;
+using OrgPilot.ChartPresentation.Validation;
+
 namespace OrgPilot.BackendApi.Modules.AnalysisCoordination;
 
 // Internal, Backend-established references only. This is not a client request DTO or an access grant.
@@ -16,7 +19,11 @@ internal sealed record TrustedAgentJobContext(string ActorId, string Resource, s
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? QuestionMeasure = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? QuestionRunId = null);
+    string? QuestionRunId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ChartIntent? QuestionChartIntent = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ChartPolicy? QuestionChartPolicy = null);
 
 internal enum AgentDependencyKind
 {

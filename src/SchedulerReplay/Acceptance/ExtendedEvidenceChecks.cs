@@ -16,6 +16,9 @@ using OrgPilot.BackendApi.Modules.RunControl;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;
 using OrgPilot.Foundation.Replay;
+using OrgPilot.ChartPresentation.Contracts;
+using OrgPilot.ChartPresentation.Serialization;
+using OrgPilot.ChartPresentation.Validation;
 
 namespace OrgPilot.Acceptance;
 
@@ -132,6 +135,55 @@ internal static class ExtendedEvidenceChecks
         {
             noGrant.Parameters.AddWithValue("report", reportId);
             Check(await noGrant.ExecuteScalarAsync() is 0L, "Canonical source requires a transaction-bound grant");
+        }
+        Check(await gateway.ReadChartBundleAsync(reportGrant, reportId, default) is null,
+            "A missing optional chart set does not invent a report chart.");
+        // The fixture writes a syntactically valid empty bundle to exercise the storage authorization boundary.
+        // Value/lineage validation of populated bundles is a separate acceptance concern.
+        var chartPolicy = new OrgPilot.ChartPresentation.Validation.ChartPolicy();
+        var chartBytes = OrgPilot.ChartPresentation.Serialization.ChartSpecSerializer.SerializeBundle(
+            new OrgPilot.ChartPresentation.Contracts.ChartBundle(chartPolicy, [], []));
+        var chartHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(chartBytes));
+        await using (var insertChart = fixture.CreateCommand("""
+            INSERT INTO report_evidence.report_chart_sets
+                ("ResultId", "ManagerId", "ReportId", "VersionRef", "ScopeId", "SnapshotId",
+                 "EvidenceId", "PolicyVersion", "ContentJson", "ContentHash")
+            VALUES (@snapshot, 'M1', @report, @version, 'ORG', @snapshot,
+                @evidence, @policy, @content, @hash)
+            """))
+        {
+            insertChart.Parameters.AddWithValue("snapshot", snapshot.Id);
+            insertChart.Parameters.AddWithValue("report", reportId);
+            insertChart.Parameters.AddWithValue("version", "report-version/" + reportId);
+            insertChart.Parameters.AddWithValue("evidence", snapshot.Id + "-evidence");
+            insertChart.Parameters.AddWithValue("policy", chartPolicy.EffectiveVersion);
+            insertChart.Parameters.AddWithValue("content", System.Text.Encoding.UTF8.GetString(chartBytes));
+            insertChart.Parameters.AddWithValue("hash", chartHash);
+            await insertChart.ExecuteNonQueryAsync();
+        }
+        var storedChartBundle = await gateway.ReadChartBundleAsync(reportGrant, reportId, default);
+        Check(storedChartBundle is not null && storedChartBundle.VersionRef == "report-version/" + reportId &&
+            storedChartBundle.EvidenceId == snapshot.Id + "-evidence" &&
+            storedChartBundle.PolicyVersion == chartPolicy.EffectiveVersion &&
+            storedChartBundle.ContentHash == chartHash &&
+            System.Text.Encoding.UTF8.GetBytes(storedChartBundle.ContentJson).SequenceEqual(chartBytes),
+            "The exact stored bundle is accessible only through the pinned report grant.");
+        Check(await gateway.ReadChartBundleAsync(reportGrant with { ManagerId = "M2" }, reportId, default) is null &&
+            await gateway.ReadChartBundleAsync(reportGrant, "other-report", default) is null,
+            "A different recipient or report identifier cannot read the chart set.");
+        await using (var noChartGrant = api.CreateCommand("SELECT count(*) FROM report_evidence.read_scoped_chart_bundle(@report)"))
+        {
+            noChartGrant.Parameters.AddWithValue("report", reportId);
+            Check(await noChartGrant.ExecuteScalarAsync() is 0L, "Chart storage requires a transaction-bound report grant.");
+        }
+        await using (var chartPrivileges = fixture.CreateCommand("""
+            SELECT NOT has_table_privilege('orgpilot_api','report_evidence.report_chart_sets','SELECT')
+                AND NOT has_function_privilege('orgpilot_agent_runtime',
+                    'report_evidence.read_scoped_chart_bundle(text)','EXECUTE')
+            """))
+        {
+            Check(await chartPrivileges.ExecuteScalarAsync() is true,
+                "Chart storage remains inaccessible directly to the API and to Agent Runtime.");
         }
         var internalRead = report with { Canonical = new(source!, new HashSet<string>(["ORG", "U1"])) };
         var metrics = ReportMetricProjection.Build(internalRead);
@@ -285,6 +337,60 @@ internal static class ExtendedEvidenceChecks
                 [("ORG", "nonexistent-query")], default),
             "Verification refuses another manager or missing query receipt");
 
+        var chartLineage = new ChartLineage("query-org", snapshot.Id + "-evidence", "ORG",
+            snapshot.Id, "report-version/" + reportId, "KPI");
+        var verifiedChart = new ChartSpec("1.0", chartPolicy.EffectiveVersion, "kpi/KPI", "report", reportId,
+            chartLineage.SourceVersion, "ORG", snapshot.Id, "line", "KPI", "آزمون", "count", new("count", 0),
+            [new("2026-11-29", "2026-11-29", 0), new("2026-11-30", "2026-11-30", 1)],
+            [new("KPI", "آزمون", 0, "count", [new("2026-11-29", 13m, chartLineage),
+                new("2026-11-30", 17m, chartLineage)])], null);
+        var metricChartGrant = new AccessPolicy().Authorize(new("M1"), projection,
+            new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, "ORG", "KPI"))!;
+        var chartStart = new DateOnly(2026, 11, 1);
+        var chartEnd = new DateOnly(2026, 11, 30);
+        Check(await gateway.VerifyChartPointsAsync(metricChartGrant, "query-org", verifiedChart, chartStart, chartEnd, default),
+            "The full exact chart point set matches the independently checked registered query.");
+        var changedChart = verifiedChart with { Series = [verifiedChart.Series[0] with
+            { Points = [verifiedChart.Series[0].Points[0], verifiedChart.Series[0].Points[1] with { Value = 999m }] }] };
+        Check(!await gateway.VerifyChartPointsAsync(metricChartGrant, "query-org", changedChart, chartStart, chartEnd, default),
+            "A changed decimal is rejected even with an otherwise valid chart identity.");
+        var nullChart = verifiedChart with { Series = [verifiedChart.Series[0] with
+            { Points = [verifiedChart.Series[0].Points[0], verifiedChart.Series[0].Points[1] with { Value = null }] }] };
+        Check(!await gateway.VerifyChartPointsAsync(metricChartGrant, "query-org", nullChart, chartStart, chartEnd, default),
+            "Null is not a replacement for an observed value.");
+        Check(!await gateway.VerifyChartPointsAsync(metricChartGrant, "query-org", verifiedChart,
+            chartEnd, chartEnd, default) &&
+            !await gateway.VerifyChartPointsAsync(reportGrant, "query-org", verifiedChart, chartStart, chartEnd, default),
+            "Extra points outside the exact window and a report-only grant cannot verify metric points.");
+        // Change only the disposable privileged fixture, not an application-owned immutable row.
+        async Task WriteFixtureChartAsync(ChartSpec candidateChart)
+        {
+            var bytes = ChartSpecSerializer.SerializeBundle(new ChartBundle(chartPolicy, [candidateChart], []));
+            await using var command = fixture.CreateCommand("""
+                UPDATE report_evidence.report_chart_sets SET "ContentJson"=@json,"ContentHash"=@hash
+                WHERE "ResultId"=@result AND "ManagerId"='M1'
+                """);
+            command.Parameters.AddWithValue("json", System.Text.Encoding.UTF8.GetString(bytes));
+            command.Parameters.AddWithValue("hash", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)));
+            command.Parameters.AddWithValue("result", snapshot.Id);
+            await command.ExecuteNonQueryAsync();
+        }
+        await WriteFixtureChartAsync(verifiedChart);
+        var validatedChartBundle = await reports.ReadValidatedChartBundleForActorAsync(new("M1"), snapshot,
+            "ORG", reportId, default);
+        Check(validatedChartBundle is { Charts.Length: 1 } &&
+            validatedChartBundle.Charts[0].Series[0].Points.Select(p => p.Value).SequenceEqual(new decimal?[] { 13m, 17m }),
+            "Backend independently validates the stored chart rather than trusting its hash.");
+        Check(await reports.ReadValidatedChartBundleForActorAsync(new("M2"), snapshot, "ORG", reportId, default) is null,
+            "A different manager cannot obtain the validated chart bundle.");
+        await WriteFixtureChartAsync(changedChart);
+        var isolatedChart = await reports.ReadValidatedChartBundleForActorAsync(new("M1"), snapshot,
+            "ORG", reportId, default);
+        Check(isolatedChart is { Charts.Length: 0, UnavailableCharts.Length: 1 } &&
+            isolatedChart.UnavailableCharts[0].Code == "invalid_lineage",
+            "An invalid chart is isolated without replacing canonical report content.");
+        await WriteFixtureChartAsync(verifiedChart);
+
         var stored = await contextService.PrepareAsync(fence, reportId, default);
         Check(stored is not null && ReportMessageSchema.IsValid("AnalysisInput", stored.InputJson) &&
             stored.ContextHash.Length == 64, "Backend persists the authorized input against the actual query point");
@@ -369,6 +475,171 @@ internal static class ExtendedEvidenceChecks
             "Registered history returns only exact verified historical points, not a forged projection row");
         Check(metricHistory.Rows[0].Metric.Id == metrics.Single(metric => metric.QueryId == "query-org").Id,
             "Registered history and initial input share the stable source-based metric ID");
+        var productDashboard = new ProductDashboardService(new AccessPolicy(), gateway, reports,
+            new ScopedEvidenceService(identities, new AccessPolicy(), gateway, auditTrail));
+        Check(productDashboard.ReadHierarchy(productActor with { OrganizationVersion = "new-organization" }, projection)
+                is { Hierarchy.ManagedLevelId: "organization" },
+            "Historical hierarchy retains an unchanged current assignment across organization revisions.");
+        Check(productDashboard.ReadHierarchy(productActor with { ScopeId = "T1" }, projection) is null &&
+            await productDashboard.ReadHistoryAsync(productActor with { ScopeId = "T1" }, projection, metricSelection, default) is null,
+            "Historical hierarchy and metrics cannot restore an obsolete manager assignment.");
+        var productHistory = await productDashboard.ReadHistoryAsync(productActor, projection, metricSelection, default);
+        if (OpenApiWireChecks.Enabled)
+        {
+            Check(OpenApiWireChecks.Matches("DashboardHistoryResponse", productHistory),
+                "Actual serialized authorized metric history conforms to web-v1.");
+            Check(OpenApiWireChecks.Matches("DashboardHierarchyResponse", productDashboard.ReadHierarchy(productActor, projection)),
+                "Actual serialized configurable hierarchy conforms to web-v1.");
+        }
+        Check(productHistory is { Outcome: "available", Truncated: false, Points.Count: 2 } &&
+            productHistory.Points.Select(point => decimal.Parse(point.Value, System.Globalization.CultureInfo.InvariantCulture))
+                .SequenceEqual([17m, 13m]) &&
+            productHistory.Points.All(point => point.SourceQueryId == "query-org" &&
+                point.DefinitionId == "fixture-def"),
+            "Product metric history preserves exact strings and verified query lineage");
+        Check(await productDashboard.ReadHistoryAsync(productTeam, projection, metricSelection, default) is null,
+            "Product history denies another manager's scope");
+        var firstPage = await productDashboard.ReadHistoryAsync(productActor, projection,
+            metricSelection with { Limit = 1 }, default);
+        Check(firstPage is { Truncated: true, Points.Count: 1, NextBeforePeriod: not null,
+            NextAfterDimensionValue: null }, "Dashboard exposes a cursor bound to the final point.");
+        var secondPage = await productDashboard.ReadHistoryAsync(productActor, projection,
+            metricSelection with { Limit = 1, BeforePeriod = firstPage!.NextBeforePeriod }, default);
+        Check(secondPage is { Truncated: false, Points.Count: 1, NextBeforePeriod: null } &&
+            firstPage!.Points[0].Value == "17" && secondPage.Points[0].Value == "13",
+            "Dashboard history cursor returns the next verified point with no duplicate or omission.");
+        Check(await productDashboard.ReadHistoryAsync(productTeam, projection,
+                metricSelection with { Limit = 1, BeforePeriod = firstPage!.NextBeforePeriod }, default) is null,
+            "A history cursor cannot confer access to another manager's scope.");
+        var comparisonSelection = metricSelection with
+        {
+            PeriodStart = new DateOnly(2026, 11, 30), PeriodEnd = new DateOnly(2026, 11, 30)
+        };
+        var comparison = await productDashboard.ReadComparisonAsync(productActor, projection, comparisonSelection, default);
+        Check(comparison is { Outcome: "available", Method: "observed_value", Current.Value: "17",
+                Previous.Value: "13", Difference: "4", DefinitionId: "fixture-def" } &&
+            comparison.Current.QueryId != comparison.Previous.QueryId &&
+            comparison.Current.SourceQueryIds.SequenceEqual(["query-org"]) &&
+            comparison.Previous.SourceQueryIds.SequenceEqual(["query-org"]),
+            "Adjacent equal-window comparison preserves exact verified observed values and separate read receipts.");
+        if (OpenApiWireChecks.Enabled)
+        {
+            Check(OpenApiWireChecks.Matches("DashboardPeriodComparison", comparison),
+                "Actual serialized period comparison conforms to web-v1.");
+        }
+        Check(await productDashboard.ReadComparisonAsync(productTeam, projection, comparisonSelection, default) is null,
+            "Period comparison denies another manager's scope.");
+        var missingComparison = await productDashboard.ReadComparisonAsync(productActor, projection,
+            comparisonSelection with { PeriodStart = new DateOnly(2026, 11, 29), PeriodEnd = new DateOnly(2026, 11, 29) }, default);
+        Check(missingComparison is { Outcome: "data_unavailable", Difference: null },
+            "A missing previous observation is not inferred or replaced with zero.");
+        var multiDayComparison = await productDashboard.ReadComparisonAsync(productActor, projection,
+            comparisonSelection with { PeriodStart = new DateOnly(2026, 11, 29) }, default);
+        Check(multiDayComparison is { Outcome: "data_unavailable" or "incomplete" or "non_comparable", Difference: null },
+            "Multi-day observations without an approved aggregation method never produce a fabricated aggregate.");
+        var twoDaySelection = metricSelection with
+        {
+            PeriodStart = new DateOnly(2026, 11, 29), PeriodEnd = new DateOnly(2026, 11, 30)
+        };
+        var earlierSelection = twoDaySelection with
+        {
+            PeriodStart = new DateOnly(2026, 11, 27), PeriodEnd = new DateOnly(2026, 11, 28)
+        };
+        // Deterministic arithmetic fixture, separate from the real PostgreSQL receipt checks above.
+        var earlierRows = metricHistory.Rows.Select(row => row with
+        {
+            Metric = row.Metric with { Period = row.Metric.Period.AddDays(-2), Value = row.Metric.Value - 3m }
+        }).ToArray();
+        var earlier = metricHistory with { QueryId = Guid.NewGuid(), Rows = earlierRows };
+        var countComparison = DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+            twoDaySelection, earlierSelection, metricHistory, earlier, "sum_daily_counts");
+        Check(countComparison is { Outcome: "available", Current.Value: "30", Previous.Value: "24", Difference: "6" },
+            "Count aggregation sums complete exact daily observations.");
+        var snapshotComparison = DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+            twoDaySelection, earlierSelection, metricHistory, earlier, "period_end_snapshot");
+        Check(snapshotComparison is { Outcome: "available", Current.Value: "17", Previous.Value: "14", Difference: "3" },
+            "Backlog aggregation selects period-end observation rather than summing.");
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                twoDaySelection, earlierSelection, metricHistory, earlier).Outcome == "non_comparable",
+            "Unknown definition cannot implicitly select an aggregation method.");
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                twoDaySelection, earlierSelection, metricHistory, earlier with { Rows = [earlierRows[0]] },
+                "sum_daily_counts").Outcome == "incomplete",
+            "Missing daily count never becomes zero.");
+        var rollingSelection = twoDaySelection with { PeriodStart = new DateOnly(2026, 11, 24) };
+        var rollingPrevious = rollingSelection with
+        {
+            PeriodStart = new DateOnly(2026, 11, 17), PeriodEnd = new DateOnly(2026, 11, 23)
+        };
+        var rollingRows = Enumerable.Range(0, 7).Select(i => metricHistory.Rows[0] with
+        {
+            Metric = metricHistory.Rows[0].Metric with { Period = rollingSelection.PeriodStart.AddDays(i), Value = 10.5m + i }
+        }).ToArray();
+        var rollingRead = metricHistory with { Rows = rollingRows };
+        var rollingPrior = earlier with { Rows = rollingRows.Select(row => row with
+        {
+            Metric = row.Metric with { Period = row.Metric.Period.AddDays(-7), Value = row.Metric.Value - 2.5m }
+        }).ToArray() };
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                rollingSelection, rollingPrevious, rollingRead, rollingPrior, "registered_rolling_7d") is
+            { Outcome: "available", Current.Value: "16.5", Previous.Value: "14.0", Difference: "2.5" },
+            "Registered seven-day rolling KPI uses the exact window endpoint, not an average of rolling values.");
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                twoDaySelection, earlierSelection, metricHistory, earlier, "registered_rolling_7d").Outcome == "non_comparable",
+            "A seven-day rolling result cannot represent an arbitrary two-day period.");
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                rollingSelection, rollingPrevious with { PeriodEnd = rollingPrevious.PeriodEnd.AddDays(-1) },
+                rollingRead, rollingPrior, "registered_rolling_7d").Outcome == "non_comparable",
+            "Nonadjacent or unequal comparison windows cannot return an aggregate.");
+        var thirtyDays = twoDaySelection with
+        {
+            PeriodStart = new DateOnly(2026, 11, 1), Limit = 30, DashboardRead = true
+        };
+        var precedingThirtyDays = thirtyDays with
+        {
+            PeriodStart = new DateOnly(2026, 10, 2), PeriodEnd = new DateOnly(2026, 10, 31)
+        };
+        Check(thirtyDays.IsValid() && !(thirtyDays with { DashboardRead = false }).IsValid(),
+            "Dashboard thirty-day history does not expand the Agent's twenty-record bound.");
+        var thirtyRows = Enumerable.Range(0, 30).Select(i => metricHistory.Rows[0] with
+        {
+            Metric = metricHistory.Rows[0].Metric with { Period = thirtyDays.PeriodStart.AddDays(i), Value = 10m + i }
+        }).ToArray();
+        var thirtyRead = metricHistory with { Rows = thirtyRows };
+        var priorThirtyRead = earlier with { Rows = thirtyRows.Select(row => row with
+        {
+            Metric = row.Metric with { Period = row.Metric.Period.AddDays(-30), Value = row.Metric.Value - 1m }
+        }).ToArray() };
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                thirtyDays, precedingThirtyDays, thirtyRead, priorThirtyRead, "registered_rolling_30d") is
+            { Outcome: "available", Current.Value: "39", Previous.Value: "38", Difference: "1" },
+            "Thirty-day rolling comparison uses the two exact registered endpoints.");
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                thirtyDays, precedingThirtyDays, thirtyRead, priorThirtyRead, "sum_daily_counts") is
+            { Outcome: "available", Current.ObservedDays: 30, Current.Value: "735", Previous.Value: "705", Difference: "30" },
+            "Complete thirty-day additive comparison preserves all observations.");
+        var thirtyReadWithFence = await reports.ReadRegisteredMetricsForActorAsync(new("M1"), snapshot,
+            thirtyDays, fence, default);
+        Check(thirtyReadWithFence.Outcome == "invalid_request",
+            "Agent-fenced requests cannot use the product history selector.");
+        var aggregationGrant = new AccessPolicy().Authorize(new("M1"), projection,
+            new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, "ORG", "KPI"))!;
+        Check(await gateway.ReadPeriodAggregationAsync(aggregationGrant, ["query-org"], default) is null,
+            "An unregistered fixture definition cannot obtain a period aggregation method.");
+        Check(productDashboard.ReadHierarchy(productActor, projection) is { Hierarchy.ManagedLevelId: "organization" } &&
+            productDashboard.ReadHierarchy(productTeam, projection) is { Hierarchy.ManagedLevelId: "team" },
+            "Product hierarchy returns current authorized configurable level metadata");
+        var productWorkflow = await productDashboard.ReadWorkflowsAsync(productActor, projection, "ORG", default);
+        if (OpenApiWireChecks.Enabled)
+        {
+            Check(OpenApiWireChecks.Matches("WorkflowStateResponse", productWorkflow),
+                "Actual serialized authorized workflow state conforms to web-v1.");
+        }
+        Check(productWorkflow is { Outcome: "available", Stages.Count: 1 } &&
+            productWorkflow.Stages[0] is { WorkflowId: "WF1", Backlog: 5, MedianHours: null },
+            "Product workflow state preserves scoped facts and unavailable numeric fields");
+        Check(await productDashboard.ReadWorkflowsAsync(productTeam, projection, "ORG", default) is null,
+            "Product workflow state rejects unauthorized roles and scopes");
         var limited = await reports.ReadRegisteredMetricsForActorAsync(new("M1"), snapshot,
             metricSelection with { Limit = 1 }, fence, default);
         Check(limited is { Outcome: "available", Truncated: true, Rows.Count: 1 } &&
@@ -1355,12 +1626,25 @@ internal static class ExtendedEvidenceChecks
                     new PostgreSqlSubmissionReceiptStore(api)), productDocuments);
             var session = fixtureId + "-product-session";
             var registeredQuestion = new ManagerQuestionRequest(fixtureId + "-product-first", session,
-                "مقدار شاخص ثبت‌شده چیست؟", "ORG", "metrics", "registered", "KPI");
+                "مقدار شاخص ثبت‌شده چیست؟", "ORG", "metrics", "registered", "KPI",
+                new ChartIntent("line", "KPI", Grouping: "date"));
             var firstJob = await productQuestions.SubmitAsync(productActor, registeredQuestion, default);
             await ClaimAsync("AnswerManagerQuestion", firstJob);
-            Check(await productQuestions.InputAsync(fence, default) is { Mode: "registered", Measure: "KPI" } &&
+            Check(await productQuestions.InputAsync(fence, default) is { Mode: "registered", Measure: "KPI",
+                    ChartIntent: { Type: "line", MeasureRef: "KPI" } } &&
                 (await ReadHistoryAsync(fence, 20)).Count == 0,
                 "A new product conversation starts with no prior validated turns");
+            var changedIntentDenied = false;
+            try
+            {
+                await productQuestions.SubmitAsync(productActor, registeredQuestion with
+                    { ChartIntent = new ChartIntent("bar", "KPI") }, default);
+            }
+            catch (PostgresException exception) when (exception.SqlState == "22023")
+            {
+                changedIntentDenied = true;
+            }
+            Check(changedIntentDenied, "A retry cannot change the sealed question chart intent.");
             var followup = new ManagerQuestionRequest(fixtureId + "-product-next", session,
                 "مقدار همین شاخص را دوباره بررسی کن", "ORG", "metrics", "adhoc", null);
             var pendingBlocked = false;
@@ -1376,6 +1660,15 @@ internal static class ExtendedEvidenceChecks
             var registeredCandidate = await SaveFixtureCandidateAsync(1, "generation", null, """{"kind":"registered"}""");
             var firstAccepted = await productQuestions.AcceptAsync(fence, registeredCandidate, default);
             var firstStatus = await productQuestions.ReadStatusAsync(productActor, firstJob, default);
+            Check(await productQuestions.ReadStatusAsync(productActor with { ScopeId = "T1" }, firstJob, default) is null &&
+                await productQuestions.ReadStatusAsync(productActor with { OrganizationVersion = "stale-organization" },
+                    firstJob, default) is null,
+                "Question status rechecks the current assignment and organization even for the same manager identity.");
+            if (OpenApiWireChecks.Enabled)
+            {
+                Check(OpenApiWireChecks.Matches("QuestionStatusView", firstStatus),
+                    "Actual serialized question fallback conforms to web-v1.");
+            }
             Check(firstAccepted is not null && firstStatus is { State: "succeeded", Answer: not null } &&
                 firstStatus.Answer.Value.GetProperty("rows")[0].GetProperty("value").GetDecimal() == 17m &&
                 await productQuestions.ReadStatusAsync(productTeam, firstJob, default) is null &&
@@ -1415,6 +1708,143 @@ internal static class ExtendedEvidenceChecks
                 followStatus.Answer.Value.GetProperty("rows")[0].GetProperty("query_id").GetGuid() !=
                     firstStatus!.Answer!.Value.GetProperty("rows")[0].GetProperty("query_id").GetGuid(),
                 "A simulated follow-up route obtains a fresh authorized query rather than reusing historical result rows");
+
+            Check(firstStatus?.Presentation is { Charts.Length: 0, UnavailableCharts.Length: 1 } &&
+                firstStatus.Presentation.Content.GetProperty("answer_status").GetString() == "answered",
+                "A single observed value leaves a valid answer and an explicit unavailable chart.");
+
+            var chartRequest = new ManagerQuestionRequest(fixtureId + "-product-chart", session,
+                "روند شاخص در دو روز گذشته را نمایش بده", "ORG", "metrics", "adhoc", null,
+                new ChartIntent("line", "KPI", new DateOnly(2026, 11, 29), new DateOnly(2026, 11, 30), "date"));
+            var chartJob = await productQuestions.SubmitAsync(productActor, chartRequest, default);
+            await ClaimAsync("AnswerManagerQuestion", chartJob);
+            var chartInput = await productQuestions.InputAsync(fence, default);
+            const string chartSql = "SELECT scope_id,period,measure,value,source_query_id FROM metric_history " +
+                "WHERE measure = 'KPI' AND source_query_id = 'query-org' AND period >= '2026-11-29' AND period <= '2026-11-30'";
+            var chartCall = await CompleteFixtureCallAsync("question-route-v1",
+                RequestWithPrompt("Return the scoped, verified KPI history for the explicit chart intent.",
+                    JsonSerializer.Serialize(chartInput)), JsonSerializer.Serialize(new { kind = "adhoc", sql = chartSql }));
+            var chartCandidate = await SaveFixtureCandidateAsync(1, "generation", null,
+                JsonSerializer.Serialize(new { kind = "adhoc", sql = chartSql, model_call_id = chartCall }));
+            var chartAccepted = await productQuestions.AcceptAsync(fence, chartCandidate, default);
+            var chartStatus = await productQuestions.ReadStatusAsync(productActor, chartJob, default);
+            if (OpenApiWireChecks.Enabled)
+            {
+                Check(OpenApiWireChecks.Matches("QuestionStatusView", chartStatus),
+                    "Actual serialized populated question presentation conforms to web-v1.");
+                var wire = JsonSerializer.SerializeToElement(chartStatus, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                Check(wire.GetProperty("presentation").GetProperty("charts")[0].GetProperty("series")[0]
+                    .GetProperty("points").EnumerateArray().All(point =>
+                        point.GetProperty("value").ValueKind == JsonValueKind.String),
+                    "The actual HTTP serialization writes verified chart decimals as strings.");
+            }
+            Check(chartAccepted is not null && chartStatus is { State: "succeeded", Presentation.Charts.Length: 1 } &&
+                chartStatus.Presentation.ContentVersion == chartAccepted.ResultRef &&
+                chartStatus.Presentation.Charts[0].Series[0].Points.Select(point => point.Value)
+                    .SequenceEqual(new decimal?[] { 13m, 17m }) &&
+                chartStatus.Presentation.Charts[0].Series[0].Points.All(point => point.Lineage.EvidenceRef == "query-org"),
+                "The fenced answer persists and delivers the actual verified query points under its exact version.");
+            Check(await productQuestions.AcceptAsync(fence, chartCandidate, default) == chartAccepted &&
+                await productQuestions.ReadStatusAsync(productTeam, chartJob, default) is null,
+                "A chart answer is immutable on retry and inaccessible to another manager.");
+            // Privileged disposable fixture simulates corrupted storage with a recomputed hash.
+            await using (var corrupt = fixture.CreateCommand("""
+                UPDATE agent_jobs.question_answers SET chart_bundle_json=changed.bundle,
+                    chart_bundle_hash=encode(sha256(convert_to(changed.bundle,'UTF8')),'hex')
+                FROM (SELECT jsonb_set(chart_bundle_json::jsonb,
+                    '{charts,0,series,0,points,0,value}','"999"'::jsonb)::text AS bundle
+                    FROM agent_jobs.question_answers WHERE job_id=@job) changed
+                WHERE job_id=@job
+                """))
+            {
+                corrupt.Parameters.AddWithValue("job", chartJob);
+                await corrupt.ExecuteNonQueryAsync();
+            }
+            var afterCorruption = await productQuestions.ReadStatusAsync(productActor, chartJob, default);
+            if (OpenApiWireChecks.Enabled)
+            {
+                Check(OpenApiWireChecks.Matches("QuestionStatusView", afterCorruption),
+                    "Corrupted optional chart fallback remains conformant to web-v1.");
+            }
+            Check(afterCorruption is { Presentation.Charts.Length: 0, Presentation.UnavailableCharts.Length: 1 } &&
+                afterCorruption.Answer?.GetRawText() == chartStatus!.Answer?.GetRawText(),
+                "Persisted chart values that disagree with the accepted answer are isolated even with a matching hash.");
+
+            // Exercise a model-proposed chart with no explicit manager intent using the actual
+            // scoped history and a persisted simulated provider completion, not fabricated values.
+            var modelChartRequest = chartRequest with
+            {
+                QuestionId = fixtureId + "-product-model-chart", ChartIntent = null
+            };
+            var modelChartJob = await productQuestions.SubmitAsync(productActor, modelChartRequest, default);
+            await ClaimAsync("AnswerManagerQuestion", modelChartJob);
+            var modelChartInput = await productQuestions.InputAsync(fence, default);
+            Check(modelChartInput is { ChartIntent: null } &&
+                (await jobRepository.ReadLeasedContextAsync(fence, default))?.Context.QuestionChartPolicy is not null,
+                "A model-proposed chart starts without an explicit intent and with the effective policy pinned.");
+            var modelIntent = new { type = "line", measure_ref = "KPI", grouping = "date" };
+            var modelChartCompletion = JsonSerializer.Serialize(new { kind = "adhoc", sql = chartSql, chart_intent = modelIntent });
+            var modelChartCall = await CompleteFixtureCallAsync("question-route-v1",
+                RequestWithPrompt("Propose a line chart from the actual scoped metric history.",
+                    JsonSerializer.Serialize(modelChartInput)), modelChartCompletion);
+            var modelChartCandidate = await SaveFixtureCandidateAsync(1, "generation", null,
+                JsonSerializer.Serialize(new { kind = "adhoc", sql = chartSql, model_call_id = modelChartCall,
+                    chart_intent = modelIntent }));
+            var modelChartAccepted = await productQuestions.AcceptAsync(fence, modelChartCandidate, default);
+            var modelChartStatus = await productQuestions.ReadStatusAsync(productActor, modelChartJob, default);
+            Check(modelChartAccepted is not null && modelChartStatus is { State: "succeeded", Presentation.Charts.Length: 1 } &&
+                modelChartStatus.Presentation.ContentVersion == modelChartAccepted.ResultRef &&
+                modelChartStatus.Presentation.Charts[0].Series[0].Points.Select(point => point.Value)
+                    .SequenceEqual(new decimal?[] { 13m, 17m }) &&
+                modelChartStatus.Presentation.Charts[0].Series[0].Points.All(point => point.Lineage.EvidenceRef == "query-org") &&
+                await productQuestions.AcceptAsync(fence, modelChartCandidate, default) == modelChartAccepted &&
+                await productQuestions.ReadStatusAsync(productTeam, modelChartJob, default) is null,
+                "A model chart is persisted under the accepted answer version, exact scoped rows and immutable receipt.");
+            if (OpenApiWireChecks.Enabled)
+            {
+                Check(OpenApiWireChecks.Matches("QuestionStatusView", modelChartStatus),
+                    "Model-proposed chart delivery conforms to web-v1.");
+            }
+
+            // A previously accepted model chart must retain the same explicit failure state
+            // as an explicit manager chart when its stored values no longer match the answer.
+            await using (var corruptModelChart = fixture.CreateCommand("""
+                UPDATE agent_jobs.question_answers SET chart_bundle_json=changed.bundle,
+                    chart_bundle_hash=encode(sha256(convert_to(changed.bundle,'UTF8')),'hex')
+                FROM (SELECT jsonb_set(chart_bundle_json::jsonb,
+                    '{charts,0,series,0,points,0,value}','"999"'::jsonb)::text AS bundle
+                    FROM agent_jobs.question_answers WHERE job_id=@job) changed
+                WHERE job_id=@job
+                """))
+            {
+                corruptModelChart.Parameters.AddWithValue("job", modelChartJob);
+                await corruptModelChart.ExecuteNonQueryAsync();
+            }
+            var corruptedModelChart = await productQuestions.ReadStatusAsync(productActor, modelChartJob, default);
+            Check(corruptedModelChart is { State: "succeeded", Presentation.Charts.Length: 0,
+                    Presentation.UnavailableCharts.Length: 1 } &&
+                corruptedModelChart.Answer?.GetRawText() == modelChartStatus!.Answer?.GetRawText(),
+                "A corrupted accepted model chart is withheld with an explicit unavailable state; the answer survives.");
+            if (OpenApiWireChecks.Enabled)
+            {
+                Check(OpenApiWireChecks.Matches("QuestionStatusView", corruptedModelChart),
+                    "Corrupted model chart fallback conforms to web-v1.");
+            }
+
+            var tamperedJob = await productQuestions.SubmitAsync(productActor, modelChartRequest with
+                { QuestionId = fixtureId + "-product-tampered-chart" }, default);
+            await ClaimAsync("AnswerManagerQuestion", tamperedJob);
+            var tamperedCall = await CompleteFixtureCallAsync("question-route-v1",
+                RequestWithPrompt("Propose only the verified KPI history.", JsonSerializer.Serialize(modelChartInput)),
+                modelChartCompletion);
+            var tamperedCandidate = await SaveFixtureCandidateAsync(1, "generation", null,
+                JsonSerializer.Serialize(new { kind = "adhoc", sql = chartSql, model_call_id = tamperedCall,
+                    chart_intent = new { type = "line", measure_ref = "other", grouping = "date" } }));
+            var tamperedAccepted = await productQuestions.AcceptAsync(fence, tamperedCandidate, default);
+            var tamperedStatus = await productQuestions.ReadStatusAsync(productActor, tamperedJob, default);
+            Check(tamperedAccepted is not null && tamperedStatus is { State: "succeeded", Answer: not null, Presentation: null } &&
+                tamperedStatus.Answer.Value.GetProperty("rows").GetArrayLength() == 2,
+                "A mismatched model chart proposal is withheld without losing the independently validated answer.");
 
             var otherQuestion = registeredQuestion with
             {

@@ -1,0 +1,210 @@
+using OrgPilot.BackendApi.Modules.ManagerInteraction;
+
+namespace OrgPilot.BackendApi.Modules.IdentityAccess;
+
+internal static class ProductDashboardEndpoints
+{
+    internal const string HierarchyOperation = "GetDashboardHierarchy";
+    internal const string HistoryOperation = "GetDashboardMetricHistory";
+    internal const string WorkflowOperation = "GetWorkflowState";
+    internal const string ComparisonOperation = "GetDashboardPeriodComparison";
+    internal const string SalesTargetOperation = "GetDashboardSalesTarget";
+
+    internal static void MapProductDashboard(this RouteGroupBuilder accounts)
+    {
+        var group = accounts.MapGroup("/dashboard")
+            .RequireAuthorization(policy => policy.AddAuthenticationSchemes(ProductLogin.SessionScheme)
+                .RequireAuthenticatedUser());
+        group.MapGet("/dates", DatesAsync).WithName("GetDashboardAvailableDates")
+            .Produces<DashboardDatesResponse>().Produces<DashboardError>(400).Produces(401).Produces(403)
+            .Produces<DashboardError>(409);
+        group.MapGet("/hierarchy", HierarchyAsync).WithName(HierarchyOperation)
+            .Produces<DashboardHierarchyResponse>().Produces(401).Produces(403).Produces<DashboardError>(409);
+        group.MapGet("/history", HistoryAsync).WithName(HistoryOperation)
+            .Produces<DashboardHistoryResponse>().Produces<DashboardError>(400).Produces(401).Produces(403)
+            .Produces<DashboardError>(409);
+        group.MapGet("/comparison", ComparisonAsync).WithName(ComparisonOperation)
+            .Produces<DashboardPeriodComparison>().Produces<DashboardError>(400).Produces(401).Produces(403)
+            .Produces<DashboardError>(409);
+        group.MapGet("/sales-target", SalesTargetAsync).WithName(SalesTargetOperation)
+            .Produces<DashboardSalesTarget>().Produces(401).Produces(403).Produces<DashboardError>(409);
+        group.MapGet("/additional-kpis", AdditionalAsync).WithName("GetDashboardAdditionalKpis")
+            .Produces<AdditionalKpiPage>().Produces<DashboardError>(400).Produces(401).Produces(403)
+            .Produces<DashboardError>(409);
+        group.MapGet("/workflows", WorkflowsAsync).WithName(WorkflowOperation)
+            .Produces<WorkflowStateResponse>().Produces(401).Produces(403).Produces<DashboardError>(409);
+    }
+
+    private static async Task<IResult> DatesAsync(DateOnly from, DateOnly through, string? expectedSnapshotId,
+        HttpContext http, DecisionFollowUpService actors, IDashboardEvidencePort query,
+        ProductDashboardService dashboard, CancellationToken token)
+    {
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, null, null, http, actors, query, token);
+        if (error is not null)
+        {
+            return error;
+        }
+        try
+        {
+            var response = await dashboard.ReadDatesAsync(actor!, projection!, from, through, token);
+            return response is null ? Results.StatusCode(403) : Results.Ok(response);
+        }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new DashboardError("invalid_date_window"));
+        }
+    }
+
+    private static async Task<IResult> HierarchyAsync(string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
+        DecisionFollowUpService actors, IDashboardEvidencePort query, ProductDashboardService dashboard,
+        CancellationToken token)
+    {
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
+        if (error is not null)
+        {
+            return error;
+        }
+        var response = dashboard.ReadHierarchy(actor!, projection!);
+        return response is null ? Results.StatusCode(403) : Results.Ok(response);
+    }
+
+    private static async Task<IResult> HistoryAsync(string scopeId, string measure, DateOnly from, DateOnly through,
+        string? dimensionType, string? dimensionValue, int? limit, DateOnly? beforePeriod, string? afterDimensionValue,
+        string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
+        DecisionFollowUpService actors, IDashboardEvidencePort query, ProductDashboardService dashboard,
+        CancellationToken token)
+    {
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
+        if (error is not null)
+        {
+            return error;
+        }
+        try
+        {
+            // A subsequent page must retain its exact current and historical fences.
+            if (beforePeriod is not null && (expectedSnapshotId is null ||
+                dataThrough is not null && expectedHistoricalSnapshotId is null))
+            {
+                return Results.BadRequest(new DashboardError("history_cursor_requires_snapshot"));
+            }
+            var selection = new RegisteredMetricSelection(scopeId, [measure], from, through,
+                dimensionType, dimensionValue, limit ?? 30)
+            {
+                DashboardRead = true, BeforePeriod = beforePeriod, AfterDimensionValue = afterDimensionValue
+            };
+            var response = await dashboard.ReadHistoryAsync(actor!, projection!, selection, token);
+            return response is null ? Results.StatusCode(403) : Results.Ok(response);
+        }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new DashboardError("invalid_history_selection"));
+        }
+    }
+
+    private static async Task<IResult> ComparisonAsync(string scopeId, string measure, DateOnly from, DateOnly through,
+        string? dimensionType, string? dimensionValue, string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
+        DecisionFollowUpService actors, IDashboardEvidencePort query, ProductDashboardService dashboard,
+        CancellationToken token)
+    {
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
+        if (error is not null)
+        {
+            return error;
+        }
+        try
+        {
+            var selection = new RegisteredMetricSelection(scopeId, [measure], from, through,
+                dimensionType, dimensionValue, RegisteredMetricSelection.DashboardMaximumRecords);
+            var response = await dashboard.ReadComparisonAsync(actor!, projection!, selection, token);
+            return response is null ? Results.StatusCode(403) : Results.Ok(response);
+        }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new DashboardError("invalid_comparison_selection"));
+        }
+    }
+
+    private static async Task<IResult> SalesTargetAsync(string scopeId, string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
+        DecisionFollowUpService actors, IDashboardEvidencePort query, ProductDashboardService dashboard,
+        CancellationToken token)
+    {
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
+        if (error is not null)
+        {
+            return error;
+        }
+        var response = await dashboard.ReadSalesTargetAsync(actor!, projection!, scopeId, token);
+        return response is null ? Results.StatusCode(403) : Results.Ok(response);
+    }
+
+    private static async Task<IResult> AdditionalAsync(string scopeId, DateOnly from, DateOnly through,
+        string? after, int? limit, string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId,
+        HttpContext http, DecisionFollowUpService actors, IDashboardEvidencePort query, ProductAdditionalKpiService service,
+        CancellationToken token)
+    {
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
+        if (error is not null)
+        {
+            return error;
+        }
+        if (after is not null && (expectedSnapshotId is null || dataThrough is not null && expectedHistoricalSnapshotId is null))
+        {
+            return Results.BadRequest(new DashboardError("additional_cursor_requires_snapshot"));
+        }
+        try
+        {
+            var result = await service.ReadAsync(actor!, projection!, scopeId, from, through, after, limit, dataThrough is null, token);
+            return result is null?Results.StatusCode(403):Results.Ok(result);
+        }
+        catch (ArgumentException){return Results.BadRequest(new DashboardError("invalid_additional_kpi_selection"));}
+        catch (InvalidDataException){return Results.Conflict(new DashboardError("additional_kpi_evidence_changed"));}
+    }
+
+    private static async Task<IResult> WorkflowsAsync(string scopeId, string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
+        DecisionFollowUpService actors, IDashboardEvidencePort query, ProductDashboardService dashboard,
+        CancellationToken token)
+    {
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
+        if (error is not null)
+        {
+            return error;
+        }
+        var response = await dashboard.ReadWorkflowsAsync(actor!, projection!, scopeId, token);
+        return response is null ? Results.StatusCode(403) : Results.Ok(response);
+    }
+
+    private static async Task<(DecisionActor? Actor, EvidenceProjection? Projection, IResult? Error)> ResolveAsync(
+        string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http, DecisionFollowUpService actors, IDashboardEvidencePort query,
+        CancellationToken token)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (await actors.ResolveActorAsync(ProductLogin.ReadLogin(http.User), token) is not { } actor)
+        {
+            return (null, null, Results.StatusCode(403));
+        }
+        var projection = await query.ReadLatestProjectionAsync(token);
+        if (projection is null || projection.Snapshot.OrganizationVersion != actor.OrganizationVersion ||
+            expectedSnapshotId is not null && projection.Snapshot.Id != expectedSnapshotId)
+        {
+            return (null, null, Results.Conflict(new DashboardError("projection_changed")));
+        }
+
+        if (dataThrough is { } date)
+        {
+            var currentCutoff = await query.ReadCutoffAsync(projection.Snapshot.Id, token);
+            if (currentCutoff is null || date > currentCutoff.Value ||
+                await query.ReadProjectionAtCutoffAsync(date, token) is not { } historical)
+            {
+                return (null, null, Results.Conflict(new DashboardError("historical_projection_unavailable")));
+            }
+            projection = historical;
+        }
+        if (expectedHistoricalSnapshotId is not null && projection.Snapshot.Id != expectedHistoricalSnapshotId)
+        {
+            return (null, null, Results.Conflict(new DashboardError("projection_changed")));
+        }
+        return (actor, projection, null);
+    }
+
+    internal sealed record DashboardError(string Code);
+}

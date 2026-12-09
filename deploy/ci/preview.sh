@@ -69,7 +69,16 @@ load_env
 
 product config --quiet
 product build backend-api database-migrate background-worker worker-database-migrate web-app scheduler-replay
-product up -d --wait --wait-timeout 240 backend-api background-worker web-app scheduler-replay
+if ! product up -d --wait --wait-timeout 240 backend-api background-worker web-app scheduler-replay; then
+  echo "::error::Disposable preview stack did not become healthy."
+  for service in backend-api background-worker database-migrate worker-database-migrate; do
+    container="$(product ps -aq "$service")"
+    if [[ -n "$container" ]]; then
+      docker inspect --format '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$container"
+    fi
+  done
+  exit 1
+fi
 wait_http http://127.0.0.1:5081/dashboard
 product stop backend-api scheduler-replay
 
@@ -164,6 +173,13 @@ export ProductLogin__ClientSecret="$ORGPILOT_OIDC_CLIENT_SECRET"
 export ProductLogin__ProvisioningClientId=orgpilot-provision
 export ProductLogin__ProvisioningClientSecret="$ORGPILOT_OIDC_PROVISION_SECRET"
 export Replay__ControlKey=
+# Product report/question handlers resolve formal schema services through DI.
+# Supply only the canonical output contracts, not the evaluation dataset.
+git sparse-checkout add docs/arka_dataset/output_contract
+export DATA_DIR="$STATE/contracts"
+export OUTPUT_DIR="$STATE/submission"
+mkdir -p "$DATA_DIR/output_contract" "$OUTPUT_DIR"
+install -m 600 docs/arka_dataset/output_contract/{brief_schema,qa_answer_schema}.json "$DATA_DIR/output_contract/"
 mkdir -p "$Archive__RootPath"
 dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$STATE/host-api"
 nohup dotnet "$STATE/host-api/OrgPilot.BackendApi.dll" > "$STATE/host-api.log" 2>&1 </dev/null &

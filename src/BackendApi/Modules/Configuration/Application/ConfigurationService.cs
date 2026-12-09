@@ -14,8 +14,16 @@ public interface IConfigurationStore
 public sealed class ConfigurationService(IConfigurationStore store, IConfigurationAuthority authority,
     ConfigurationValidator validator)
 {
-    public async Task<ConfigurationCandidate> SubmitAsync<T>(CandidateKind kind, string key, int businessDay,
-        string actorId, string commandId, T payload, CancellationToken cancellationToken = default)
+    public Task<ConfigurationCandidate> SubmitAsync<T>(CandidateKind kind, string key, int businessDay,
+        string actorId, string commandId, T payload, CancellationToken cancellationToken = default) =>
+        SubmitCoreAsync(kind, key, businessDay, actorId, commandId, payload, false, cancellationToken);
+
+    internal Task<ConfigurationCandidate> SubmitValidatedAsync<T>(CandidateKind kind, string key, int businessDay,
+        string actorId, string commandId, T payload, CancellationToken cancellationToken) =>
+        SubmitCoreAsync(kind, key, businessDay, actorId, commandId, payload, true, cancellationToken);
+
+    private async Task<ConfigurationCandidate> SubmitCoreAsync<T>(CandidateKind kind, string key, int businessDay,
+        string actorId, string commandId, T payload, bool validateBeforeSave, CancellationToken cancellationToken)
     {
         if (businessDay < 1 || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(commandId) ||
             commandId == FirstInstallPlan.CommandId)
@@ -24,12 +32,18 @@ public sealed class ConfigurationService(IConfigurationStore store, IConfigurati
         }
 
         await authority.DemandAsync(actorId, kind, key, cancellationToken);
-        var candidate = new ConfigurationCandidate("", kind, key, businessDay, checked(businessDay + 1),
+        var candidate = new ConfigurationCandidate("", kind, key, businessDay,
+            kind == CandidateKind.SharedVisualization ? businessDay : checked(businessDay + 1),
             actorId, commandId, JsonSerializer.Serialize(payload));
         candidate = candidate with
         {
             Id = ConfigurationFingerprint.Of(candidate)
         };
+        if (validateBeforeSave)
+        {
+            await validator.ValidateAsync(candidate, cancellationToken);
+        }
+
         var existingId = await store.SaveCandidateAsync(candidate, cancellationToken);
         if (existingId != candidate.Id)
         {
@@ -46,6 +60,11 @@ public sealed class ConfigurationService(IConfigurationStore store, IConfigurati
         if (candidate.CommandId == FirstInstallPlan.CommandId || businessDay < 1)
         {
             throw new InvalidOperationException("The initial organization can only be activated by completed first-install provisioning.");
+        }
+
+        if (candidate.ActorId != actorId)
+        {
+            throw new UnauthorizedAccessException("Only the submitting manager can confirm this configuration candidate.");
         }
 
         await authority.DemandAsync(actorId, candidate.Kind, candidate.Key, cancellationToken);

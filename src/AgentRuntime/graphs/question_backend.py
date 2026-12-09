@@ -1,7 +1,9 @@
 """Lease-fenced question protocol; the Backend establishes actor and evidence scope."""
-from typing import Literal
+from typing import Annotated, Literal
 
-from jobs.contracts import Claim, NonEmpty, StoredContract
+from pydantic import Field
+
+from jobs.contracts import Claim, NonEmpty, QuestionChartIntent, StoredContract
 from .report_backend import AnalysisBackend
 
 
@@ -10,6 +12,17 @@ class QuestionDocumentContext(StoredContract):
     receipt_ref: NonEmpty
     validation_receipt_ref: NonEmpty
     fragments: list[NonEmpty]
+
+
+class QuestionMetricOption(StoredContract):
+    measure: Annotated[str, Field(min_length=1, max_length=64)]
+    label: Annotated[str, Field(min_length=1, max_length=200)]
+    unit: Annotated[str, Field(min_length=1, max_length=50)]
+
+
+class QuestionMetricCatalog(StoredContract):
+    items: Annotated[list[QuestionMetricOption], Field(max_length=20)]
+    truncated: bool
 
 
 class QuestionInput(StoredContract):
@@ -21,6 +34,8 @@ class QuestionInput(StoredContract):
     measure: NonEmpty | None
     cutoff: NonEmpty
     document: QuestionDocumentContext | None = None
+    chart_intent: QuestionChartIntent | None = None
+    registered_metrics: QuestionMetricCatalog | None = None
 
 
 class AcceptedQuestion(StoredContract):

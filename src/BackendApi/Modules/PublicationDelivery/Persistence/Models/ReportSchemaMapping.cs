@@ -200,6 +200,7 @@ internal static class ReportSchemaMapping
                 table.HasCheckConstraint("published_versions_trace_id_check", "trace_id ~ '^[0-9a-f]{32}$'");
                 table.HasCheckConstraint("published_versions_check", "(version_kind = 'as_reported') = (predecessor_ref IS NULL)");
                 table.HasCheckConstraint("restatement_lineage_required", "(version_kind='restated') = (original_ref IS NOT NULL AND restatement_reason IS NOT NULL)");
+                table.HasCheckConstraint("published_versions_chart_bundle_check", "(chart_bundle_json IS NULL AND chart_bundle_hash IS NULL) OR (chart_bundle_json IS NOT NULL AND chart_bundle_hash IS NOT NULL AND jsonb_typeof(chart_bundle_json::jsonb) = 'object' AND chart_bundle_hash ~ '^[0-9a-f]{64}$')");
             });
             entity.Property(row => row.VersionRef).HasColumnName("version_ref").HasColumnType("text").IsRequired().ValueGeneratedNever();
             entity.Property(row => row.ReplayId).HasColumnName("replay_id").HasColumnType("text").IsRequired();
@@ -221,6 +222,8 @@ internal static class ReportSchemaMapping
             entity.Property(row => row.PublishedAt).HasColumnName("published_at").HasColumnType("timestamp with time zone").IsRequired().HasDefaultValueSql("clock_timestamp()");
             entity.Property(row => row.OriginalRef).HasColumnName("original_ref").HasColumnType("text").IsRequired(false);
             entity.Property(row => row.RestatementReason).HasColumnName("restatement_reason").HasColumnType("text").IsRequired(false);
+            entity.Property(row => row.ChartBundleJson).HasColumnName("chart_bundle_json").HasColumnType("text").IsRequired(false);
+            entity.Property(row => row.ChartBundleHash).HasColumnName("chart_bundle_hash").HasColumnType("text").IsRequired(false);
             entity.HasKey("VersionRef").HasName("published_versions_pkey");
             entity.HasAlternateKey("ValidationReceiptRef").HasName("published_versions_validation_receipt_ref_key");
             entity.HasAlternateKey("ReplayId", "ReportDay", "ManagerId", "SnapshotId").HasName("published_versions_replay_id_report_day_manager_id_snapshot_key");

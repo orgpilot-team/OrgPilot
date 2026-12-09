@@ -22,4 +22,6 @@ internal sealed class ReportPublishedVersionsRow
     public DateTimeOffset PublishedAt { get; set; }
     public string? OriginalRef { get; set; }
     public string? RestatementReason { get; set; }
+    public string? ChartBundleJson { get; set; }
+    public string? ChartBundleHash { get; set; }
 }

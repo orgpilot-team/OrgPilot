@@ -12,8 +12,11 @@ internal static class QuestionEndpoints
         var group = accounts.MapGroup("/questions")
             .RequireAuthorization(policy => policy.AddAuthenticationSchemes(ProductLogin.SessionScheme)
                 .RequireAuthenticatedUser());
-        group.MapPost("/", SubmitAsync);
-        group.MapGet("/{jobId}", StatusAsync);
+        group.MapPost("/", SubmitAsync).WithName("SubmitManagerQuestion")
+            .Produces<QuestionAdmissionView>(202).Produces<ProductCommandError>(400).Produces(401)
+            .Produces(403).Produces<ProductCommandError>(409);
+        group.MapGet("/{jobId}", StatusAsync).WithName("GetManagerQuestionStatus")
+            .Produces<QuestionStatusView>().Produces(401).Produces(403).Produces(404);
     }
 
     internal static void MapQuestionRuntime(this WebApplication app)
@@ -38,7 +41,7 @@ internal static class QuestionEndpoints
         try
         {
             var jobId = await questions.SubmitAsync(actor, request, cancellationToken);
-            return Results.Accepted(value: new { jobId });
+            return Results.Accepted(value: new QuestionAdmissionView(jobId));
         }
         catch (UnauthorizedAccessException)
         {
@@ -46,12 +49,12 @@ internal static class QuestionEndpoints
         }
         catch (InvalidOperationException)
         {
-            return Results.BadRequest(new { code = "invalid_question" });
+            return Results.BadRequest(new ProductCommandError("invalid_question"));
         }
         catch (PostgresException exception) when (exception.SqlState is PostgresErrorCodes.InvalidParameterValue
             or PostgresErrorCodes.UniqueViolation)
         {
-            return Results.Conflict(new { code = "question_conflict" });
+            return Results.Conflict(new ProductCommandError("question_conflict"));
         }
     }
 
@@ -83,6 +86,11 @@ internal static class QuestionEndpoints
         {
             question_id = input.QuestionId, text = input.Text, mode = input.Mode, resource = input.Resource,
             scope_id = input.ScopeId, measure = input.Measure, cutoff = input.Cutoff,
+            chart_intent = input.ChartIntent is { } intent ? new
+            {
+                type = intent.Type, measure_ref = intent.MeasureRef, @from = intent.From, through = intent.Through,
+                grouping = intent.Grouping, include_comparison = intent.IncludeComparison, include_target = intent.IncludeTarget
+            } : null,
             document = input.Document is { } document ? new
             {
                 job_id = document.JobId, receipt_ref = document.ReceiptRef,

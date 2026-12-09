@@ -9,6 +9,7 @@ using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackendApi.Modules.ManagerInteraction;
 using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackendApi.Modules.RunControl;
+using OrgPilot.ChartPresentation.Validation;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;
 using OrgPilot.Foundation.Observability;
@@ -43,12 +44,24 @@ var builder = WebApplication.CreateBuilder(migrate || migrateReportAnalysis ? []
 builder.Services.AddFoundationObservability(builder.Logging, builder.Configuration,
     migrate || migrateReportAnalysis ? "orgpilot-database-migrate" : "orgpilot-backend-api", tracing => tracing.AddAspNetCoreInstrumentation());
 builder.Services.AddFoundationPersistence(builder.Configuration);
+var chartPolicy = builder.Configuration.GetSection("ChartPresentation").Get<ChartPolicy>() ?? new ChartPolicy();
+chartPolicy.Validate();
+builder.Services.AddSingleton(chartPolicy);
 var productConnection = builder.Configuration.GetConnectionString("Product")!;
 builder.Services.AddDbContext<ConfigurationDbContext>(options => ConfigurationDbContext.Configure(options, productConnection));
 builder.Services.AddSingleton<IKpiVersionCatalog>(new PostgreSqlKpiCatalog(productConnection));
+builder.Services.AddSingleton(services => new PostgreSqlThresholdRegistry(productConnection,
+    services.GetRequiredService<IKpiVersionCatalog>()));
+builder.Services.AddSingleton(services => new PostgreSqlManagedKpiRegistry(productConnection,
+    services.GetRequiredService<IKpiVersionCatalog>()));
 builder.Services.AddScoped<ConfigurationValidator>();
 builder.Services.AddScoped<IConfigurationStore, ConfigurationStore>();
 builder.Services.AddScoped<ConfigurationVersionReader>();
+builder.Services.AddScoped<SharedVisualizationReader>();
+builder.Services.AddScoped<IConfigurationVersionReader>(services => services.GetRequiredService<ConfigurationVersionReader>());
+builder.Services.AddScoped<ISharedVisualizationReader>(services => services.GetRequiredService<SharedVisualizationReader>());
+builder.Services.AddSingleton<IManagedKpiRegistry>(services => services.GetRequiredService<PostgreSqlManagedKpiRegistry>());
+builder.Services.AddSingleton<IOperationalThresholdRegistry>(services => services.GetRequiredService<PostgreSqlThresholdRegistry>());
 
 if (migrateReportAnalysis)
 {
@@ -113,6 +126,7 @@ builder.Services.AddScoped(services => new PostgreSqlSignalDispositionStore(
 builder.Services.AddScoped<SignalDispositionService>();
 builder.Services.AddScoped(services => new PostgreSqlQuestionStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<IQuestionStore>(services => services.GetRequiredService<PostgreSqlQuestionStore>());
 builder.Services.AddScoped<InteractiveQuestionService>();
 builder.Services.AddScoped(services => new PostgreSqlDocumentStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
@@ -124,6 +138,10 @@ builder.Services.AddScoped(services =>
     new PostgreSqlScopedQuery(services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
 builder.Services.AddScoped<IScopedQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<IAdHocEvidenceQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<INativeKpiEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<IQuestionEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<IDashboardEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
+builder.Services.AddScoped<IPublishedReportReadPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<IReportEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<ICommandReceiptPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<IAuditStore>(services =>
@@ -136,6 +154,9 @@ builder.Services.AddScoped<ScopedEvidenceService>();
 builder.Services.AddScoped<AdHocEvidenceService>();
 builder.Services.AddScoped<ScopedQuestionAnswerService>();
 builder.Services.AddScoped<ReportEvidenceService>();
+builder.Services.AddScoped<ReportPresentationService>();
+builder.Services.AddScoped<ProductDashboardService>();
+builder.Services.AddScoped<ProductAdditionalKpiService>();
 builder.Services.AddScoped<AgentReportEvidenceService>();
 builder.Services.AddScoped(services => new PostgreSqlAnalysisInputStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
@@ -154,9 +175,9 @@ builder.Services.AddScoped<ReportWriterService>();
 builder.Services.AddScoped<WriterEvidenceAuthorization>();
 builder.Services.AddScoped(services => new PostgreSqlScheduledReportStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
-builder.Services.AddScoped(services => new ReportPublisher(
-    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs"),
-    services.GetRequiredService<SubmissionSchemas>()));
+builder.Services.AddScoped<IReportPublicationStore>(services => new PostgreSqlReportPublicationStore(
+    services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
+builder.Services.AddScoped<ReportPublisher>();
 builder.Services.AddScoped<ScheduledReportCompletion>();
 builder.Services.AddSingleton<SubmissionSchemas>(_ => new(builder.Configuration["DATA_DIR"]
     ?? throw new InvalidOperationException("DATA_DIR is required for submission export.")));
@@ -170,11 +191,19 @@ if (!productLogin)
 {
     builder.Services.AddSingleton<IManagerIdentityResolver>(ManagerIdentityConfiguration.Bind(builder.Configuration));
 }
+// Malformed Minimal API input is a client error in every environment.
+// In Development the framework otherwise throws BadHttpRequestException, which
+// the generic exception handler can translate to 500 before the handler executes.
+builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options =>
+    options.ThrowOnBadRequest = false);
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddOpenApi("web-v1", options =>
+{
     options.ShouldInclude = description => description.ActionDescriptor.EndpointMetadata
-        .OfType<IEndpointNameMetadata>().Any(metadata => metadata.EndpointName == ProductLogin.SessionOperation));
+        .OfType<IEndpointNameMetadata>().Any(metadata => WebProductOperations.Contains(metadata.EndpointName));
+    options.AddSchemaTransformer(WebProductSchemas.TransformAsync);
+});
 builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("postgresql", tags: ["ready"]);
 var replayKey = builder.Configuration["Replay:ControlKey"];
 if (!string.IsNullOrWhiteSpace(replayKey))

@@ -2,5 +2,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <ProjectReference Include="../Foundation/OrgPilot.Foundation.csproj" />
+    <ProjectReference Include="../shared-dotnet/ChartPresentation/OrgPilot.ChartPresentation.csproj" />
   </ItemGroup>
 </Project>

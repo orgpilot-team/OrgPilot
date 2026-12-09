@@ -51,12 +51,23 @@ public sealed class PinnedWorkflowInputsReader(IProtectedFileArchive archive, IA
         }
 
         var approved = await configuration.ReadPinnedAsync(active, cancellationToken);
+        if (snapshot.Versions.ProductRegistryOnly && approved.Organization is null)
+        {
+            throw new InvalidDataException("Product reports require the approved organization; no dataset fallback.");
+        }
         var organization = new ReportOrganization(approved.Organization ??
             await ReadBaselineOrganizationAsync(snapshot.Versions.BaselineOrganizationDay ?? snapshot.ReportDay,
                 sources, cancellationToken));
         var rows = await ReadCsvAsync(sources.WorkflowDefinitions,
             "workflow_id name_fa owner units stage_order stage from_event to_event sla_hours stage_target_median_h",
             cancellationToken);
+        // Evaluation workflow mappings stay mandatory in Replay. In product
+        // registry mode a workflow is reconstructable only if all its mapped
+        // measures are enabled; never fabricate a missing stage or owner.
+        var unavailable = snapshot.Versions.ProductRegistryOnly
+            ? StageOwnerKpis.Where(pair => pair.Value.Any(id => !definitions.ContainsKey(id)))
+                .Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal);
         var stages = new List<WorkflowStageRule>(rows.Count);
         foreach (var row in rows)
         {
@@ -66,6 +77,10 @@ public sealed class PinnedWorkflowInputsReader(IProtectedFileArchive archive, IA
                 throw new InvalidDataException("Unknown workflow stage.");
             }
 
+            if (unavailable.Contains(row[0]))
+            {
+                continue;
+            }
             var definition = definitions[kpis[ordinal - 1]];
             var owner = organization.Owner(definition.EntityId)
                 ?? throw new InvalidDataException($"No active scope for workflow stage KPI {definition.KpiId}.");
@@ -87,6 +102,10 @@ public sealed class PinnedWorkflowInputsReader(IProtectedFileArchive archive, IA
         }
         foreach (var (workflow, kpis) in StageOwnerKpis)
         {
+            if (unavailable.Contains(workflow))
+            {
+                continue;
+            }
             if (!stages.Where(stage => stage.WorkflowId == workflow).Select(stage => stage.Stage).Order()
                     .SequenceEqual(Enumerable.Range(1, kpis.Length)))
             {

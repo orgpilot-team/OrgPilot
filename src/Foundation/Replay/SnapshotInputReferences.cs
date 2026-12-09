@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using OrgPilot.Foundation.Archive;
+using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.Foundation.Replay;
 
@@ -21,6 +22,30 @@ public sealed record SnapshotInputReferences(ArchiveReference Calendar, ArchiveR
 
     public static async Task<SnapshotInputReferences> PinAsync(string dataDirectory, IProtectedFileArchive archive,
         CancellationToken cancellationToken = default)
+        => await PinCoreAsync(dataDirectory, archive, null, cancellationToken);
+
+    public static async Task<SnapshotInputReferences> PinProductAsync(string dataDirectory,
+        IProtectedFileArchive archive, ConfigurationVersionReferences active, CancellationToken cancellationToken = default)
+    {
+        if (active.OrganizationRevisionId is null)
+        {
+            throw new InvalidDataException("Product preparation requires an approved organization.");
+        }
+        // Archive the actual immutable registration manifest. Its hash is not a
+        // parity receipt and it is not parsed by the baseline dictionary reader.
+        await using var manifest = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Kind = "product-registry-v1",
+            active.OrganizationRevisionId,
+            active.KpiVersions,
+            active.Version
+        }));
+        var registryManifest = await archive.StoreAsync(manifest, cancellationToken);
+        return await PinCoreAsync(dataDirectory, archive, registryManifest, cancellationToken);
+    }
+
+    private static async Task<SnapshotInputReferences> PinCoreAsync(string dataDirectory,
+        IProtectedFileArchive archive, ArchiveReference? productManifest, CancellationToken cancellationToken)
     {
         async Task<ArchiveReference> PinFileAsync(string path)
         {
@@ -31,15 +56,15 @@ public sealed record SnapshotInputReferences(ArchiveReference Calendar, ArchiveR
         const string historyPath = "history/decisions_history.csv";
         return new(await PinFileAsync("calendar/calendar_days.csv"),
             await PinFileAsync("config/monthly_targets.csv"),
-            await PinFileAsync("config/kpi_dictionary.csv"),
+            productManifest ?? await PinFileAsync("config/kpi_dictionary.csv"),
             await PinFileAsync("config/reference_views.sql"),
             await PinFileAsync("config/escalation_rules.csv"),
             await PinFileAsync("config/workflow_definitions.csv"),
-            await PinFileAsync("org/units.csv"),
-            await PinFileAsync("org/teams.csv"),
-            await PinFileAsync("org/managers.csv"),
-            await PinFileAsync("org/staff.csv"),
-            await PinFileAsync("org/access_matrix.csv"))
+            productManifest ?? await PinFileAsync("org/units.csv"),
+            productManifest ?? await PinFileAsync("org/teams.csv"),
+            productManifest ?? await PinFileAsync("org/managers.csv"),
+            productManifest ?? await PinFileAsync("org/staff.csv"),
+            productManifest ?? await PinFileAsync("org/access_matrix.csv"))
         {
             DecisionHistory = File.Exists(Path.Combine(dataDirectory, historyPath))
                 ? await PinFileAsync(historyPath) : null

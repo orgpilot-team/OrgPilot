@@ -71,3 +71,27 @@ Issue #30 tracks the implementation. The domain representation, exact Session fi
 - Preserve the existing evaluation profile, deterministic replay and historical evidence semantics. The approved Dashboard classification amendment remains in force. The exact product Session fields and compatibility strategy (Issue #30), business calendar and publication lifecycle (Issue #28), and native PostgreSQL KPI delivery remain separate implementation and decision work.
 
 [Security boundary](../docs/04-security-and-trust.md#first-install-bootstrap-authority) · [Runtime flow](../docs/05-runtime-flows.md#first-install-bootstrap) · [Product setup](../../PRODUCT_SETUP.md#5-create-the-initial-organization-and-senior-manager) · [Delivery plan](../../BACKEND_DEVELOPMENT_STAGES.md#first-install-bootstrap-delivery)
+
+## Stage 7 MVP amendment (2026-12-08)
+
+**Accepted by the project lead — D06.** The MVP presents only the three existing management levels (Senior Manager / organization, Unit Manager / unit, Team Supervisor / team) and the three approved Dashboard compositions. Seed the three default level definitions as configuration, not a hardcoded maximum depth. Do not expose creation of additional level types or a new level editor in the MVP Web Application. Additional level-type creation and its UI are deferred to a later approved product increment; ordinary authorized organization operations retain their existing scope.
+
+The Backend hierarchy must be extensible: store configurable level/type identity separately from manager role, assigned scope, presentation classification and capabilities; support parent-child relationships and recursive authorized traversal without assuming a three-node-depth tree. Preserve root/intermediate/terminal classification and the existing three compositions from the 2026-12-02 amendment. Additional levels can reuse a composition; an intermediate scope remains intermediate with no active children. Adding a level does not grant authority or require a new Dashboard layout. The MVP restriction must not be implemented as a permanent schema depth constraint or an implicit grant.
+
+Frontend continues to render the existing three levels and compositions, consumes the Backend's trusted classification and follows authorized hierarchy recursively. No new level-type management UI is part of Stage 7. Future expansion requires a separately authorized UI and appropriate access/configuration policy, not a redesign of the hierarchy contract.
+
+Issue #30 remains the implementation tracker. Exact additive Session fields, migrations, validation and compatibility tests must be designed in Stage 7; the architectural direction and MVP scope are now accepted. See [Doc 04](../docs/04-security-and-trust.md#browser-session-and-scope-isolation) and [Doc 09](../docs/09-web-application-components.md#role-based-dashboard-ui).
+
+## Stage 7 operational access clarification (2026-12-09)
+
+**Accepted by the project lead.** This table makes the existing scoped operational and advanced configuration decision explicit. It is a product permission matrix, not a change to the provisional evaluation Replay grants or to evidence-read projections.
+
+| Operation | Senior Manager | Unit Manager | Team Supervisor |
+|---|---|---|---|
+| Personal report priority | Own report only | Own report only | Own report only |
+| Target and Warn | Organization and its existing descendants | Assigned unit and authorized subordinate teams | Assigned team only |
+| KPI definition and SQL | Authorized | Denied | Denied |
+| Critical threshold and escalation rules | Authorized | Denied | Denied |
+| Organization structure | Authorized | Denied | Denied |
+
+A Target/Warn grant must never authorize replacement of arbitrary definition metadata, SQL, ownership, critical thresholds or escalation. The Backend binds the change to the exact registered KPI and its authorized entity, checks the current base version and preserves the applicable Semantic Registry eligibility requirements. The submitting manager confirms the exact proposal; revalidate identity, scope, base and payload before registering and auditing the immutable candidate. Activate analytical changes at D+1 using the trusted business calendar, without rewriting historical reports. Do not infer authority from a browser or model, and keep the trusted evaluation profile separate. The advanced Management Center and first-install boundaries remain unchanged.

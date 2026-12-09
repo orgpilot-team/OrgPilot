@@ -270,7 +270,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Idempotency:** Reads repeat for the same version. Interactive chart construction is stable for the same validated result, `ChartIntent`, and chart-contract version.
 - **Observability:** Record type, version, scope reference, result, latency, and trace ID.
 - **Related ADRs:** ADR-0003, ADR-0004, ADR-0005, ADR-0009, ADR-0028.
-- **Open issues:** Exact OpenAPI artifact path, schema version value, compatibility window, initial chart allowlist, chart limits, and numeric display contract remain open under doc 17.
+- **Stage 7 design:** The architecture direction, web-v1 artifact, compatibility principles, initial chart allowlist and configurable defaults, and numeric/failure semantics are accepted under [Doc 17](17-chart-presentation-contract.md#11-openapi-wire-contract-and-typescript-generation). Complete the exact wire schema, per-type constraints, effective policy bounds, numeric representation and verification before production integration. Production access grants remain subject to Doc 04.
 
 <a id="audit-service"></a>
 

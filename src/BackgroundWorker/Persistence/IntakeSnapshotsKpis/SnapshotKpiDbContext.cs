@@ -17,6 +17,39 @@ public sealed class SnapshotKpiDbContext(DbContextOptions<SnapshotKpiDbContext> 
     {
         CanonicalIntakeMapping.Configure(model);
         ReportQueryCheckMapping.Configure(model);
+        model.Entity<StoredPeriodRevenueRow>(entity =>
+        {
+            entity.ToTable("period_revenue", "kpi");
+            entity.HasKey(row => row.QueryId).HasName("period_revenue_pkey");
+            entity.Property(row => row.QueryId).HasColumnName("query_id")
+                .HasColumnType("character varying(64)").HasMaxLength(64).ValueGeneratedNever();
+            entity.Property(row => row.ResultHash).HasColumnName("result_hash").HasColumnType("text").IsRequired();
+            entity.Property(row => row.Amounts).HasColumnName("amounts").HasColumnType("jsonb").IsRequired();
+            entity.HasOne<StoredKpiRun>().WithOne().HasForeignKey<StoredPeriodRevenueRow>(row => row.QueryId)
+                .OnDelete(DeleteBehavior.NoAction).HasConstraintName("period_revenue_query_id_fkey");
+        });
+        model.Entity<StoredPeriodPopulationRow>(entity =>
+        {
+            entity.ToTable("period_population", "kpi");
+            entity.HasKey(row => row.QueryId).HasName("period_population_pkey");
+            entity.Property(row => row.QueryId).HasColumnName("query_id")
+                .HasColumnType("character varying(64)").HasMaxLength(64).ValueGeneratedNever();
+            entity.Property(row => row.ResultHash).HasColumnName("result_hash").HasColumnType("text").IsRequired();
+            entity.Property(row => row.Values).HasColumnName("values_json").HasColumnType("jsonb").IsRequired();
+            entity.HasOne<StoredKpiRun>().WithOne().HasForeignKey<StoredPeriodPopulationRow>(row => row.QueryId)
+                .OnDelete(DeleteBehavior.NoAction).HasConstraintName("period_population_query_id_fkey");
+        });
+        model.Entity<StoredLongPeriodPopulationRow>(entity =>
+        {
+            entity.ToTable("long_period_population", "kpi");
+            entity.HasKey(row => row.QueryId).HasName("long_period_population_pkey");
+            entity.Property(row => row.QueryId).HasColumnName("query_id")
+                .HasColumnType("character varying(64)").HasMaxLength(64).ValueGeneratedNever();
+            entity.Property(row => row.ResultHash).HasColumnName("result_hash").HasColumnType("text").IsRequired();
+            entity.Property(row => row.Values).HasColumnName("values_json").HasColumnType("jsonb").IsRequired();
+            entity.HasOne<StoredKpiRun>().WithOne().HasForeignKey<StoredLongPeriodPopulationRow>(row => row.QueryId)
+                .OnDelete(DeleteBehavior.NoAction).HasConstraintName("long_period_population_query_id_fkey");
+        });
         model.HasDefaultSchema("intake");
         model.Entity<StoredBatch>(e =>
         {

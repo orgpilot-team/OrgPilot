@@ -1,5 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Npgsql;
+using OrgPilot.ChartPresentation.Serialization;
+using OrgPilot.ChartPresentation.Contracts;
+using OrgPilot.ChartPresentation.Validation;
 using OrgPilot.BackendApi.Modules.AnalysisCoordination;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
@@ -9,20 +14,24 @@ using OrgPilot.Foundation.Configuration;
 namespace OrgPilot.BackendApi.Modules.ManagerInteraction;
 
 internal sealed record ManagerQuestionRequest(string? QuestionId, string? ConversationId,
-    string? Text, string? ScopeId, string? Resource, string? Mode, string? Measure);
+    string? Text, string? ScopeId, string? Resource, string? Mode, string? Measure, ChartIntent? ChartIntent = null);
 
 internal sealed record QuestionInput(string QuestionId, string Text, string Mode, string Resource,
-    string ScopeId, string? Measure, string Cutoff, QuestionDocumentContext? Document = null);
+    string ScopeId, string? Measure, string Cutoff, QuestionDocumentContext? Document = null,
+    ChartIntent? ChartIntent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] QuestionMetricCatalog? RegisteredMetrics = null);
 
 internal sealed record QuestionDocumentContext(string JobId, string ReceiptRef, string ValidationReceiptRef,
     IReadOnlyList<string> Fragments);
 
 internal sealed record QuestionStatusView(string State, string? ResultRef, string? ValidationReceiptRef,
-    string? FailureCode, JsonElement? Answer);
+    string? FailureCode, JsonElement? Answer,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    PresentationResponse<JsonElement>? Presentation = null);
 
 internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IAgentJobRepository jobs,
-    PostgreSqlQuestionStore store, PostgreSqlScopedQuery query, AccessPolicy policy,
-    ConfigurationVersionReader versions, IConfiguration configuration, TimeProvider time,
+    IQuestionStore store, IQuestionEvidencePort query, AccessPolicy policy,
+    IConfigurationVersionReader versions, IConfiguration configuration, TimeProvider time,
     ScopedEvidenceService registered, AdHocEvidenceService adHoc, SubmissionSchemas schemas,
     SubmissionExporter exporter, DocumentProcessingRunner documents)
 {
@@ -34,7 +43,8 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         CancellationToken cancellationToken)
     {
         var projection = await query.ReadLatestProjectionAsync(cancellationToken);
-        if (projection is null || projection.Snapshot.OrganizationVersion != actor.OrganizationVersion)
+        if (projection is null || projection.Snapshot.OrganizationVersion != actor.OrganizationVersion ||
+            policy.DescribeDashboardAccess(new(actor.Id), projection)?.ScopeId != actor.ScopeId)
         {
             throw new UnauthorizedAccessException("No current authorized evidence projection is available.");
         }
@@ -100,6 +110,20 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             mode = "refused";
         }
 
+        // The optional intent is an untrusted presentation request, never a scope or query grant.
+        // Pin the effective policy together with the intent so retries cannot change its meaning.
+        var intent = request.ChartIntent;
+        ChartPolicy? chartPolicy = null;
+        if (intent is not null && !ValidChartIntent(intent))
+        {
+            throw new InvalidOperationException("Invalid chart intent.");
+        }
+        if (intent is not null || (runId is null && mode == "adhoc" && resource == "metrics"))
+        {
+            chartPolicy = configuration.GetSection("ChartPresentation").Get<ChartPolicy>() ?? new ChartPolicy();
+            chartPolicy.Validate();
+        }
+
         var snapshot = projection.Snapshot;
         QuestionDocumentContext? document = null;
         if (replayDocumentJobId is not null && mode is not ("refused" or "refused-individual"))
@@ -121,7 +145,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         var context = new TrustedAgentJobContext(actor.Id, resource, purpose, scope, fingerprint,
             snapshot.Id, snapshot.OrganizationVersion, snapshot.PolicyVersion, configurationVersion,
             ContractVersion, PromptVersion, evidenceRefs, request.QuestionId, request.ConversationId, request.Text,
-            mode, measure, runId);
+            mode, measure, runId, intent, chartPolicy);
         var inputRef = "question/" + ConfigurationFingerprint.Of(context);
         var committed = await gateway.CommitAsync([new(JobType, request.QuestionId!, runId, inputRef,
             context, deadline, dependencies)], cancellationToken);
@@ -140,8 +164,23 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         }
 
         var ctx = leased.Context;
+        QuestionMetricCatalog? discovered = null;
+        if (ctx.QuestionRunId is null && ctx.QuestionMode == "adhoc" && ctx.Resource == "metrics" &&
+            policy.Authorize(new AuthenticatedManager(ctx.ActorId), authorized.Projection,
+                new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, ctx.ScopeId)) is { } catalogGrant)
+        {
+            discovered = await NativeQuestionCatalog.ReadAsync(query, catalogGrant, cancellationToken);
+            // The extra metadata read cannot extend the lifetime of a revoked
+            // lease or a changed current organization/authorization.
+            if (await ResolveAsync(ctx, cancellationToken) is null ||
+                await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
+            {
+                return null;
+            }
+        }
         return new(ctx.SubjectRef!, ctx.QuestionText!, ctx.QuestionMode!, ctx.Resource, ctx.ScopeId,
-            ctx.QuestionMeasure, cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), authorized.Document);
+            ctx.QuestionMeasure, cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), authorized.Document,
+            ctx.QuestionChartIntent, discovered);
     }
 
     internal async Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef,
@@ -213,7 +252,21 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             return null;
         }
 
-        return await store.AcceptAsync(fence, candidateRef, queryId, payload.GetRawText(), cancellationToken);
+        // An explicit manager intent always wins. A model proposal is optional and
+        // can use only the policy pinned at admission, never a new grant.
+        var chartContext = ctx.QuestionChartIntent is null && ctx.QuestionChartPolicy is not null &&
+            ctx.QuestionMode == "adhoc" && ctx.Resource == "metrics" && candidate.ProposedChart is not null
+            ? ctx with { QuestionChartIntent = candidate.ProposedChart } : ctx;
+        var charts = await BuildChartBundleAsync(chartContext, actor, authorized.Projection, authorized.Request,
+            answer, queryId, fence.JobId + "/answer", cancellationToken);
+        // Optional chart construction may have performed additional bounded reads. Check access
+        // and the live lease again before the atomic acceptance function checks its own fence.
+        if (await ResolveAsync(ctx, cancellationToken) is null ||
+            await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
+        {
+            return null;
+        }
+        return await store.AcceptAsync(fence, candidateRef, queryId, payload.GetRawText(), cancellationToken, charts);
     }
 
     internal async Task<QuestionStatusView?> ReadStatusAsync(DecisionActor actor, string jobId,
@@ -222,14 +275,132 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         if (!DecisionFollowUpPolicy.HasText(jobId, 200) ||
             await store.ReadStatusAsync(jobId, actor.Id, actor.OrganizationVersion,
                 EvidenceProjectionVersion.Current, cancellationToken) is not { } stored ||
-            stored.Context.QuestionRunId is not null || await ResolveAsync(stored.Context, cancellationToken) is null)
+            stored.Context.QuestionRunId is not null ||
+            await ResolveAsync(stored.Context, cancellationToken) is not { } authorized ||
+            policy.DescribeDashboardAccess(new(actor.Id), authorized.Projection)?.ScopeId != actor.ScopeId)
         {
             return null;
         }
 
-        return new(stored.State, stored.ResultRef, stored.ValidationReceiptRef, stored.FailureCode,
-            stored.PayloadJson is { } payload ? JsonSerializer.Deserialize<JsonElement>(payload) : null);
+        var answer = stored.PayloadJson is { } payload ? JsonSerializer.Deserialize<JsonElement>(payload) : (JsonElement?)null;
+        if (stored.State == "succeeded" && (answer is null || !schemas.IsValid("qa_answer_schema.json", answer.Value)))
+        {
+            return null;
+        }
+
+        PresentationResponse<JsonElement>? presentation = null;
+        if (answer is { } content && stored.ResultRef is { } resultRef &&
+            stored.Context.QuestionChartIntent is { } intent && stored.Context.QuestionChartPolicy is { } chartPolicy)
+        {
+            var source = new ChartSource("answer", stored.Context.SubjectRef!, resultRef, stored.Context.ScopeId,
+                authorized.Projection.Snapshot.Id);
+            var bundle = UnavailableChart(intent, chartPolicy, "chart_unavailable");
+            if (stored.ChartBundleJson is { } chartJson)
+            {
+                try
+                {
+                    var candidate = ChartSpecSerializer.DeserializeBundle(chartJson);
+                    var canReadChart = authorized.Request.Resource == EvidenceResource.Metrics &&
+                        policy.Authorize(new(actor.Id), authorized.Projection, new(EvidenceResource.Metrics,
+                            EvidencePurpose.MonitorPerformance, source.ScopeRef, intent.MeasureRef)) is not null;
+                    if (candidate.Policy == chartPolicy && (candidate.Charts.IsEmpty || canReadChart) &&
+                        ChartSpecValidator.ValidateResponse(Presentation(source, content, candidate), chartPolicy) is null)
+                    {
+                        bundle = candidate;
+                    }
+                }
+                catch (Exception ex) when (ex is JsonException or ArgumentOutOfRangeException or InvalidDataException)
+                {
+                    // The canonical answer remains available when an optional stored chart is invalid.
+                }
+            }
+            presentation = Presentation(source, content, bundle);
+        }
+
+        return new(stored.State, stored.ResultRef, stored.ValidationReceiptRef, stored.FailureCode, answer, presentation);
     }
+
+    private async Task<ChartBundle?> BuildChartBundleAsync(TrustedAgentJobContext ctx, AuthenticatedManager actor,
+        EvidenceProjection projection, EvidenceRequest request, ScopedQuestionAnswer answer, Guid? queryId,
+        string version, CancellationToken cancellationToken)
+    {
+        if (ctx.QuestionChartIntent is not { } intent || ctx.QuestionChartPolicy is not { } chartPolicy)
+        {
+            return null;
+        }
+        ChartBundle Unavailable(string code) => UnavailableChart(intent, chartPolicy, code);
+        if (answer.AnswerStatus != "answered" || queryId is not { } receipt ||
+            answer.Rows is not { Count: > 0 } rows || request.Resource != EvidenceResource.Metrics ||
+            request.Measure is { } measure && measure != intent.MeasureRef ||
+            policy.Authorize(actor, projection, new(EvidenceResource.Metrics,
+                EvidencePurpose.MonitorPerformance, request.ScopeId, intent.MeasureRef)) is not { } grant)
+        {
+            return Unavailable("data_unavailable");
+        }
+
+        try
+        {
+            if (rows.Count > chartPolicy.MaxPointsPerChart || rows.Count > chartPolicy.MaxCategories ||
+                rows.Count > chartPolicy.MaxPointsPerSeries)
+            {
+                return Unavailable("chart_limit");
+            }
+            if (rows.Any(row => !row.TryGetValue("source_query_id", out var id) ||
+                id.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(id.GetString())))
+            {
+                return Unavailable("invalid_lineage");
+            }
+
+            var groups = rows.GroupBy(row => row["source_query_id"].GetString()!, StringComparer.Ordinal).ToArray();
+            if (groups.Length > chartPolicy.MaxLineageReferences)
+            {
+                return Unavailable("chart_limit");
+            }
+            var definitions = new Dictionary<string, ScopedReportDefinition>(StringComparer.Ordinal);
+            foreach (var group in groups)
+            {
+                if (await query.ReadReportDefinitionAsync(grant, group.Key, cancellationToken) is not { } definition)
+                {
+                    return Unavailable("invalid_lineage");
+                }
+                definitions.Add(group.Key, definition);
+            }
+
+            if (await query.ReadCutoffAsync(projection.Snapshot.Id, cancellationToken) is not { } cutoff)
+            {
+                return Unavailable("data_unavailable");
+            }
+            var source = new ChartSource("answer", answer.QuestionId, version, request.ScopeId, projection.Snapshot.Id);
+            var result = QuestionChartProjection.Build(intent, source, answer, receipt, definitions, cutoff, chartPolicy);
+            if (result.Chart is not { } chart)
+            {
+                return Unavailable(result.Code ?? "chart_unavailable");
+            }
+            foreach (var group in groups)
+            {
+                if (!await query.VerifyQuestionChartRowsAsync(grant, group.Key, group.ToArray(), cancellationToken))
+                {
+                    return Unavailable("invalid_lineage");
+                }
+            }
+
+            var bundle = new ChartBundle(chartPolicy, [chart], []);
+            return ChartSpecValidator.ValidateResponse(Presentation(source, JsonSerializer.SerializeToElement(answer), bundle),
+                chartPolicy) is null ? bundle : Unavailable("invalid_chart");
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
+            ex is NpgsqlException or TimeoutException or JsonException or InvalidDataException or ArgumentOutOfRangeException)
+        {
+            return Unavailable("chart_unavailable");
+        }
+    }
+
+    private static ChartBundle UnavailableChart(ChartIntent intent, ChartPolicy policy, string code) =>
+        new(policy, [], [new("answer-chart/" + intent.MeasureRef, code, "نمودار در دسترس نیست.")]);
+
+    private static PresentationResponse<JsonElement> Presentation(ChartSource source, JsonElement content, ChartBundle bundle) =>
+        new(ChartSpecValidator.SchemaVersion, source.Kind, source.Id, source.Version, source.ScopeRef,
+            source.SnapshotId, "available", content, bundle.Charts, bundle.UnavailableCharts);
 
     internal async Task<string?> ReplayStateAsync(AuthenticatedManager actor, EvidenceSnapshot snapshot,
         string runId, string jobId, CancellationToken token)
@@ -263,6 +434,9 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             ctx.QuestionMode is not ("registered" or "adhoc" or "refused" or "refused-individual") ||
             !IsId(ctx.SubjectRef) || !IsId(ctx.ConversationRef) ||
             !DecisionFollowUpPolicy.HasText(ctx.QuestionText, 4000) ||
+            !ValidPinnedChartRequest(ctx.QuestionChartIntent, ctx.QuestionChartPolicy) ||
+            (ctx.QuestionChartIntent is null && ctx.QuestionChartPolicy is not null &&
+                (ctx.QuestionMode != "adhoc" || ctx.Resource != "metrics" || ctx.QuestionRunId is not null)) ||
             ctx.SnapshotId is not { } snapshotId || ctx.PolicyVersion != EvidenceProjectionVersion.Current ||
             await query.ReadProjectionAsync(snapshotId, cancellationToken) is not { } projection ||
             projection.Snapshot != new EvidenceSnapshot(snapshotId, ctx.OrganizationVersion, ctx.PolicyVersion) ||
@@ -338,6 +512,34 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         var day = configuration.GetValue<DateOnly?>("DecisionFollowUp:FirstBusinessDay") is { } first
             ? today.DayNumber - first.DayNumber + 1 : (int?)null;
         return (await versions.ReadCurrentOrganizationAsync(day, cancellationToken))?.Id == version;
+    }
+
+    internal static bool ValidChartIntent(ChartIntent intent) =>
+        DecisionFollowUpPolicy.HasText(intent.Type, 50) && !intent.Type.Any(char.IsControl) &&
+        DecisionFollowUpPolicy.HasText(intent.MeasureRef, 100) && !intent.MeasureRef.Any(char.IsControl) &&
+        (intent.Grouping is null || DecisionFollowUpPolicy.HasText(intent.Grouping, 100) &&
+            !intent.Grouping.Any(char.IsControl)) &&
+        (intent.From is null || intent.Through is null || intent.From <= intent.Through);
+
+    private static bool ValidPinnedChartRequest(ChartIntent? intent, ChartPolicy? chartPolicy)
+    {
+        if (chartPolicy is null)
+        {
+            return intent is null;
+        }
+        if (intent is not null && !ValidChartIntent(intent))
+        {
+            return false;
+        }
+        try
+        {
+            chartPolicy.Validate();
+            return true;
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return false;
+        }
     }
 
     private static bool IsId(string? value) =>

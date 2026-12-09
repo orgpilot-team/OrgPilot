@@ -1,4 +1,9 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using OrgPilot.ChartPresentation.Contracts;
+using OrgPilot.ChartPresentation.Serialization;
+using OrgPilot.ChartPresentation.Validation;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +14,7 @@ using OrgPilot.BackgroundWorker.Modules.Signals;
 
 namespace OrgPilot.BackgroundWorker.Persistence;
 
-internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db) : IDailyAnalyticsRunStore
+internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db, ILogger<DailyAnalyticsRunStore> logger) : IDailyAnalyticsRunStore
 {
     private static readonly JsonSerializerOptions ReportJson = new()
     {
@@ -26,7 +31,8 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db) : IDail
         return new(result.Id, result.ReportDay, result.Cutoff, episodes);
     }
 
-    public async Task SaveAsync(DailyAnalyticsResult result, CancellationToken cancellationToken)
+    public async Task SaveAsync(DailyAnalyticsResult result, CancellationToken cancellationToken,
+        IReadOnlyList<ReportChartSet>? chartSets = null)
     {
         using var activity = new Activity("analytics.persist-report-evidence").SetIdFormat(ActivityIdFormat.W3C).Start();
         var traceId = activity.TraceId.ToHexString();
@@ -39,7 +45,8 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db) : IDail
             var managerId = report.Candidate.Scope.ManagerId;
             try
             {
-                await SaveReportAsync(result.Id, report, traceId, cancellationToken);
+                await SaveReportAsync(result.Id, report, traceId,
+                    chartSets?.SingleOrDefault(set => set.ReportId == report.Candidate.Id), cancellationToken);
             }
             catch (InvalidDataException)
             {
@@ -117,7 +124,7 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db) : IDail
     }
 
     private async Task SaveReportAsync(string resultId, InternalReport report, string traceId,
-        CancellationToken cancellationToken)
+        ReportChartSet? chartSet, CancellationToken cancellationToken)
     {
         var scope = report.Candidate.Scope;
         var candidate = JsonSerializer.Serialize(report.Candidate, ReportJson);
@@ -146,6 +153,49 @@ internal sealed class DailyAnalyticsRunStore(DailyAnalyticsDbContext db) : IDail
             if (!identical)
             {
                 throw new InvalidDataException("Reprocessing produced different content for a stored manager report.");
+            }
+        }
+
+        // A chart set belongs to the first successful insert of this immutable candidate.
+        // Do not backfill an earlier report or regenerate it when policy settings change.
+        if (inserted != 0 && chartSet is not null)
+        {
+            await transaction.CreateSavepointAsync("report_chart_set", cancellationToken);
+            try
+            {
+                if (chartSet.ManagerId != scope.ManagerId || chartSet.ScopeId != scope.EntityId ||
+                    chartSet.SnapshotId != report.Evidence.SnapshotId || chartSet.EvidenceId != report.Evidence.Id ||
+                    chartSet.VersionRef != "report-version/" + report.Candidate.Id)
+                {
+                    throw new InvalidDataException("Chart set identity does not match pinned report.");
+                }
+
+                var bundle = new ChartBundle(chartSet.Policy, chartSet.Charts, chartSet.UnavailableCharts);
+                var source = new ChartSource("report", report.Candidate.Id, chartSet.VersionRef,
+                    scope.EntityId, report.Evidence.SnapshotId);
+                var queries = report.Evidence.QueryIds.ToHashSet(StringComparer.Ordinal);
+                if (ChartSpecValidator.ValidateBundle(bundle, source, report.Evidence.Id, queries) is not null)
+                {
+                    throw new InvalidDataException("Chart bundle does not match pinned report evidence.");
+                }
+
+                var bytes = ChartSpecSerializer.SerializeBundle(bundle);
+                db.Add(new StoredReportChartSet(resultId, scope.ManagerId, report.Candidate.Id,
+                    chartSet.VersionRef, scope.EntityId, chartSet.SnapshotId, chartSet.EvidenceId,
+                    chartSet.Policy.EffectiveVersion, Encoding.UTF8.GetString(bytes),
+                    Convert.ToHexStringLower(SHA256.HashData(bytes))));
+                await db.SaveChangesAsync(cancellationToken);
+                db.ChangeTracker.Clear();
+                await transaction.ReleaseSavepointAsync("report_chart_set", cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
+                ex is DbUpdateException or InvalidDataException or JsonException or NpgsqlException or ArgumentOutOfRangeException)
+            {
+                // Report publication and formal export must not depend on successful chart persistence.
+                // If rollback itself fails the existing report retry path handles the failed transaction.
+                await transaction.RollbackToSavepointAsync("report_chart_set", cancellationToken);
+                db.ChangeTracker.Clear();
+                logger.LogWarning("The optional chart set could not be stored; canonical report is retained.");
             }
         }
 
