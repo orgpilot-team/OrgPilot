@@ -291,6 +291,71 @@ with sync_playwright() as playwright:
                 "Worklist preserves actual execution and exact task history")
         require_status(admin.request.post(task_url, data=executed, headers=headers), 403,
                        "Unbound administrator cannot execute a known decision task")
+
+        # The other human review outcomes must preserve the original card, require
+        # a new exact version for revision, and never create execution tasks.
+        edited_id = str(uuid.uuid4())
+        editable = dict(draft, id=edited_id)
+        command(decision_url, editable, 204, "Separate decision is admitted for editing")
+        def edited_decision():
+            response = manager.request.get(decision_url, max_redirects=0)
+            require_status(response, 200, "Read revision worklist")
+            rows = response.json()["worklist"]["decisions"]
+            require(len(rows) == 2 and {row["id"] for row in rows} == {decision_id, edited_id},
+                    "Both decisions remain independently visible")
+            return next(row for row in rows if row["id"] == edited_id)
+        original = edited_decision()
+        edit_url = decision_url + edited_id + "/review"
+        edit = {"review": {"commandId": str(uuid.uuid4()), "expectedCardVersion": original["cardVersion"],
+                           "expectedCardHash": original["cardHash"], "action": 1,
+                           "editRequest": "Clarify the procedure"}, "tasks": []}
+        command(edit_url, edit, 204, "Human requests a revision")
+        command(edit_url, edit, 204, "Exact edit retry preserves the review receipt")
+        requested = edited_decision()
+        require(requested["status"] == "RevisionRequested" and requested["canRevise"]
+                and requested["cardHash"] == original["cardHash"]
+                and requested["feedback"] == edit["review"]["editRequest"]
+                and requested["tasks"] == [], "Edit is not approval or execution")
+        revised = dict(editable, action="Review clarified procedure", expectedCardVersion=1)
+        command(decision_url, dict(revised, expectedCardVersion=2), 409, "Stale revision base is rejected")
+        command(decision_url, revised, 204, "Author registers revised decision version")
+        command(decision_url, revised, 204, "Exact revised proposal retry")
+        revision = edited_decision()
+        require(revision["status"] == "Pending" and revision["cardVersion"] == 2
+                and revision["cardHash"] != original["cardHash"] and revision["tasks"] == [],
+                "Revision creates a distinct card and requires fresh human review")
+        reject = {"review": {"commandId": str(uuid.uuid4()), "expectedCardVersion": 2,
+                             "expectedCardHash": revision["cardHash"], "action": 2, "editRequest": None},
+                  "tasks": []}
+        command(edit_url, reject, 204, "Human rejects the revised decision")
+        command(edit_url, reject, 204, "Exact rejection retry")
+        denied = edited_decision()
+        require(denied["status"] == "Rejected" and denied["tasks"] == []
+                and denied["measurementStartsAt"] is None and not denied["canReview"],
+                "Rejected decision creates no tasks and starts no measurement")
+        command(edit_url, dict(reject, review=dict(reject["review"], commandId=str(uuid.uuid4()), action=0),
+                              tasks=review["tasks"]), 409, "Rejected revision cannot be confirmed")
+
+        # Synthetic canonical episode references, not a model result or generated signal.
+        # The fixture has one root manager, so a positive referral exercises an
+        # authorized recipient in the same scope, not a fabricated subordinate.
+        close_url = decision_url + "signals/close"
+        refer_url = decision_url + "signals/refer"
+        close = {"reportId": "http-internal-report", "episodeId": "http-close-episode",
+                 "commandId": str(uuid.uuid4()), "recipientId": None}
+        command(close_url, close, 204, "Senior manager closes a selected canonical episode")
+        command(close_url, close, 204, "Exact signal close retry")
+        command(close_url, dict(close, episodeId="http-refer-episode"), 409,
+                "Signal command identity cannot be reused for another episode")
+        command(close_url, dict(close, commandId=str(uuid.uuid4()), episodeId="http-unselected-episode"),
+                403, "Unselected signal cannot be closed through the report")
+        refer = {"reportId": "http-internal-report", "episodeId": "http-refer-episode",
+                 "commandId": str(uuid.uuid4()), "recipientId": current_session["managerId"]}
+        command(refer_url, dict(refer, recipientId="absent"), 403, "Unknown signal recipient is denied")
+        command(refer_url, refer, 204, "Senior manager records an authorized referral")
+        command(refer_url, refer, 204, "Exact signal referral retry")
+        require_status(admin.request.post(close_url, data=close, headers=headers), 403,
+                       "Unbound administrator cannot close a known signal")
     except Exception as exc:
         # A browser exception can contain OAuth state, a code or a form value.
         raise SystemExit(str(exc) if isinstance(exc, AssertionError)

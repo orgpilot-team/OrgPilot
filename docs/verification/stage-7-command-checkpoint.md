@@ -19,3 +19,7 @@ The baseline c1d02e110ddd70d65563654041960594fef7bf33 passed all four jobs (4830
 ## HTTP lifecycle result
 
 Commit 673f8cefc9c96acf94b90394ffe39e5c15cdd3b6: integration and preview-gateway passed (run 48311697190); web contract passed (48311697753). Bootstrap HTTP job 148330259713 passed every document admission and manual decision lifecycle assertion, including exact retries, task execution and measurement start, but the final SQL database invariant failed to parse because single quotes were escaped inside a literal shell heredoc. Remove those backslashes without weakening any assertion. Full verification remains pending the rerun.
+
+## Remaining independent command HTTP coverage
+
+Extend the disposable fixture to cover the accepted edit/revise/reject decision flow (including stale revision, immutable receipts, repeat calls and rejection without tasks), and Close/Refer commands against selected synthetic canonical signal references. Assertions check exact decision history and disposition counts, not just HTTP status. The positive referral fixture has only the initial root manager and thus demonstrates an authorized same-scope recipient; subordinate and cross-scope cases remain covered by the separate authorization/domain harness. No real signal detection, model completion, or expanded product permissions are implied. CI confirmation is required before marking these checks passed.

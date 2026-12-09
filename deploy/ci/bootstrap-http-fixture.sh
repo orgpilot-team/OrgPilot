@@ -62,10 +62,15 @@ INSERT INTO report_evidence.internal_reports
     ("ResultId","ManagerId","ScopeId","OrganizationVersion","ReportId","EvidenceId","Candidate","Evidence","TraceId")
 SELECT 'http-command-fixture',f.manager_id,'ORG',f.candidate_id,'http-internal-report','http-report-evidence',
     jsonb_build_object('Id','http-internal-report','EvidenceId','http-report-evidence','Scope',v.scope,
-        'Numbers','[]'::jsonb,'Items','[]'::jsonb),
+        'Numbers','[]'::jsonb,'Items',jsonb_build_array(
+            jsonb_build_object('EpisodeIds',jsonb_build_array('http-close-episode','http-refer-episode')))),
     jsonb_build_object('Id','http-report-evidence','SnapshotId','http-command-fixture','Scope',v.scope,
         'Versions',jsonb_build_object('Organization',f.candidate_id),'QueryIds','[]'::jsonb,
-        'WorkflowObservationIds','[]'::jsonb,'Signals','[]'::jsonb),repeat('1',32)
+        'WorkflowObservationIds','[]'::jsonb,'Signals',jsonb_build_array(
+            jsonb_build_object('EpisodeId','http-close-episode','Condition',jsonb_build_object('ScopeId','ORG')),
+            jsonb_build_object('EpisodeId','http-refer-episode','Condition',jsonb_build_object('ScopeId','ORG')),
+            jsonb_build_object('EpisodeId','http-unselected-episode','Condition',jsonb_build_object('ScopeId','ORG')))),
+    repeat('1',32)
 FROM configuration.first_install f CROSS JOIN LATERAL
     (SELECT jsonb_build_object('ManagerId',f.manager_id,'EntityId','ORG','OrganizationVersion',f.candidate_id) scope) v;
 COMMIT;

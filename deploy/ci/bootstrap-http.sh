@@ -57,8 +57,16 @@ BEGIN
         OR (SELECT count(*) FROM agent_jobs.document_receipts) <> 2
         OR (SELECT count(*) FROM agent_jobs.document_results) <> 0
         OR NOT EXISTS (SELECT 1 FROM agent_jobs.jobs WHERE job_type='AnalyzeDocument' AND state='ready' AND result_ref IS NULL)
-        OR (SELECT count(*) FROM decision_follow_up.decisions) <> 1
-        OR (SELECT count(*) FROM decision_follow_up.history) <> 4
+        OR (SELECT count(*) FROM decision_follow_up.decisions) <> 2
+        OR (SELECT count(*) FROM decision_follow_up.history) <> 8
+        OR (SELECT count(*) FROM decision_follow_up.signal_dispositions) <> 2
+        OR NOT EXISTS (SELECT 1 FROM decision_follow_up.signal_dispositions WHERE action='Close'
+            AND episode_id='http-close-episode' AND scope_id='ORG' AND recipient_id IS NULL)
+        OR NOT EXISTS (SELECT 1 FROM decision_follow_up.signal_dispositions WHERE action='Refer'
+            AND episode_id='http-refer-episode' AND scope_id='ORG' AND recipient_id=actor_id)
+        OR NOT EXISTS (SELECT 1 FROM decision_follow_up.decisions WHERE revision=4
+            AND state#>>'{Review,Status}'='3' AND state#>>'{Review,Card,CardVersion}'='2'
+            AND jsonb_array_length(state->'Tasks')=0)
         OR NOT EXISTS (SELECT 1 FROM decision_follow_up.decisions WHERE revision=4
             AND state#>>'{Review,Status}'='1' AND state#>>'{Tasks,0,History,1,Update,Status}'='2')
         OR NOT EXISTS (SELECT 1 FROM agent_jobs.jobs WHERE job_type='AnswerManagerQuestion'
@@ -73,5 +81,5 @@ BEGIN
     END IF;
 END $$;
 SQL
-echo "PASS One completed installation, two pending fixture jobs, and exactly four immutable decision revisions"
+echo "PASS One completed installation, two pending fixture jobs, eight immutable decision revisions and two signal dispositions"
 echo 'Authenticated loopback first-install HTTP acceptance passed; not a public preview or production deployment.' >> "$GITHUB_STEP_SUMMARY"
