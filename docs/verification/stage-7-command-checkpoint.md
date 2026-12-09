@@ -41,3 +41,7 @@ Remaining: verified CI for this increment; multi-manager HTTP coverage and concu
 ### CI correction — personal priority
 
 The initial runtime-priority commit `fb7c325f0efd6bf7d801d38e6f7dbb2dda617355` failed [Web API contract](https://github.com/orgpilot-team/OrgPilot/actions/runs/48326081628) and [Product integration](https://github.com/orgpilot-team/OrgPilot/actions/runs/48326081669) before behavior tests. The build reported CS4016 in ConfigurationService.SubmitAsync: the forwarding method still had an async modifier while returning the Task from SubmitCoreAsync. Remove that modifier; keep the asynchronous core, authorization, validation, and all acceptance assertions unchanged. Re-run existing CI; no acceptance claim until the new results are known.
+
+### Runtime priority verification — contract diagnostic
+
+Commit `f868a24b62cb40d29c0805d1c634a40cb7353a3e`: all three [Product integration](https://github.com/orgpilot-team/OrgPilot/actions/runs/48327254107) jobs succeeded, including authenticated HTTP priority preview and confirmation. [Web API contract](https://github.com/orgpilot-team/OrgPilot/actions/runs/48327253874) compiled successfully but rejected the checked-in OpenAPI bytes. The generator now reports a bounded diff against the running Backend's actual generated public contract on mismatch. It still fails the gate and does not rewrite the tracked artifact in check mode. The exact generated delta must be applied and verified before acceptance.

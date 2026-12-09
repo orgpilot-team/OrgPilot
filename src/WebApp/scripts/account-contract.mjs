@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -101,6 +101,18 @@ async function update(file, content) {
   const path = new URL(`../src/shared/api/${file}`, import.meta.url)
   if (mode === '--write') await writeFile(path, content)
   else if ((await readFile(path, 'utf8')).replaceAll('\r\n', '\n') !== content) {
+    // Show the actual generated delta on CI without changing the tracked artifact
+    // or weakening the exact drift gate. Only public contract files are compared.
+    const directory = await mkdtemp(resolve(tmpdir(), 'orgpilot-contract-'))
+    try {
+      const generated = resolve(directory, file)
+      await writeFile(generated, content)
+      const diff = spawnSync('git', ['diff', '--no-index', '--', fileURLToPath(path), generated],
+        { encoding: 'utf8', maxBuffer: 1024 * 1024 })
+      if (diff.stdout) console.error(diff.stdout.slice(0, 24000))
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
     throw new Error(`${file} differs from the Backend contract. Regenerate it with --write.`)
   }
 }
