@@ -504,6 +504,9 @@ internal static class ExtendedEvidenceChecks
             comparison.Current.SourceQueryIds.SequenceEqual(["query-org"]) &&
             comparison.Previous.SourceQueryIds.SequenceEqual(["query-org"]),
             "Adjacent equal-window comparison preserves exact verified observed values and separate read receipts.");
+        if (OpenApiWireChecks.Enabled)
+            Check(OpenApiWireChecks.Matches("DashboardPeriodComparison", comparison),
+                "Actual serialized period comparison conforms to web-v1.");
         Check(await productDashboard.ReadComparisonAsync(productTeam, projection, comparisonSelection, default) is null,
             "Period comparison denies another manager's scope.");
         var missingComparison = await productDashboard.ReadComparisonAsync(productActor, projection,

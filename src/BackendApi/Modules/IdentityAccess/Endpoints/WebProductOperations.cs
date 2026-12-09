@@ -11,6 +11,8 @@ internal static class WebProductOperations
         "GetReportVersion",
         "GetDashboardHierarchy",
         "GetDashboardMetricHistory",
+        "GetDashboardPeriodComparison",
+        "GetDashboardSalesTarget",
         "GetWorkflowState",
         "SubmitManagerQuestion",
         "GetManagerQuestionStatus",

@@ -31,6 +31,19 @@ internal static class WebProductSchemas
                 Pattern = @"^-?(?:0|[1-9]\d*)(?:\.\d+)?$"
             };
         }
+        if (type == typeof(DashboardPeriodComparison))
+        {
+            SetProperty(schema, "outcome", StringEnum("available", "data_unavailable", "incomplete", "non_comparable"));
+            SetProperty(schema, "difference", NullableExactDecimal());
+        }
+        if (type == typeof(DashboardPeriodWindow))
+            SetProperty(schema, "value", NullableExactDecimal());
+        if (type == typeof(DashboardSalesTarget))
+        {
+            SetProperty(schema, "outcome", StringEnum("available", "data_unavailable"));
+            SetProperty(schema, "netRevenueMillionToman", NullableExactDecimal());
+            SetProperty(schema, "proportionalTargetAttainmentPct", NullableExactDecimal());
+        }
         if (type == typeof(ChartSpec))
         {
             SetProperty(schema, "schemaVersion", StringEnum(ChartSpecValidator.SchemaVersion));
@@ -60,6 +73,12 @@ internal static class WebProductSchemas
         }
         return Task.CompletedTask;
     }
+
+    private static OpenApiSchema NullableExactDecimal() => new()
+    {
+        Type = JsonSchemaType.String | JsonSchemaType.Null,
+        Pattern = @"^-?(?:0|[1-9]\d*)(?:\.\d+)?$"
+    };
 
     private static OpenApiSchema StringEnum(params string[] values) => new()
     {

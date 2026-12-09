@@ -30,6 +30,8 @@ with sync_playwright() as playwright:
             "/api/account/reports/version?versionRef=report-version/absent",
             "/api/account/dashboard/hierarchy",
             "/api/account/dashboard/history?scopeId=ORG&measure=KPI&from=2026-11-29&through=2026-11-30",
+            "/api/account/dashboard/comparison?scopeId=ORG&measure=KPI&from=2026-11-30&through=2026-11-30",
+            "/api/account/dashboard/sales-target?scopeId=U_SAL",
             "/api/account/dashboard/workflows?scopeId=ORG",
             "/api/account/questions/absent",
             "/api/account/documents/absent",
