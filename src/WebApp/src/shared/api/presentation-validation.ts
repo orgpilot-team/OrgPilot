@@ -162,12 +162,17 @@ export type QuestionExpectation = Readonly<{
   jobId: string; questionId: string; managerId: string; scopeRef: string; snapshotId: string
 }>
 export function readQuestionStatus(value: unknown, expected: QuestionExpectation): QuestionStatusView | null {
-  if (!isRecord(value)) return null
+  if (!isRecord(value) || !text(expected.jobId) || !text(expected.questionId) || !text(expected.managerId)) return null
   if (value.state !== 'succeeded') {
-    return value.answer === null && value.presentation == null && validateComponent('QuestionStatusView', value)
+    const pending = value.state === 'ready' || value.state === 'leased'
+    const failed = value.state === 'failed' || value.state === 'blocked'
+    return (pending && value.failureCode === null || failed && text(value.failureCode)) &&
+      value.resultRef === null && value.validationReceiptRef === null &&
+      value.answer === null && value.presentation == null && validateComponent('QuestionStatusView', value)
       ? value as unknown as QuestionStatusView : null
   }
-  if (value.resultRef !== expected.jobId + '/answer' || !isRecord(value.answer) ||
+  if (value.failureCode !== null || !text(value.validationReceiptRef) ||
+    value.resultRef !== expected.jobId + '/answer' || !isRecord(value.answer) ||
     !validateFormalContent('answer', value.answer) || value.answer.manager_id !== expected.managerId ||
     value.answer.question_id !== expected.questionId) return null
   if (value.presentation == null) {

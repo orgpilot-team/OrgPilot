@@ -4,6 +4,9 @@ import { assertContractVocabulary, validateComponent, validateOperationResponse,
   validateFormalContent } from '../../src/shared/api/contract-validation.ts'
 import { readPresentation, readReportVersion, readQuestionStatus } from '../../src/shared/api/presentation-validation.ts'
 
+import { readDashboardDates, readDashboardHistory, readDashboardComparison,
+  readDashboardSalesTarget, readWorkflowState } from '../../src/shared/api/dashboard-validation.ts'
+
 const expected = {
   contentType: 'report', managerId: 'M1', contentId: 'report-1',
   contentVersion: 'report-version/report-1', scopeRef: 'ORG', snapshotId: 'snapshot-1',
@@ -94,13 +97,18 @@ test('published report metadata binds the exact authorized immutable presentatio
 })
 test('question status accepts null pending content and binds accepted content to the job', () => {
   const context = { jobId: 'job-1', questionId: 'Q1', managerId: 'M1', scopeRef: 'ORG', snapshotId: 'snapshot-1' }
-  const pending = { state: 'queued', resultRef: null, validationReceiptRef: null, failureCode: null, answer: null }
+  const pending = { state: 'ready', resultRef: null, validationReceiptRef: null, failureCode: null, answer: null }
   assert.deepEqual(readQuestionStatus(pending, context), pending)
+  assert.equal(readQuestionStatus({ ...pending, state: 'unknown' }, context), null)
+  assert.equal(readQuestionStatus({ ...pending, validationReceiptRef: 'invented' }, context), null)
+  assert.equal(readQuestionStatus({ ...pending, state: 'failed' }, context), null)
+  assert.equal(readQuestionStatus({ ...pending, state: 'failed', failureCode: 'deadline_exceeded' }, context).state, 'failed')
   const answer = { question_id: 'Q1', manager_id: 'M1', answer_status: 'answered', answer_fa: 'پاسخ' }
   const accepted = { state: 'succeeded', resultRef: 'job-1/answer', validationReceiptRef: 'receipt',
     failureCode: null, answer, presentation: { ...envelope, contentType: 'answer', contentId: 'Q1',
       contentVersion: 'job-1/answer', content: answer, charts: [] } }
   assert.equal(readQuestionStatus(accepted, context).presentation.content.question_id, 'Q1')
+  assert.equal(readQuestionStatus({ ...accepted, validationReceiptRef: null }, context), null)
   assert.equal(readQuestionStatus({ ...accepted, resultRef: 'other/answer' }, context), null)
   assert.equal(readQuestionStatus({ ...accepted, presentation: { ...accepted.presentation,
     content: { ...answer, answer_fa: 'changed' } } }, context), null)
@@ -126,4 +134,79 @@ test('dashboard period contract preserves exact decimal strings, coverage and un
       definitionId: null, unit: null, current: { ...window, value: null },
       previous: { ...comparison.previous, value: null } }), true)
   assert.equal(validateOperationResponse('GetDashboardPeriodComparison', 403, undefined), true)
+})
+
+test('dashboard response readers bind every page to its selected scope, snapshot and cursor', () => {
+  const snapshot = { id: 'snapshot-1', organizationVersion: 'org-v1', policyVersion: 'policy-v1' }
+  const expected = { snapshot, scopeId: 'ORG', cutoff: '2026-11-30', from: '2026-11-01',
+    through: '2026-11-30', measure: 'KPI', dimensionType: 'channel', dimensionValue: null, limit: 2 }
+  const point = { id: 'p1', scopeId: 'ORG', measure: 'KPI', period: '2026-11-30',
+    dimensionType: 'channel', dimensionValue: 'a', value: '9007199254740993.125',
+    sourceQueryId: 'source', definitionId: 'def', unit: 'count', precision: 3, label: 'شاخص' }
+  const next = { ...point, id: 'p2', dimensionValue: 'b' }
+  const response = { snapshot, scopeId: 'ORG', cutoff: expected.cutoff, from: expected.from,
+    through: expected.through, queryId: '00000000-0000-0000-0000-000000000001',
+    outcome: 'available', truncated: true, points: [point, next],
+    nextBeforePeriod: next.period, nextAfterDimensionValue: 'b' }
+  assert.deepEqual(readDashboardHistory(response, expected), response)
+  for (const altered of [
+    { ...response, snapshot: { ...snapshot, id: 'other' } },
+    { ...response, scopeId: 'T1' },
+    { ...response, points: [{ ...point, measure: 'OTHER' }, next] },
+    { ...response, points: [point, { ...next, value: 'NaN' }] },
+    { ...response, points: [point, point] },
+    { ...response, points: [next, point] },
+    { ...response, nextAfterDimensionValue: 'a' },
+    { ...response, truncated: false },
+  ]) assert.equal(readDashboardHistory(altered, expected), null)
+  const pageTwo = { ...response, points: [{ ...next, id: 'p3', dimensionValue: 'c' }],
+    truncated: false, nextBeforePeriod: null, nextAfterDimensionValue: null }
+  const cursor = { ...expected, beforePeriod: next.period, afterDimensionValue: 'b' }
+  assert.deepEqual(readDashboardHistory(pageTwo, cursor), pageTwo)
+  assert.equal(readDashboardHistory({ ...pageTwo, points: [next] }, cursor), null)
+})
+
+test('dashboard comparison validates complete equal adjacent periods and unavailable state without coercing decimals', () => {
+  const snapshot = { id: 'snapshot-1', organizationVersion: 'org-v1', policyVersion: 'policy-v1' }
+  const expected = { snapshot, scopeId: 'ORG', cutoff: '2026-11-30', measure: 'KPI',
+    from: '2026-11-29', through: '2026-11-30' }
+  const current = { from: expected.from, through: expected.through, observedDays: 2, expectedDays: 2,
+    queryId: '00000000-0000-0000-0000-000000000001', sourceQueryIds: ['query'], value: '9007199254740993.125' }
+  const previous = { ...current, from: '2026-11-27', through: '2026-11-28',
+    queryId: '00000000-0000-0000-0000-000000000002', value: '9007199254740993.000' }
+  const response = { snapshot, scopeId: 'ORG', cutoff: expected.cutoff, measure: 'KPI',
+    outcome: 'available', method: 'registered_population', current, previous,
+    difference: '0.125', definitionId: 'def', unit: 'count' }
+  assert.deepEqual(readDashboardComparison(response, expected), response)
+  for (const altered of [
+    { ...response, previous: { ...previous, through: current.from } },
+    { ...response, current: { ...current, observedDays: 1 } },
+    { ...response, method: 'registered_rolling_7d' },
+    { ...response, outcome: 'incomplete' },
+  ]) assert.equal(readDashboardComparison(altered, expected), null)
+  assert.ok(readDashboardComparison({ ...response, outcome: 'incomplete',
+    method: null, difference: null, definitionId: null, unit: null,
+    current: { ...current, observedDays: 1, value: null }, previous: { ...previous, value: null } }, expected))
+})
+
+test('historical dates, Q03 and workflow responses retain the selected fence', () => {
+  const snapshot = { id: 'snapshot-1', organizationVersion: 'org-v1', policyVersion: 'policy-v1' }
+  const expected = { snapshot, scopeId: 'U_SAL', cutoff: '2026-11-30', from: '2026-11-01', through: '2026-11-30' }
+  const dates = { snapshot, scopeId: expected.scopeId, from: expected.from, through: expected.through,
+    dates: [{ dataThrough: '2026-11-29', snapshot: { ...snapshot, id: 'historical' },
+      versionKind: 'restated', restatementReason: 'late-arrival' }] }
+  assert.deepEqual(readDashboardDates(dates, expected), dates)
+  assert.equal(readDashboardDates({ ...dates, dates: [dates.dates[0], dates.dates[0]] }, expected), null)
+  const base = { snapshot, scopeId: expected.scopeId, cutoff: expected.cutoff,
+    queryId: '00000000-0000-0000-0000-000000000001', outcome: 'available' }
+  const q03 = { ...base, netRevenueMillionToman: '4726.8', proportionalTargetAttainmentPct: '102.8',
+    sourceQueryIds: ['query'] }
+  assert.deepEqual(readDashboardSalesTarget(q03, expected), q03)
+  assert.equal(readDashboardSalesTarget({ ...q03, sourceQueryIds: [] }, expected), null)
+  const stage = { workflowId: 'WF1', stage: 1, period: expected.cutoff, withinSla: 3,
+    slaPopulation: 4, medianHours: '1.25', backlog: 5, bottleneck: false }
+  const workflow = { ...base, stages: [stage] }
+  assert.deepEqual(readWorkflowState(workflow, expected), workflow)
+  assert.equal(readWorkflowState({ ...workflow, stages: [{ ...stage, withinSla: 5 }] }, expected), null)
+  assert.equal(readWorkflowState({ ...workflow, stages: [stage, stage] }, expected), null)
 })
