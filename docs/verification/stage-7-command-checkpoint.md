@@ -45,3 +45,7 @@ The initial runtime-priority commit `fb7c325f0efd6bf7d801d38e6f7dbb2dda617355` f
 ### Runtime priority verification — contract diagnostic
 
 Commit `f868a24b62cb40d29c0805d1c634a40cb7353a3e`: all three [Product integration](https://github.com/orgpilot-team/OrgPilot/actions/runs/48327254107) jobs succeeded, including authenticated HTTP priority preview and confirmation. [Web API contract](https://github.com/orgpilot-team/OrgPilot/actions/runs/48327253874) compiled successfully but rejected the checked-in OpenAPI bytes. The generator now reports a bounded diff against the running Backend's actual generated public contract on mismatch. It still fails the gate and does not rewrite the tracked artifact in check mode. The exact generated delta must be applied and verified before acceptance.
+
+### Generated contract reconciliation
+
+The diagnostic run [48329447494](https://github.com/orgpilot-team/OrgPilot/actions/runs/48329447494) showed only path ordering drift: the running Backend appends the two new priority routes after the existing evidence routes. Applied the exact observed unified diff to the checked-in OpenAPI artifact and checked the result against the generated ordering. Request/response schemas, generated TypeScript types, runtime handlers and drift enforcement are unchanged. New CI remains the authoritative acceptance gate.
