@@ -38,6 +38,23 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             ? await ReadProjectionAsync(snapshotId, token) : null;
     }
 
+    internal async Task<IReadOnlyList<(DateOnly Date, string SnapshotId, string? CorrectionReason)>> ReadDashboardDatesAsync(
+        DateOnly from, DateOnly through, CancellationToken token)
+    {
+        if (from > through || through.DayNumber - from.DayNumber > 30) return [];
+        await using var command = dataSource.CreateCommand("""
+            SELECT * FROM scoped_evidence.read_dashboard_dates(@from,@through)
+            """);
+        command.Parameters.AddWithValue("from", from);
+        command.Parameters.AddWithValue("through", through);
+        var rows = new List<(DateOnly, string, string?)>();
+        await using var reader = await command.ExecuteReaderAsync(token);
+        while (await reader.ReadAsync(token))
+            rows.Add((reader.GetFieldValue<DateOnly>(0), reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2)));
+        return rows;
+    }
+
     internal async Task<DateOnly?> ReadCutoffAsync(string snapshotId, CancellationToken cancellationToken)
     {
         await using var command = dataSource.CreateCommand("""
@@ -419,7 +436,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             grant.Request.Purpose != EvidencePurpose.MonitorPerformance || selection.Measures.Count != 1 ||
             grant.Request.Measure != selection.Measures[0] || grant.Request.ScopeId != selection.ScopeId ||
             (selection.DimensionType is null) != (selection.DimensionValue is null) ||
-            selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber is < 1 or > 29)
+            selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber is < 1 or > 30)
             return null;
         await using var connection = await dataSource.OpenConnectionAsync(token);
         await using var transaction = await connection.BeginTransactionAsync(token);
@@ -505,7 +522,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
         var results = new List<VerifiedMetricEvidence>();
         var sql = selection.DashboardRead
-            ? "SELECT * FROM kpi.read_scoped_dashboard_metric_history(@snapshot,@scope,@measures,@period_start,@period_end,@dimension_type,@dimension_value,@limit)"
+            ? "SELECT * FROM kpi.read_scoped_dashboard_history_page(@snapshot,@scope,@measures,@period_start,@period_end,@dimension_type,@dimension_value,@limit,@before,@after_dimension)"
             : "SELECT * FROM kpi.read_scoped_verified_metric_history(@snapshot,@scope,@measures,@period_start,@period_end,@dimension_type,@dimension_value,@limit)";
         await using (var command = new NpgsqlCommand(sql, connection, transaction))
         {
@@ -519,6 +536,11 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             command.Parameters.AddWithValue("dimension_value", NpgsqlDbType.Text,
                 (object?)selection.DimensionValue ?? DBNull.Value);
             command.Parameters.AddWithValue("limit", selection.Limit + 1);
+            if (selection.DashboardRead)
+            {
+                command.Parameters.AddWithValue("before", NpgsqlDbType.Date, (object?)selection.BeforePeriod ?? DBNull.Value);
+                command.Parameters.AddWithValue("after_dimension", NpgsqlDbType.Text, (object?)selection.AfterDimensionValue ?? DBNull.Value);
+            }
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {

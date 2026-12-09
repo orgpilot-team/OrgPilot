@@ -499,6 +499,18 @@ internal static class ExtendedEvidenceChecks
             "Product metric history preserves exact strings and verified query lineage");
         Check(await productDashboard.ReadHistoryAsync(productTeam, projection, metricSelection, default) is null,
             "Product history denies another manager's scope");
+        var firstPage = await productDashboard.ReadHistoryAsync(productActor, projection,
+            metricSelection with { Limit = 1 }, default);
+        Check(firstPage is { Truncated: true, Points.Count: 1, NextBeforePeriod: not null,
+            NextAfterDimensionValue: null }, "Dashboard exposes a cursor bound to the final point.");
+        var secondPage = await productDashboard.ReadHistoryAsync(productActor, projection,
+            metricSelection with { Limit = 1, BeforePeriod = firstPage!.NextBeforePeriod }, default);
+        Check(secondPage is { Truncated: false, Points.Count: 1, NextBeforePeriod: null } &&
+            firstPage!.Points[0].Value == "17" && secondPage.Points[0].Value == "13",
+            "Dashboard history cursor returns the next verified point with no duplicate or omission.");
+        Check(await productDashboard.ReadHistoryAsync(productTeam, projection,
+                metricSelection with { Limit = 1, BeforePeriod = firstPage!.NextBeforePeriod }, default) is null,
+            "A history cursor cannot confer access to another manager's scope.");
         var comparisonSelection = metricSelection with
         {
             PeriodStart = new DateOnly(2026, 11, 30), PeriodEnd = new DateOnly(2026, 11, 30)

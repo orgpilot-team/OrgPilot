@@ -145,7 +145,8 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
         foreach (var run in runs.OrderBy(run => run.KpiId, StringComparer.Ordinal))
         {
             var definition = definitions[run.KpiId];
-            if (!scopeIds.Contains(definition.EntityId) || PeriodPopulationSql.Resolve(definition) is null)
+            if (!scopeIds.Contains(definition.EntityId) || (PeriodPopulationSql.Resolve(definition) is null &&
+                !PeriodPopulationSql.SupportsMonthToDate(definition)))
                 continue;
             var periods = await reader.ReadPopulationPeriodsAsync(projection, definition, run, token);
             var shortPeriods = periods.Where(period => period.Through.DayNumber - period.From.DayNumber < 20).ToArray();

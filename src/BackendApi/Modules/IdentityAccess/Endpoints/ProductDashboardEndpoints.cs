@@ -15,6 +15,9 @@ internal static class ProductDashboardEndpoints
         var group = accounts.MapGroup("/dashboard")
             .RequireAuthorization(policy => policy.AddAuthenticationSchemes(ProductLogin.SessionScheme)
                 .RequireAuthenticatedUser());
+        group.MapGet("/dates", DatesAsync).WithName("GetDashboardAvailableDates")
+            .Produces<DashboardDatesResponse>().Produces<DashboardError>(400).Produces(401).Produces(403)
+            .Produces<DashboardError>(409);
         group.MapGet("/hierarchy", HierarchyAsync).WithName(HierarchyOperation)
             .Produces<DashboardHierarchyResponse>().Produces(401).Produces(403).Produces<DashboardError>(409);
         group.MapGet("/history", HistoryAsync).WithName(HistoryOperation)
@@ -29,6 +32,23 @@ internal static class ProductDashboardEndpoints
             .Produces<WorkflowStateResponse>().Produces(401).Produces(403).Produces<DashboardError>(409);
     }
 
+    private static async Task<IResult> DatesAsync(DateOnly from, DateOnly through, string? expectedSnapshotId,
+        HttpContext http, DecisionFollowUpService actors, PostgreSqlScopedQuery query,
+        ProductDashboardService dashboard, CancellationToken token)
+    {
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, null, null, http, actors, query, token);
+        if (error is not null) return error;
+        try
+        {
+            var response = await dashboard.ReadDatesAsync(actor!, projection!, from, through, token);
+            return response is null ? Results.StatusCode(403) : Results.Ok(response);
+        }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new DashboardError("invalid_date_window"));
+        }
+    }
+
     private static async Task<IResult> HierarchyAsync(string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
         DecisionFollowUpService actors, PostgreSqlScopedQuery query, ProductDashboardService dashboard,
         CancellationToken token)
@@ -40,7 +60,8 @@ internal static class ProductDashboardEndpoints
     }
 
     private static async Task<IResult> HistoryAsync(string scopeId, string measure, DateOnly from, DateOnly through,
-        string? dimensionType, string? dimensionValue, int? limit, string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
+        string? dimensionType, string? dimensionValue, int? limit, DateOnly? beforePeriod, string? afterDimensionValue,
+        string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
         DecisionFollowUpService actors, PostgreSqlScopedQuery query, ProductDashboardService dashboard,
         CancellationToken token)
     {
@@ -48,8 +69,15 @@ internal static class ProductDashboardEndpoints
         if (error is not null) return error;
         try
         {
+            // A subsequent page must retain its exact current and historical fences.
+            if (beforePeriod is not null && (expectedSnapshotId is null ||
+                dataThrough is not null && expectedHistoricalSnapshotId is null))
+                return Results.BadRequest(new DashboardError("history_cursor_requires_snapshot"));
             var selection = new RegisteredMetricSelection(scopeId, [measure], from, through,
-                dimensionType, dimensionValue, limit ?? RegisteredMetricSelection.DashboardMaximumRecords);
+                dimensionType, dimensionValue, limit ?? 30)
+            {
+                DashboardRead = true, BeforePeriod = beforePeriod, AfterDimensionValue = afterDimensionValue
+            };
             var response = await dashboard.ReadHistoryAsync(actor!, projection!, selection, token);
             return response is null ? Results.StatusCode(403) : Results.Ok(response);
         }

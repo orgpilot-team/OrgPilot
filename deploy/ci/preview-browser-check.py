@@ -28,6 +28,7 @@ with sync_playwright() as playwright:
         product_paths = [
             "/api/account/reports",
             "/api/account/reports/version?versionRef=report-version/absent",
+            "/api/account/dashboard/dates?from=2026-11-01&through=2026-11-30",
             "/api/account/dashboard/hierarchy",
             "/api/account/dashboard/history?scopeId=ORG&measure=KPI&from=2026-11-29&through=2026-11-30",
             "/api/account/dashboard/comparison?scopeId=ORG&measure=KPI&from=2026-11-30&through=2026-11-30",

@@ -124,6 +124,11 @@ internal static class RestatementPublicationChecks
             var actor = new DecisionActor("M1", "ORG", currentProjection.Organization, snapshot.OrganizationVersion,
                 1, new DateOnly(2026, 11, 30), now);
             var otherActor = actor with { Id = "M2", ScopeId = "T1" };
+            var dateRows = await gateway.ReadDashboardDatesAsync(new DateOnly(2026, 11, 30),
+                new DateOnly(2026, 11, 30), default);
+            check(dateRows.Count == 1 && dateRows[0].SnapshotId == second.Snapshot.Id &&
+                dateRows[0].CorrectionReason == "synthetic-late-arrival",
+                "Dashboard date discovery exposes the unique newest corrected version and its reason.");
             var reports = new ReportPresentationService(gateway, evidence, new AccessPolicy(), schemas,
                 new ChartPolicy(), new ConfigurationBuilder().Build());
             var page = await reports.ReadVersionsAsync(actor, currentProjection, 2, null, default);

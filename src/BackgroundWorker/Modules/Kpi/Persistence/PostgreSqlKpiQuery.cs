@@ -45,13 +45,16 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
     public async Task<IReadOnlyList<KpiPeriodValue>> ReadPopulationPeriodsAsync(ProjectionData data,
         KpiDefinition definition, KpiRun run, CancellationToken token = default)
     {
-        if (PeriodPopulationSql.Resolve(definition) is not { } sql ||
-            run.DefinitionId != definition.Id || run.KpiId != definition.KpiId ||
+        if (run.DefinitionId != definition.Id || run.KpiId != definition.KpiId ||
             run.SnapshotId != data.Snapshot.Id || run.ProjectionHash != data.Hash ||
             run.Sql != definition.PostgreSql || run.Unit != definition.Unit || run.Precision != definition.Precision ||
             run.ResultHash != OrgPilot.BackgroundWorker.Modules.Intake.IntakeFingerprint.Of(run.Points))
             return [];
 
+        if (PeriodPopulationSql.SupportsMonthToDate(definition))
+            return PeriodPopulationSql.MonthToDateValues(definition, data.MonthStarts, run.Points)
+                .Where(period => period.Through <= data.Snapshot.Cutoff).ToArray();
+        if (PeriodPopulationSql.Resolve(definition) is not { } sql) return [];
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(token);
         await using var transaction = await connection.BeginTransactionAsync(token);

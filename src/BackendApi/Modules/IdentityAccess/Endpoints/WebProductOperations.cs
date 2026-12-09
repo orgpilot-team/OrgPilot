@@ -9,6 +9,7 @@ internal static class WebProductOperations
         "GetAccountSession",
         "GetReportVersions",
         "GetReportVersion",
+        "GetDashboardAvailableDates",
         "GetDashboardHierarchy",
         "GetDashboardMetricHistory",
         "GetDashboardPeriodComparison",

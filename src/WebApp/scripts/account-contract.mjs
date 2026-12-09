@@ -114,7 +114,7 @@ try {
   delete document.servers
   // This test is a coverage guard, not a second wire authority. The actual shapes
   // and routes always come from the running Backend.
-  const expectedOperations = ["GetAccountSession","GetReportVersions","GetReportVersion","GetDashboardHierarchy","GetDashboardMetricHistory","GetDashboardPeriodComparison","GetDashboardSalesTarget","GetWorkflowState","SubmitManagerQuestion","GetManagerQuestionStatus","SubmitManagerDocument","GetManagerDocumentStatus","ReviseManagerDocument","AdoptManagerDocument","GetDecisionWorklist","ProposeDecision","AdoptReportDecision","CloseSignal","ReferSignal","ReviewDecision","UpdateDecisionTask","GetConfigurationAccess","GetScopedEvidence","GetPinnedEvidenceSource"]
+  const expectedOperations = ["GetAccountSession","GetReportVersions","GetReportVersion","GetDashboardAvailableDates","GetDashboardHierarchy","GetDashboardMetricHistory","GetDashboardPeriodComparison","GetDashboardSalesTarget","GetWorkflowState","SubmitManagerQuestion","GetManagerQuestionStatus","SubmitManagerDocument","GetManagerDocumentStatus","ReviseManagerDocument","AdoptManagerDocument","GetDecisionWorklist","ProposeDecision","AdoptReportDecision","CloseSignal","ReferSignal","ReviewDecision","UpdateDecisionTask","GetConfigurationAccess","GetScopedEvidence","GetPinnedEvidenceSource"]
   const actual = new Set()
   for (const [path, methods] of Object.entries(document.paths ?? {})) {
     if (!path.startsWith('/api/account/')) throw new Error(`Unexpected product route: ${path}`)

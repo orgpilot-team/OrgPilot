@@ -169,6 +169,27 @@ internal static class KpiSqlChecks
         }
         Console.WriteLine("PASS Thirty-day population calculation includes the entire selected range.");
 
+        var mtdTranslation = BaselineKpiSql.Definitions["K_ENT_CONTRACT_MTD"];
+        var mtdDefinition = revenueDefinition with
+        {
+            KpiId = "K_ENT_CONTRACT_MTD", ReferenceSql = mtdTranslation.ReferenceSql,
+            PostgreSql = mtdTranslation.PostgreSql, Dependencies = mtdTranslation.Dependencies,
+            Window = mtdTranslation.Window
+        };
+        // Month boundaries are intentionally not Gregorian.
+        var monthStart = new DateOnly(2026, 9, 23);
+        var calendar = Enumerable.Range(0, 31).ToDictionary(i => monthStart.AddDays(i), i => i + 1);
+        var cumulative = Enumerable.Range(0, 31).Select(i =>
+            new KpiPoint(monthStart.AddDays(i), null, i + 1m)).ToArray();
+        var mtd = PeriodPopulationSql.MonthToDateValues(mtdDefinition, calendar, cumulative);
+        if (mtd.Count != 30 || mtd[^1].From != monthStart || mtd[^1].Through != monthStart.AddDays(30) ||
+            mtd[^1].Value != 31m || mtd.Any(value => value.From != monthStart) ||
+            PeriodPopulationSql.MonthToDateValues(mtdDefinition, calendar, cumulative.Skip(1).ToArray()).Count != 0 ||
+            PeriodPopulationSql.MonthToDateValues(mtdDefinition with { PostgreSql = "SELECT 1" }, calendar, cumulative).Count != 0)
+            throw new InvalidDataException("MTD must use the complete pinned calendar window and exact registered query.");
+        Console.WriteLine("PASS Calendar-aligned MTD uses the cumulative endpoint, including a 31-day month.");
+
+
 
 
         await CheckAsync(postgres, transaction, "K_WF1_SLA", """

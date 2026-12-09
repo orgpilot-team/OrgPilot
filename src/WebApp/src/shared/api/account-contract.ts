@@ -98,6 +98,21 @@ export type ChartUnavailable = {
   readonly "messageFa": string
 }
 
+export type DashboardDateEntry = {
+  readonly "dataThrough": string
+  readonly "snapshot": EvidenceSnapshot
+  readonly "versionKind": string
+  readonly "restatementReason": null | string
+}
+
+export type DashboardDatesResponse = {
+  readonly "snapshot": EvidenceSnapshot
+  readonly "scopeId": string
+  readonly "from": string
+  readonly "through": string
+  readonly "dates": ReadonlyArray<DashboardDateEntry>
+}
+
 export type DashboardError = {
   readonly "code": string
 }
@@ -125,6 +140,8 @@ export type DashboardHistoryResponse = {
   readonly "outcome": string
   readonly "truncated": boolean
   readonly "points": ReadonlyArray<DashboardMetricPoint>
+  readonly "nextBeforePeriod": null | string
+  readonly "nextAfterDimensionValue": null | string
 }
 
 export type DashboardMetricPoint = {

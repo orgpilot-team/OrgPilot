@@ -5,6 +5,32 @@ namespace OrgPilot.BackgroundWorker.Modules.Kpi;
 // are persisted. Revalidate each one-day result against the registered daily run.
 public static class PeriodPopulationSql
 {
+    public static bool SupportsMonthToDate(KpiDefinition definition) =>
+        definition.Window == KpiWindow.MonthToDate && definition.Dimension is null &&
+        definition.KpiId is "K_ORG_REV_MTD_ATTAIN" or "K_ENT_CONTRACT_MTD" &&
+        BaselineKpiSql.IsKnown(definition) &&
+        BaselineKpiSql.Definitions.TryGetValue(definition.KpiId, out var current) &&
+        definition.PostgreSql == current.PostgreSql;
+
+    // The calendar is the archived, snapshot-pinned Jalali calendar, not Gregorian
+    // month arithmetic. A cumulative observation is a period result only if
+    // the complete selected window starts on the registered calendar's first day.
+    public static IReadOnlyList<KpiPeriodValue> MonthToDateValues(KpiDefinition definition,
+        IReadOnlyDictionary<DateOnly, int> calendar, IReadOnlyList<KpiPoint> points)
+    {
+        if (!SupportsMonthToDate(definition)) return [];
+        var available = points.Where(point => point.Dimension is null && point.Status == "available" &&
+            point.Value.HasValue).ToDictionary(point => point.Date);
+        return available.Values.OrderBy(point => point.Date)
+            .Where(point => calendar.TryGetValue(point.Date, out var day) && day is >= 2 and <= 31 &&
+                point.Date.DayNumber >= day - 1 &&
+                Enumerable.Range(0, day).All(offset =>
+                    calendar.TryGetValue(point.Date.AddDays(offset + 1 - day), out var actual) &&
+                    actual == offset + 1 && available.ContainsKey(point.Date.AddDays(offset + 1 - day))))
+            .Select(point => new KpiPeriodValue(point.Date.AddDays(1 - calendar[point.Date]),
+                point.Date, null, point.Value!.Value)).ToArray();
+    }
+
     public static string? Resolve(KpiDefinition definition)
     {
         if (definition.Window != KpiWindow.Day || !BaselineKpiSql.IsKnown(definition) ||

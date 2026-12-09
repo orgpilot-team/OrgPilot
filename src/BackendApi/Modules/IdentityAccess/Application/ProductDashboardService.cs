@@ -10,7 +10,11 @@ internal sealed record DashboardMetricPoint(string Id, string ScopeId, string Me
     string Unit, int? Precision, string Label);
 internal sealed record DashboardHistoryResponse(EvidenceSnapshot Snapshot, string ScopeId, DateOnly Cutoff,
     DateOnly From, DateOnly Through, Guid QueryId, string Outcome, bool Truncated,
-    IReadOnlyList<DashboardMetricPoint> Points);
+    IReadOnlyList<DashboardMetricPoint> Points, DateOnly? NextBeforePeriod, string? NextAfterDimensionValue);
+internal sealed record DashboardDateEntry(DateOnly DataThrough, EvidenceSnapshot Snapshot,
+    string VersionKind, string? RestatementReason);
+internal sealed record DashboardDatesResponse(EvidenceSnapshot Snapshot, string ScopeId, DateOnly From,
+    DateOnly Through, IReadOnlyList<DashboardDateEntry> Dates);
 internal sealed record WorkflowStageView(string WorkflowId, int Stage, DateOnly Period, int? WithinSla,
     int? SlaPopulation, string? MedianHours, int? Backlog, bool Bottleneck);
 internal sealed record WorkflowStateResponse(EvidenceSnapshot Snapshot, string ScopeId, DateOnly Cutoff,
@@ -24,6 +28,28 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
         if (Access(actor, projection) is not { OrganizationHierarchy: { } hierarchy } access)
             return null;
         return new(projection.Snapshot, access.ScopeId, hierarchy);
+    }
+
+    internal async Task<DashboardDatesResponse?> ReadDatesAsync(DecisionActor actor, EvidenceProjection current,
+        DateOnly from, DateOnly through, CancellationToken token)
+    {
+        if (current.Snapshot.OrganizationVersion != actor.OrganizationVersion ||
+            Access(actor, current) is not { } access ||
+            await query.ReadCutoffAsync(current.Snapshot.Id, token) is not { } cutoff)
+            return null;
+        if (from > through || through > cutoff || through.DayNumber - from.DayNumber > 30)
+            throw new ArgumentException("Invalid dashboard date window.");
+
+        var dates = new List<DashboardDateEntry>();
+        foreach (var row in await query.ReadDashboardDatesAsync(from, through, token))
+        {
+            if (await query.ReadProjectionAsync(row.SnapshotId, token) is not { } pinned ||
+                Access(actor, pinned) is null)
+                continue;
+            dates.Add(new(row.Date, pinned.Snapshot, row.CorrectionReason is null ? "as_reported" : "restated",
+                row.CorrectionReason));
+        }
+        return new(current.Snapshot, access.ScopeId, from, through, dates);
     }
 
     internal async Task<DashboardHistoryResponse?> ReadHistoryAsync(DecisionActor actor, EvidenceProjection projection,
@@ -43,8 +69,10 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
             selection, null, token);
         if (result.Outcome == "refused_out_of_scope")
             return null;
+        var points = result.Rows.Select(row => ToPoint(row.Metric)).ToArray();
+        var cursor = result.Truncated && points.Length > 0 ? points[^1] : null;
         return new(projection.Snapshot, selection.ScopeId, cutoff, selection.PeriodStart, selection.PeriodEnd,
-            result.QueryId, result.Outcome, result.Truncated, result.Rows.Select(row => ToPoint(row.Metric)).ToArray());
+            result.QueryId, result.Outcome, result.Truncated, points, cursor?.Period, cursor?.DimensionValue);
     }
 
     internal async Task<DashboardPeriodComparison?> ReadComparisonAsync(DecisionActor actor,
@@ -54,11 +82,13 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
                 new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, selection.ScopeId)))
             return null;
         selection = selection with { DashboardRead = true };
-        if (!selection.IsValid() || selection.Measures.Count != 1 ||
+        if (!selection.IsValid() || selection.Measures.Count != 1 || selection.BeforePeriod is not null ||
             (selection.DimensionType is not null && selection.DimensionValue is null))
             throw new ArgumentException("A comparison requires a single registered measure and exact dimension.");
         var days = selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber + 1;
-        if (days > RegisteredMetricSelection.DashboardMaximumRecords || selection.PeriodStart.DayNumber < days)
+        var monthToDate = selection.Measures[0] is "K_ORG_REV_MTD_ATTAIN" or "K_ENT_CONTRACT_MTD";
+        if (days > (monthToDate ? RegisteredMetricSelection.DashboardMaximumRecords : 30) ||
+            selection.PeriodStart.DayNumber < days)
             throw new ArgumentException("A comparison exceeds the bounded history window.");
         if (await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
             return null;
@@ -110,7 +140,7 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
                     currentRevenue = await query.ReadPopulationPeriodAsync(grant, currentSelection, currentIds[0], token);
                     previousRevenue = await query.ReadPopulationPeriodAsync(grant, previousSelection, previousIds[0], token);
                     if (currentRevenue.HasValue || previousRevenue.HasValue)
-                        method = "registered_population";
+                        method = monthToDate ? "registered_month_to_date" : "registered_population";
                 }
             }
         }
