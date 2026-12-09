@@ -31,6 +31,8 @@ internal static class WebProductOperations
         "GetConfigurationAccess",
         "PreviewManagerPriority",
         "ConfirmManagerPriority",
+        "PreviewKpiThreshold",
+        "ConfirmKpiThreshold",
         "GetScopedEvidence",
         "GetPinnedEvidenceSource",
     };

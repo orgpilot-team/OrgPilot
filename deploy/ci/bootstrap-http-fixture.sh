@@ -33,7 +33,10 @@ VALUES ('http-command-fixture',1,'{}'::jsonb,repeat('1',32));
 INSERT INTO kpi.definitions
     ("Id","KpiId","EntityId","Name","Unit","Direction","Rule","Target","Warn","Crit",
     "EscalateAfterDays","Owner","ReferenceSql","PostgreSql","Dependencies","Window","DictionaryHash","Precision")
-SELECT 'http-def-'||v.key,v.key,'ORG',v.key,'count',v.direction,'threshold',20,18,15,0,
+SELECT CASE WHEN v.key='HTTP_TARGET' THEN encode(sha256(convert_to(
+    format('{"Id":"","KpiId":"HTTP_TARGET","EntityId":"ORG","Name":"HTTP_TARGET","Unit":"count","Direction":1,"Rule":"threshold","Target":20,"Warn":18,"Crit":15,"EscalateAfterDays":0,"Dimension":null,"Owner":%s,"Precision":0,"ReferenceSql":"SELECT 1","PostgreSql":"SELECT 1","Dependencies":["http-fixture"],"Window":0,"DictionaryHash":"%s"}',
+        to_json(f.manager_id)::text,repeat('a',64)),'UTF8')),'hex')
+    ELSE 'http-def-'||v.key END,v.key,'ORG',v.key,'count',v.direction,'threshold',20,18,15,0,
     f.manager_id,'SELECT 1','SELECT 1',ARRAY['http-fixture'],0,repeat('a',64),0
 FROM configuration.first_install f
 CROSS JOIN (VALUES ('HTTP_TARGET',1),('HTTP_GUARD',-1)) v(key,direction);

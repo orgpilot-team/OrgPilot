@@ -27,7 +27,7 @@ internal static class ProductPriorityEndpoints
             .Produces(403).Produces<ProductCommandError>(409);
     }
 
-    private static async Task<IResult> WriteAsync(HttpContext http, IAntiforgery antiforgery,
+    internal static async Task<IResult> WriteAsync(HttpContext http, IAntiforgery antiforgery,
         Func<VerifiedLogin, Task<IResult>> apply)
     {
         http.Response.Headers.CacheControl = "no-store";

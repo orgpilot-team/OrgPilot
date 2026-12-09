@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.OpenApi;
 using OrgPilot.BackendApi.Modules.ManagerInteraction;
+using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.ChartPresentation.Validation;
 using Microsoft.OpenApi;
@@ -30,6 +31,17 @@ internal static class WebProductSchemas
                     : JsonSchemaType.String,
                 Pattern = @"^-?(?:0|[1-9]\d*)(?:\.\d+)?$"
             };
+        }
+        if (type == typeof(ThresholdPreviewCommand) || type == typeof(ThresholdPreviewView))
+        {
+            SetProperty(schema, "target", NullableExactDecimal());
+            SetProperty(schema, "warn", NullableExactDecimal());
+            if (type == typeof(ThresholdPreviewView))
+            {
+                SetProperty(schema, "previousTarget", NullableExactDecimal());
+                SetProperty(schema, "previousWarn", NullableExactDecimal());
+                SetProperty(schema, "crit", NullableExactDecimal());
+            }
         }
         if (type == typeof(DashboardPeriodComparison))
         {

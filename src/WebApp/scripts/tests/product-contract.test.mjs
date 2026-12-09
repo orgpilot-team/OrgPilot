@@ -210,3 +210,14 @@ test('historical dates, Q03 and workflow responses retain the selected fence', (
   assert.equal(readWorkflowState({ ...workflow, stages: [{ ...stage, withinSla: 5 }] }, expected), null)
   assert.equal(readWorkflowState({ ...workflow, stages: [stage, stage] }, expected), null)
 })
+
+
+test('threshold preview exposes exact decimal strings and immutable version references', () => {
+  const preview = { candidateId: 'candidate', kpiId: 'KPI', entityId: 'ORG', currentDefinitionId: 'base',
+    definitionId: 'new', previousTarget: '20', previousWarn: '18', target: '9007199254740993.125',
+    warn: '18', crit: '15', direction: 1, effectiveDay: 5, organizationVersion: 'org' }
+  assert.equal(validateOperationResponse('PreviewKpiThreshold', 200, preview), true)
+  assert.equal(validateOperationResponse('PreviewKpiThreshold', 200, { ...preview, target: 9007199254740992 }), false)
+  assert.equal(validateOperationResponse('PreviewKpiThreshold', 200, { ...preview, target: '1e9' }), false)
+  assert.equal(validateOperationResponse('ConfirmKpiThreshold', 204, undefined), true)
+})

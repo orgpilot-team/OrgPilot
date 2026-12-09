@@ -593,6 +593,36 @@ export type SignalDispositionRequest = {
   readonly "recipientId": null | string
 }
 
+export type ThresholdConfirmationCommand = {
+  readonly "candidateId": string
+  readonly "confirmed": boolean
+}
+
+export type ThresholdPreviewCommand = {
+  readonly "commandId": string
+  readonly "kpiId": string
+  readonly "entityId": string
+  readonly "currentDefinitionId": string
+  readonly "target": null | string
+  readonly "warn": null | string
+}
+
+export type ThresholdPreviewView = {
+  readonly "candidateId": string
+  readonly "kpiId": string
+  readonly "entityId": string
+  readonly "currentDefinitionId": string
+  readonly "definitionId": string
+  readonly "previousTarget": null | string
+  readonly "previousWarn": null | string
+  readonly "target": null | string
+  readonly "warn": null | string
+  readonly "crit": null | string
+  readonly "direction": number | string
+  readonly "effectiveDay": number | string
+  readonly "organizationVersion": string
+}
+
 export type WorkflowStageView = {
   readonly "workflowId": string
   readonly "stage": number | string

@@ -2,6 +2,8 @@
 No Web UI or Cloudflare dependency. Never print response bodies, protocol URLs or secrets.
 """
 import os
+import hashlib
+import json
 import secrets
 import subprocess
 import uuid
@@ -166,6 +168,14 @@ with sync_playwright() as playwright:
         current_session = current.json()
         require(current_session["dashboard"]["snapshotId"] == "http-command-fixture",
                 "Manager session pins the approved organization and fixture snapshot")
+        # Reproduce the explicit synthetic fixture's canonical definition identity.
+        # This is transport coverage, not an assertion of real business parity.
+        base_payload = {"Id": "", "KpiId": "HTTP_TARGET", "EntityId": "ORG", "Name": "HTTP_TARGET",
+                        "Unit": "count", "Direction": 1, "Rule": "threshold", "Target": 20, "Warn": 18,
+                        "Crit": 15, "EscalateAfterDays": 0, "Dimension": None, "Owner": current_session["managerId"],
+                        "Precision": 0, "ReferenceSql": "SELECT 1", "PostgreSql": "SELECT 1",
+                        "Dependencies": ["http-fixture"], "Window": 0, "DictionaryHash": "a" * 64}
+        threshold_base = hashlib.sha256(json.dumps(base_payload, separators=(",", ":")).encode()).hexdigest()
         # Personal priority is a product configuration command, not an Agent job.
         priority_url = origin + "/api/account/configuration/priority"
         priority_headers = {"X-OrgPilot-Antiforgery": current_session["antiforgeryToken"]}
@@ -210,6 +220,56 @@ with sync_playwright() as playwright:
                        "Exact confirmation retry is idempotent")
         require_status(confirm_priority(manager, {"candidateId": competing.json()["candidateId"], "confirmed": True},
                                         priority_headers), 409, "Competing same-base revision cannot overwrite approval")
+
+        # Authenticated runtime threshold preview and same-manager confirmation.
+        threshold_url = origin + "/api/account/configuration/threshold"
+        threshold_request = {"commandId": str(uuid.uuid4()), "kpiId": "HTTP_TARGET", "entityId": "ORG",
+                             "currentDefinitionId": threshold_base, "target": "21.125", "warn": "18"}
+        def threshold_post(context, action, body, csrf=None):
+            return context.request.post(threshold_url + "/" + action, data=body,
+                                        headers=csrf or {}, max_redirects=0)
+        require_status(threshold_post(anonymous, "preview", threshold_request), 401, "Anonymous threshold denied")
+        require_status(threshold_post(admin, "preview", threshold_request, {"X-OrgPilot-Antiforgery": token}),
+                       403, "Unbound administrator threshold denied")
+        require_status(threshold_post(manager, "preview", threshold_request), 403, "Threshold requires antiforgery")
+        require_status(threshold_post(manager, "preview", dict(threshold_request, entityId="other-scope"),
+                                      priority_headers), 403, "Threshold outside authorized scope denied")
+        require_status(threshold_post(manager, "preview", dict(threshold_request, currentDefinitionId="0"*64),
+                                      priority_headers), 409, "Stale threshold version denied")
+        require_status(threshold_post(manager, "preview", dict(threshold_request, warn="14"),
+                                      priority_headers), 409, "Invalid threshold ordering denied")
+        require_status(threshold_post(manager, "preview", dict(threshold_request, target="1e2"),
+                                      priority_headers), 400, "Inexact wire decimal denied")
+        require_status(threshold_post(manager, "preview", {k: v for k, v in threshold_request.items() if k != "warn"},
+                                      priority_headers), 400, "Omitted warning is not treated as explicit null")
+        threshold = threshold_post(manager, "preview", threshold_request, priority_headers)
+        require_status(threshold, 200, "Manager previews exact new threshold version")
+        threshold_proposal = threshold.json()
+        require(threshold_proposal["previousTarget"] == "20" and threshold_proposal["target"] == "21.125"
+                and threshold_proposal["currentDefinitionId"] == threshold_base
+                and threshold_proposal["definitionId"] != threshold_base
+                and len(threshold_proposal["definitionId"]) == 64
+                and threshold_proposal["effectiveDay"] == proposal["effectiveDay"],
+                "Preview binds immutable definition and trusted D+1 with exact decimals")
+        repeated = threshold_post(manager, "preview", threshold_request, priority_headers)
+        require_status(repeated, 200, "Threshold preview is idempotent")
+        require(repeated.json() == threshold_proposal, "Threshold retry preserves exact preview")
+        competing_threshold = threshold_post(manager, "preview",
+            dict(threshold_request, commandId=str(uuid.uuid4()), target="22"), priority_headers)
+        require_status(competing_threshold, 200, "Competing threshold preview remains inactive")
+        confirmation = {"candidateId": threshold_proposal["candidateId"], "confirmed": True}
+        require_status(threshold_post(manager, "confirm", confirmation), 403, "Threshold confirmation requires antiforgery")
+        require_status(threshold_post(admin, "confirm", confirmation, {"X-OrgPilot-Antiforgery": token}),
+                       403, "Another identity cannot confirm threshold")
+        require_status(threshold_post(manager, "confirm", dict(confirmation, confirmed=False), priority_headers),
+                       400, "Explicit threshold confirmation required")
+        require_status(threshold_post(manager, "confirm", confirmation, priority_headers), 204,
+                       "Manager confirms and schedules exact threshold version")
+        require_status(threshold_post(manager, "confirm", confirmation, priority_headers), 204,
+                       "Threshold confirmation retry is idempotent")
+        require_status(threshold_post(manager, "confirm",
+            {"candidateId": competing_threshold.json()["candidateId"], "confirmed": True}, priority_headers),
+            409, "Competing same-day threshold cannot replace scheduled version")
 
         question_url = origin + "/api/account/questions"
         headers = {"Content-Type": "application/json",
@@ -305,7 +365,7 @@ with sync_playwright() as playwright:
         command(decision_url, draft, 204, "Identical decision proposal retry")
         pending = decision()
         require(pending["status"] == "Pending" and pending["canReview"] and pending["tasks"] == []
-                and pending["criterion"]["target"]["definitionId"] == "http-def-HTTP_TARGET",
+                and pending["criterion"]["target"]["definitionId"] == threshold_base,
                 "Pending decision pins eligible KPI revision and awaits human review")
         review_url = decision_url + decision_id + "/review"
         review = {"review": {"commandId": str(uuid.uuid4()), "expectedCardVersion": pending["cardVersion"],

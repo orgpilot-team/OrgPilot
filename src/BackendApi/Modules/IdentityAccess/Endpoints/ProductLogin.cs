@@ -173,6 +173,7 @@ internal static class ProductLogin
                 .RequireAuthorization(policy =>
                 policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
             accounts.MapProductPriority();
+            accounts.MapProductThreshold();
         }
         accounts.MapGet("/evidence", ReadEvidenceAsync).WithName("GetScopedEvidence")
             .Produces<EvidenceRead>().Produces(401).Produces(403).Produces(409).RequireAuthorization(policy =>
