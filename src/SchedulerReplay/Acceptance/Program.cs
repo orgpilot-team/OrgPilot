@@ -15,6 +15,12 @@ using OrgPilot.BackgroundWorker.Persistence;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Replay;
 
+if (args is ["--check-product-threshold-lifecycle", "--isolated-http-fixture"])
+{
+    await ProductThresholdLifecycleChecks.RunAsync(Required("ConnectionStrings__Product"));
+    return 0;
+}
+
 if (args is ["--check-chart-presentation"])
 {
     ChartPresentationChecks.Run();

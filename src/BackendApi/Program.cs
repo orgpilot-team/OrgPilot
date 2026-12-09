@@ -179,6 +179,11 @@ if (!productLogin)
 {
     builder.Services.AddSingleton<IManagerIdentityResolver>(ManagerIdentityConfiguration.Bind(builder.Configuration));
 }
+// Malformed Minimal API input is a client error in every environment.
+// In Development the framework otherwise throws BadHttpRequestException, which
+// the generic exception handler can translate to 500 before the handler executes.
+builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options =>
+    options.ThrowOnBadRequest = false);
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddOpenApi("web-v1", options =>

@@ -242,6 +242,13 @@ with sync_playwright() as playwright:
                                       priority_headers), 400, "Inexact wire decimal denied")
         require_status(threshold_post(manager, "preview", {k: v for k, v in threshold_request.items() if k != "warn"},
                                       priority_headers), 400, "Omitted warning is not treated as explicit null")
+        require_status(threshold_post(manager, "preview",
+            {k: v for k, v in threshold_request.items() if k != "target"}, priority_headers),
+            400, "Omitted target is not treated as explicit null")
+        require_status(threshold_post(manager, "preview", dict(threshold_request, target=21.125),
+                                      priority_headers), 400, "JSON numbers cannot bypass lossless threshold strings")
+        require_status(threshold_post(manager, "preview", dict(threshold_request, warn=None),
+                                      priority_headers), 409, "Explicit null warning cannot remove a critical threshold pair")
         threshold = threshold_post(manager, "preview", threshold_request, priority_headers)
         require_status(threshold, 200, "Manager previews exact new threshold version")
         threshold_proposal = threshold.json()

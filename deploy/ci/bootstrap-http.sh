@@ -95,4 +95,8 @@ BEGIN
 END $$;
 SQL
 echo "PASS One completed installation, two pending fixture jobs, eight immutable decision revisions and two signal dispositions"
-echo 'Authenticated loopback first-install HTTP acceptance passed; not a public preview or production deployment.' >> "$GITHUB_STEP_SUMMARY"
+# The real HTTP assertions above must pass first. Advance only an injected test
+# clock in the acceptance process, not the running host or product calendar.
+dotnet run --project src/SchedulerReplay/Acceptance/OrgPilot.Acceptance.csproj -c Release -- \
+  --check-product-threshold-lifecycle --isolated-http-fixture
+echo 'Authenticated loopback first-install and chained threshold lifecycle acceptance passed; not a public preview or production deployment.' >> "$GITHUB_STEP_SUMMARY"
