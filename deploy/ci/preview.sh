@@ -69,7 +69,16 @@ load_env
 
 product config --quiet
 product build backend-api database-migrate background-worker worker-database-migrate web-app scheduler-replay
-product up -d --wait --wait-timeout 240 backend-api background-worker web-app scheduler-replay
+if ! product up -d --wait --wait-timeout 240 backend-api background-worker web-app scheduler-replay; then
+  echo "::error::Disposable preview stack did not become healthy."
+  for service in backend-api background-worker database-migrate worker-database-migrate; do
+    container="$(product ps -aq "$service")"
+    if [[ -n "$container" ]]; then
+      docker inspect --format '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$container"
+    fi
+  done
+  exit 1
+fi
 wait_http http://127.0.0.1:5081/dashboard
 product stop backend-api scheduler-replay
 

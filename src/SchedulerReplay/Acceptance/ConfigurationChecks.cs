@@ -198,12 +198,12 @@ internal static class ConfigurationChecks
             const string actor = "threshold-activation-fixture";
             var service = new ConfigurationService(new ConfigurationStore(db), new FixtureAuthority(actor),
                 new ConfigurationValidator(catalog));
-            var command = ProductThresholdChange.CommandPrefix + Guid.NewGuid().ToString("N");
+            var activationCommand = ProductThresholdChange.CommandPrefix + Guid.NewGuid().ToString("N");
             var payload = new ProductThresholdChange(definition.KpiId, preview.DefinitionId, definition.Id,
                 proof, target, definition.Warn, "fixture-organization", "fixture-base", EvidenceProjectionVersion.Current);
             var before = await service.ResolveAsync(day);
             var proposal = await service.SubmitAsync(CandidateKind.KpiDefinition, definition.KpiId, day,
-                actor, command, payload);
+                actor, activationCommand, payload);
             Check(!(await service.ResolveAsync(day + 1)).CandidateIds().Contains(proposal.Id),
                 "Unconfirmed threshold derivative does not activate");
             await service.ApproveAsync(proposal.Id, actor, day);
@@ -214,7 +214,7 @@ internal static class ConfigurationChecks
             Check(pinned.DefinitionId == preview.DefinitionId && pinned.ThresholdProof == proof,
                 "D+1 configuration carries the certified proof with the exact new definition");
             var malformed = await service.SubmitAsync(CandidateKind.KpiDefinition, definition.KpiId, day,
-                actor, command + ":bad", payload with { ThresholdProof = proof with { EntityId = "other" } });
+                actor, activationCommand + ":bad", payload with { ThresholdProof = proof with { EntityId = "other" } });
             var refused = false;
             try { await service.ApproveAsync(malformed.Id, actor, day); }
             catch (InvalidDataException) { refused = true; }
