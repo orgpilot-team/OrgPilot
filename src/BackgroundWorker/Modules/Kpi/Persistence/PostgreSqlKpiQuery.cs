@@ -1,4 +1,5 @@
 using System.Globalization;
+using OrgPilot.Foundation.Configuration;
 using Npgsql;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
@@ -13,7 +14,14 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
     {
         if (!BaselineKpiSql.IsKnown(definition))
         {
-            throw new InvalidDataException("Only registered baseline SQL may execute.");
+            if (definition.DictionaryHash != NativeKpiSql.Policy || definition.ReferenceSql != "" ||
+                definition.Window != KpiWindow.Day || definition.Dimension is not null ||
+                !definition.KpiId.StartsWith("P_",StringComparison.Ordinal))
+                throw new InvalidDataException("Only validated registered SQL may execute.");
+            var plan=NativeKpiSql.Parse(definition.PostgreSql,definition.EntityId);
+            if(plan.Sql!=definition.PostgreSql ||
+                !definition.Dependencies.SequenceEqual([plan.Source],StringComparer.Ordinal))
+                throw new InvalidDataException("Native SQL and dependencies differ from the registered grammar.");
         }
 
         return await ExecuteAsync(data, definition, definition.PostgreSql, cancellationToken);

@@ -43,6 +43,12 @@ internal static class WebProductSchemas
                 SetProperty(schema, "crit", NullableExactDecimal());
             }
         }
+        if (type == typeof(ManagedKpiPreviewCommand) || type == typeof(ManagedKpiPreviewView))
+        {
+            SetProperty(schema, "target", NullableExactDecimal());
+            SetProperty(schema, "warn", NullableExactDecimal());
+            SetProperty(schema, "crit", NullableExactDecimal());
+        }
         if (type == typeof(DashboardPeriodComparison))
         {
             SetProperty(schema, "outcome", StringEnum("available", "data_unavailable", "incomplete", "non_comparable"));

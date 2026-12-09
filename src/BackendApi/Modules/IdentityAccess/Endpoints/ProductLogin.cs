@@ -50,6 +50,7 @@ internal static class ProductLogin
             services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
         builder.Services.AddScoped<ProductPriorityService>();
         builder.Services.AddScoped<ProductThresholdService>();
+        builder.Services.AddScoped<ProductManagementService>();
         builder.Services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-OrgPilot-Antiforgery";
@@ -174,6 +175,7 @@ internal static class ProductLogin
                 policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
             accounts.MapProductPriority();
             accounts.MapProductThreshold();
+            accounts.MapProductManagement();
         }
         accounts.MapGet("/evidence", ReadEvidenceAsync).WithName("GetScopedEvidence")
             .Produces<EvidenceRead>().Produces(401).Produces(403).Produces(409).RequireAuthorization(policy =>

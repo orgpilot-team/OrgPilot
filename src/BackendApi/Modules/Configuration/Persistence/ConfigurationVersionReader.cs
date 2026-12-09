@@ -97,6 +97,14 @@ public sealed class ConfigurationVersionReader(ConfigurationDbContext db)
         var kpis = active.Candidates.Where(c => c.Kind == CandidateKind.KpiDefinition)
             .Select(c =>
             {
+                if (c.CommandId.StartsWith(ProductManagedKpiChange.Prefix, StringComparison.Ordinal))
+                {
+                    var managed = JsonSerializer.Deserialize<ProductManagedKpiChange>(c.PayloadJson)
+                        ?? throw new InvalidDataException("Invalid active managed KPI candidate.");
+                    return new KpiVersionReference(managed.KpiId, managed.DefinitionVersion)
+                        { ThresholdProof = managed.ThresholdProof };
+                }
+
                 if (c.CommandId.StartsWith(ProductThresholdChange.CommandPrefix, StringComparison.Ordinal))
                 {
                     var operational = JsonSerializer.Deserialize<ProductThresholdChange>(c.PayloadJson)

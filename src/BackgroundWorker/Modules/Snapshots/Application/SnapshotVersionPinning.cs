@@ -27,7 +27,8 @@ public static class SnapshotVersionPinning
         }, StringComparer.Ordinal);
         foreach (var change in active.KpiVersions)
         {
-            if (!versions.ContainsKey(change.KpiId))
+            if (!versions.ContainsKey(change.KpiId) &&
+                (change.ThresholdProof is null || !change.KpiId.StartsWith("P_",StringComparison.Ordinal)))
             {
                 throw new InvalidDataException("Configuration references an unknown baseline KPI.");
             }

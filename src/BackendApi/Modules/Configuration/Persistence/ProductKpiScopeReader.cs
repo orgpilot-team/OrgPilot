@@ -9,9 +9,8 @@ internal sealed class ProductKpiScopeReader(NpgsqlDataSource source)
         CancellationToken cancellationToken)
     {
         await using var command = source.CreateCommand("""
-            SELECT DISTINCT v."KpiId", s."EntityId"
-            FROM kpi.eligible_versions v JOIN kpi.eligible_version_scopes s USING ("DefinitionId")
-            WHERE v."KpiId" = ANY(@ids)
+            SELECT DISTINCT b."KpiId", b."EntityId"
+            FROM kpi.product_threshold_bases b WHERE b."KpiId" = ANY(@ids)
             """);
         command.Parameters.AddWithValue("ids", kpiIds);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);

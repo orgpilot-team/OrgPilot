@@ -121,7 +121,7 @@ internal sealed class ProductThresholdService(ConfigurationDbContext db, IConfig
         OperationalThresholdProof proof, decimal? target, decimal? warn, CancellationToken cancellationToken)
     {
         var current = await catalog.FindOperationalEligibleAsync(currentId, proof, cancellationToken);
-        var certified = await catalog.FindEligibleAsync(proof.CertifiedDefinitionId,
+        var certified = await catalog.FindOperationalBaseAsync(proof.CertifiedDefinitionId,
             proof.CertifiedReceiptId, cancellationToken);
         if (current is null || certified is null || current.KpiId != kpiId || certified.KpiId != kpiId ||
             current.EntityId != proof.EntityId || certified.EntityId != proof.EntityId ||
@@ -146,9 +146,17 @@ internal sealed class ProductThresholdService(ConfigurationDbContext db, IConfig
         active.Candidates.SingleOrDefault(row => row.Kind == CandidateKind.KpiDefinition && row.Key == kpiId)
             ?? throw new InvalidOperationException("An approved current KPI registration is required.");
 
-    private static (string DefinitionId, OperationalThresholdProof Proof) ReadBase(ConfigurationCandidate current,
+    internal static (string DefinitionId, OperationalThresholdProof Proof) ReadBase(ConfigurationCandidate current,
         string entityId)
     {
+        if (current.CommandId.StartsWith(ProductManagedKpiChange.Prefix, StringComparison.Ordinal))
+        {
+            var managed = JsonSerializer.Deserialize<ProductManagedKpiChange>(current.PayloadJson)
+                ?? throw new InvalidDataException("Invalid current managed KPI.");
+            if (managed.KpiId != current.Key || managed.ThresholdProof.EntityId != entityId)
+                throw new InvalidDataException("Current managed KPI scope differs.");
+            return (managed.DefinitionVersion, managed.ThresholdProof);
+        }
         if (current.CommandId.StartsWith(ProductThresholdChange.CommandPrefix, StringComparison.Ordinal))
         {
             var change = JsonSerializer.Deserialize<ProductThresholdChange>(current.PayloadJson)

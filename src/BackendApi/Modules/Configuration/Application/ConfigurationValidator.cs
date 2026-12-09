@@ -12,6 +12,22 @@ public sealed class ConfigurationValidator(IKpiVersionCatalog catalog)
         {
             case CandidateKind.KpiDefinition:
                 {
+                    if (candidate.CommandId.StartsWith(ProductManagedKpiChange.Prefix, StringComparison.Ordinal))
+                    {
+                        var managed = Read<ProductManagedKpiChange>(candidate.PayloadJson);
+                        var eligible = await catalog.FindOperationalEligibleAsync(managed.DefinitionVersion,
+                            managed.ThresholdProof, cancellationToken);
+                        if (managed.KpiId != candidate.Key || managed.Draft.KpiId != candidate.Key ||
+                            managed.PolicyVersion != EvidenceProjectionVersion.Current ||
+                            eligible is null || eligible.KpiId != candidate.Key ||
+                            eligible.EntityId != managed.Draft.EntityId || eligible.Target != managed.Draft.Target ||
+                            eligible.Warn != managed.Draft.Warn || eligible.Crit != managed.Draft.Crit ||
+                            eligible.Direction != managed.Draft.Direction ||
+                            eligible.EscalateAfterDays != managed.Draft.EscalateAfterDays)
+                            throw new InvalidDataException("Managed KPI validation evidence is missing or inconsistent.");
+                        return ConfigurationFingerprint.Of(new { candidate.Id, Validator = "product-management-v1", managed.ThresholdProof });
+                    }
+
                     if (candidate.CommandId.StartsWith(ProductThresholdChange.CommandPrefix, StringComparison.Ordinal))
                     {
                         var operational = Read<ProductThresholdChange>(candidate.PayloadJson);

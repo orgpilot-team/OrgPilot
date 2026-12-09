@@ -232,6 +232,23 @@ internal static class ConfigurationChecks
             catch (InvalidDataException) { refused = true; }
             Check(refused && !(await service.ResolveAsync(day + 1)).CandidateIds().Contains(malformed.Id),
                 "Configuration approval refuses a forged operational proof");
+            // A genuinely registered product-native aggregate has its own validation reference.
+            // This fixture approval uses the same validator and returns the actual pinned references.
+            var nativeRegistry = new PostgreSqlManagedKpiRegistry(connection, catalog);
+            var nativeDraft = new ManagedKpiDraft("P_NATIVE_SESSIONS", "ORG", "Native sessions", "count",
+                "SELECT date AS d, SUM(sessions) AS value FROM web_sessions GROUP BY date", 1, 20m, 18m, 15m, 2, 0);
+            var native = await nativeRegistry.PreviewAsync(nativeDraft, actor, null, null, default);
+            await nativeRegistry.RegisterAsync(native, default);
+            var nativeCandidate = await service.SubmitAsync(CandidateKind.KpiDefinition, nativeDraft.KpiId,
+                day, actor, ProductManagedKpiChange.Prefix + Guid.NewGuid().ToString("N"),
+                new ProductManagedKpiChange(nativeDraft.KpiId, native.Definition.Id, native.Proof, nativeDraft,
+                    null, null, null, null, "fixture-organization", EvidenceProjectionVersion.Current));
+            await service.ApproveAsync(nativeCandidate.Id, actor, day);
+            activated = ConfigurationVersionReader.References(await service.ResolveAsync(day + 1));
+            Check(activated.KpiVersions.Any(v => v.KpiId == nativeDraft.KpiId && v.DefinitionId == native.Definition.Id &&
+                v.ThresholdProof == native.Proof), "Native registry proof is pinned by approved product configuration");
+            Check(await catalog.FindEligibleAsync(native.Definition.Id, null) is null,
+                "Native registration is never evaluation parity");
             await activation.RollbackAsync();
         }
 

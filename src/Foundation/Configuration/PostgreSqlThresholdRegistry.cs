@@ -57,7 +57,7 @@ public sealed class PostgreSqlThresholdRegistry(string connectionString, IKpiVer
             throw new ArgumentException("Exact base, receipt, KPI and entity references are required.");
         }
 
-        var eligible = await catalog.FindEligibleAsync(request.BaseDefinitionId, request.BaseReceiptId, cancellationToken);
+        var eligible = await catalog.FindOperationalBaseAsync(request.BaseDefinitionId, request.BaseReceiptId, cancellationToken);
         if (eligible is null || eligible.KpiId != request.KpiId || eligible.EntityId != request.EntityId)
         {
             throw new InvalidDataException("The exact base KPI and entity must have a valid eligibility receipt.");
@@ -69,7 +69,7 @@ public sealed class PostgreSqlThresholdRegistry(string connectionString, IKpiVer
             SELECT "KpiId", "EntityId", "Name", "Unit", "Direction", "Rule", "Target", "Warn", "Crit",
                 "EscalateAfterDays", "Dimension", "Owner", "Precision", "ReferenceSql", "PostgreSql",
                 "Dependencies", "Window", "DictionaryHash"
-            FROM kpi.operational_threshold_bases
+            FROM kpi.product_threshold_bases
             WHERE "Id" = @base AND "ReceiptId" = @receipt
             """, connection);
         command.Parameters.AddWithValue("base", request.BaseDefinitionId);

@@ -45,6 +45,40 @@ internal sealed class CurrentConfigurationAuthorization(IManagerIdentityResolver
         string organizationVersion, string scopeId, string kpiId, string commandId) =>
         new ThresholdAuthority(this, login, businessDay, organizationVersion, scopeId, kpiId, commandId);
 
+    internal IConfigurationAuthority ManagementAuthorityFor(VerifiedLogin? login, int day, string organizationVersion,
+        CandidateKind kind, string key, string commandId) =>
+        new ManagementAuthority(this, login, day, organizationVersion, kind, key, commandId);
+
+    internal async Task<CurrentPriorityAccess> RequireSeniorAsync(VerifiedLogin? login, int day,
+        CancellationToken token)
+    {
+        var access = await ResolvePriorityAsync(login, day, token);
+        if (access is null || !CanManageAdvanced(access))
+            throw new UnauthorizedAccessException("Current Senior Manager authority is required.");
+        return access;
+    }
+
+    private sealed class ManagementAuthority(CurrentConfigurationAuthorization authorization, VerifiedLogin? login,
+        int day, string organizationVersion, CandidateKind allowedKind, string allowedKey, string commandId) : IConfigurationAuthority
+    {
+        public async Task DemandAsync(string actorId, CandidateKind kind, string key, CancellationToken token)
+        {
+            var access = await authorization.ResolvePriorityAsync(login, day, token);
+            var allowed = access is not null && access.Actor.Id == actorId &&
+                access.OrganizationVersion == organizationVersion &&
+                authorization.CanManageAdvanced(access) && kind == allowedKind && key == allowedKey;
+            await authorization._audit.RecordAsync(new(AuditEventKind.CommandDecision,
+                access?.Actor.Id ?? "", "", access?.OrganizationVersion ?? "", EvidenceProjectionVersion.Current,
+                "management-configuration", "configure-management", allowed ? key : "",
+                allowed ? "authorized" : "refused_out_of_scope", "", commandId, null, null,
+                AuditService.CurrentTraceId(), null), token);
+            if (!allowed) throw new UnauthorizedAccessException("Current Senior Manager authority is required.");
+        }
+    }
+
+    private bool CanManageAdvanced(CurrentPriorityAccess access) =>
+        policy.CanManageConfiguration(access.Actor, access.Organization);
+
     private sealed class ThresholdAuthority(CurrentConfigurationAuthorization authorization, VerifiedLogin? login,
         int businessDay, string organizationVersion, string scopeId, string kpiId, string commandId) : IConfigurationAuthority
     {

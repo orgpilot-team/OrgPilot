@@ -385,6 +385,49 @@ export type FollowUpTaskStatus = number
 
 export type IFormFile = string
 
+export type ManagedKpiPreviewCommand = {
+  readonly "commandId": string
+  readonly "kpiId": string
+  readonly "entityId": string
+  readonly "currentDefinitionId": null | string
+  readonly "certifiedDefinitionId": null | string
+  readonly "certifiedReceiptId": null | string
+  readonly "name": string
+  readonly "unit": string
+  readonly "sql": string
+  readonly "direction": number | string
+  readonly "target": null | string
+  readonly "warn": null | string
+  readonly "crit": null | string
+  readonly "escalateAfterDays": number | string
+  readonly "precision": number | string
+}
+
+export type ManagedKpiPreviewView = {
+  readonly "candidateId": string
+  readonly "kpiId": string
+  readonly "entityId": string
+  readonly "definitionId": string
+  readonly "currentDefinitionId": null | string
+  readonly "sql": string
+  readonly "name": string
+  readonly "unit": string
+  readonly "direction": number | string
+  readonly "target": null | string
+  readonly "warn": null | string
+  readonly "crit": null | string
+  readonly "escalateAfterDays": number | string
+  readonly "precision": number | string
+  readonly "validationMode": string
+  readonly "effectiveDay": number | string
+  readonly "organizationVersion": string
+}
+
+export type ManagementConfirmationCommand = {
+  readonly "candidateId": string
+  readonly "confirmed": boolean
+}
+
 export type ManagerQuestionRequest = {
   readonly "questionId": null | string
   readonly "conversationId": null | string
@@ -412,6 +455,44 @@ export type OrganizationLevelDefinition = {
 export type OrganizationManager = {
   readonly "id": string
   readonly "scopeId": string
+}
+
+export type OrganizationPreviewCommand = {
+  readonly "commandId": string
+  readonly "baseVersion": string
+  readonly "units": ReadonlyArray<OrganizationUnit>
+  readonly "teams": ReadonlyArray<OrganizationTeam>
+  readonly "managers": ReadonlyArray<OrganizationManager>
+  readonly "staff": ReadonlyArray<OrganizationStaff>
+}
+
+export type OrganizationPreviewView = {
+  readonly "candidateId": string
+  readonly "baseVersion": string
+  readonly "effectiveDay": number | string
+  readonly "units": ReadonlyArray<OrganizationUnit>
+  readonly "teams": ReadonlyArray<OrganizationTeam>
+  readonly "managers": ReadonlyArray<OrganizationManager>
+  readonly "staff": ReadonlyArray<OrganizationStaff>
+}
+
+export type OrganizationStaff = {
+  readonly "id": string
+  readonly "teamId": string
+}
+
+export type OrganizationTeam = {
+  readonly "id": string
+  readonly "unitId": string
+  readonly "managerId": string
+  readonly "levelId"?: null | string
+}
+
+export type OrganizationUnit = {
+  readonly "id": string
+  readonly "parentId": null | string
+  readonly "managerId": string
+  readonly "levelId"?: null | string
 }
 
 export type PinnedEvidenceSource = {

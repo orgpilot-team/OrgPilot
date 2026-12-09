@@ -52,6 +52,8 @@ builder.Services.AddDbContext<ConfigurationDbContext>(options => ConfigurationDb
 builder.Services.AddSingleton<IKpiVersionCatalog>(new PostgreSqlKpiCatalog(productConnection));
 builder.Services.AddSingleton(services => new PostgreSqlThresholdRegistry(productConnection,
     services.GetRequiredService<IKpiVersionCatalog>()));
+builder.Services.AddSingleton(services => new PostgreSqlManagedKpiRegistry(productConnection,
+    services.GetRequiredService<IKpiVersionCatalog>()));
 builder.Services.AddScoped<ConfigurationValidator>();
 builder.Services.AddScoped<IConfigurationStore, ConfigurationStore>();
 builder.Services.AddScoped<ConfigurationVersionReader>();

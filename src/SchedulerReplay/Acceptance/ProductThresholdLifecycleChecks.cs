@@ -111,6 +111,85 @@ internal static class ProductThresholdLifecycleChecks
             await ReferenceAsync(day) == first && await ReferenceAsync(day + 1) == secondReference,
             "Restoration becomes effective only on D+1 and retains both historical versions");
 
+        var managementRegistry = new PostgreSqlManagedKpiRegistry(connection, catalog);
+        var management = new ProductManagementService(db, new ConfigurationStore(db), new ConfigurationValidator(catalog),
+            versions, authority, catalog, managementRegistry, settings, clock);
+        var org = await authority.RequireSeniorAsync(login, day + 2, ct);
+        const string unitId = "U_FIXTURE";
+        const string teamId = "T_FIXTURE";
+        var unitLogin = new VerifiedLogin(login.Issuer, "fixture-unit-" + Guid.NewGuid().ToString("N"));
+        var teamLogin = new VerifiedLogin(login.Issuer, "fixture-team-" + Guid.NewGuid().ToString("N"));
+        const string unitManager = "fixture-unit";
+        const string teamManager = "fixture-team";
+        Check(await identities.BindAsync(unitLogin, unitManager, "fixture-admin", ct) &&
+            await identities.BindAsync(teamLogin, teamManager, "fixture-admin", ct),
+            "Independent fixture managers have persisted identity bindings");
+        var orgPreview = await management.PreviewOrganizationAsync(login, new(Guid.NewGuid(), org.OrganizationVersion,
+            [.. org.Organization.Units, new(unitId, "ORG", unitManager)],
+            [new(teamId, unitId, teamManager)],
+            [.. org.Organization.Managers, new(unitManager, unitId), new(teamManager, teamId)], []), ct);
+        await management.ConfirmAsync(login, new(orgPreview.CandidateId, true), CandidateKind.Organization, ct);
+        SetDay(day + 3);
+        Check(await authority.ResolvePriorityAsync(unitLogin, day + 3, ct) is { ScopeId: "U_FIXTURE" } &&
+            await authority.ResolvePriorityAsync(teamLogin, day + 3, ct) is { ScopeId: "T_FIXTURE" },
+            "Organization command activates manager assignments at D+1");
+        var draft = new ManagedKpiPreviewCommand(Guid.NewGuid(), "P_TICKETS", teamId, null, null, null,
+            "Tickets", "count", $"SELECT CAST(created_at AS date) AS d, COUNT(*) AS value FROM tickets WHERE team_id = '{teamId}' GROUP BY CAST(created_at AS date)",
+            1, "20", "18", "15", 2, 0);
+        await ForbiddenAsync(() => management.PreviewKpiAsync(unitLogin, draft, ct));
+        await ForbiddenAsync(() => management.PreviewOrganizationAsync(teamLogin, new(Guid.NewGuid(), orgPreview.CandidateId,
+            [], [], [], []), ct));
+        await RefusedNativeAsync(() => management.PreviewKpiAsync(login, draft with { Sql = "SELECT pg_sleep(10)" }, ct));
+        var native = await management.PreviewKpiAsync(login, draft, ct);
+        await ForbiddenAsync(() => management.ConfirmAsync(teamLogin, new(native.CandidateId, true), CandidateKind.KpiDefinition, ct));
+        await management.ConfirmAsync(login, new(native.CandidateId, true), CandidateKind.KpiDefinition, ct);
+        Check(await catalog.FindEligibleAsync(native.DefinitionId, null, ct) is null,
+            "Native registration does not create evaluation parity");
+        SetDay(day + 4);
+        var nativeRef = ConfigurationVersionReader.References(await versions.ResolveAsync(day + 4, ct))
+            .KpiVersions.Single(v => v.KpiId == "P_TICKETS");
+        Check(nativeRef.DefinitionId == native.DefinitionId && nativeRef.ThresholdProof is not null,
+            "Native KPI has a pinned product eligibility proof");
+        await ForbiddenAsync(() => service.PreviewAsync(teamLogin, new(Guid.NewGuid(), "HTTP_TARGET", "ORG",
+            final.DefinitionId, 30m, 19m), ct));
+        var unitThreshold = await service.PreviewAsync(unitLogin, new(Guid.NewGuid(), "P_TICKETS", teamId,
+            native.DefinitionId, 23m, 19m), ct);
+        await ForbiddenAsync(() => service.ConfirmAsync(teamLogin, new(unitThreshold.CandidateId, true), ct));
+        await service.ConfirmAsync(unitLogin, new(unitThreshold.CandidateId, true), ct);
+        var priority = new ProductPriorityService(db, new ConfigurationStore(db), new ConfigurationValidator(catalog),
+            versions, authority, new AccessPolicy(), new ProductKpiScopeReader(source), settings, clock);
+        var ownPriority = await priority.PreviewAsync(teamLogin, new(Guid.NewGuid(), ["P_TICKETS"]), ct);
+        await ForbiddenAsync(() => priority.ConfirmAsync(unitLogin, new(ownPriority.CandidateId, true), ct));
+        await priority.ConfirmAsync(teamLogin, new(ownPriority.CandidateId, true), ct);
+        SetDay(day + 5);
+        var activeNative = ConfigurationVersionReader.References(await versions.ResolveAsync(day + 5, ct))
+            .KpiVersions.Single(v => v.KpiId == "P_TICKETS");
+        var teamThreshold = await service.PreviewAsync(teamLogin, new(Guid.NewGuid(), "P_TICKETS", teamId,
+            activeNative.DefinitionId, 24m, 19m), ct);
+        await service.ConfirmAsync(teamLogin, new(teamThreshold.CandidateId, true), ct);
+        SetDay(day + 6);
+        var currentNative = ConfigurationVersionReader.References(await versions.ResolveAsync(day + 6, ct))
+            .KpiVersions.Single(v => v.KpiId == "P_TICKETS");
+        var advanced = await management.PreviewKpiAsync(login, draft with { CommandId = Guid.NewGuid(),
+            CurrentDefinitionId = currentNative.DefinitionId, Target = "24", Warn = "19", Crit = "16", EscalateAfterDays = 4 }, ct);
+        await management.ConfirmAsync(login, new(advanced.CandidateId, true), CandidateKind.KpiDefinition, ct);
+        SetDay(day + 7);
+        var finalNative = ConfigurationVersionReader.References(await versions.ResolveAsync(day + 7, ct))
+            .KpiVersions.Single(v => v.KpiId == "P_TICKETS");
+        Check(await catalog.FindPinnedAsync(finalNative, ct) is { Crit: 16m, EscalateAfterDays: 4 },
+            "Senior Manager critical and escalation change is independently eligible at D+1");
+
+        static async Task ForbiddenAsync(Func<Task> action)
+        {
+            try { await action(); } catch (UnauthorizedAccessException) { return; }
+            throw new InvalidDataException("Expected cross-manager denial.");
+        }
+        static async Task RefusedNativeAsync(Func<Task> action)
+        {
+            try { await action(); } catch (InvalidDataException) { return; }
+            throw new InvalidDataException("Expected SQL outside the grammar to be refused.");
+        }
+
         async Task<KpiVersionReference> ReferenceAsync(int ordinal) =>
             ConfigurationVersionReader.References(await versions.ResolveAsync(ordinal, ct))
                 .KpiVersions.Single(reference => reference.KpiId == "HTTP_TARGET");

@@ -45,7 +45,7 @@ internal static class ProductThresholdEndpoints
             .Produces(403).Produces<ProductCommandError>(409);
     }
 
-    private static decimal? Parse(string? value)
+    internal static decimal? Parse(string? value)
     {
         if (value is null)
         {
@@ -66,5 +66,5 @@ internal static class ProductThresholdEndpoints
         return parsed;
     }
 
-    private static string? Format(decimal? value) => value?.ToString(CultureInfo.InvariantCulture);
+    internal static string? Format(decimal? value) => value?.ToString(CultureInfo.InvariantCulture);
 }

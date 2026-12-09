@@ -33,6 +33,10 @@ internal static class WebProductOperations
         "ConfirmManagerPriority",
         "PreviewKpiThreshold",
         "ConfirmKpiThreshold",
+        "PreviewOrganizationRevision",
+        "ConfirmOrganizationRevision",
+        "PreviewManagedKpi",
+        "ConfirmManagedKpi",
         "GetScopedEvidence",
         "GetPinnedEvidenceSource",
     };

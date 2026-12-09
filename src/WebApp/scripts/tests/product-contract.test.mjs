@@ -221,3 +221,15 @@ test('threshold preview exposes exact decimal strings and immutable version refe
   assert.equal(validateOperationResponse('PreviewKpiThreshold', 200, { ...preview, target: '1e9' }), false)
   assert.equal(validateOperationResponse('ConfirmKpiThreshold', 204, undefined), true)
 })
+
+
+test('management preview preserves exact SQL, version, and decimal strings', () => {
+  const preview = {candidateId:'candidate',kpiId:'P_SESSIONS',entityId:'ORG',definitionId:'definition',
+    currentDefinitionId:null,sql:'SELECT date AS d, SUM(sessions) AS value FROM web_sessions GROUP BY date',
+    name:'Sessions',unit:'count',direction:1,target:'9007199254740993.125',warn:'18',crit:'15',
+    escalateAfterDays:2,precision:0,validationMode:'product-native-v1',effectiveDay:5,organizationVersion:'org'}
+  assert.equal(validateOperationResponse('PreviewManagedKpi',200,preview),true)
+  assert.equal(validateOperationResponse('PreviewManagedKpi',200,{...preview,crit:15}),false)
+  assert.equal(validateOperationResponse('ConfirmManagedKpi',204,undefined),true)
+  assert.equal(validateOperationResponse('ConfirmOrganizationRevision',204,undefined),true)
+})

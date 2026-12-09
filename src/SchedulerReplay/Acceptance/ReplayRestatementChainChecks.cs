@@ -81,6 +81,16 @@ internal static class ReplayRestatementChainChecks
         Require(pinnedThreshold == thresholdRef && thresholdRef.ThresholdProof is not null,
             "D+1 Worker snapshot pins the approved operational definition and its certified proof");
         var kpiCalculator = scope.ServiceProvider.GetRequiredService<KpiCalculator>();
+        var nativeRef = thresholdVersions.KpiVersions.Single(v => v.KpiId == "P_NATIVE_SESSIONS");
+        var nativeRun = await kpiCalculator.CalculateAsync(thresholdPrepared.Projection, nativeRef.DefinitionId);
+        var nativeDefinition = await scope.ServiceProvider.GetRequiredService<IKpiRegistry>().ReadAsync(nativeRef.DefinitionId);
+        var expectedNative = KpiQuery.CreateRun(thresholdPrepared.Projection, nativeDefinition,
+            await calculator.ExecuteCandidateAsync(thresholdPrepared.Projection, nativeDefinition));
+        Require(nativeRun.DefinitionId == nativeRef.DefinitionId &&
+            nativeRun.Points.SequenceEqual(expectedNative.Points) && nativeRun.ResultHash == expectedNative.ResultHash &&
+            nativeDefinition.ReferenceSql == "" && nativeDefinition.DictionaryHash == NativeKpiSql.Policy,
+            "Real Worker calculates an approved product-native SQL definition on pinned project data");
+        await kpiCalculator.RecheckForReportAsync(thresholdPrepared.Projection, nativeRun, default);
         var thresholdRun = await kpiCalculator.CalculateAsync(thresholdPrepared.Projection, thresholdRef.DefinitionId);
         var baselineRun = KpiQuery.CreateRun(thresholdPrepared.Projection, thresholdBase,
             await calculator.ExecuteCandidateAsync(thresholdPrepared.Projection, thresholdBase));
