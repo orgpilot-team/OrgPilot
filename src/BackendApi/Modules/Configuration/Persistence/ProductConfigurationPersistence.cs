@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using NpgsqlTypes;
 
+using OrgPilot.Foundation.Configuration;
+
 namespace OrgPilot.BackendApi.Modules.Configuration;
 
 internal sealed class ProductConfigurationPersistence(ConfigurationDbContext db, NpgsqlDataSource source)

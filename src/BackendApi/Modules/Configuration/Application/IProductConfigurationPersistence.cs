@@ -1,3 +1,5 @@
+using OrgPilot.Foundation.Configuration;
+
 namespace OrgPilot.BackendApi.Modules.Configuration;
 
 // Preserve the existing scoped configuration context and isolation boundary.
