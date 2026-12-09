@@ -29,7 +29,8 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
     internal async Task<DashboardHistoryResponse?> ReadHistoryAsync(DecisionActor actor, EvidenceProjection projection,
         RegisteredMetricSelection selection, CancellationToken token)
     {
-        if (Access(actor, projection) is null)
+        if (Access(actor, projection) is null || !CurrentlyAuthorized(actor, projection,
+                new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, selection.ScopeId)))
             return null;
         selection = selection with { DashboardRead = true };
         if (!selection.IsValid())
@@ -49,7 +50,8 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
     internal async Task<DashboardPeriodComparison?> ReadComparisonAsync(DecisionActor actor,
         EvidenceProjection projection, RegisteredMetricSelection selection, CancellationToken token)
     {
-        if (Access(actor, projection) is null)
+        if (Access(actor, projection) is null || !CurrentlyAuthorized(actor, projection,
+                new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, selection.ScopeId)))
             return null;
         selection = selection with { DashboardRead = true };
         if (!selection.IsValid() || selection.Measures.Count != 1 ||
@@ -119,7 +121,8 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
     internal async Task<DashboardSalesTarget?> ReadSalesTargetAsync(DecisionActor actor,
         EvidenceProjection projection, string scopeId, CancellationToken token)
     {
-        if (Access(actor, projection) is null ||
+        if (Access(actor, projection) is null || !CurrentlyAuthorized(actor, projection,
+                new(EvidenceResource.SalesTarget, EvidencePurpose.MonitorPerformance, scopeId)) ||
             await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
             return null;
 
@@ -131,7 +134,8 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
     internal async Task<WorkflowStateResponse?> ReadWorkflowsAsync(DecisionActor actor, EvidenceProjection projection,
         string scopeId, CancellationToken token)
     {
-        if (Access(actor, projection) is null ||
+        if (Access(actor, projection) is null || !CurrentlyAuthorized(actor, projection,
+                new(EvidenceResource.Workflow, EvidencePurpose.MonitorWorkflows, scopeId)) ||
             await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
             return null;
         var result = await evidence.ReadForActorAsync(new(actor.Id), projection.Snapshot,
@@ -142,9 +146,38 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
             result.Rows.Select(ToStage).ToArray());
     }
 
-    private DashboardAccessContext? Access(DecisionActor actor, EvidenceProjection projection) =>
-        projection.Snapshot.OrganizationVersion == actor.OrganizationVersion
-            ? policy.DescribeDashboardAccess(new(actor.Id), projection) : null;
+    // Current authority is evaluated against the approved current organization.
+    // This in-memory projection must never bind a database grant.
+    private static EvidenceProjection CurrentAuthority(DecisionActor actor, EvidenceProjection pinned) =>
+        new(pinned.Snapshot with { OrganizationVersion = actor.OrganizationVersion }, actor.Organization);
+
+    private bool CurrentlyAuthorized(DecisionActor actor, EvidenceProjection pinned, EvidenceRequest request) =>
+        policy.Authorize(new(actor.Id), CurrentAuthority(actor, pinned), request) is not null;
+
+    private DashboardAccessContext? Access(DecisionActor actor, EvidenceProjection projection)
+    {
+        if (policy.DescribeDashboardAccess(new(actor.Id), CurrentAuthority(actor, projection)) is not { } current ||
+            policy.DescribeDashboardAccess(new(actor.Id), projection) is not { } historical ||
+            current.ScopeId != actor.ScopeId || historical.ScopeId != current.ScopeId ||
+            historical.Role != current.Role || historical.OrganizationHierarchy is not { } hierarchy)
+            return null;
+        var allowed = current.VisibleScopes.Select(scope => scope.Id).ToHashSet(StringComparer.Ordinal);
+        var scopes = historical.VisibleScopes.Where(scope => allowed.Contains(scope.Id)).ToArray();
+        var visible = scopes.Select(scope => scope.Id).ToHashSet(StringComparer.Ordinal);
+        var nodes = hierarchy.Nodes.Where(node => visible.Contains(node.Id))
+            .Select(node => node.ParentId is not null && !visible.Contains(node.ParentId)
+                ? node with { ParentId = null } : node).ToArray();
+        var levels = nodes.Select(node => node.LevelId).ToHashSet(StringComparer.Ordinal);
+        return historical with
+        {
+            VisibleScopes = scopes.Select(scope => scope.ParentId is not null && !visible.Contains(scope.ParentId)
+                ? scope with { ParentId = null } : scope).ToArray(),
+            OrganizationHierarchy = hierarchy with
+            {
+                Nodes = nodes, Levels = hierarchy.Levels.Where(level => levels.Contains(level.Id)).ToArray()
+            }
+        };
+    }
 
     private static DashboardMetricPoint ToPoint(AuthorizedReportMetric metric) =>
         new(metric.Id, metric.ScopeId, metric.KpiId, metric.Period, metric.DimensionType, metric.DimensionValue,

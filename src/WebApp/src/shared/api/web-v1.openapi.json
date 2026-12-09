@@ -779,6 +779,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "dataThrough",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "expectedHistoricalSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -880,6 +895,21 @@
           },
           {
             "name": "expectedSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dataThrough",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "expectedHistoricalSnapshotId",
             "in": "query",
             "schema": {
               "type": "string"
@@ -987,6 +1017,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "dataThrough",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "expectedHistoricalSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1050,6 +1095,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "dataThrough",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "expectedHistoricalSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1099,6 +1159,21 @@
           },
           {
             "name": "expectedSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dataThrough",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "expectedHistoricalSnapshotId",
             "in": "query",
             "schema": {
               "type": "string"

@@ -29,22 +29,22 @@ internal static class ProductDashboardEndpoints
             .Produces<WorkflowStateResponse>().Produces(401).Produces(403).Produces<DashboardError>(409);
     }
 
-    private static async Task<IResult> HierarchyAsync(string? expectedSnapshotId, HttpContext http,
+    private static async Task<IResult> HierarchyAsync(string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
         DecisionFollowUpService actors, PostgreSqlScopedQuery query, ProductDashboardService dashboard,
         CancellationToken token)
     {
-        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, http, actors, query, token);
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
         if (error is not null) return error;
         var response = dashboard.ReadHierarchy(actor!, projection!);
         return response is null ? Results.StatusCode(403) : Results.Ok(response);
     }
 
     private static async Task<IResult> HistoryAsync(string scopeId, string measure, DateOnly from, DateOnly through,
-        string? dimensionType, string? dimensionValue, int? limit, string? expectedSnapshotId, HttpContext http,
+        string? dimensionType, string? dimensionValue, int? limit, string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
         DecisionFollowUpService actors, PostgreSqlScopedQuery query, ProductDashboardService dashboard,
         CancellationToken token)
     {
-        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, http, actors, query, token);
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
         if (error is not null) return error;
         try
         {
@@ -60,11 +60,11 @@ internal static class ProductDashboardEndpoints
     }
 
     private static async Task<IResult> ComparisonAsync(string scopeId, string measure, DateOnly from, DateOnly through,
-        string? dimensionType, string? dimensionValue, string? expectedSnapshotId, HttpContext http,
+        string? dimensionType, string? dimensionValue, string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
         DecisionFollowUpService actors, PostgreSqlScopedQuery query, ProductDashboardService dashboard,
         CancellationToken token)
     {
-        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, http, actors, query, token);
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
         if (error is not null) return error;
         try
         {
@@ -79,38 +79,49 @@ internal static class ProductDashboardEndpoints
         }
     }
 
-    private static async Task<IResult> SalesTargetAsync(string scopeId, string? expectedSnapshotId, HttpContext http,
+    private static async Task<IResult> SalesTargetAsync(string scopeId, string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
         DecisionFollowUpService actors, PostgreSqlScopedQuery query, ProductDashboardService dashboard,
         CancellationToken token)
     {
-        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, http, actors, query, token);
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
         if (error is not null) return error;
         var response = await dashboard.ReadSalesTargetAsync(actor!, projection!, scopeId, token);
         return response is null ? Results.StatusCode(403) : Results.Ok(response);
     }
 
-    private static async Task<IResult> WorkflowsAsync(string scopeId, string? expectedSnapshotId, HttpContext http,
+    private static async Task<IResult> WorkflowsAsync(string scopeId, string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
         DecisionFollowUpService actors, PostgreSqlScopedQuery query, ProductDashboardService dashboard,
         CancellationToken token)
     {
-        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, http, actors, query, token);
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
         if (error is not null) return error;
         var response = await dashboard.ReadWorkflowsAsync(actor!, projection!, scopeId, token);
         return response is null ? Results.StatusCode(403) : Results.Ok(response);
     }
 
     private static async Task<(DecisionActor? Actor, EvidenceProjection? Projection, IResult? Error)> ResolveAsync(
-        string? expectedSnapshotId, HttpContext http, DecisionFollowUpService actors, PostgreSqlScopedQuery query,
+        string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http, DecisionFollowUpService actors, PostgreSqlScopedQuery query,
         CancellationToken token)
     {
         http.Response.Headers.CacheControl = "no-store";
         if (await actors.ResolveActorAsync(ProductLogin.ReadLogin(http.User), token) is not { } actor)
             return (null, null, Results.StatusCode(403));
         var projection = await query.ReadLatestProjectionAsync(token);
-        return projection is null || projection.Snapshot.OrganizationVersion != actor.OrganizationVersion ||
-            expectedSnapshotId is not null && projection.Snapshot.Id != expectedSnapshotId
-            ? (null, null, Results.Conflict(new DashboardError("projection_changed")))
-            : (actor, projection, null);
+        if (projection is null || projection.Snapshot.OrganizationVersion != actor.OrganizationVersion ||
+            expectedSnapshotId is not null && projection.Snapshot.Id != expectedSnapshotId)
+            return (null, null, Results.Conflict(new DashboardError("projection_changed")));
+
+        if (dataThrough is { } date)
+        {
+            var currentCutoff = await query.ReadCutoffAsync(projection.Snapshot.Id, token);
+            if (currentCutoff is null || date > currentCutoff.Value ||
+                await query.ReadProjectionAtCutoffAsync(date, token) is not { } historical)
+                return (null, null, Results.Conflict(new DashboardError("historical_projection_unavailable")));
+            projection = historical;
+        }
+        if (expectedHistoricalSnapshotId is not null && projection.Snapshot.Id != expectedHistoricalSnapshotId)
+            return (null, null, Results.Conflict(new DashboardError("projection_changed")));
+        return (actor, projection, null);
     }
 
     internal sealed record DashboardError(string Code);

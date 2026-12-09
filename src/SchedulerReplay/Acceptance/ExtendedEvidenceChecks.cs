@@ -477,6 +477,12 @@ internal static class ExtendedEvidenceChecks
             "Registered history and initial input share the stable source-based metric ID");
         var productDashboard = new ProductDashboardService(new AccessPolicy(), gateway, reports,
             new ScopedEvidenceService(identities, new AccessPolicy(), gateway, auditTrail));
+        Check(productDashboard.ReadHierarchy(productActor with { OrganizationVersion = "new-organization" }, projection)
+                is { Hierarchy.ManagedLevelId: "organization" },
+            "Historical hierarchy retains an unchanged current assignment across organization revisions.");
+        Check(productDashboard.ReadHierarchy(productActor with { ScopeId = "T1" }, projection) is null &&
+            await productDashboard.ReadHistoryAsync(productActor with { ScopeId = "T1" }, projection, metricSelection, default) is null,
+            "Historical hierarchy and metrics cannot restore an obsolete manager assignment.");
         var productHistory = await productDashboard.ReadHistoryAsync(productActor, projection, metricSelection, default);
         if (OpenApiWireChecks.Enabled)
         {

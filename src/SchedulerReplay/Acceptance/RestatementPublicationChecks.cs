@@ -114,6 +114,10 @@ internal static class RestatementPublicationChecks
                 "A restated version cannot overwrite the original formal submission");
 
             var gateway = new PostgreSqlScopedQuery(api);
+            check((await gateway.ReadProjectionAtCutoffAsync(new DateOnly(2026, 11, 30), default))?.Snapshot.Id == second.Snapshot.Id,
+                "Historical dashboard resolves the newest successful correction in the complete restatement chain.");
+            check(await gateway.ReadProjectionAtCutoffAsync(new DateOnly(1900, 1, 1), default) is null,
+                "An unavailable historical cutoff never falls back to another date.");
             var currentProjection = await gateway.ReadProjectionAsync(snapshot.Id, default)
                 ?? throw new InvalidDataException("The current fixture projection is missing.");
             var now = DateTimeOffset.UtcNow;

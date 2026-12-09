@@ -28,6 +28,16 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             : null;
     }
 
+    internal async Task<EvidenceProjection?> ReadProjectionAtCutoffAsync(DateOnly cutoff, CancellationToken token)
+    {
+        await using var command = dataSource.CreateCommand("""
+            SELECT scoped_evidence.resolve_dashboard_snapshot(@cutoff)
+            """);
+        command.Parameters.AddWithValue("cutoff", cutoff);
+        return await command.ExecuteScalarAsync(token) is string snapshotId
+            ? await ReadProjectionAsync(snapshotId, token) : null;
+    }
+
     internal async Task<DateOnly?> ReadCutoffAsync(string snapshotId, CancellationToken cancellationToken)
     {
         await using var command = dataSource.CreateCommand("""
