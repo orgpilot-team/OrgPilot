@@ -1661,6 +1661,29 @@ internal static class ExtendedEvidenceChecks
                 Check(OpenApiWireChecks.Matches("QuestionStatusView", modelChartStatus),
                     "Model-proposed chart delivery conforms to web-v1.");
 
+            // A previously accepted model chart must retain the same explicit failure state
+            // as an explicit manager chart when its stored values no longer match the answer.
+            await using (var corruptModelChart = fixture.CreateCommand("""
+                UPDATE agent_jobs.question_answers SET chart_bundle_json=changed.bundle,
+                    chart_bundle_hash=encode(sha256(convert_to(changed.bundle,'UTF8')),'hex')
+                FROM (SELECT jsonb_set(chart_bundle_json::jsonb,
+                    '{charts,0,series,0,points,0,value}','"999"'::jsonb)::text AS bundle
+                    FROM agent_jobs.question_answers WHERE job_id=@job) changed
+                WHERE job_id=@job
+                """))
+            {
+                corruptModelChart.Parameters.AddWithValue("job", modelChartJob);
+                await corruptModelChart.ExecuteNonQueryAsync();
+            }
+            var corruptedModelChart = await productQuestions.ReadStatusAsync(productActor, modelChartJob, default);
+            Check(corruptedModelChart is { State: "succeeded", Presentation.Charts.Length: 0,
+                    Presentation.UnavailableCharts.Length: 1 } &&
+                corruptedModelChart.Answer?.GetRawText() == modelChartStatus!.Answer?.GetRawText(),
+                "A corrupted accepted model chart is withheld with an explicit unavailable state; the answer survives.");
+            if (OpenApiWireChecks.Enabled)
+                Check(OpenApiWireChecks.Matches("QuestionStatusView", corruptedModelChart),
+                    "Corrupted model chart fallback conforms to web-v1.");
+
             var tamperedJob = await productQuestions.SubmitAsync(productActor, modelChartRequest with
                 { QuestionId = fixtureId + "-product-tampered-chart" }, default);
             await ClaimAsync("AnswerManagerQuestion", tamperedJob);
