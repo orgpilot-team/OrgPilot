@@ -46,7 +46,7 @@ function WorkflowSummary({ workflow, headline, freshness }: {
     : kpi.targetRelation === 'at' ? 'عملکرد به هدف رسیده است.'
     : kpi.targetRelation === 'below' ? 'عملکرد پایین‌تر از هدف است.'
     : kpi.targetRelation === 'above' ? 'عملکرد بالاتر از هدف است.' : ''
-  const bottlenecks = workflow.stages.filter((stage) => stageBottleneck(stage) === 'strongly-supported')
+  const bottlenecks = workflow.stages.filter((stage) => stageBottleneck(stage) === 'detected')
   const stagesWithBottlenecks = bottlenecks.length ? listFormat.format(bottlenecks.map(({ label }) => label)) : null
   const isPartial = [workflow.availability, kpi.value.availability, bottleneckCount.availability].includes('partial')
   const isStale = [freshness, workflow.freshness, kpi.value.freshness, bottleneckCount.freshness].includes('stale')

@@ -18,7 +18,7 @@ const severityLabels = {
 export type AnalyticalSeverity = keyof typeof severityLabels
 
 type MetricValueProps = {
-  reading: { text: string; unit?: string } | { availability: keyof typeof availabilityLabels }
+  reading: { text: string; unit?: string } | { availability: keyof typeof availabilityLabels; label?: string }
   evaluation?: { severity: AnalyticalSeverity; label?: string }
   targetDeviation?: string
   action?: ReactNode
@@ -32,7 +32,7 @@ export function MetricValue({ reading, evaluation, targetDeviation, action }: Me
           <strong><bdi>{reading.text}</bdi></strong>
           {reading.unit && <span className="didrah-metric-unit">{reading.unit}</span>}
         </p>
-      ) : <p className="didrah-metric-unavailable">{availabilityLabels[reading.availability]}</p>}
+      ) : <p className="didrah-metric-unavailable">{reading.label ?? availabilityLabels[reading.availability]}</p>}
       {evaluation && (
         <p className="didrah-metric-status">
           {evaluation.label && <span>{evaluation.label}</span>}

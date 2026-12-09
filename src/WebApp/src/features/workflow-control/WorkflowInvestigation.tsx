@@ -75,11 +75,13 @@ export default function WorkflowInvestigation({ snapshot, workflowId, stageId, o
         ))}
       </div>
       <WorkflowSummary snapshot={snapshot} workflow={workflow} />
-      <WorkflowStageTrack key={workflow.id} id={id} workflow={workflow} stageId={active.id} onSelect={onSelectStage} />
+      <WorkflowStageTrack key={workflow.id} id={id} snapshot={snapshot} workflow={workflow}
+        stageId={active.id} onSelect={onSelectStage} />
       {workflow.stages.map((stage) => (
         <div key={stage.id} role="tabpanel" id={`${id}-panel-${stage.id}`} aria-labelledby={`${id}-tab-${stage.id}`}
           tabIndex={stage.id === active.id ? 0 : undefined} hidden={stage.id !== active.id}>
-          {stage.id === active.id && <WorkflowStageEvidence snapshot={snapshot} workflowId={workflow.id} stage={stage} />}
+          {stage.id === active.id && <WorkflowStageEvidence key={snapshot.snapshot.id}
+            snapshot={snapshot} workflowId={workflow.id} stage={stage} />}
         </div>
       ))}
     </div>

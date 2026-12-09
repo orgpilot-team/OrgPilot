@@ -61,7 +61,8 @@ STAGE_KPIS = {
     'WF3.3': ((), ()),
     'WF3.4': (('K_ENT_PIPELINE', 'K_ENT_WINRATE_30D'), ('K_ENT_CONTRACT_MTD',)),
 }
-STAGE_POLICY = 'wc-06.2-r4.2-reference-v1'
+STAGE_POLICY = 'wc-06.2-r6.2-r3-reference-v2'
+PRIMARY_METRICS = json.loads((FIXTURE.parent.parent / 'workflow-primary-metrics.json').read_text(encoding='utf-8'))
 RECORD_GRAINS = {'WF1': 'order', 'WF2': 'ticket', 'WF3': 'lead'}
 ALIASES = {'create_time': 'created_at', 'event_time': 'at'}
 EVENT_COLUMNS = {'paid': 'paid_at', 'picked': 'picked_at', 'handed_over': 'handed_over_at',
@@ -925,28 +926,72 @@ def official_results(db, aggregate, definitions, observation, calendar, missing)
     return result_ids
 
 
-def stage_bottlenecks(stage, observation, period):
-    # These are reviewed reference observations. Aggregate fixtures do not classify other pins.
-    outcome = 'insufficient-evidence'
-    reasons = ['production-policy-pending']
-    evidence = coverage(MISSING, *reasons)
+def stage_health(aggregate, stage, rows):
+    eligible = {result['metricId']: row['resultId'] for row in rows
+                if row['relation'] != 'contextual'
+                and 'dimension' not in (result := aggregate.results[row['resultId']])}
+    inputs = []
+    for metric in PRIMARY_METRICS[stage]:
+        if aggregate.definitions[metric]['rule']['kind'] != 'informational':
+            inputs.append(eligible[metric])
+    severities = [aggregate.results[ref]['evaluation']['severity'] for ref in inputs]
+    if not inputs:
+        severity, reason = 'undefined', 'no-applicable-primary-evaluations'
+    elif 'critical' in severities:
+        severity, reason = 'critical', 'critical-primary-evaluation'
+    elif 'warning' in severities:
+        severity, reason = 'warning', 'warning-primary-evaluation'
+    elif all(value == 'normal' for value in severities):
+        severity, reason = 'normal', 'all-applicable-primary-evaluations-normal'
+    else:
+        severity, reason = 'unknown', 'primary-evaluation-unavailable'
+    return {'severity': severity, 'reasonCodes': [reason], 'evidenceRefs': inputs}
+
+
+def bottleneck_result(slow, overdue, period, evidence_refs, *, overdue_partial=False):
+    conditions = {'slow': slow, 'hasOverdue': overdue}
+    if period is None:
+        return {'scope': {'kind': 'stage'}, 'outcome': NA, 'period': None, 'coverage': coverage(NA),
+                'reasonCodes': ['criteria-not-applicable'], 'evidenceRefs': [], 'conditions': conditions}
+    reasons = [reason for condition, reason in ((slow, 'median-above-stage-target'),
+                                               (overdue, 'confirmed-active-overdue')) if condition is True]
+    if slow is None:
+        reasons.append('median-evaluation-unavailable')
+    if overdue is None:
+        reasons.append('active-overdue-unconfirmed')
+    if not reasons:
+        reasons.append('median-within-target-and-no-active-overdue')
+    known = sum(condition is not None for condition in conditions.values())
+    outcome = 'detected' if True in conditions.values() else 'not-detected' if known == 2 else 'unknown'
+    status = PARTIAL if known == 2 and overdue_partial else (MISSING, PARTIAL, AVAILABLE)[known]
+    return {'scope': {'kind': 'stage'}, 'outcome': outcome, 'period': period,
+            'coverage': coverage(status), 'reasonCodes': reasons,
+            'evidenceRefs': evidence_refs, 'conditions': conditions}
+
+
+def stage_bottleneck(aggregate, stage):
     if stage == 'WF1.5':
-        outcome, reasons, evidence, period = NA, ['optional-follow-up'], coverage(NA), None
-    elif stage == 'WF1.1':
-        reasons = ['payment-active-state-unverified']
-        evidence = coverage(MISSING, *reasons)
-    stage_result = {'scope': {'kind': 'stage'}, 'outcome': outcome, 'period': period, 'coverage': evidence,
-                    'reasonCodes': reasons}
-    if observation == '2026-09-30' and stage in ('WF1.2', 'WF2.1'):
-        stage_result.update(outcome='observed-disruption', coverage=coverage(),
-                            reasonCodes=['verified-completed-sla-breaches'])
-    if observation == '2026-10-20' and stage == 'WF1.4':
-        return [stage_result, {'scope': {'kind': 'dimension', 'key': 'city', 'value': 'مشهد'},
-                               'outcome': 'observed-disruption',
-                               'period': day_window(observation, 'deliveries-and-end-of-day-transit'),
-                               'coverage': coverage(),
-                               'reasonCodes': ['verified-city-delivery-pressure']}]
-    return [stage_result]
+        return bottleneck_result(None, None, None, [])
+    median_ref = f'{stage}:elapsed-median'
+    overdue_ref = f'{stage}:closing:overdue'
+    median_severity = aggregate.results[median_ref]['evaluation']['severity']
+    slow = {'warning': True, 'normal': False}.get(median_severity)
+    closing = aggregate.populations[f'{stage}:closing']
+    overdue = closing['groups']['overdue']
+    count = overdue['value']
+    has_overdue = (count > 0) if count is not None and (count > 0 or overdue['availability'] == AVAILABLE) else None
+    return bottleneck_result(slow, has_overdue, closing['period'], [median_ref, overdue_ref],
+                             overdue_partial=overdue['availability'] == PARTIAL)
+
+
+def bottleneck_summary(stages):
+    outcomes = [stage['bottlenecks'][0]['outcome'] for stage in stages]
+    applicable = sum(outcome != NA for outcome in outcomes)
+    assessed = outcomes.count('not-detected') + outcomes.count('detected')
+    status = NA if not applicable else AVAILABLE if assessed == applicable else PARTIAL if assessed else MISSING
+    value = outcomes.count('detected') if assessed else None
+    return {'count': measure(value, status), 'assessedStages': assessed, 'applicableStages': applicable,
+            'policyVersion': STAGE_POLICY}
 
 
 def build_snapshot(db, rules, definitions, files, calendar, observation_day, input_digest, config_digest,
@@ -979,9 +1024,8 @@ def build_snapshot(db, rules, definitions, files, calendar, observation_day, inp
                            'participation': 'optional' if stage == 'WF1.5' else
                            'bypassable' if stage in ('WF2.2', 'WF2.3') else 'required',
                            'applicability': 'applicable', 'deadline': deadline_for(rule),
-                           'health': {'severity': 'unknown', 'reasonCodes': ['stage-rollup-pending']},
-                           'bottlenecks': stage_bottlenecks(stage, observation,
-                                                           aggregate.populations[f'{stage}:daily']['period']),
+                           'health': stage_health(aggregate, stage, rows),
+                           'bottlenecks': [stage_bottleneck(aggregate, stage)],
                            'rows': rows, 'recordSelections': []})
         reading = aggregate.results[kpi]['reading']['observation']
         status = reading['availability']
@@ -989,8 +1033,7 @@ def build_snapshot(db, rules, definitions, files, calendar, observation_day, inp
             status = PARTIAL
         workflows.append({'id': workflow, 'label': own_rules[0]['name_fa'], 'scopeIds': own_rules[0]['units'].split('→'),
                           'ownership': scopes['ORG'], 'availability': status, 'kpiResultId': kpi,
-                          'bottleneckSummary': {'count': measure(availability=MISSING), 'assessedStages': 0,
-                                                'applicableStages': sum(s['participation'] != 'optional' for s in stages)},
+                          'bottleneckSummary': bottleneck_summary(stages),
                           'stages': stages})
     # The identifier pins source, configuration, and fixture semantics. Published dates belong to the Backend.
     identity = sha256(f'{observation}:{cutoff}:{input_digest}:{config_digest}:{STAGE_POLICY}'.encode()).hexdigest()
@@ -1012,13 +1055,13 @@ def build_scenarios(base):
     scenario['provenance'] = {'kind': 'synthetic', 'scenario': 'display-states', 'baseSnapshotId': identity['id']}
     identity['id'] = 'synthetic-display-states'
     wf1, wf2, wf3 = scenario['workflows']
-    outcomes = ('no-evidence-in-window', 'observed-disruption', 'suspected', 'strongly-supported')
-    for stage, outcome in zip(wf1['stages'], outcomes):
-        stage['bottlenecks'][0].update(outcome=outcome, coverage=coverage(), reasonCodes=['synthetic-display-state'])
-    wf1['bottleneckSummary'] = {'count': measure(1), 'assessedStages': 4, 'applicableStages': 4,
-                               'policyVersion': 'synthetic-display-state'}
+    display_conditions = ((False, False), (True, None), (None, False), (False, True))
+    for stage, (slow, overdue) in zip(wf1['stages'], display_conditions):
+        period = stage['bottlenecks'][0]['period']
+        stage['bottlenecks'] = [bottleneck_result(slow, overdue, period, [])]
+    wf1['bottleneckSummary'] = bottleneck_summary(wf1['stages'])
     picking = wf1['stages'][1]
-    picking['health'] = {'severity': 'warning', 'reasonCodes': ['synthetic-display-state']}
+    picking['health'] = {'severity': 'warning', 'reasonCodes': ['synthetic-display-state'], 'evidenceRefs': []}
     picking['signals'] = measure([{'id': 'synthetic-picking-signal', 'lifecycle': 'ongoing'}])
     for key, value in (('K_WH_PICK_MED', 9), ('K_WH_PICK_12H_PCT', 78)):
         result = scenario['results'][key]
@@ -1030,8 +1073,9 @@ def build_scenarios(base):
         eligible=measure(100), **{'within-sla': measure(78), 'late': measure(22)})
     bypass = wf2['stages'][1]
     bypass.update(applicability=NA, availability=NA)
-    bypass['bottlenecks'][0].update(outcome=NA, period=None, coverage=coverage(NA),
-                                   reasonCodes=['synthetic-display-state'])
+    bypass['health'] = {'severity': 'unknown', 'reasonCodes': ['synthetic-display-state'], 'evidenceRefs': []}
+    bypass['bottlenecks'] = [bottleneck_result(None, None, None, [])]
+    wf2['bottleneckSummary'] = bottleneck_summary(wf2['stages'])
     for row in bypass['rows']:
         if row['relation'] != 'supplementary':
             continue
@@ -1046,7 +1090,7 @@ def build_scenarios(base):
                 result['evaluation']['severity'] = 'unknown'
     first_contact = wf3['stages'][0]
     first_contact.update(freshness='stale')
-    first_contact['health'] = {'severity': 'warning', 'reasonCodes': ['synthetic-display-state']}
+    first_contact['health'] = {'severity': 'warning', 'reasonCodes': ['synthetic-display-state'], 'evidenceRefs': []}
     daily = scenario['populations']['WF3.1:daily']['groups']
     for key in ('completed', 'eligible', 'within-sla', 'late'):
         daily[key] = measure(0, freshness='stale')

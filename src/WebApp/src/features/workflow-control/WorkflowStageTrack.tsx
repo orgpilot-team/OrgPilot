@@ -13,11 +13,11 @@ import shipping from './assets/operational/shipping.webp'
 import checklist from './assets/operational/sla-checklist.webp'
 import picking from './assets/process-identity/warehouse-picking.webp'
 import { WorkflowFeatheredSeparator } from './WorkflowFeatheredSeparator'
-import { availabilityLabels } from './WorkflowSlaRadial'
-import { severityLabels, workflowCount } from './workflow-investigation-format'
+import { availabilityLabels, formatPercentage } from './WorkflowSlaRadial'
+import { bottleneckLabels, workflowCount } from './workflow-investigation-format'
 import { stageTabIndex } from './workflow-investigation-selection'
-import { stageBottleneck } from './workflow-presentation'
-import type { Workflow, WorkflowStage, WorkflowStageId } from './workflow-control-model'
+import { stageBottleneck, stageSla } from './workflow-presentation'
+import type { Workflow, WorkflowSnapshot, WorkflowStage, WorkflowStageId } from './workflow-control-model'
 
 const artwork = {
   'WF1.1': payment,
@@ -36,23 +36,39 @@ const artwork = {
 
 const selectionTransition = { duration: .24, ease: [.22, 1, .36, 1] as const }
 
-function StageNotes({ stage }: { stage: WorkflowStage }) {
-  const { availability, applicability, freshness, participation } = stage
+function StageStatus({ snapshot, stage }: { snapshot: WorkflowSnapshot; stage: WorkflowStage }) {
+  const { availability, applicability, freshness, participation, deadline } = stage
+  const sla = stageSla(snapshot, stage)
+  const outcome = stageBottleneck(stage)
+  const stale = snapshot.freshness === 'stale' || freshness === 'stale' || sla?.freshness === 'stale'
   return (
-    <span className="workflow-stage__notes">
-      {participation === 'optional' && <span>اختیاری</span>}
-      {participation === 'bypassable' && <span>در مسیر بازرسی</span>}
-      {applicability === 'not-applicable' && <span>نامرتبط</span>}
-      {applicability === 'unknown' && <span>کاربرد نامشخص</span>}
-      {availability !== 'available' && <span>{availabilityLabels[availability]}</span>}
-      {freshness === 'stale' && <span>داده به‌روز نیست</span>}
-      {stageBottleneck(stage) === 'strongly-supported' && <span className="workflow-stage__bottleneck">گلوگاه</span>}
-    </span>
+    <>
+      <span className="workflow-stage__sla">
+        {deadline.kind === 'none' ? (
+          participation === 'optional' ? 'اختیاری · بدون SLA' : 'بدون SLA'
+        ) : (
+          <>SLA: {sla?.value == null ? availabilityLabels[sla?.availability ?? 'missing']
+            : <bdi>{formatPercentage(sla.value)}</bdi>}</>
+        )}
+      </span>
+      <span className="workflow-stage__notes">
+        <span className="workflow-stage__bottleneck" data-bottleneck={outcome}>
+          {(outcome === 'unknown' || outcome === 'not-applicable') && 'گلوگاه: '}{bottleneckLabels[outcome]}
+        </span>
+        {participation === 'bypassable' && <span>در مسیر بازرسی</span>}
+        {applicability === 'not-applicable' && <span>مرحله کاربرد ندارد</span>}
+        {applicability === 'unknown' && <span>کاربرد نامشخص</span>}
+        {availability !== 'available' && availability !== sla?.availability && <span>{availabilityLabels[availability]}</span>}
+        {sla?.availability === 'partial' && sla.value !== null && <span>پوشش SLA ناقص است</span>}
+        {stale && <span>داده به‌روز نیست</span>}
+      </span>
+    </>
   )
 }
 
-export function WorkflowStageTrack({ id, workflow, stageId, onSelect }: {
+export function WorkflowStageTrack({ id, snapshot, workflow, stageId, onSelect }: {
   id: string
+  snapshot: WorkflowSnapshot
   workflow: Workflow
   stageId: WorkflowStageId
   onSelect: (stageId: WorkflowStageId) => void
@@ -90,14 +106,14 @@ export function WorkflowStageTrack({ id, workflow, stageId, onSelect }: {
               <button type="button" role="tab" tabIndex={selected ? 0 : -1}
                 ref={(element) => { tabs.current[stage.id] = element }}
                 id={`${id}-tab-${stage.id}`} aria-selected={selected} aria-controls={`${id}-panel-${stage.id}`}
-                className="workflow-stage__button" data-severity={stage.health.severity}
+                className="workflow-stage__button"
+                data-severity={stage.applicability === 'not-applicable' ? undefined : stage.health.severity}
                 onClick={() => onSelect(stage.id)} onKeyDown={(event) => handleKeyDown(event, index)}>
                 <motion.img src={artwork[stage.id]} alt="" decoding="async" className="workflow-stage__art"
                   layout={!reducedMotion} transition={selectionTransition} />
                 <span className="workflow-stage__heading">{stage.label}</span>
                 <WorkflowFeatheredSeparator />
-                <span className="workflow-stage__severity">{severityLabels[stage.health.severity]}</span>
-                <StageNotes stage={stage} />
+                <StageStatus snapshot={snapshot} stage={stage} />
               </button>
               {next && <svg className="workflow-stage__arrow" viewBox="0 0 20 12"
                 data-optional={next.participation === 'optional'} aria-hidden="true" focusable="false">

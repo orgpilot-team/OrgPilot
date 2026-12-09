@@ -1,12 +1,6 @@
-import type { Severity } from './workflow-control-model'
+import type { BottleneckAssessment, Severity } from './workflow-control-model'
 
 export const workflowCount = new Intl.NumberFormat('fa-IR')
-const hours = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 })
-
-export function formatHours(value: number) {
-  return `${hours.format(value)} ساعت`
-}
-
 export const severityLabels = {
   normal: 'عادی',
   warning: 'هشدار',
@@ -14,3 +8,10 @@ export const severityLabels = {
   unknown: 'ارزیابی‌نشده',
   undefined: 'بدون سطح هشدار',
 } satisfies Record<Severity, string>
+
+export const bottleneckLabels = {
+  detected: 'گلوگاه شناسایی شد',
+  'not-detected': 'گلوگاه شناسایی نشد',
+  unknown: 'نامشخص',
+  'not-applicable': 'بدون کاربرد',
+} satisfies Record<BottleneckAssessment['outcome'], string>

@@ -99,13 +99,13 @@ export type MetricResult = {
 }
 
 export type BottleneckAssessment = {
-  scope: { kind: 'stage' } | { kind: 'dimension'; key: 'city' | 'channel' | 'category'; value: string }
-  outcome: 'no-evidence-in-window' | 'observed-disruption' | 'suspected' | 'strongly-supported' |
-    'insufficient-evidence' | 'not-applicable'
+  scope: { kind: 'stage' }
+  outcome: 'detected' | 'not-detected' | 'unknown' | 'not-applicable'
   period: ObservationPeriod | null
   coverage: Coverage
   reasonCodes: readonly string[]
-  evidenceRefs?: readonly string[]
+  evidenceRefs: readonly string[]
+  conditions: { slow: boolean | null; hasOverdue: boolean | null }
 }
 
 export type SignalReference = { id: string; lifecycle: 'new' | 'ongoing' | 'escalated' }
@@ -121,8 +121,8 @@ export type WorkflowStage = {
   ownership: Ownership
   availability: DataAvailability
   freshness?: Freshness
-  health: { severity: Severity; reasonCodes: readonly string[] }
-  bottlenecks: readonly BottleneckAssessment[]
+  health: { severity: Severity; reasonCodes: readonly string[]; evidenceRefs: readonly string[] }
+  bottlenecks: readonly [BottleneckAssessment]
   deadline: { kind: 'fixed-hours'; hours: number } | { kind: 'order-promise' } | { kind: 'none' }
   rows: readonly MetricRow[]
   recordSelections: readonly {

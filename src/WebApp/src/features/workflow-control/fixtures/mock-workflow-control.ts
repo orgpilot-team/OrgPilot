@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import type { Connect, Logger, Plugin } from 'vite'
 import { readAccountSession } from '../../../shared/session/account-session.ts'
 import { workflowMockPath, workflowMockRecordsSuffix } from '../workflow-control-api.ts'
@@ -50,6 +50,18 @@ async function loadRecords(url: URL, dataset: readonly WorkflowSnapshot[], logge
   }
   logger.error('[Workflow mock] Cannot load workflow-supporting-records.json for the aggregate snapshots.')
   return null
+}
+
+function cacheFixture<T, Context = undefined>(url: URL, load: (context: Context) => Promise<T>) {
+  let cached: { version: string | null; context: Context; result: Promise<T> } | undefined
+  return async (context: Context) => {
+    const version = await stat(url, { bigint: true })
+      .then(({ ino, mtimeNs, ctimeNs, size }) => `${ino}:${mtimeNs}:${ctimeNs}:${size}`, () => null)
+    if (!cached || cached.version !== version || cached.context !== context) {
+      cached = { version, context, result: load(context) }
+    }
+    return cached.result
+  }
 }
 
 function parseRecordQuery(params: URLSearchParams) {
@@ -203,12 +215,12 @@ export function mockWorkflowControl(
   return {
     name: 'didrah-workflow-control-mock',
     configureServer(server) {
-      let fixture: ReturnType<typeof loadWorkflowFixture> | undefined
-      let records: ReturnType<typeof loadRecords> | undefined
+      const { logger } = server.config
+      const getFixture = cacheFixture(fixtureUrl, () => loadWorkflowFixture(fixtureUrl, logger))
+      const getRecords = cacheFixture(recordFixtureUrl,
+        (dataset: readonly WorkflowSnapshot[]) => loadRecords(recordFixtureUrl, dataset, logger))
       server.middlewares.use(workflowMockPath, readWorkflowMock(accountSessionUrl,
-        () => fixture ??= loadWorkflowFixture(fixtureUrl, server.config.logger),
-        (dataset) => records ??= loadRecords(recordFixtureUrl, dataset, server.config.logger),
-        new Set(recordManagerIds)))
+        () => getFixture(undefined), getRecords, new Set(recordManagerIds)))
     },
   }
 }

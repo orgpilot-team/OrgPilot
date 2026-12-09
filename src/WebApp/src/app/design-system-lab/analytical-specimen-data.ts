@@ -2,7 +2,7 @@
 export const warehouseDay70 = {
   referenceDate: '2026-09-30',
   availableDate: '2026-10-01',
-  snapshotId: 'arka-workflow-2449aeedddb56ae1c5c40c61d664619a5e781ddd01cd795e9abfb276f5ac04ae',
+  snapshotId: 'arka-workflow-e295dd018518b120db55df3eed96382f061e287e56dcc8f760794300c3a5ed1a',
   pickingMedian: { value: 16.83, target: 4, warning: 5, critical: 8, severity: 'critical', deviation: 12.83 },
   supplementaryMedian: { value: 16.825972, target: 4, severity: 'warning', deviation: 12.825972 },
   timelyPicking: { rate: 35.7, target: 95, severity: 'critical', deviation: 59.3, timely: 185, total: 518, late: 333 },

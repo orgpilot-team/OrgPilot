@@ -277,25 +277,23 @@ function signals(value: unknown) {
     fields(item, 'id lifecycle') && text(item.id) && oneOf(item.lifecycle, ['new', 'ongoing', 'escalated'])))
 }
 
-function bottlenecks(value: unknown, pin: SnapshotIdentity) {
-  if (!Array.isArray(value) || value.length === 0) return false
-  const scopes = new Set<string>()
-  return value.every((item: unknown) => {
-    if (!fields(item, 'scope outcome period coverage reasonCodes evidenceRefs') || !record(item.scope) ||
-      !oneOf(item.outcome, ['no-evidence-in-window', 'observed-disruption', 'suspected', 'strongly-supported',
-        'insufficient-evidence', 'not-applicable']) || !coverage(item.coverage) || !strings(item.reasonCodes) ||
-      (item.evidenceRefs !== undefined && !strings(item.evidenceRefs)) ||
-      !(item.period === null ? oneOf(item.outcome, ['not-applicable', 'insufficient-evidence']) : period(item.period, pin))) {
-      return false
-    }
-    const { scope } = item
-    const key = scope.kind === 'stage' && fields(scope, 'kind') ? 'stage'
-      : scope.kind === 'dimension' && fields(scope, 'kind key value') &&
-        oneOf(scope.key, dimensions) && text(scope.value) ? JSON.stringify([scope.key, scope.value]) : null
-    if (!key || scopes.has(key)) return false
-    scopes.add(key)
-    return true
-  }) && scopes.has('stage')
+function evidenceRefs(value: unknown, eligibleRows: Set<string>) {
+  return Array.isArray(value) && new Set(value).size === value.length &&
+    value.every((ref: unknown) => text(ref) && eligibleRows.has(ref))
+}
+
+function bottlenecks(value: unknown, pin: SnapshotIdentity, eligibleRows: Set<string>) {
+  if (!Array.isArray(value) || value.length !== 1) return false
+  const [item]: unknown[] = value
+  if (!fields(item, 'scope outcome period coverage reasonCodes evidenceRefs conditions') ||
+    !fields(item.scope, 'kind') || item.scope.kind !== 'stage' ||
+    !oneOf(item.outcome, ['detected', 'not-detected', 'unknown', 'not-applicable']) ||
+    !coverage(item.coverage) || !strings(item.reasonCodes) || !evidenceRefs(item.evidenceRefs, eligibleRows) ||
+    !fields(item.conditions, 'slow hasOverdue')) return false
+  const { slow, hasOverdue } = item.conditions
+  return (slow === null || typeof slow === 'boolean') && (hasOverdue === null || typeof hasOverdue === 'boolean') &&
+    (item.outcome === 'not-applicable' ? item.period === null && slow === null && hasOverdue === null
+      : period(item.period, pin))
 }
 
 function stage(value: unknown, stageId: string, pin: SnapshotIdentity, definitions: Fields, results: Fields,
@@ -306,10 +304,11 @@ function stage(value: unknown, stageId: string, pin: SnapshotIdentity, definitio
     !oneOf(value.participation, ['required', 'optional', 'bypassable']) ||
     !oneOf(value.applicability, ['applicable', 'not-applicable', 'unknown']) || !ownership(value.ownership) ||
     !oneOf(value.availability, availability) || (value.freshness !== undefined && !oneOf(value.freshness, freshness)) ||
-    !fields(value.health, 'severity reasonCodes') || !oneOf(value.health.severity, severity) ||
-    !strings(value.health.reasonCodes) || !bottlenecks(value.bottlenecks, pin) || !deadline(value.deadline) ||
+    !fields(value.health, 'severity reasonCodes evidenceRefs') || !oneOf(value.health.severity, severity) ||
+    !strings(value.health.reasonCodes) || !deadline(value.deadline) ||
     !signals(value.signals) || !Array.isArray(value.rows) || !Array.isArray(value.recordSelections)) return false
   const rowIds = new Set<string>()
+  const evaluationRows = new Set<string>()
   const rowsValid = value.rows.length > 0 && value.rows.every((row: unknown) => {
     if (!fields(row, 'resultId relation') || !text(row.resultId) || rowIds.has(row.resultId) ||
       !oneOf(row.relation, ['direct', 'contextual', 'supplementary'])) return false
@@ -319,10 +318,12 @@ function stage(value: unknown, stageId: string, pin: SnapshotIdentity, definitio
     if (row.relation === 'supplementary' &&
       (!text(result.populationId) || !result.populationId.startsWith(stageId + ':'))) return false
     rowIds.add(row.resultId)
+    if (row.relation !== 'contextual' && result.dimension === undefined) evaluationRows.add(row.resultId)
     reachableResults.add(row.resultId)
     return true
   })
-  if (!rowsValid) return false
+  if (!rowsValid || !evidenceRefs(value.health.evidenceRefs, evaluationRows) ||
+    !bottlenecks(value.bottlenecks, pin, evaluationRows)) return false
   const selections = new Set<string>()
   return value.recordSelections.every((selection: unknown) => {
     if (!fields(selection, 'resultId groupId projectionId filterKeys sortKeys') || !text(selection.projectionId) ||

@@ -199,9 +199,9 @@ class WorkflowReferenceTests(unittest.TestCase):
                     if result['metricId'] == 'K_SHP_ONTIME_BY_CITY' and result['evaluation']['severity'] == 'critical')
         groups = self.day90['populations'][city['populationId']]['groups']
         self.assertEqual((groups['within-sla']['value'], groups['eligible']['value']), (43, 91))
-        city_scope = self.day90['workflows'][0]['stages'][3]['bottlenecks'][1]['scope']
-        self.assertEqual((city_scope['kind'], city_scope['key'], city_scope['value']),
-                         ('dimension', city['dimension']['key'], city['dimension']['value']))
+        delivery = self.day90['workflows'][0]['stages'][3]
+        self.assertEqual(delivery['health']['severity'], 'warning')
+        self.assertEqual(delivery['health']['evidenceRefs'], ['WF1.4:elapsed-median', 'K_SHP_ONTIME'])
         timing = results['WF3.4:elapsed-median']
         self.assertAlmostEqual(timing['reading']['observation']['value'], 440.09, places=2)
         self.assertEqual(timing['evaluation']['severity'], 'warning')
@@ -209,7 +209,81 @@ class WorkflowReferenceTests(unittest.TestCase):
         self.assertEqual(results['WF3.4:sla']['reading']['observation']['value'], 100)
         self.assertEqual(results['WF3.4:sla']['evaluation']['severity'], 'undefined')
         self.assertEqual(results['K_ENT_WINRATE_30D']['evaluation']['severity'], 'warning')
-        self.assertEqual(self.day90['workflows'][2]['stages'][3]['bottlenecks'][0]['outcome'], 'insufficient-evidence')
+        self.assertEqual(self.day90['workflows'][2]['stages'][3]['bottlenecks'][0]['outcome'], 'detected')
+
+    def test_pinned_stage_severity_and_bottleneck_inputs(self):
+        # Tuples give stage severity, Slow and the confirmed overdue count. None means unavailable.
+        cases = {
+            'WF1.1': (('normal', False, None), ('normal', False, None)),
+            'WF1.2': (('critical', True, 0), ('normal', False, 0)),
+            'WF1.3': (('normal', False, 0), ('normal', False, 0)),
+            'WF1.4': (('warning', True, 13), ('warning', True, 68)),
+            'WF1.5': (('undefined', None, None), ('undefined', None, None)),
+            'WF2.1': (('warning', True, 2), ('warning', True, 0)),
+            'WF2.2': (('normal', False, None), ('normal', False, None)),
+            'WF2.3': (('warning', True, None), ('normal', False, None)),
+            'WF3.1': (('normal', False, 0), ('normal', False, 1)),
+            'WF3.2': (('normal', False, 134), ('normal', False, 113)),
+            'WF3.3': (('warning', True, 4), ('normal', False, 1)),
+            'WF3.4': (('normal', False, 0), ('warning', True, 0)),
+        }
+        for day_index, pin in enumerate((self.day70, self.day90)):
+            for workflow in pin['workflows']:
+                for stage in workflow['stages']:
+                    stage_id = stage['id']
+                    with self.subTest(day=pin['snapshot']['observationDate'], stage=stage_id):
+                        severity, slow, overdue = cases[stage_id][day_index]
+                        self.assertEqual(stage['health']['severity'], severity)
+                        assessment, = stage['bottlenecks']
+                        if stage_id == 'WF1.5':
+                            self.assertEqual(stage['health']['evidenceRefs'], [])
+                            self.assertEqual(assessment['outcome'], 'not-applicable')
+                            self.assertNotIn(f'{stage_id}:sla', pin['results'])
+                            continue
+                        has_overdue = None if overdue is None else overdue > 0
+                        self.assertEqual(assessment['conditions'], {'slow': slow, 'hasOverdue': has_overdue})
+                        outcome = 'detected' if slow or has_overdue else 'unknown' if overdue is None else 'not-detected'
+                        self.assertEqual(assessment['outcome'], outcome)
+                        self.assertEqual(assessment['evidenceRefs'],
+                                         [f'{stage_id}:elapsed-median', f'{stage_id}:closing:overdue'])
+                        closing = pin['populations'][f'{stage_id}:closing']
+                        self.assertEqual(closing['groups']['overdue']['value'], overdue)
+                        self.assertEqual(assessment['period'], closing['period'])
+        self.assertEqual(self.day90['results']['WF3.2:sla']['reading']['observation']['value'], 100)
+
+    def test_partial_overdue_count_requires_positive_evidence(self):
+        aggregate = reference.Aggregate()
+        stage = 'WF2.3'
+        aggregate.results[f'{stage}:elapsed-median'] = {'evaluation': {'severity': 'unknown'}}
+        closing = {'period': reference.day_window('2026-10-20', 'test'), 'groups': {}}
+        aggregate.populations[f'{stage}:closing'] = closing
+        closing['groups']['overdue'] = reference.measure(2, reference.PARTIAL)
+        detected = reference.stage_bottleneck(aggregate, stage)
+        self.assertEqual(detected['outcome'], 'detected')
+        self.assertEqual(detected['coverage']['status'], 'partial')
+        self.assertEqual(detected['conditions'], {'slow': None, 'hasOverdue': True})
+        aggregate.results[f'{stage}:elapsed-median']['evaluation']['severity'] = 'normal'
+        detected = reference.stage_bottleneck(aggregate, stage)
+        self.assertEqual(detected['outcome'], 'detected')
+        self.assertEqual(detected['coverage']['status'], 'partial')
+        closing['groups']['overdue'] = reference.measure(0, reference.PARTIAL)
+        self.assertEqual(reference.stage_bottleneck(aggregate, stage)['outcome'], 'unknown')
+
+    def test_missing_primary_observation_does_not_hide_adverse_evidence(self):
+        aggregate = reference.Aggregate()
+        stage = 'WF1.2'
+        inputs = ['K_WH_PICK_MED', 'K_WH_PICK_12H_PCT', 'K_WH_BACKLOG', 'stage.overdue']
+        rows = [{'resultId': metric, 'relation': 'direct'} for metric in inputs]
+        for metric, severity in zip(inputs, ('unknown', 'warning', 'normal', 'undefined')):
+            aggregate.definitions[metric] = {'rule': {'kind': 'threshold' if metric != 'stage.overdue'
+                                                      else 'informational'}}
+            aggregate.results[metric] = {'metricId': metric, 'evaluation': {'severity': severity}}
+        self.assertEqual(reference.stage_health(aggregate, stage, rows)['severity'], 'warning')
+        aggregate.results['K_WH_BACKLOG']['evaluation']['severity'] = 'critical'
+        self.assertEqual(reference.stage_health(aggregate, stage, rows)['severity'], 'critical')
+        aggregate.results['K_WH_BACKLOG']['evaluation']['severity'] = 'normal'
+        aggregate.results['K_WH_PICK_12H_PCT']['evaluation']['severity'] = 'normal'
+        self.assertEqual(reference.stage_health(aggregate, stage, rows)['severity'], 'unknown')
 
 
 if __name__ == '__main__':

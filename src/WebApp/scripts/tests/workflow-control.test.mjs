@@ -40,13 +40,13 @@ function account(overrides = {}) {
   }
 }
 
-function endpoint(t, fixtureUrl, recordOptions) {
+function endpoint(t, fixtureUrl, recordOptions, logError = assert.fail) {
   let session = account()
   let cookie = testCookie
   let backendStatus
   let handler
   mockWorkflowControl(backendOrigin, fixtureUrl, recordOptions).configureServer({
-    config: { logger: { error: assert.fail } },
+    config: { logger: { error: logError } },
     middlewares: { use(path, middleware) {
       assert.equal(path, workflowMockPath)
       handler = middleware
@@ -94,6 +94,47 @@ function endpoint(t, fixtureUrl, recordOptions) {
 
 const [payment, picking, complaints, leads] = supportingFixture.populations
 const recordOptions = { recordManagerIds: ['test-manager'] }
+
+test('an active Workflow mock recovers after a contract-incompatible fixture is regenerated', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'didrah-workflow-regeneration-'))
+  const file = join(folder, 'workflow-reference-data.json')
+  const recordFile = join(folder, 'workflow-supporting-records.json')
+  t.after(async () => {
+    await rm(file, { force: true })
+    await rm(recordFile, { force: true })
+    await rmdir(folder)
+  })
+  const regenerated = await readFile(fixtureFile, 'utf8')
+  const oldContract = JSON.parse(regenerated)
+  delete oldContract.scenarios['display-states'].workflows[0].stages[0].health.evidenceRefs
+  await writeFile(file, JSON.stringify(oldContract))
+  const regeneratedRecords = await readFile(supportingFixtureFile, 'utf8')
+  const oldRecords = JSON.parse(regeneratedRecords)
+  oldRecords.populations[0].selection.snapshotId = 'outdated-snapshot'
+  await writeFile(recordFile, JSON.stringify(oldRecords))
+
+  const diagnostics = []
+  const { request } = endpoint(t, pathToFileURL(file),
+    { ...recordOptions, recordFixtureUrl: pathToFileURL(recordFile) }, (message) => diagnostics.push(message))
+  const adapter = createWorkflowMockAdapter()
+  assert.deepEqual(await adapter.read({}, signal), { kind: 'unavailable' })
+  assert.equal((await request()).status, 503)
+  assert.deepEqual(diagnostics, ['[Workflow mock] workflow-reference-data.json does not match the consumption contract.'])
+
+  await writeFile(file, regenerated)
+  const recovered = await adapter.read({}, signal)
+  assert.equal(recovered.kind, 'available')
+  assert.equal(recovered.read.selection.snapshot.id, oldContract.snapshots.at(-1).snapshot.id)
+  const qualification = recovered.read.selection.workflows[2].stages[1]
+  assert.equal(qualification.bottlenecks[0].outcome, 'detected')
+  assert.deepEqual(qualification.recordSelections, [])
+  assert.match(diagnostics[1], /Cannot load workflow-supporting-records.json for the aggregate snapshots/)
+
+  await writeFile(recordFile, regeneratedRecords)
+  const complete = await adapter.read({}, signal)
+  assert.equal(complete.kind, 'available')
+  assert.equal(complete.read.selection.workflows[2].stages[1].recordSelections[0].projectionId, 'abandoned-lead')
+})
 
 test('record grants are separate from aggregate access and are checked on each in-memory middleware call', async (t) => {
   const { setSession, setCookie } = endpoint(t, undefined, recordOptions)
@@ -333,9 +374,11 @@ test('synthetic states require explicit selection and keep all assessment dimens
   assert.equal(picking.health.severity, 'warning')
   assert.equal(results.K_WH_PICK_MED.evaluation.severity, 'critical')
   assert.equal(results.K_WH_PICK_12H_PCT.evaluation.severity, 'warning')
-  assert.equal(picking.bottlenecks[0].outcome, 'observed-disruption')
+  assert.equal(picking.bottlenecks[0].outcome, 'detected')
+  assert.deepEqual(picking.bottlenecks[0].conditions, { slow: true, hasOverdue: null })
   assert.equal(picking.signals.value[0].lifecycle, 'ongoing')
-  assert.equal(wf1.stages[2].health.severity, 'unknown')
+  assert.equal(wf1.stages[2].bottlenecks[0].outcome, 'unknown')
+  assert.equal(wf1.stages[2].health.severity, 'normal')
   assert.equal(wf2.stages[1].applicability, 'not-applicable')
   assert.equal(wf2.stages[1].health.severity, 'unknown')
   assert.equal(wf3.stages[0].health.severity, 'warning')
@@ -424,6 +467,9 @@ test('adapter validation rejects mixed snapshots, misplaced stages, and invalid 
     (copy) => { copy.selection.workflows[0].stages[0].id = 'WF3.1' },
     (copy) => { copy.selection.results.K_WF1_SLA.reading.observation.value = 101 },
     (copy) => { copy.selection.workflows[0].stages[0].rows[0].resultId = 'absent' },
+    (copy) => { copy.selection.workflows[0].stages[0].health.evidenceRefs = ['K_WF1_SLA'] },
+    (copy) => { copy.selection.workflows[0].stages[0].bottlenecks[0].evidenceRefs = ['WF1.2:elapsed-median'] },
+    (copy) => { copy.selection.workflows[0].stages[0].bottlenecks[0].outcome = 'suspected' },
     (copy) => { copy.selection.results.K_WF1_SLA.populationId = 'absent' },
     (copy) => { copy.selection.results.K_WF1_SLA.reading.numeratorGroupId = 'absent' },
     (copy) => { copy.selection.workflows[0].stages[0].ownership.managerId = 'private' },
@@ -623,7 +669,7 @@ test('production build excludes workflow mock data and routes', async () => {
   const files = (await readdir(dist, { recursive: true })).filter((file) => /\.(?:html|js|json|map)$/.test(file))
   assert.ok(files.some((file) => file.endsWith('.js')), 'Run the production build first.')
   const contents = await Promise.all(files.map((file) => readFile(new URL(file.replaceAll('\\', '/'), dist), 'utf8')))
-  for (const marker of [workflowMockPath, 'arka-workflow-', 'synthetic-display-states', 'wc-06.2-r4.2-reference-v1',
+  for (const marker of [workflowMockPath, 'arka-workflow-', 'synthetic-display-states', 'wc-06.2-r6.2-r3-reference-v2',
     'workflow-reference-data', 'workflow-supporting-records', 'limited-demo-sample', payment.rows[0].rowRef]) {
     assert.ok(contents.every((source) => !source.includes(marker)), marker)
   }

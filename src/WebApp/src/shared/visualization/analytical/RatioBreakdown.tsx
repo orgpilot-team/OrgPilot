@@ -16,7 +16,7 @@ type RatioBreakdownProps = {
   numerator: RatioReading
   denominator: RatioReading
   remainder?: RatioReading
-  actualPercent?: ComparisonReading
+  actualPercent?: ComparisonReading | null
   targetPercent?: ComparisonReading
   severity?: AnalyticalSeverity
 }
@@ -31,7 +31,8 @@ function ratioReadings({ numerator, denominator, remainder, actualPercent, targe
   const canPlot = part !== null && total !== null && Number.isFinite(part) && Number.isFinite(total)
     && total > 0 && part >= 0 && part <= total && (!remainder || remainder.value === total - part)
   const share = canPlot ? part / total * 100 : undefined
-  const actual = actualPercent ?? (share === undefined ? undefined : { value: share, text: formatPercent(share) })
+  const actual = actualPercent === undefined && share !== undefined
+    ? { value: share, text: formatPercent(share) } : actualPercent
   return {
     share,
     actual: actual && isPercent(actual.value) ? actual : undefined,
