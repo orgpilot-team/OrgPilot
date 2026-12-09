@@ -76,6 +76,7 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
         if (previous.Outcome == "refused_out_of_scope")
             return null;
         string? method = null;
+        decimal? currentRevenue = null, previousRevenue = null;
         if (days > 1 && current.Outcome == "available" && previous.Outcome == "available" &&
             !current.Truncated && !previous.Truncated &&
             policy.Authorize(new(actor.Id), projection, new(EvidenceResource.Metrics,
@@ -84,9 +85,21 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
             method = await query.ReadPeriodAggregationAsync(grant,
                 current.Rows.Concat(previous.Rows).Select(row => row.Metric.QueryId)
                     .Distinct(StringComparer.Ordinal).ToArray(), token);
+            if (method is null && selection.DimensionType is null &&
+                selection.Measures[0] is "K_ORG_NET_REV" or "K_SAL_B2C_REV" or "K_MKT_REV")
+            {
+                var currentIds = current.Rows.Select(row => row.Metric.QueryId).Distinct(StringComparer.Ordinal).ToArray();
+                var previousIds = previous.Rows.Select(row => row.Metric.QueryId).Distinct(StringComparer.Ordinal).ToArray();
+                if (currentIds.Length == 1 && previousIds.Length == 1)
+                {
+                    method = "sum_exact_revenue";
+                    currentRevenue = await query.ReadPeriodRevenueAsync(grant, currentSelection, currentIds[0], token);
+                    previousRevenue = await query.ReadPeriodRevenueAsync(grant, previousSelection, previousIds[0], token);
+                }
+            }
         }
         return DashboardPeriodComparison.Build(projection.Snapshot, cutoff, currentSelection, previousSelection,
-            current, previous, method);
+            current, previous, method, currentRevenue, previousRevenue);
     }
 
     internal async Task<DashboardSalesTarget?> ReadSalesTargetAsync(DecisionActor actor,

@@ -402,6 +402,32 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return verified;
     }
 
+    internal async Task<decimal?> ReadPeriodRevenueAsync(EvidenceGrant grant, RegisteredMetricSelection selection,
+        string sourceQueryId, CancellationToken cancellationToken)
+    {
+        if (!selection.IsValid() || grant.Request.Resource != EvidenceResource.Metrics ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance || selection.Measures.Count != 1 ||
+            grant.Request.Measure != selection.Measures[0] || grant.Request.ScopeId != selection.ScopeId ||
+            selection.DimensionType is not null || selection.DimensionValue is not null ||
+            selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber >= 20)
+            return null;
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+        await using var command = new NpgsqlCommand("""
+            SELECT kpi.read_scoped_period_revenue(@snapshot,@scope,@measure,@query,@from,@through)
+            """, connection, transaction);
+        command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+        command.Parameters.AddWithValue("scope", selection.ScopeId);
+        command.Parameters.AddWithValue("measure", selection.Measures[0]);
+        command.Parameters.AddWithValue("query", sourceQueryId);
+        command.Parameters.AddWithValue("from", selection.PeriodStart);
+        command.Parameters.AddWithValue("through", selection.PeriodEnd);
+        var value = await command.ExecuteScalarAsync(cancellationToken);
+        await transaction.RollbackAsync(cancellationToken);
+        return value is decimal amount ? amount : null;
+    }
+
     internal async Task<string?> ReadPeriodAggregationAsync(EvidenceGrant grant,
         IReadOnlyList<string> queryIds, CancellationToken cancellationToken)
     {

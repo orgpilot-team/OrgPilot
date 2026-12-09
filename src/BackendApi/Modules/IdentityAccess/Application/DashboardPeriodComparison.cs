@@ -14,7 +14,8 @@ internal sealed record DashboardPeriodComparison(EvidenceSnapshot Snapshot, stri
 {
     internal static DashboardPeriodComparison Build(EvidenceSnapshot snapshot, DateOnly cutoff,
         RegisteredMetricSelection currentSelection, RegisteredMetricSelection previousSelection,
-        RegisteredMetricRead current, RegisteredMetricRead previous, string? aggregationMethod = null)
+        RegisteredMetricRead current, RegisteredMetricRead previous, string? aggregationMethod = null,
+        decimal? currentRevenue = null, decimal? previousRevenue = null)
     {
         var expected = currentSelection.PeriodEnd.DayNumber - currentSelection.PeriodStart.DayNumber + 1;
         DashboardPeriodWindow Window(RegisteredMetricSelection selection, RegisteredMetricRead read, decimal? value = null) =>
@@ -57,6 +58,11 @@ internal sealed record DashboardPeriodComparison(EvidenceSnapshot Snapshot, stri
             if (expected == 1)
                 return Result("available", "observed_value", current.Rows[0].Metric.Value,
                     previous.Rows[0].Metric.Value, first.Metric.DefinitionId, first.Metric.Unit);
+            if (aggregationMethod == "sum_exact_revenue")
+                return currentRevenue.HasValue && previousRevenue.HasValue
+                    ? Result("available", aggregationMethod, currentRevenue, previousRevenue,
+                        first.Metric.DefinitionId, first.Metric.Unit)
+                    : Result("data_unavailable");
             if (aggregationMethod == "sum_daily_counts" &&
                 all.All(row => row.Metric.Value >= 0 && decimal.Truncate(row.Metric.Value) == row.Metric.Value))
                 return Result("available", aggregationMethod, current.Rows.Sum(row => row.Metric.Value),
