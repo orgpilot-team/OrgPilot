@@ -18,7 +18,7 @@ internal sealed record AdditionalKpiPage(EvidenceSnapshot Snapshot,string ScopeI
 // Additional metrics are discovered from exact snapshot pins, not a static KPI list
 // or the current Management Center catalog. Every value still comes from the
 // independently verified registered metric history service.
-internal sealed class ProductAdditionalKpiService(AccessPolicy policy,PostgreSqlScopedQuery query,
+internal sealed class ProductAdditionalKpiService(AccessPolicy policy,INativeKpiEvidencePort query,
     ReportEvidenceService reports,SharedVisualizationReader settings,ChartPolicy chartPolicy,AuditService audit)
 {
     internal async Task<AdditionalKpiPage?> ReadAsync(DecisionActor actor,EvidenceProjection projection,string scopeId,

@@ -8,12 +8,12 @@ using OrgPilot.Foundation.Configuration;
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
 internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHocEvidenceQueryPort, IReportEvidencePort,
-    ICommandReceiptPort, IPinnedArchivePort
+    ICommandReceiptPort, IPinnedArchivePort, INativeKpiEvidencePort
 {
     private const int MaximumRows = 256;
     private const decimal MaximumAdHocPlanCost = 10_000;
 
-    internal async Task<EvidenceProjection?> ReadLatestProjectionAsync(CancellationToken cancellationToken)
+    public async Task<EvidenceProjection?> ReadLatestProjectionAsync(CancellationToken cancellationToken)
     {
         await using var command = dataSource.CreateCommand("""
             WITH latest AS (
@@ -55,7 +55,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return rows;
     }
 
-    internal async Task<DateOnly?> ReadCutoffAsync(string snapshotId, CancellationToken cancellationToken)
+    public async Task<DateOnly?> ReadCutoffAsync(string snapshotId, CancellationToken cancellationToken)
     {
         await using var command = dataSource.CreateCommand("""
             SELECT cutoff FROM scoped_evidence.projections WHERE snapshot_id = @snapshot
@@ -559,7 +559,20 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return results;
     }
 
-    internal async Task<IReadOnlyList<NativePreviewPoint>> ReadNativePreviewAsync(EvidenceGrant grant,
+    public async Task<IReadOnlyList<NativePreviewPoint>> ReadNativePreviewAsync(EvidenceGrant grant,
+        string canonicalSql, DateOnly from, DateOnly through, CancellationToken token)
+    {
+        try
+        {
+            return await ReadNativePreviewCoreAsync(grant, canonicalSql, from, through, token);
+        }
+        catch (PostgresException exception) when (exception.SqlState == "57014" && !token.IsCancellationRequested)
+        {
+            throw new NativePreviewTimeoutException(exception);
+        }
+    }
+
+    private async Task<IReadOnlyList<NativePreviewPoint>> ReadNativePreviewCoreAsync(EvidenceGrant grant,
         string canonicalSql, DateOnly from, DateOnly through, CancellationToken token)
     {
         if (grant.Request.Resource != EvidenceResource.Metrics ||
@@ -591,7 +604,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return result;
     }
 
-    internal async Task<IReadOnlyList<NativeCatalogEntry>> ReadNativeCatalogAsync(EvidenceGrant grant,
+    public async Task<IReadOnlyList<NativeCatalogEntry>> ReadNativeCatalogAsync(EvidenceGrant grant,
         string? after, int limit, CancellationToken token)
     {
         if (grant.Request.Resource != EvidenceResource.Metrics ||

@@ -4,3 +4,18 @@ namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 internal sealed record NativePreviewPoint(DateOnly Period, string? Value);
 internal sealed record NativeCatalogEntry(string KpiId, string DefinitionId, string Label, string Unit,
     int? Precision, string? Target, string? Warn, string? Crit);
+
+// Application-owned read port for native aggregate discovery and preview. It does
+// not issue grants or expose SQL execution outside the validated native grammar.
+internal interface INativeKpiEvidencePort
+{
+    Task<EvidenceProjection?> ReadLatestProjectionAsync(CancellationToken cancellationToken);
+    Task<DateOnly?> ReadCutoffAsync(string snapshotId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<NativePreviewPoint>> ReadNativePreviewAsync(EvidenceGrant grant,
+        string canonicalSql, DateOnly from, DateOnly through, CancellationToken cancellationToken);
+    Task<IReadOnlyList<NativeCatalogEntry>> ReadNativeCatalogAsync(EvidenceGrant grant,
+        string? after, int limit, CancellationToken cancellationToken);
+}
+
+internal sealed class NativePreviewTimeoutException(Exception innerException)
+    : TimeoutException("The native KPI preview exceeded its database execution budget.", innerException);

@@ -1,4 +1,3 @@
-using Npgsql;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.Foundation.Configuration;
 
@@ -13,7 +12,7 @@ internal sealed record NativeSqlPreviewView(string SnapshotId,string ScopeId,str
 // and never a raw fact read. Fresh installations without an authorized
 // published projection retain synthetic grammar validation at registration.
 internal sealed class ProductNativePreviewService(CurrentConfigurationAuthorization authorization,
-    AccessPolicy policy,PostgreSqlScopedQuery query,AuditService audit,IConfiguration configuration,TimeProvider time)
+    AccessPolicy policy,INativeKpiEvidencePort query,AuditService audit,IConfiguration configuration,TimeProvider time)
 {
     internal async Task<NativeSqlPreviewView> PreviewAsync(VerifiedLogin? login,NativeSqlPreviewCommand request,
         CancellationToken token)
@@ -47,7 +46,7 @@ internal sealed class ProductNativePreviewService(CurrentConfigurationAuthorizat
                 points.Length==request.Through.DayNumber-request.From.DayNumber+1&&points.All(p=>p.Value is not null)
                     ?"available":"incomplete";
         }
-        catch(PostgresException exception) when(exception.SqlState=="57014"&&!token.IsCancellationRequested)
+        catch (NativePreviewTimeoutException) when (!token.IsCancellationRequested)
         {
             points=[];
             outcome="preview_timeout";
