@@ -5,7 +5,10 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 from graphs.interactive_question import InteractiveQuestionGraph, STEP_KEY
-from graphs.question_backend import AcceptedQuestion, QuestionBackend, QuestionDocumentContext, QuestionInput
+from graphs.question_backend import (
+    AcceptedQuestion, QuestionBackend, QuestionDocumentContext, QuestionInput,
+    QuestionMetricCatalog, QuestionMetricOption,
+)
 from jobs.contracts import Candidate, Claim, QuestionChartIntent, QuestionChartPolicy, TrustedContext
 from jobs.conversation import ConversationHistory, ConversationScope, ValidatedTurn
 from jobs.repository import JobRepository
@@ -89,6 +92,25 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(payload["kind"], "adhoc")
                 self.assertIn("Optionally propose chart_intent", self.gateway.complete.await_args.args[2])
         self.repository.fail.assert_not_awaited()
+
+    async def test_native_catalog_is_metadata_only_and_not_a_replay_grant(self) -> None:
+        claim = self.fixture("adhoc")
+        original = self.backend.question_input.return_value
+        catalog = QuestionMetricCatalog(items=[
+            QuestionMetricOption(measure="P_NEW_KPI", label="شاخص جدید", unit="count"),
+        ], truncated=False)
+        self.backend.question_input.return_value = original.model_copy(update={"registered_metrics": catalog})
+        self.assertTrue(await self.graph.authorize(claim))
+        history = ConversationHistory(scope=ConversationScope.from_claim(claim, "session"), turns=())
+        context = json.loads(self.graph._model_context(self.backend.question_input.return_value, history))
+        self.assertEqual(context["registered_metrics"]["items"], [
+            {"measure": "P_NEW_KPI", "label": "شاخص جدید", "unit": "count"},
+        ])
+        self.assertNotIn("value", context["registered_metrics"]["items"][0])
+        replay = self.fixture("adhoc", "run-a")
+        self.backend.question_input.return_value = self.backend.question_input.return_value.model_copy(
+            update={"registered_metrics": catalog})
+        self.assertFalse(await self.graph.authorize(replay))
 
     async def test_registered_route_needs_no_model(self) -> None:
         claim = self.fixture("registered")

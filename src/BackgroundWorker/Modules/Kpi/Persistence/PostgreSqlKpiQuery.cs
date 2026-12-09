@@ -12,9 +12,9 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
     public async Task<IReadOnlyList<KpiPoint>> ExecuteCandidateAsync(ProjectionData data,
         KpiDefinition definition, CancellationToken cancellationToken = default)
     {
-        if (!BaselineKpiSql.IsKnown(definition))
+        if (definition.DictionaryHash == NativeKpiSql.Policy)
         {
-            if (definition.DictionaryHash != NativeKpiSql.Policy || definition.ReferenceSql != "" ||
+            if (definition.ReferenceSql != "" ||
                 definition.Window != KpiWindow.Day || definition.Dimension is not null ||
                 !definition.KpiId.StartsWith("P_",StringComparison.Ordinal))
                 throw new InvalidDataException("Only validated registered SQL may execute.");
@@ -22,6 +22,10 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
             if(plan.Sql!=definition.PostgreSql ||
                 !definition.Dependencies.SequenceEqual([plan.Source],StringComparer.Ordinal))
                 throw new InvalidDataException("Native SQL and dependencies differ from the registered grammar.");
+        }
+        else if (!BaselineKpiSql.IsKnown(definition))
+        {
+            throw new InvalidDataException("Only validated registered SQL may execute.");
         }
 
         return await ExecuteAsync(data, definition, definition.PostgreSql, cancellationToken);

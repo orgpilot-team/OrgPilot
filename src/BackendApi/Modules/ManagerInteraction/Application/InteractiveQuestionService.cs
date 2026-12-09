@@ -18,7 +18,8 @@ internal sealed record ManagerQuestionRequest(string? QuestionId, string? Conver
 
 internal sealed record QuestionInput(string QuestionId, string Text, string Mode, string Resource,
     string ScopeId, string? Measure, string Cutoff, QuestionDocumentContext? Document = null,
-    ChartIntent? ChartIntent = null);
+    ChartIntent? ChartIntent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] QuestionMetricCatalog? RegisteredMetrics = null);
 
 internal sealed record QuestionDocumentContext(string JobId, string ReceiptRef, string ValidationReceiptRef,
     IReadOnlyList<string> Fragments);
@@ -161,9 +162,21 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         }
 
         var ctx = leased.Context;
+        QuestionMetricCatalog? discovered = null;
+        if (ctx.QuestionRunId is null && ctx.QuestionMode == "adhoc" && ctx.Resource == "metrics" &&
+            policy.Authorize(new AuthenticatedManager(ctx.ActorId), authorized.Projection,
+                new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, ctx.ScopeId)) is { } catalogGrant)
+        {
+            discovered = await NativeQuestionCatalog.ReadAsync(query, catalogGrant, cancellationToken);
+            // The extra metadata read cannot extend the lifetime of a revoked
+            // lease or a changed current organization/authorization.
+            if (await ResolveAsync(ctx, cancellationToken) is null ||
+                await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
+                return null;
+        }
         return new(ctx.SubjectRef!, ctx.QuestionText!, ctx.QuestionMode!, ctx.Resource, ctx.ScopeId,
             ctx.QuestionMeasure, cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), authorized.Document,
-            ctx.QuestionChartIntent);
+            ctx.QuestionChartIntent, discovered);
     }
 
     internal async Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef,

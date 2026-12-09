@@ -361,7 +361,7 @@ with sync_playwright() as playwright:
         require_status(management_post(manager, "availability/preview", availability_request, priority_headers),
                        409, "Next-day native registration cannot be disabled before activation")
         require_status(management_post(manager, "availability/preview", dict(availability_request, kpiId="HTTP_TARGET",
-                       currentDefinitionId=threshold_base), priority_headers), 400, "Protected baseline disabling is refused")
+                       currentDefinitionId=threshold_base), priority_headers), 409, "Availability cannot overwrite an already scheduled threshold revision")
 
         # The loopback transport fixture has a scoped projection but no real
         # ingestion batches for this native aggregate. It must not fabricate points.

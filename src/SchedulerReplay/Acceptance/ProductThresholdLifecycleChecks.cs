@@ -251,6 +251,85 @@ internal static class ProductThresholdLifecycleChecks
             await catalog.FindEligibleAsync(expanded.Definition.Id,null,ct) is null,
             "Expanded native aggregate is registered with product evidence, never evaluation parity");
 
+        // Reassignment uses a new validated native SQL definition and proof for
+        // the new scope. Historical team references remain immutable.
+        var moved = await management.PreviewKpiAsync(login, draft with
+        {
+            CommandId = Guid.NewGuid(), EntityId = "ORG", CurrentDefinitionId = finalNative.DefinitionId,
+            Sql = "SELECT CAST(created_at AS date) AS d, COUNT(*) AS value FROM tickets GROUP BY CAST(created_at AS date)",
+            Target = "24", Warn = "19", Crit = "16", EscalateAfterDays = 4
+        }, ct);
+        await management.ConfirmAsync(login, new(moved.CandidateId, true), CandidateKind.KpiDefinition, ct);
+        Check((await NativeReferenceAsync(day + 9)).DefinitionId == finalNative.DefinitionId,
+            "Native scope transfer does not alter today's calculation");
+        SetDay(day + 10);
+        var movedReference = await NativeReferenceAsync(day + 10);
+        Check(movedReference.DefinitionId == moved.DefinitionId &&
+            movedReference.ThresholdProof?.EntityId == "ORG" &&
+            (await NativeReferenceAsync(day + 9)).ThresholdProof?.EntityId == teamId &&
+            await catalog.FindOperationalEligibleAsync(movedReference.DefinitionId, finalNative.ThresholdProof!, ct) is null,
+            "Native scope transfer uses a new exact proof and retains historical scope");
+        var movedReceipt = await managementRegistry.ResolveManagementReceiptAsync(movedReference.DefinitionId,
+            movedReference.ThresholdProof!, ct);
+        var movedDefinition = await managementRegistry.ReadAsync(movedReference.DefinitionId, movedReceipt, ct);
+        Check(movedDefinition?.Owner == manager && movedDefinition.EntityId == "ORG",
+            "New definition ownership follows the approved destination manager");
+        await ForbiddenAsync(() => priority.PreviewAsync(teamLogin, new(Guid.NewGuid(), ["P_TICKETS"]), ct));
+        await ForbiddenAsync(() => service.PreviewAsync(teamLogin,
+            new(Guid.NewGuid(), "P_TICKETS", "ORG", movedReference.DefinitionId, 25m, 19m), ct));
+
+        // Explicit product registration, even of a previously certified
+        // definition, may be disabled without deleting its evaluation receipt.
+        var registeredBase = await ReferenceAsync(day + 10);
+        var disableCertified = new KpiAvailabilityCommand(Guid.NewGuid(), "HTTP_TARGET", "ORG",
+            registeredBase.DefinitionId, true);
+        await ForbiddenAsync(() => management.PreviewAvailabilityAsync(unitLogin, disableCertified, ct));
+        var disableBase = await management.PreviewAvailabilityAsync(login, disableCertified, ct);
+        await management.ConfirmAvailabilityAsync(login, new(disableBase.CandidateId, true), ct);
+        Check((await management.PreviewAvailabilityAsync(login, disableCertified, ct)).CandidateId == disableBase.CandidateId,
+            "Exact availability preview retry remains idempotent after confirmation");
+        SetDay(day + 11);
+        var inactiveBase = await ReferenceAsync(day + 11);
+        Check(inactiveBase.Disabled && inactiveBase.DefinitionId == registeredBase.DefinitionId &&
+            await catalog.FindEligibleAsync(inactiveBase.DefinitionId, payload.ThresholdProof.CertifiedReceiptId, ct) is not null,
+            "Disabling a registered certified KPI preserves its exact evaluation receipt");
+        await RefusedAsync(() => priority.PreviewAsync(login, new(Guid.NewGuid(), ["HTTP_TARGET"]), ct));
+        var enableBase = await management.PreviewAvailabilityAsync(login,
+            new(Guid.NewGuid(), "HTTP_TARGET", "ORG", inactiveBase.DefinitionId, false), ct);
+        await management.ConfirmAvailabilityAsync(login, new(enableBase.CandidateId, true), ct);
+        SetDay(day + 12);
+        Check(!(await ReferenceAsync(day + 12)).Disabled && (await ReferenceAsync(day + 11)).Disabled,
+            "Certified product KPI reactivation is D+1 and history is immutable");
+
+        // Validate each newly permitted shape through the real PostgreSQL
+        // typed preview and registration function. These are inactive fixtures.
+        string[] extraSql =
+        [
+            "SELECT CAST(created_at AS date) AS d, SUM(items) AS value FROM orders GROUP BY CAST(created_at AS date)",
+            "SELECT CAST(created_at AS date) AS d, SUM(order_value_toman) AS value FROM orders GROUP BY CAST(created_at AS date)",
+            "SELECT CAST(created_at AS date) AS d, AVG(order_value_toman) AS value FROM orders GROUP BY CAST(created_at AS date)",
+            "SELECT CAST(created_at AS date) AS d, MIN(order_value_toman) AS value FROM orders GROUP BY CAST(created_at AS date)",
+            "SELECT CAST(created_at AS date) AS d, MAX(order_value_toman) AS value FROM orders GROUP BY CAST(created_at AS date)",
+            "SELECT date AS d, AVG(sessions) AS value FROM web_sessions GROUP BY date",
+            "SELECT date AS d, AVG(clicks) AS value FROM mkt_daily GROUP BY date",
+            "SELECT date AS d, AVG(spend_toman) AS value FROM mkt_daily GROUP BY date",
+            "SELECT CAST(created_at AS date) AS d, COUNT(*) AS value FROM crm_leads GROUP BY CAST(created_at AS date)",
+            "SELECT CAST(at AS date) AS d, SUM(contract_value_toman) AS value FROM crm_lead_events GROUP BY CAST(at AS date)",
+            "SELECT CAST(at AS date) AS d, SUM(amount_toman) AS value FROM order_events GROUP BY CAST(at AS date)",
+            "SELECT CAST(answered_at AS date) AS d, AVG(score) AS value FROM csat GROUP BY CAST(answered_at AS date)",
+            "SELECT CAST(created_at AS date) AS d, COUNT(*) AS value FROM tickets GROUP BY CAST(created_at AS date)",
+            "SELECT CAST(created_at AS date) AS d, COUNT(*) AS value FROM tasks GROUP BY CAST(created_at AS date)"
+        ];
+        for (var index = 0; index < extraSql.Length; index++)
+        {
+            var plan = await managementRegistry.PreviewAsync(new("P_SQL_" + index, "ORG", "SQL fixture", "count",
+                extraSql[index], 1, 20, 18, 15, 2, 0), manager, null, null, ct);
+            await managementRegistry.RegisterAsync(plan, ct);
+            Check(await catalog.FindOperationalEligibleAsync(plan.Definition.Id, plan.Proof, ct) is not null &&
+                await catalog.FindEligibleAsync(plan.Definition.Id, null, ct) is null,
+                "Expanded SQL shape " + index + " validated without evaluation parity");
+        }
+
         async Task<KpiVersionReference> NativeReferenceAsync(int ordinal) =>
             ConfigurationVersionReader.References(await versions.ResolveAsync(ordinal, ct))
                 .KpiVersions.Single(v => v.KpiId == "P_TICKETS");

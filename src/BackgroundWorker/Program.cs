@@ -13,7 +13,8 @@ using OrgPilot.Foundation.Persistence;
 
 var smokeOnly = args is ["--smoke"];
 var migrate = args is ["--migrate"];
-var processDay = args.FirstOrDefault() == "--process-day";
+var productDay = args.FirstOrDefault() == "--process-product-day";
+var processDay = args.FirstOrDefault() == "--process-day" || productDay;
 var replaySnapshot = args.FirstOrDefault() == "--replay-snapshot";
 var report = args.FirstOrDefault() == "--build-report-evidence";
 var builder = Host.CreateApplicationBuilder(smokeOnly || migrate || processDay || replaySnapshot || report ? [] : args);
@@ -67,18 +68,21 @@ if (processDay || replaySnapshot)
     {
         projection = await processor.ReloadAsync(snapshotId);
     }
-    else if (args is ["--process-day", var dayText, "--cutoff", var cutoffText] &&
+    else if (args is [var dayCommand, var dayText, "--cutoff", var cutoffText] &&
+             dayCommand is "--process-day" or "--process-product-day" &&
              int.TryParse(dayText, CultureInfo.InvariantCulture, out var day) && day >= 2 &&
              DateOnly.TryParseExact(cutoffText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var cutoff))
     {
         var dataDirectory = builder.Configuration["DATA_DIR"]
             ?? throw new InvalidOperationException("DATA_DIR is required.");
         var active = await scope.ServiceProvider.GetRequiredService<ActiveConfigurationReader>().ReadAsync(day, default);
-        projection = (await processor.PrepareAsync(dataDirectory, day, cutoff, active)).Projection;
+        projection = productDay
+            ? (await processor.PrepareProductAsync(dataDirectory, day, cutoff, active)).Projection
+            : (await processor.PrepareAsync(dataDirectory, day, cutoff, active)).Projection;
     }
     else
     {
-        throw new ArgumentException("Use --process-day N --cutoff yyyy-MM-dd or --replay-snapshot SNAPSHOT_ID.");
+        throw new ArgumentException("Use --process-product-day N --cutoff yyyy-MM-dd for registry-only product execution, --process-day for the legacy development profile, or --replay-snapshot SNAPSHOT_ID.");
     }
 
     var results = await processor.CalculateAsync(projection);

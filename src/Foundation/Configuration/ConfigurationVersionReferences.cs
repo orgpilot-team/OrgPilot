@@ -9,7 +9,7 @@ public sealed record KpiVersionReference(string KpiId, string DefinitionId)
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public OperationalThresholdProof? ThresholdProof { get; init; }
 
-    // Only product-native additional KPIs may carry an availability tombstone.
+    // An explicitly product-registered KPI may carry an availability tombstone.
     // Omitting false preserves existing and evaluation snapshot identities.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Disabled { get; init; }

@@ -283,6 +283,79 @@ internal static class ReplayRestatementChainChecks
                 "Additional KPI dashboard refuses unauthorized scope");
         }
 
+        var discovery = await OrgPilot.BackendApi.Modules.ManagerInteraction.NativeQuestionCatalog.ReadAsync(gateway,nativeGrant,default);
+        Require(discovery.Items.Single().Measure == nativeRef.KpiId && !discovery.Truncated &&
+            (await OrgPilot.BackendApi.Modules.ManagerInteraction.NativeQuestionCatalog.ReadAsync(gateway,grant,default)).Items.Length == 0,
+            "Assistant discovers only native metadata pinned in the authorized snapshot");
+        var answerRead = await new ScopedEvidenceService(new ManagerIdentityResolver([]),new AccessPolicy(),gateway,
+            new AuditService(new PostgreSqlAuditStore(api))).ReadForActorAsync(new(nativeSenior.Id),nativeProjection.Snapshot,
+                request with { Measure = nativeRef.KpiId },default);
+        Require(answerRead.Outcome == "available" && answerRead.Rows.All(row =>
+            row.GetProperty("measure").GetString() == nativeRef.KpiId &&
+            row.GetProperty("scope_id").GetString() == "ORG" &&
+            row.GetProperty("source_query_id").GetString() == nativeRun.QueryId),
+            "Assistant registered read uses actual native Worker evidence, not model values");
+
+        // The test-only authority submits actual approved configuration in this
+        // disposable database after all existing historical acceptance checks.
+        // The product-only worker sees those approvals through its normal reader.
+        await using(var productDb=new ConfigurationDbContext(configurationOptions.Options))
+        {
+            var productAuthority=new ProductProfileFixtureAuthority(nativeSenior.Id);
+            var productService=new ConfigurationService(new ConfigurationStore(productDb),productAuthority,
+                new ConfigurationValidator(new PostgreSqlKpiCatalog(apiConnection)));
+            var prefix="product-profile-acceptance:"+Guid.NewGuid().ToString("N");
+            var org=await productService.SubmitAsync(CandidateKind.Organization,"ORG",1,nativeSenior.Id,prefix+":org",
+                new OrganizationRevision([new("ORG",null,nativeSenior.Id)],[],[new(nativeSenior.Id,"ORG")],[]));
+            await productService.ApproveAsync(org.Id,nativeSenior.Id,1);
+            var receipt=thresholdReceipt??throw new InvalidDataException("Certified fixture receipt missing.");
+            var initialBase=await productService.SubmitAsync(CandidateKind.KpiDefinition,thresholdBase.KpiId,1,
+                nativeSenior.Id,prefix+":certified",new KpiChange(thresholdBase.KpiId,thresholdBase.Id,receipt.Id));
+            await productService.ApproveAsync(initialBase.Id,nativeSenior.Id,1);
+            var baseProof=new OperationalThresholdProof(thresholdBase.Id,receipt.Id,thresholdBase.EntityId);
+            var inactive=await productService.SubmitValidatedAsync(CandidateKind.KpiDefinition,thresholdBase.KpiId,2,
+                nativeSenior.Id,ProductKpiAvailabilityChange.Prefix+prefix,
+                new ProductKpiAvailabilityChange(thresholdBase.KpiId,thresholdBase.Id,baseProof,true,
+                    initialBase.Id,org.Id,EvidenceProjectionVersion.Current),default);
+            await productService.ApproveAsync(inactive.Id,nativeSenior.Id,2);
+            var nativeDraft=new ManagedKpiDraft(nativeDefinition.KpiId,nativeDefinition.EntityId,nativeDefinition.Name,
+                nativeDefinition.Unit,nativeDefinition.PostgreSql,nativeDefinition.Direction,nativeDefinition.Target,
+                nativeDefinition.Warn,nativeDefinition.Crit,nativeDefinition.EscalateAfterDays,nativeDefinition.Precision??0);
+            var nativeCandidate=await productService.SubmitAsync(CandidateKind.KpiDefinition,nativeRef.KpiId,2,
+                nativeSenior.Id,ProductManagedKpiChange.Prefix+prefix,
+                new ProductManagedKpiChange(nativeRef.KpiId,nativeRef.DefinitionId,nativeRef.ThresholdProof!,
+                    nativeDraft,null,null,null,null,org.Id,EvidenceProjectionVersion.Current));
+            await productService.ApproveAsync(nativeCandidate.Id,nativeSenior.Id,2);
+
+            var active=await new ActiveConfigurationReader(workerConnection).ReadAsync(3,default);
+            Require(active.OrganizationRevisionId==org.Id && active.KpiVersions.Any(v=>v.KpiId==thresholdBase.KpiId&&v.Disabled),
+                "Product worker reads actual approved organization and disabled registration");
+            var minimal=Directory.CreateTempSubdirectory("orgpilot-registry-only-");
+            try
+            {
+                foreach(var path in new[]{"calendar/calendar_days.csv","config/monthly_targets.csv",
+                    "config/reference_views.sql","config/escalation_rules.csv","config/workflow_definitions.csv"})
+                {
+                    var destination=Path.Combine(minimal.FullName,path);
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    File.Copy(Path.Combine(dataDirectory,path),destination);
+                }
+                var productSources=await SnapshotInputReferences.PinProductAsync(minimal.FullName,archive,active,default);
+                var prepared=await processor.PrepareProductAsync(productSources,3,cutoff.AddDays(1),active,history);
+                Require(prepared.Baseline.Count==0 && prepared.Projection.Snapshot.Versions.ProductRegistryOnly &&
+                    prepared.Projection.Snapshot.Versions.KpiVersions!.Single().DefinitionId==nativeRef.DefinitionId,
+                    "Product preparation needs no evaluation KPI dictionary or organization files");
+                var productRuns=await processor.CalculateAsync(prepared.Projection);
+                Require(productRuns.Count==1&&productRuns[0].Points.SequenceEqual(nativeRun.Points),
+                    "Product worker calculates only enabled registry definitions without evaluation baseline");
+                var productReport=await analytics.BuildAsync(prepared.Projection,productRuns,null,[],default);
+                Require(productReport.Reports.Count==1 && productReport.Workflows.Count==0 &&
+                    productReport.Reports.Single().Candidate.Numbers.All(n=>n.KpiId==nativeRef.KpiId),
+                    "Product report derives its audience and values from enabled registrations, without inventing absent workflow stages");
+            }
+            finally { minimal.Delete(true); }
+        }
+
         async Task<IReadOnlyList<KpiDefinition>> CertifyAsync(ProjectionData projection,
             IReadOnlyList<KpiDefinition> definitions, bool allowEmpty)
         {
@@ -344,4 +417,11 @@ internal static class ReplayRestatementChainChecks
         if (!result) throw new InvalidDataException(name);
         Console.WriteLine("PASS " + name);
     }
+
+    private sealed class ProductProfileFixtureAuthority(string actor) : IConfigurationAuthority
+    {
+        public Task DemandAsync(string actorId,CandidateKind kind,string key,CancellationToken token) =>
+            actorId==actor ? Task.CompletedTask : throw new UnauthorizedAccessException();
+    }
+
 }

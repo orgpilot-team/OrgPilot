@@ -72,8 +72,9 @@ public sealed class PostgreSqlManagedKpiRegistry(string connectionString, IKpiVe
         {
             current = await ReadAsync(baseDefinitionId, baseReceiptId, token)
                 ?? throw new InvalidDataException("The exact management base is not eligible.");
-            if (current.KpiId != draft.KpiId || current.EntityId != draft.EntityId)
-                throw new InvalidDataException("KPI identity and scope cannot be reassigned by this command.");
+            if (current.KpiId != draft.KpiId ||
+                (current.EntityId != draft.EntityId && current.DictionaryHash != NativeKpiSql.Policy))
+                throw new InvalidDataException("KPI identity and certified evaluation scope cannot be reassigned.");
         }
         RegistryKpiDefinition next;
         string mode;
@@ -91,11 +92,11 @@ public sealed class PostgreSqlManagedKpiRegistry(string connectionString, IKpiVe
         else
         {
             if (draft.Sql != current.PostgreSql || draft.Name != current.Name || draft.Unit != current.Unit ||
-                draft.Direction != current.Direction || draft.Precision != current.Precision || owner != current.Owner)
+                draft.Direction != current.Direction || draft.Precision != current.Precision)
                 throw new InvalidDataException("Certified calculation metadata cannot be replaced by metadata editing.");
             next = current with { Id = "", Target = Preserve(draft.Target,current.Target),
                 Warn = Preserve(draft.Warn,current.Warn), Crit = Preserve(draft.Crit,current.Crit),
-                EscalateAfterDays = draft.EscalateAfterDays };
+                EscalateAfterDays = draft.EscalateAfterDays, Owner = owner };
             mode = "product-metadata-v1";
         }
         next = next with { Id = next.Fingerprint() };

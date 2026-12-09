@@ -1,4 +1,5 @@
 using Npgsql;
+using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.BackendApi.Modules.Configuration;
 
@@ -6,10 +7,10 @@ namespace OrgPilot.BackendApi.Modules.Configuration;
 internal sealed class ProductKpiScopeReader(NpgsqlDataSource source)
 {
     internal async Task<IReadOnlyDictionary<string, string[]>> ReadAsync(string[] kpiIds,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, IReadOnlyList<KpiVersionReference>? pins = null)
     {
         await using var command = source.CreateCommand("""
-            SELECT DISTINCT b."KpiId", b."EntityId"
+            SELECT DISTINCT b."KpiId", b."EntityId", b."Id"
             FROM kpi.product_threshold_bases b WHERE b."KpiId" = ANY(@ids)
             """);
         command.Parameters.AddWithValue("ids", kpiIds);
@@ -17,11 +18,15 @@ internal sealed class ProductKpiScopeReader(NpgsqlDataSource source)
         var rows = new List<(string Kpi, string Scope)>();
         while (await reader.ReadAsync(cancellationToken))
         {
-            rows.Add((reader.GetString(0), reader.GetString(1)));
+            var kpi = reader.GetString(0);
+            var pin = pins?.SingleOrDefault(v => v.KpiId == kpi);
+            if (pin is not null && (pin.Disabled || pin.DefinitionId != reader.GetString(2)))
+                continue;
+            rows.Add((kpi, reader.GetString(1)));
         }
 
         return rows.GroupBy(row => row.Kpi, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.Select(row => row.Scope).ToArray(),
+            .ToDictionary(group => group.Key, group => group.Select(row => row.Scope).Distinct(StringComparer.Ordinal).ToArray(),
                 StringComparer.Ordinal);
     }
 }

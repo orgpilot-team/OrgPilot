@@ -76,7 +76,12 @@ internal sealed class ProductManagementService(ConfigurationDbContext db, IConfi
         string? registryBase = null, receipt = null;
         if (current is not null)
         {
-            var (id, proof) = ProductThresholdService.ReadBase(current, draft.EntityId);
+            var reference = ConfigurationVersionReader.References(active).KpiVersions.Single(v => v.KpiId == draft.KpiId);
+            var oldScope = (await catalog.FindPinnedAsync(reference, token))?.EntityId
+                ?? throw new InvalidDataException("Current KPI scope is unavailable.");
+            if (!authorization.CanConfigureScope(access, oldScope))
+                throw new UnauthorizedAccessException("Current KPI scope is outside management authority.");
+            var (id, proof) = ProductThresholdService.ReadBase(current, oldScope);
             if (request.CurrentDefinitionId != id || request.CertifiedDefinitionId is not null || request.CertifiedReceiptId is not null)
                 throw new InvalidOperationException("KPI proposal has a stale or inconsistent base.");
             registryBase = id;
@@ -93,6 +98,8 @@ internal sealed class ProductManagementService(ConfigurationDbContext db, IConfi
                 throw new InvalidDataException("Initial certified registration requires an exact passing receipt.");
         }
 
+        if (!authorization.CanConfigureScope(access, draft.EntityId))
+            throw new UnauthorizedAccessException("Proposed KPI scope is outside management authority.");
         var owner = Owner(access, draft.EntityId, registryBase is null || draft.KpiId.StartsWith("P_", StringComparison.Ordinal));
         var preview = await registry.PreviewAsync(draft, owner, registryBase, receipt, token);
         if (current is not null && preview.Definition.Id == request.CurrentDefinitionId)
@@ -119,20 +126,24 @@ internal sealed class ProductManagementService(ConfigurationDbContext db, IConfi
         var day = Day();
         var access = await authorization.RequireSeniorAsync(login, day, token);
         if (request.CommandId == Guid.Empty || !NativeKpiSql.ValidId(request.KpiId) ||
-            !request.KpiId.StartsWith("P_", StringComparison.Ordinal) || !NativeKpiSql.ValidId(request.EntityId))
-            throw new ArgumentException("Availability changes are limited to additional native KPIs.");
+            !NativeKpiSql.ValidId(request.EntityId))
+            throw new ArgumentException("An exact registered KPI and scope are required.");
         var active = await versions.ResolveAsync(day, token);
         var current = Current(active, CandidateKind.KpiDefinition, request.KpiId)
             ?? throw new InvalidOperationException("KPI is not registered.");
         var (id, proof) = ProductThresholdService.ReadBase(current, request.EntityId, allowDisabled: true);
         var reference = ConfigurationVersionReader.References(active).KpiVersions.Single(v => v.KpiId == request.KpiId);
         if (id != request.CurrentDefinitionId || reference.Disabled == request.Disabled ||
-            proof.CertifiedReceiptId != PostgreSqlManagedKpiRegistry.NativeReceipt(proof.CertifiedDefinitionId) ||
+            await catalog.FindOperationalEligibleAsync(id, proof, token) is not { } eligible ||
+            eligible.KpiId != request.KpiId ||
             !authorization.CanConfigureScope(access, proof.EntityId))
             throw new InvalidOperationException("KPI availability proposal is stale or ineligible.");
+        var command = ProductKpiAvailabilityChange.Prefix + access.Actor.Id + ":" + request.CommandId.ToString("N");
+        var scheduled = Current(await versions.ResolveAsync(day + 1, token), CandidateKind.KpiDefinition, request.KpiId);
+        if (scheduled?.Id != current.Id && scheduled?.CommandId != command)
+            throw new InvalidOperationException("Another KPI revision is already scheduled.");
         var change = new ProductKpiAvailabilityChange(request.KpiId, id, proof, request.Disabled, current.Id,
             access.OrganizationVersion, EvidenceProjectionVersion.Current);
-        var command = ProductKpiAvailabilityChange.Prefix + access.Actor.Id + ":" + request.CommandId.ToString("N");
         var candidate = await Service(login, day, access, CandidateKind.KpiDefinition, request.KpiId, command)
             .SubmitValidatedAsync(CandidateKind.KpiDefinition, request.KpiId, day, access.Actor.Id, command, change, token);
         return new(candidate.Id, request.KpiId, request.EntityId, id, request.Disabled, candidate.EffectiveDay,
@@ -218,11 +229,18 @@ internal sealed class ProductManagementService(ConfigurationDbContext db, IConfi
 
             if (current is not null)
             {
-                var (baseId, proof) = ProductThresholdService.ReadBase(current, change.Draft.EntityId);
+                var reference = ConfigurationVersionReader.References(active).KpiVersions.Single(v => v.KpiId == change.KpiId);
+                var oldScope = (await catalog.FindPinnedAsync(reference, token))?.EntityId
+                    ?? throw new InvalidDataException("Current KPI scope is unavailable.");
+                if (!authorization.CanConfigureScope(access, oldScope))
+                    throw new UnauthorizedAccessException("Current KPI scope is outside management authority.");
+                var (baseId, proof) = ProductThresholdService.ReadBase(current, oldScope);
                 if (baseId != change.CurrentDefinitionId || baseId != change.RegistryBaseId ||
                     await registry.ResolveManagementReceiptAsync(baseId, proof, token) != change.RegistryBaseReceipt)
                     throw new InvalidOperationException("Current KPI registration changed.");
             }
+            if (!authorization.CanConfigureScope(access, change.Draft.EntityId))
+                throw new UnauthorizedAccessException("Proposed KPI scope is outside management authority.");
             var owner = Owner(access, change.Draft.EntityId, change.RegistryBaseId is null ||
                 change.KpiId.StartsWith("P_", StringComparison.Ordinal));
             var preview = await registry.PreviewAsync(change.Draft, owner, change.RegistryBaseId, change.RegistryBaseReceipt, token);
