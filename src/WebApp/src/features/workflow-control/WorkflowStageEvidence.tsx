@@ -10,13 +10,17 @@ import workload from './assets/operational/workload.webp'
 import { WorkflowFeatheredSeparator } from './WorkflowFeatheredSeparator'
 import { availabilityLabels, formatPercentage } from './WorkflowSlaRadial'
 import { formatHours, severityLabels, workflowCount } from './workflow-investigation-format'
-import type { EvaluatedKpi, Measure, WorkflowId, WorkflowStage } from './workflow-control-model'
+import { metricForDisplay, stageBottleneck, stageMeasure } from './workflow-presentation'
+import type { BottleneckAssessment, Measure, WorkflowId, WorkflowSnapshot, WorkflowStage } from './workflow-control-model'
 
-const bottleneckReasons = {
-  slowdown: 'میانهٔ زمان بیشتر از هدف است',
-  'overdue-backlog': 'کار بازِ دارای دیرکرد وجود دارد',
-  both: 'میانهٔ زمان بیشتر از هدف است و کار بازِ دارای دیرکرد وجود دارد',
-}
+const bottleneckLabels = {
+  'no-evidence-in-window': 'گلوگاهی شناسایی نشده است',
+  'observed-disruption': 'اختلال مشاهده شده است',
+  suspected: 'گلوگاه محتمل است',
+  'strongly-supported': 'شواهد از وجود گلوگاه پشتیبانی می‌کند',
+  'insufficient-evidence': 'داده برای ارزیابی گلوگاه کافی نیست',
+  'not-applicable': 'ارزیابی گلوگاه برای این مرحله کاربرد ندارد',
+} satisfies Record<BottleneckAssessment['outcome'], string>
 
 function MeasuredValue({ measure, format = workflowCount.format }: {
   measure: Measure<number>
@@ -33,7 +37,7 @@ function MeasuredValue({ measure, format = workflowCount.format }: {
   )
 }
 
-function MetricStatus({ metric }: { metric: EvaluatedKpi }) {
+function MetricStatus({ metric }: { metric: ReturnType<typeof metricForDisplay> }) {
   const adverse = metric.severity === 'warning' || metric.severity === 'critical'
   return (
     <span className="workflow-evidence__status" data-severity={metric.severity}>
@@ -74,15 +78,17 @@ function asOf(date: string) {
   return <>تا <time dateTime={date}>{fullDate(date)}</time></>
 }
 
-function WorkloadPanel({ workflowId, stage }: { workflowId: WorkflowId; stage: WorkflowStage }) {
+function WorkloadPanel({ snapshot, workflowId, stage }: {
+  snapshot: WorkflowSnapshot; workflowId: WorkflowId; stage: WorkflowStage
+}) {
   const population = workflowId === 'WF1' ? 'سفارش' : workflowId === 'WF2' ? 'تیکت' : 'سرنخ'
   const art = stage.id === 'WF1.4' ? delivery : stage.id === 'WF3.2' ? qualification
     : workflowId === 'WF2' ? headset : workload
   return (
-    <MetricPanel title="فشار عملیاتی" description={<>وضعیت کارهای باز {asOf(stage.backlogAsOfDate)}</>} art={art}>
+    <MetricPanel title="فشار عملیاتی" description={<>وضعیت کارهای باز {asOf(snapshot.snapshot.observationDate)}</>} art={art}>
       <dl className="workflow-evidence__figures">
-        <MetricLine label={`${population} باز`}><MeasuredValue measure={stage.open} /></MetricLine>
-        <MetricLine label="دارای دیرکرد"><MeasuredValue measure={stage.overdue} /></MetricLine>
+        <MetricLine label={`${population} باز`}><MeasuredValue measure={stageMeasure(snapshot, stage, 'open')} /></MetricLine>
+        <MetricLine label="دارای دیرکرد"><MeasuredValue measure={stageMeasure(snapshot, stage, 'overdue')} /></MetricLine>
       </dl>
     </MetricPanel>
   )
@@ -96,11 +102,16 @@ function TimeBar({ value, max }: { value: number; max: number }) {
   )
 }
 
-function TimePanel({ stage, optional }: { stage: WorkflowStage; optional: boolean }) {
-  const { medianHours, medianTargetHours, deadline, completionDate } = stage
+function TimePanel({ snapshot, stage, optional }: { snapshot: WorkflowSnapshot; stage: WorkflowStage; optional: boolean }) {
+  const { deadline } = stage
+  const completionDate = snapshot.snapshot.observationDate
+  const medianHours = stageMeasure(snapshot, stage, 'elapsed-median')
+  const rule = snapshot.definitions[`stage.elapsed-median.${stage.id}`]?.rule
+  const medianTargetHours = rule?.kind === 'target-only' ? rule.target : null
   const fixedHours = deadline.kind === 'fixed-hours' ? deadline.hours : null
   const max = Math.max(medianHours.value ?? 0, medianTargetHours ?? 0, fixedHours ?? 0)
-  const metrics = stage.relatedMetrics.filter(({ unit }) => unit === 'hours')
+  const metricRow = (stage.id === 'WF1.2' || stage.id === 'WF1.3') && stage.rows.find(({ resultId, relation }) =>
+    relation === 'direct' && snapshot.definitions[snapshot.results[resultId].metricId].unit === 'hours')
   return (
     <MetricPanel title={optional ? 'زمان پیگیری' : 'عملکرد زمانی'}
       description={optional ? 'از تحویل تا ثبت پیگیری' : <>موارد تکمیل‌شده در <time dateTime={completionDate}>{fullDate(completionDate)}</time></>}
@@ -120,57 +131,58 @@ function TimePanel({ stage, optional }: { stage: WorkflowStage; optional: boolea
           </MetricLine>
         )}
         {deadline.kind === 'order-promise' && <MetricLine label="مهلت نهایی">طبق وعدهٔ همان سفارش</MetricLine>}
-        {metrics.map((metric) => (
-          <MetricLine key={metric.id} label="وضعیت شاخص زمان"><MetricStatus metric={metric} /></MetricLine>
-        ))}
+        {metricRow && <MetricLine label="وضعیت شاخص زمان">
+          <MetricStatus metric={metricForDisplay(snapshot, metricRow.resultId)} />
+        </MetricLine>}
       </dl>
     </MetricPanel>
   )
 }
 
-function SlaPanel({ stage }: { stage: WorkflowStage }) {
-  const { sla, completed, deadline, relatedMetrics } = stage
-  const orderPromise = deadline.kind === 'order-promise'
-  const metrics = relatedMetrics.filter(({ unit }) => unit === 'percent')
+function SlaPanel({ snapshot, stage }: { snapshot: WorkflowSnapshot; stage: WorkflowStage }) {
+  const orderPromise = stage.deadline.kind === 'order-promise'
+  const kpiRow = stage.id === 'WF1.2' && stage.rows.find(({ resultId, relation }) =>
+    relation === 'direct' && snapshot.definitions[snapshot.results[resultId].metricId].unit === 'percent')
+  const kpi = kpiRow && metricForDisplay(snapshot, kpiRow.resultId)
   return (
     <MetricPanel title={orderPromise ? 'تعهد تحویل' : 'رعایت تعهد زمانی'}
       description={orderPromise ? 'موارد مشمول، بر اساس وعدهٔ تحویل هر سفارش' : 'موارد تکمیل‌شدهٔ مشمول SLA'}
       art={checklist}>
       <dl className="workflow-evidence__figures">
-        <MetricLine label="پایبندی به SLA"><MeasuredValue measure={sla.percentage} format={formatPercentage} /></MetricLine>
-        <MetricLine label="در مهلت"><MeasuredValue measure={sla.withinSla} /></MetricLine>
-        <MetricLine label="مشمول"><MeasuredValue measure={sla.eligible} /></MetricLine>
-        <MetricLine label="تکمیل‌شده"><MeasuredValue measure={completed} /></MetricLine>
-        {metrics.map((metric) => (
-          <MetricLine key={metric.id} label={`هدف ${formatPercentage(metric.target)}`}><MetricStatus metric={metric} /></MetricLine>
-        ))}
+        <MetricLine label="پایبندی به SLA"><MeasuredValue measure={stageMeasure(snapshot, stage, 'sla')}
+          format={formatPercentage} /></MetricLine>
+        <MetricLine label="در مهلت"><MeasuredValue measure={stageMeasure(snapshot, stage, 'within-sla')} /></MetricLine>
+        <MetricLine label="مشمول"><MeasuredValue measure={stageMeasure(snapshot, stage, 'eligible')} /></MetricLine>
+        <MetricLine label="تکمیل‌شده"><MeasuredValue measure={stageMeasure(snapshot, stage, 'completed')} /></MetricLine>
+        {kpi && kpi.target !== null && <MetricLine label={`هدف ${formatPercentage(kpi.target)}`}>
+          <MetricStatus metric={kpi} />
+        </MetricLine>}
       </dl>
     </MetricPanel>
   )
 }
 
-function FollowUpPanels({ stage }: { stage: WorkflowStage }) {
+function FollowUpPanels({ snapshot, stage }: { snapshot: WorkflowSnapshot; stage: WorkflowStage }) {
   return (
     <>
       <MetricPanel title="فعالیت پیگیری" description="پیگیری اختیاری پس از تحویل. SLA برای پیگیری تعریف نشده است." art={headset}>
         <dl className="workflow-evidence__figures">
-          <MetricLine label="پیگیری ثبت‌شده"><MeasuredValue measure={stage.completed} /></MetricLine>
+          <MetricLine label="پیگیری ثبت‌شده"><MeasuredValue measure={stageMeasure(snapshot, stage, 'completed')} /></MetricLine>
         </dl>
       </MetricPanel>
-      <TimePanel stage={stage} optional />
+      <TimePanel snapshot={snapshot} stage={stage} optional />
     </>
   )
 }
 
-export function WorkflowStageEvidence({ workflowId, stage }: { workflowId: WorkflowId; stage: WorkflowStage }) {
-  const { applicability, ownership, participation, bottleneck, freshness, availability } = stage
+export function WorkflowStageEvidence({ snapshot, workflowId, stage }: {
+  snapshot: WorkflowSnapshot; workflowId: WorkflowId; stage: WorkflowStage
+}) {
+  const { applicability, ownership, participation, freshness, availability } = stage
   const optional = participation === 'optional'
-  const hasAbandoned = stage.abandoned.availability !== 'not-applicable'
-  const detected = bottleneck.kind === 'detected'
-  const assessment = detected ? bottleneckReasons[bottleneck.reason] : bottleneck.kind === 'clear'
-    ? 'گلوگاهی شناسایی نشده است'
-    : bottleneck.reason === 'no-registered-assessment' ? 'ارزیابی گلوگاه برای این مرحله تعریف نشده است'
-      : 'داده برای ارزیابی گلوگاه کافی نیست'
+  const abandoned = stageMeasure(snapshot, stage, 'abandoned')
+  const hasAbandoned = abandoned.availability !== 'not-applicable'
+  const assessment = bottleneckLabels[stageBottleneck(stage)]
 
   return (
     <>
@@ -178,15 +190,15 @@ export function WorkflowStageEvidence({ workflowId, stage }: { workflowId: Workf
         <p className="workflow-evidence workflow-evidence--notice">این مرحله برای مشاهدهٔ انتخاب‌شده کاربرد ندارد.</p>
       ) : (
         <div className="workflow-evidence-grid" data-layout={optional ? 'follow-up' : hasAbandoned ? 'abandoned' : 'standard'}>
-          {optional ? <FollowUpPanels stage={stage} /> : (
+          {optional ? <FollowUpPanels snapshot={snapshot} stage={stage} /> : (
             <>
-              <WorkloadPanel workflowId={workflowId} stage={stage} />
-              <TimePanel stage={stage} optional={false} />
-              <SlaPanel stage={stage} />
+              <WorkloadPanel snapshot={snapshot} workflowId={workflowId} stage={stage} />
+              <TimePanel snapshot={snapshot} stage={stage} optional={false} />
+              <SlaPanel snapshot={snapshot} stage={stage} />
               {hasAbandoned && (
                 <MetricPanel title="سرنخ‌های رهاشده" description="خارج از کارهای باز" art={abandonedLeads}>
                   <dl className="workflow-evidence__figures">
-                    <MetricLine label="رهاشده"><MeasuredValue measure={stage.abandoned} /></MetricLine>
+                    <MetricLine label="رهاشده"><MeasuredValue measure={abandoned} /></MetricLine>
                   </dl>
                 </MetricPanel>
               )}
@@ -197,12 +209,12 @@ export function WorkflowStageEvidence({ workflowId, stage }: { workflowId: Workf
       <footer className="workflow-evidence-footer">
         <WorkflowFeatheredSeparator />
         <span>مسئول مرحله: {ownership.kind === 'assigned' ? (
-          <><bdi>{ownership.managerId}</bdi> · حوزهٔ <bdi>{ownership.scopeId}</bdi></>
+          <>{ownership.role} · حوزهٔ <bdi>{ownership.scopeId}</bdi></>
         ) : 'مسئول تماس اول هنوز تعیین نشده است'}</span>
-        <span>{detected ? `گلوگاه: ${assessment}` : assessment}</span>
+        <span>{assessment}</span>
         {applicability === 'unknown' && <span>کاربرد مرحله نامشخص است</span>}
         {availability !== 'available' && <span>{availabilityLabels[availability]}</span>}
-        {freshness === 'stale' && <span>داده به‌روز نیست</span>}
+        {(freshness === 'stale' || snapshot.freshness === 'stale') && <span>داده به‌روز نیست</span>}
       </footer>
     </>
   )

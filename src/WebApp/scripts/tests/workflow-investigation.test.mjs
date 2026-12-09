@@ -40,7 +40,7 @@ before(async () => {
 
 function render(workflowId, stageId, snapshot = latest) {
   return renderToStaticMarkup(createElement(WorkflowInvestigation, {
-    workflows: snapshot?.workflows ?? null,
+    snapshot,
     workflowId, stageId, onSelectWorkflow: noop, onSelectStage: noop,
   }))
 }
@@ -83,7 +83,7 @@ test('evidence uses the promised deadline, optional follow-up and abandoned-lead
   assert.match(followUp, /SLA برای پیگیری تعریف نشده است/)
   assert.doesNotMatch(followUp, /فشار عملیاتی|مهلت نهایی|هدف زمانی|موارد تکمیل‌شدهٔ مشمول SLA/)
 
-  const qualification = latest.workflows[2].stages[1]
+  const qualification = latest.populations['WF3.2:closing'].groups
   const abandoned = render('WF3', 'WF3.2')
   assert.match(abandoned, /سرنخ‌های رهاشده/)
   assert.ok(abandoned.includes(`رهاشده</dt><dd><strong>${number.format(qualification.abandoned.value)}`))
@@ -125,9 +125,9 @@ test('the observation date selects an exact authorized revision and preserves th
   const selected = selectedStage(latest.workflows[0], 'WF1.4')
   const historical = selectedStage(other.workflows[0], selected.id)
   assert.equal(historical.id, selected.id)
-  assert.equal(historical.completionDate, other.snapshot.observationDate)
-  assert.equal(historical.backlogAsOfDate, other.snapshot.observationDate)
-  assert.notEqual(historical.completionDate, selected.completionDate)
+  const period = other.populations[historical.id + ':daily'].period
+  assert.equal(period.endDate, other.snapshot.observationDate)
+  assert.notEqual(period.endDate, latest.populations[selected.id + ':daily'].period.endDate)
   assert.equal(selectedStage(latest.workflows[1], selected.id).id, 'WF2.1')
 })
 

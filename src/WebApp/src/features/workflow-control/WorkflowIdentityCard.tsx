@@ -3,7 +3,8 @@ import logistics from './assets/process-identity/logistics.webp'
 import support from './assets/process-identity/support.webp'
 import agreement from './assets/process-identity/agreement.webp'
 import { WorkflowSlaRadial, availabilityLabels, formatPercentage } from './WorkflowSlaRadial'
-import type { CalculationWindow, Workflow } from './workflow-control-model'
+import type { CalculationWindow, Workflow, WorkflowSnapshot } from './workflow-control-model'
+import { stageBottleneck, workflowHeadline } from './workflow-presentation'
 
 const countFormat = new Intl.NumberFormat('fa-IR')
 const listFormat = new Intl.ListFormat('fa-IR')
@@ -34,16 +35,21 @@ function WindowLabel({ window }: { window: CalculationWindow }) {
   )
 }
 
-function WorkflowSummary({ workflow }: { workflow: Workflow }) {
-  const { kpi, bottleneckCount, stages } = workflow
+function WorkflowSummary({ workflow, headline, freshness }: {
+  workflow: Workflow
+  headline: ReturnType<typeof workflowHeadline>
+  freshness: WorkflowSnapshot['freshness']
+}) {
+  const { kpi, bottleneckCount } = headline
   const value = kpi.value.value
   const performance = value === null ? `پایبندی به SLA · ${availabilityLabels[kpi.value.availability]}.`
-    : value === kpi.target ? 'عملکرد به هدف رسیده است.'
-    : value < kpi.target ? 'عملکرد پایین‌تر از هدف است.' : 'عملکرد بالاتر از هدف است.'
-  const bottlenecks = stages.filter(({ bottleneck }) => bottleneck.kind === 'detected')
+    : kpi.targetRelation === 'at' ? 'عملکرد به هدف رسیده است.'
+    : kpi.targetRelation === 'below' ? 'عملکرد پایین‌تر از هدف است.'
+    : kpi.targetRelation === 'above' ? 'عملکرد بالاتر از هدف است.' : ''
+  const bottlenecks = workflow.stages.filter((stage) => stageBottleneck(stage) === 'strongly-supported')
   const stagesWithBottlenecks = bottlenecks.length ? listFormat.format(bottlenecks.map(({ label }) => label)) : null
   const isPartial = [workflow.availability, kpi.value.availability, bottleneckCount.availability].includes('partial')
-  const isStale = [workflow.freshness, kpi.value.freshness, bottleneckCount.freshness].includes('stale')
+  const isStale = [freshness, workflow.freshness, kpi.value.freshness, bottleneckCount.freshness].includes('stale')
 
   return (
     <p className="workflow-identity__summary">
@@ -59,11 +65,14 @@ function WorkflowSummary({ workflow }: { workflow: Workflow }) {
   )
 }
 
-export function WorkflowIdentityCard({ workflow, onInvestigate }: {
+export function WorkflowIdentityCard({ snapshot, workflow, onInvestigate }: {
+  snapshot: WorkflowSnapshot
   workflow: Workflow
   onInvestigate: () => void
 }) {
-  const { id, kpi, bottleneckCount } = workflow
+  const { id } = workflow
+  const headline = workflowHeadline(snapshot, workflow)
+  const { kpi, window, bottleneckCount } = headline
   const featured = id === 'WF1'
   const titleId = useId()
   const artwork = featured ? logistics : id === 'WF2' ? support : agreement
@@ -96,12 +105,12 @@ export function WorkflowIdentityCard({ workflow, onInvestigate }: {
           <dl className="workflow-identity__metrics">
             <div><dt>هدف</dt> <dd>{formatPercentage(kpi.target)}<FeatheredDivider /></dd></div>
             <div><dt className="workflow-identity__sr-only">بازهٔ محاسبه</dt>
-              <dd><WindowLabel window={workflow.window} /><FeatheredDivider /></dd></div>
+              <dd><WindowLabel window={window} /><FeatheredDivider /></dd></div>
             <div><dt className="workflow-identity__sr-only">وضعیت گلوگاه‌ها</dt><dd>{bottleneckLabel}</dd></div>
           </dl>
         </div>
       </div>
-      <WorkflowSummary workflow={workflow} />
+      <WorkflowSummary workflow={workflow} headline={headline} freshness={snapshot.freshness} />
       <button type="button" className="workflow-identity__open" onClick={onInvestigate}
         aria-label={`بررسی مراحل فرایند ${title}`} />
     </article>

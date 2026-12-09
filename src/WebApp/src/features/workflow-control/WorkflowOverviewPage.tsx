@@ -1,13 +1,13 @@
 import { WorkflowIdentityCard } from './WorkflowIdentityCard'
-import type { Workflow, WorkflowId } from './workflow-control-model'
+import type { WorkflowId, WorkflowSnapshot } from './workflow-control-model'
 
-export function WorkflowOverviewPage({ workflows, onInvestigate }: {
-  workflows: readonly Workflow[]
+export function WorkflowOverviewPage({ snapshot, onInvestigate }: {
+  snapshot: WorkflowSnapshot
   onInvestigate: (workflowId: WorkflowId) => void
 }) {
   return (
     <div className="workflow-overview__cards">
-      {workflows.map((workflow) => <WorkflowIdentityCard key={workflow.id} workflow={workflow}
+      {snapshot.workflows.map((workflow) => <WorkflowIdentityCard key={workflow.id} snapshot={snapshot} workflow={workflow}
         onInvestigate={() => onInvestigate(workflow.id)} />)}
     </div>
   )

@@ -1,4 +1,5 @@
-import type { DataAvailability, EvaluatedKpi, Severity } from './workflow-control-model'
+import type { DataAvailability, Measure, Severity } from './workflow-control-model'
+import { severityLabels } from './workflow-investigation-format'
 
 const percentage = new Intl.NumberFormat('fa-IR', { style: 'percent', maximumFractionDigits: 1 })
 
@@ -14,14 +15,7 @@ export const availabilityLabels = {
   'empty-eligible-population': 'مورد واجد شرایطی وجود ندارد',
 } satisfies Record<DataAvailability, string>
 
-const severityLabels = {
-  normal: 'عادی',
-  warning: 'هشدار',
-  critical: 'بحرانی',
-  unknown: 'ارزیابی‌نشده',
-} satisfies Record<Severity, string>
-
-export function WorkflowSlaRadial({ kpi }: { kpi: EvaluatedKpi }) {
+export function WorkflowSlaRadial({ kpi }: { kpi: { value: Measure<number>; severity: Severity } }) {
   const { value, availability, freshness } = kpi.value
   const severity = value === null ? 'unknown' : kpi.severity
   const label = value === null

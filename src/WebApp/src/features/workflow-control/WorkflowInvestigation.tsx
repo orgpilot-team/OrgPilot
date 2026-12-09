@@ -8,18 +8,19 @@ import { WorkflowStageEvidence } from './WorkflowStageEvidence'
 import { WorkflowStageTrack } from './WorkflowStageTrack'
 import { severityLabels, workflowCount } from './workflow-investigation-format'
 import { selectedStage } from './workflow-investigation-selection'
-import type { Workflow, WorkflowId, WorkflowStageId } from './workflow-control-model'
+import type { Workflow, WorkflowId, WorkflowSnapshot, WorkflowStageId } from './workflow-control-model'
+import { workflowHeadline } from './workflow-presentation'
 import './workflow-investigation.css'
 
 const identities = { WF1: logistics, WF2: support, WF3: agreement } satisfies Record<WorkflowId, string>
 
-function WorkflowSummary({ workflow }: { workflow: Workflow }) {
-  const { kpi, window, bottleneckCount } = workflow
+function WorkflowSummary({ snapshot, workflow }: { snapshot: WorkflowSnapshot; workflow: Workflow }) {
+  const { kpi, window, bottleneckCount } = workflowHeadline(snapshot, workflow)
   const daily = window.kind === 'day'
   const count = bottleneckCount.value
   const partial = workflow.availability === 'partial' || kpi.value.availability === 'partial'
     || bottleneckCount.availability === 'partial'
-  const stale = workflow.freshness === 'stale' || kpi.value.freshness === 'stale'
+  const stale = snapshot.freshness === 'stale' || workflow.freshness === 'stale' || kpi.value.freshness === 'stale'
     || bottleneckCount.freshness === 'stale'
 
   return (
@@ -38,7 +39,6 @@ function WorkflowSummary({ workflow }: { workflow: Workflow }) {
         <p>{count === null ? `گلوگاه: ${availabilityLabels[bottleneckCount.availability]}`
           : count === 0 && bottleneckCount.availability === 'available' ? 'بدون گلوگاه'
             : `${workflowCount.format(count)} گلوگاه شناسایی‌شده`}
-          {workflow.severity !== kpi.severity && <> · وضعیت فرایند: {severityLabels[workflow.severity]}</>}
         </p>
         {(partial || stale || (workflow.availability !== 'available' && workflow.availability !== 'partial')) && (
           <p className="workflow-selected__quality">
@@ -53,33 +53,33 @@ function WorkflowSummary({ workflow }: { workflow: Workflow }) {
   )
 }
 
-export default function WorkflowInvestigation({ workflows, workflowId, stageId, onSelectWorkflow, onSelectStage }: {
-  workflows: readonly Workflow[] | null
+export default function WorkflowInvestigation({ snapshot, workflowId, stageId, onSelectWorkflow, onSelectStage }: {
+  snapshot: WorkflowSnapshot | null
   workflowId: WorkflowId
   stageId?: WorkflowStageId
   onSelectWorkflow: (workflowId: WorkflowId) => void
   onSelectStage: (stageId: WorkflowStageId) => void
 }) {
   const id = useId()
-  const workflow = workflows?.find((item) => item.id === workflowId)
+  const workflow = snapshot?.workflows.find((item) => item.id === workflowId)
   const active = workflow && selectedStage(workflow, stageId)
-  if (!workflow || !active || !workflows) return null
+  if (!workflow || !active || !snapshot) return null
 
   return (
     <div className="workflow-investigation" data-workflow={workflow.id}>
       <div className="workflow-investigation__workflows" role="group" aria-label="انتخاب فرایند">
-        {workflows.map((item) => (
+        {snapshot.workflows.map((item) => (
           <button key={item.id} type="button" aria-pressed={item.id === workflow.id} onClick={() => onSelectWorkflow(item.id)}>
             {item.label}
           </button>
         ))}
       </div>
-      <WorkflowSummary workflow={workflow} />
+      <WorkflowSummary snapshot={snapshot} workflow={workflow} />
       <WorkflowStageTrack key={workflow.id} id={id} workflow={workflow} stageId={active.id} onSelect={onSelectStage} />
       {workflow.stages.map((stage) => (
         <div key={stage.id} role="tabpanel" id={`${id}-panel-${stage.id}`} aria-labelledby={`${id}-tab-${stage.id}`}
           tabIndex={stage.id === active.id ? 0 : undefined} hidden={stage.id !== active.id}>
-          {stage.id === active.id && <WorkflowStageEvidence workflowId={workflow.id} stage={stage} />}
+          {stage.id === active.id && <WorkflowStageEvidence snapshot={snapshot} workflowId={workflow.id} stage={stage} />}
         </div>
       ))}
     </div>

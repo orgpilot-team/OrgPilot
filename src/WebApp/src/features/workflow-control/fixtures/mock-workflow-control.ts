@@ -19,10 +19,14 @@ async function loadWorkflowFixture(url: URL, logger: Logger) {
     return null
   }
   const snapshots = reference?.snapshots
-  const displayStates = reference?.scenarios?.['display-states']
+  const candidate = reference?.scenarios?.['display-states']
+  const displayStates = isWorkflowSnapshot(candidate) ? candidate : null
+  const synthetic = displayStates?.provenance
   if (!Array.isArray(snapshots) || snapshots.length === 0 ||
-    !snapshots.every(isWorkflowSnapshot) || !isWorkflowSnapshot(displayStates)) {
-    logger.error('[Workflow mock] workflow-reference-data.json does not match the view model.')
+    !snapshots.every((snapshot) => isWorkflowSnapshot(snapshot) && snapshot.provenance.kind === 'dataset') ||
+    !displayStates || synthetic?.kind !== 'synthetic' || synthetic.scenario !== 'display-states' ||
+    !snapshots.some(({ snapshot }) => snapshot.id === synthetic.baseSnapshotId)) {
+    logger.error('[Workflow mock] workflow-reference-data.json does not match the consumption contract.')
     return null
   }
   return { dataset: [...snapshots].reverse(), displayStates }

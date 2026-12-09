@@ -1,5 +1,7 @@
 import importlib.util
+import json
 import unittest
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
@@ -11,81 +13,141 @@ SPEC.loader.exec_module(reference)
 
 
 class WorkflowReferenceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixture = json.loads(reference.FIXTURE.read_text(encoding='utf-8'))
+        cls.snapshots = fixture['snapshots']
+        cls.day70 = next(pin for pin in cls.snapshots if pin['snapshot']['observationDate'] == '2026-09-30')
+        cls.day90 = cls.snapshots[-1]
+
     def test_registered_thresholds_include_adverse_equality(self):
+        for direction, warn, crit in ((1, 82, 70), (-1, 5, 8)):
+            for value, expected in ((warn + direction * 0.01, 'normal'), (warn, 'warning'),
+                                    (crit + direction * 0.01, 'warning'), (crit, 'critical'), (None, 'unknown')):
+                self.assertEqual(reference.threshold_severity(value, warn, crit, direction), expected)
+
+    def test_official_results_match_the_registered_sql_at_every_pin(self):
         files, _ = reference.load_inputs()
+        calendar = {int(row['day_idx']): row for row in reference.read_csv(files['calendar/calendar_days.csv'])}
         definitions = {row['kpi_id']: row for row in reference.read_csv(files['config/kpi_dictionary.csv'])}
-        ranges = {
-            'K_WF1_SLA': (90, 82, 70), 'K_WF2_SLA': (90, 80, 70), 'K_WF3_SLA_7D': (65, 50, 40),
-            'K_WH_PICK_MED': (4, 5, 8), 'K_WH_PICK_12H_PCT': (95, 85, 70),
-        }
-        for kpi_id, (target, warn, crit) in ranges.items():
-            with self.subTest(kpi=kpi_id):
-                unit = 'hours' if kpi_id == 'K_WH_PICK_MED' else 'percent'
-                direction = int(definitions[kpi_id]['direction'])
-                values = [(warn + direction * 0.01, 'normal'), (warn, 'warning'),
-                          (crit + direction * 0.01, 'warning'), (crit, 'critical'), (None, 'unknown')]
-                for value, expected in values:
-                    result = reference.kpi_result(definitions, kpi_id, reference.measure(value), unit)
-                    self.assertEqual((result['target'], result['warning'], result['critical']), (target, warn, crit))
-                    self.assertEqual(result['severity'], expected)
+        records, gaps, _ = reference.load_drops()
+        self.assertEqual(len(self.snapshots), len(reference.PINS))
+        compared = 0
+        for (day, drop), selection in zip(reference.PINS, self.snapshots):
+            observation = calendar[day]['date']
+            self.assertEqual(selection['snapshot']['observationDate'], observation)
+            self.assertEqual(selection['snapshot']['sourceArrivalCutoff']['throughDate'], calendar[drop]['date'])
+            with closing(reference.sqlite3.connect(':memory:')) as db:
+                reference.load_reference(db, records, gaps, files, calendar, observation, drop)
+                for kpi in reference.OFFICIAL_BASIS:
+                    spec = definitions[kpi]
+                    registered = {row[1] if spec['dim'] else None: row[-1]
+                                  for row in db.execute(spec['sql']) if row[0] == observation}
+                    results = [result for result in selection['results'].values() if result['metricId'] == kpi]
+                    for result in results:
+                        with self.subTest(day=day, drop=drop, kpi=kpi):
+                            reading = result['reading']
+                            population = selection['populations'][result['populationId']]
+                            if reading['kind'] == 'count':
+                                observation_value = population['groups'][reading['groupId']]
+                            else:
+                                observation_value = reading['observation']
+                            self.assertEqual(population['scopeId'], spec['entity_id'])
+                            if observation_value['availability'] == 'missing':
+                                self.assertIsNone(observation_value['value'])
+                                self.assertEqual(population['coverage']['status'], 'unknown')
+                                continue
+                            dimension = result.get('dimension', {}).get('value')
+                            self.assertEqual(observation_value['value'], registered.get(dimension))
+                            compared += 1
+        self.assertGreater(compared, len(self.snapshots) * len(reference.OFFICIAL_BASIS))
 
-    def test_stage_policy_retains_adverse_evidence_and_unknown(self):
-        clear = {'kind': 'clear'}
-        unassessed = {'kind': 'unassessed'}
-        detected = {'kind': 'detected'}
-        self.assertEqual(reference.stage_severity(clear, []), 'normal')
-        self.assertEqual(reference.stage_severity(unassessed, [{'severity': 'normal'}]), 'unknown')
-        self.assertEqual(reference.stage_severity(clear, [{'severity': 'unknown'}]), 'unknown')
-        self.assertEqual(reference.stage_severity(unassessed, [{'severity': 'warning'}]), 'warning')
-        self.assertEqual(reference.stage_severity(detected, [{'severity': 'unknown'}]), 'warning')
-        self.assertEqual(reference.stage_severity(detected, [{'severity': 'warning'}, {'severity': 'critical'}]),
-                         'critical')
-
-    def test_promised_delivery_boundary_and_missing_promise(self):
+    def test_promised_deadline_and_completed_stage_before_cancellation(self):
         rule = {'from_event': 'handed_over', 'to_event': 'delivered'}
         case = {'handed_over_at': '2026-09-26 09:00:00', 'delivered_at': '2026-09-26 14:00:00',
-                'promised_by': '2026-09-26 14:00:00', 'cancelled_at': None}
+                'promised_by': '2026-09-26 14:00:00', 'cancelled_at': '2026-09-26 14:30:00'}
         cases = [case, {**case, 'promised_by': '2026-09-26 13:59:59'}, {**case, 'promised_by': None},
-                 {**case, 'delivered_at': None, 'promised_by': '2026-09-26 15:00:00'},
-                 {**case, 'delivered_at': None, 'promised_by': '2026-09-26 14:59:59'}]
+                 {**case, 'delivered_at': None, 'cancelled_at': None, 'promised_by': '2026-09-26 15:00:00'},
+                 {**case, 'delivered_at': None, 'cancelled_at': None, 'promised_by': '2026-09-26 14:59:59'}]
         result = reference.case_stage_counts(cases, 'WF1', rule, 'WF1.4', {'kind': 'order-promise'},
                                              datetime.fromisoformat('2026-09-26 15:00:00'))
-        self.assertEqual(result, reference.StageCounts(
-            durations_hours=[5, 5, 5], eligible=2, within_sla=1, opened=2, overdue=1, missing_completed_promises=True))
+        self.assertEqual(result.durations, [5, 5, 5])
+        self.assertEqual(result.daily['eligible'], 2)
+        self.assertEqual(result.daily['within-sla'], 1)
+        self.assertEqual(result.daily['missing-promise'], 1)
+        self.assertEqual(result.closing, {'open': 2, 'overdue': 1})
 
-    def test_abandonment_at_fourteen_days_excludes_case_from_active_backlog(self):
+    def test_abandonment_boundary_and_observed_progression(self):
         rule = {'from_event': 'first_contact', 'to_event': 'qualified'}
         lead = {'first_contact_at': '2026-09-12 12:00:00', 'qualified_at': None, 'closed_at': None, 'proposal_at': None}
-        recently_contacted = {**lead, 'first_contact_at': '2026-09-12 12:00:01'}
-        already_closed = {**lead, 'closed_at': '2026-09-15 12:00:00'}
-        result = reference.case_stage_counts([lead, recently_contacted, already_closed], 'WF3', rule, 'WF3.2',
-                                             {'kind': 'fixed-hours', 'hours': 72},
-                                             datetime.fromisoformat('2026-09-26 12:00:00'))
-        self.assertEqual(result, reference.StageCounts(opened=1, overdue=1, abandoned=1))
-        self.assertEqual(reference.assess_bottleneck(False, False, False)['kind'], 'unassessed')
+        cases = [lead, {**lead, 'first_contact_at': '2026-09-12 12:00:01'},
+                 {**lead, 'closed_at': '2026-09-15 12:00:00'},
+                 {**lead, 'qualified_at': '2026-09-26 12:00:01'}]
+        deadline = {'kind': 'fixed-hours', 'hours': 72}
+        exact = reference.case_stage_counts(cases, 'WF3', rule, 'WF3.2', deadline,
+                                            datetime.fromisoformat('2026-09-26 12:00:00'))
+        self.assertEqual(exact.closing, {'open': 3, 'overdue': 3})
+        after = reference.case_stage_counts(cases, 'WF3', rule, 'WF3.2', deadline,
+                                            datetime.fromisoformat('2026-09-26 12:00:02'))
+        self.assertEqual(after.closing, {'abandoned': 2, 'historical-abandonment': 1})
+        self.assertEqual(after.daily['progress-after-abandonment'], 1)
 
-    def test_bypass_and_unresolved_reopen_are_not_known_inspection_backlog(self):
-        rule = {'from_event': 'first_response', 'to_event': 'inspected'}
-        bypass = {'first_response_at': '2026-09-24 12:00:00', 'inspected_at': None,
-                  'resolved_at': '2026-09-25 12:00:00', 'reopened': None, 'last_reopened_at': None}
-        reopened = {**bypass, 'reopened': 1, 'last_reopened_at': '2026-09-26 08:00:00'}
-        cutoff = datetime.fromisoformat('2026-09-26 12:00:00')
-        deadline = {'kind': 'fixed-hours', 'hours': 36}
-        resolved = reference.case_stage_counts([bypass], 'WF2', rule, 'WF2.2', deadline, cutoff)
-        ambiguous = reference.case_stage_counts([reopened], 'WF2', rule, 'WF2.2', deadline, cutoff)
-        self.assertEqual(resolved, reference.StageCounts())
-        self.assertEqual(ambiguous, reference.StageCounts(incomplete_open=True))
-        self.assertIsNone(reference.observed_count(0, reference.PARTIAL)['value'])
+    def test_reopening_preserves_the_prior_resolution(self):
+        rule = {'from_event': 'inspected', 'to_event': 'resolved'}
+        case = {'first_response_at': '2026-09-25 12:00:00', 'inspected_at': '2026-09-25 13:00:00',
+                'resolved_at': '2026-09-26 07:00:00', 'last_reopened_at': '2026-09-26 08:00:00'}
+        bypass = {**case, 'inspected_at': None, 'last_reopened_at': None}
+        result = reference.case_stage_counts([case, bypass], 'WF2', rule, 'WF2.3', {'kind': 'fixed-hours', 'hours': 24},
+                                             datetime.fromisoformat('2026-09-27 00:00:00'))
+        self.assertEqual(result.durations, [18])
+        self.assertEqual(result.daily['within-sla'], 1)
+        self.assertEqual(result.daily['reopened'], 1)
+        self.assertNotIn('incomplete-chain', result.daily)
+        self.assertFalse(result.closing.get('open'))
+        self.assertEqual(result.closing['reopened-pending'], 1)
 
-    def test_bottleneck_counts_distinguish_unknown_zero_and_partial(self):
-        def stage(kind, applicability='applicable'):
-            return {'participation': 'required', 'applicability': applicability, 'bottleneck': {'kind': kind}}
-        self.assertEqual(reference.bottleneck_count([stage('clear')]), reference.measure(0))
-        self.assertEqual(reference.bottleneck_count([stage('unassessed')])['availability'], reference.MISSING)
-        self.assertEqual(reference.bottleneck_count([stage('detected'), stage('unassessed')]),
-                         reference.measure(1, reference.PARTIAL))
-        self.assertEqual(reference.bottleneck_count([stage('clear'), stage('unassessed', reference.NA)]),
-                         reference.measure(0))
+    def test_day_70_payment_pick_and_response_populations(self):
+        populations = self.day70['populations']
+        def figure(population, group):
+            return populations[population]['groups'][group]['value']
+        self.assertEqual((figure('K_SAL_PAYFAIL', 'failed-attempt'), figure('K_SAL_PAYFAIL', 'eligible')), (14, 411))
+        payment_outcomes = ('failed-then-paid', 'cancelled-unpaid', 'continuation-unverified', 'other-observed-payment')
+        self.assertEqual(sum(figure('K_SAL_PAYFAIL', outcome) for outcome in payment_outcomes), 14)
+        self.assertEqual(figure('WF1.1:closing', 'failed-unpaid'), 1088)
+        self.assertIsNone(figure('WF1.1:closing', 'open'))
+        self.assertIsNone(figure('WF1.1:closing', 'overdue'))
+        self.assertEqual(figure('WF1.2:daily', 'within-sla'), 185)
+        self.assertEqual(figure('WF1.2:daily', 'late'), 333)
+        opening = figure('WF1.2:opening', 'opening')
+        entries = figure('WF1.2:entered', 'entered')
+        picks = figure('WF1.2:daily', 'completed')
+        cancellations = figure('WF1.2:cancelled', 'cancelled')
+        self.assertEqual((opening, entries, picks, cancellations), (320, 397, 518, 11))
+        self.assertEqual(opening + entries - picks - cancellations, figure('WF1.2:closing', 'open'))
+        self.assertEqual((figure('WF2.1:daily', 'within-sla'), figure('WF2.1:daily', 'eligible')), (0, 28))
+        self.assertEqual((figure('WF2.2:daily', 'within-sla'), figure('WF2.3:daily', 'within-sla')), (18, 21))
+        self.assertIsNone(figure('WF2.2:closing', 'open'))
+        self.assertEqual(populations['WF2.3:reopened']['period']['basis'], 'reopened-after-observed-resolution')
+
+    def test_day_90_timing_business_severity_and_bottleneck_are_independent(self):
+        results = self.day90['results']
+        groups = self.day90['populations']['K_SHP_ONTIME']['groups']
+        self.assertEqual((groups['within-sla']['value'], groups['eligible']['value']), (398, 447))
+        city = next(result for result in results.values()
+                    if result['metricId'] == 'K_SHP_ONTIME_BY_CITY' and result['evaluation']['severity'] == 'critical')
+        groups = self.day90['populations'][city['populationId']]['groups']
+        self.assertEqual((groups['within-sla']['value'], groups['eligible']['value']), (43, 91))
+        city_scope = self.day90['workflows'][0]['stages'][3]['bottlenecks'][1]['scope']
+        self.assertEqual((city_scope['kind'], city_scope['key'], city_scope['value']),
+                         ('dimension', city['dimension']['key'], city['dimension']['value']))
+        timing = results['WF3.4:elapsed-median']
+        self.assertAlmostEqual(timing['reading']['observation']['value'], 440.09, places=2)
+        self.assertEqual(timing['evaluation']['severity'], 'warning')
+        self.assertEqual(timing['evaluation']['targetDeviation']['relation'], 'above')
+        self.assertEqual(results['WF3.4:sla']['reading']['observation']['value'], 100)
+        self.assertEqual(results['WF3.4:sla']['evaluation']['severity'], 'undefined')
+        self.assertEqual(results['K_ENT_WINRATE_30D']['evaluation']['severity'], 'warning')
+        self.assertEqual(self.day90['workflows'][2]['stages'][3]['bottlenecks'][0]['outcome'], 'insufficient-evidence')
 
 
 if __name__ == '__main__':

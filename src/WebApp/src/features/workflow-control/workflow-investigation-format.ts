@@ -12,4 +12,5 @@ export const severityLabels = {
   warning: 'هشدار',
   critical: 'بحرانی',
   unknown: 'ارزیابی‌نشده',
+  undefined: 'بدون سطح هشدار',
 } satisfies Record<Severity, string>

@@ -4,7 +4,7 @@ import { readWorkflowResponse } from './workflow-control-validation.ts'
 export const workflowMockPath = '/__didrah-dev/workflow-control'
 export type WorkflowMockScenario = 'display-states'
 
-export function createWorkflowMockAdapter(scenario?: WorkflowMockScenario): WorkflowControlAdapter {
+export function createWorkflowMockAdapter(scenario?: WorkflowMockScenario): Pick<WorkflowControlAdapter, 'read'> {
   return {
     async read({ observationDate, snapshotId }, signal) {
       const query = new URLSearchParams()

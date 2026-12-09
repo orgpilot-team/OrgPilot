@@ -52,7 +52,7 @@ function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onRetur
   )
 }
 
-function WorkflowControl({ adapter }: { adapter: Promise<WorkflowControlAdapter> }) {
+function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAdapter, 'read'>> }) {
   const [{ request, result, snapshots }, setRead] = useState<{
     request: WorkflowReadRequest
     result: WorkflowReadResult | null
@@ -123,17 +123,21 @@ function WorkflowControl({ adapter }: { adapter: Promise<WorkflowControlAdapter>
         onReturn={() => changeView(null)} />
       {workflowId ? (
         <Suspense fallback={<PanelState kind="loading" title="در حال بارگیری نمای بررسی مراحل" />}>
-          <WorkflowInvestigation workflows={selection?.workflows ?? null} workflowId={workflowId}
+          <WorkflowInvestigation snapshot={selection} workflowId={workflowId}
             stageId={stageByWorkflow[workflowId]} onSelectWorkflow={setWorkflowId}
             onSelectStage={(stageId) => setStageByWorkflow((previous) => ({ ...previous, [workflowId]: stageId }))} />
         </Suspense>
-      ) : selection && <WorkflowOverviewPage workflows={selection.workflows} onInvestigate={changeView} />}
+      ) : selection && <WorkflowOverviewPage snapshot={selection} onInvestigate={changeView} />}
       {selection ? (
         <p className="workflow-overview__source">
           {selection.provenance.kind === 'dataset' && 'داده‌های مرجع توسعه'}
           {selection.provenance.kind === 'synthetic' && 'داده‌های آزمایشی برای بررسی نما'}
-          {selection.snapshot.dataCutoff !== selection.snapshot.observationDate && (
-            <> · داده‌های دریافت‌شده تا <time dateTime={selection.snapshot.dataCutoff}>{fullDate(selection.snapshot.dataCutoff)}</time></>
+          {selection.snapshot.revision === 'restated' && (
+            <> · نسخهٔ اصلاح‌شده
+              {selection.snapshot.sourceArrivalCutoff.kind === 'dataset-drop' && (
+                <> · داده‌های دریافت‌شده تا <time dateTime={selection.snapshot.sourceArrivalCutoff.throughDate}>
+                  {fullDate(selection.snapshot.sourceArrivalCutoff.throughDate)}</time></>
+              )}</>
           )}
         </p>
       ) : <WorkflowReadState result={result} retry={() => load({ ...request })} />}

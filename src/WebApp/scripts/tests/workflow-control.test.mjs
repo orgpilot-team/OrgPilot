@@ -104,30 +104,34 @@ test('latest read includes every stage, its registered deadline and median targe
   const targets = [[0.25, 4, 3, 24, null], [4, 18, 8], [8, 48, 96, 400]]
   const deadlines = [[1, 12, 6, 'order-promise', 'none'], [8, 36, 24], [24, 72, 120, 720]]
   for (const [index, workflow] of selection.workflows.entries()) {
-    const { id, stages, kpi, window, severity } = workflow
+    const { id, stages, kpiResultId } = workflow
+    const kpi = selection.results[kpiResultId]
+    const rule = selection.definitions[kpi.metricId].rule
+    const window = selection.populations[kpi.populationId].period
     assert.deepEqual(stages.map((stage) => stage.id), workflowStageIds[id])
     assert.deepEqual(stages.map(({ deadline }) => deadline.hours ?? deadline.kind), deadlines[index])
-    assert.deepEqual(stages.map(({ medianTargetHours }) => medianTargetHours), targets[index])
-    assert.deepEqual([kpi.id, kpi.value.value, kpi.target, kpi.warning, kpi.critical, severity], expected[index])
+    assert.deepEqual(stages.map(({ id: stageId }) =>
+      selection.definitions['stage.elapsed-median.' + stageId]?.rule.target ?? null), targets[index])
+    assert.deepEqual([kpi.metricId, kpi.reading.observation.value, rule.target, rule.warning, rule.critical,
+      kpi.evaluation.severity], expected[index])
     assert.equal(window.startDate, id === 'WF3' ? '2026-10-14' : '2026-10-20')
     assert.equal(window.endDate, '2026-10-20')
-    assert.ok(stages.every(({ completionDate, backlogAsOfDate }) =>
-      completionDate === window.endDate && backlogAsOfDate === window.endDate))
+    assert.ok(stages.every(({ recordSelections }) => recordSelections.length === 0))
   }
   const [wf1, wf2, wf3] = selection.workflows
   const followUp = wf1.stages[4]
   assert.equal(followUp.participation, 'optional')
-  assert.equal(followUp.medianTargetHours, null)
-  assert.equal(followUp.completed.availability, 'available')
-  for (const metric of [followUp.open, followUp.overdue, ...Object.values(followUp.sla)]) {
-    assert.deepEqual(metric, { availability: 'not-applicable', freshness: 'unknown', value: null })
-  }
+  assert.equal(followUp.deadline.kind, 'none')
+  assert.equal(selection.populations['WF1.5:daily'].groups.completed.availability, 'available')
+  assert.equal(selection.populations['WF1.5:closing'], undefined)
+  assert.equal(selection.results['WF1.5:sla'], undefined)
+  assert.equal(selection.populations['WF1.5:linked-orders'].grain, 'order')
   assert.equal(wf1.stages[3].deadline.kind, 'order-promise')
   assert.equal(wf2.stages[1].participation, 'bypassable')
-  assert.equal(wf2.stages[1].open.availability, 'partial')
+  assert.equal(selection.populations['WF2.2:closing'].groups.open.availability, 'missing')
   assert.equal(wf3.stages[0].ownership.kind, 'unresolved')
-  assert.equal(wf3.stages[1].abandoned.value, 1_612)
-  assert.ok(wf3.stages[1].open.value < wf3.stages[1].abandoned.value)
+  assert.equal(selection.populations['WF3.2:closing'].groups.abandoned.value, 1_612)
+  assert.equal(selection.populations['WF3.2:closing'].groups.open.value, 165)
 })
 
 test('dates keep both immutable revisions and filter events after the observation date', async (t) => {
@@ -136,22 +140,25 @@ test('dates keep both immutable revisions and filter events after the observatio
   const observationDate = '2026-09-26'
   const revised = (await adapter.read({ observationDate }, signal)).read
   const original = revised.availableSnapshots.find((entry) =>
-    entry.observationDate === observationDate && entry.dataCutoff === observationDate)
+    entry.observationDate === observationDate && entry.revision === 'original')
   const before = (await adapter.read({ observationDate, snapshotId: original.id }, signal)).read.selection
   const after = revised.selection
   assert.notEqual(before.snapshot.id, after.snapshot.id)
   assert.notEqual(before.provenance.inputsSha256, after.provenance.inputsSha256)
-  assert.equal(after.snapshot.dataCutoff, '2026-09-27')
-  assert.equal(after.snapshot.revisionMorning, '2026-09-28')
-  assert.equal(before.workflows[1].kpi.value.availability, 'missing')
-  assert.equal(before.workflows[1].severity, 'unknown')
-  assert.equal(before.workflows[0].stages[4].completed.value, null)
-  assert.equal(after.workflows[1].kpi.value.value, 94.7)
+  assert.equal(after.snapshot.revision, 'restated')
+  assert.equal(after.snapshot.sourceArrivalCutoff.throughDate, '2026-09-27')
+  assert.equal(before.snapshot.eventCutoffExclusive, after.snapshot.eventCutoffExclusive)
+  assert.equal(before.results.K_WF2_SLA.reading.observation.availability, 'missing')
+  assert.equal(before.results.K_WF2_SLA.evaluation.severity, 'unknown')
+  assert.equal(before.populations['WF1.5:daily'].groups.completed.value, null)
+  assert.equal(after.results.K_WF2_SLA.reading.observation.value, 94.7)
+  assert.equal(after.populations.K_WF2_SLA.groups['within-sla'].value, 18)
+  assert.equal(after.populations.K_WF2_SLA.groups.eligible.value, 19)
   assert.deepEqual(before.workflows[2], after.workflows[2])
-  assert.equal(after.workflows[1].window.endDate, observationDate)
+  assert.equal(after.populations.K_WF2_SLA.period.endDate, observationDate)
   const nextDay = (await adapter.read({ observationDate: '2026-09-27' }, signal)).read.selection
   assert.equal(nextDay.provenance.inputsSha256, after.provenance.inputsSha256)
-  assert.notEqual(nextDay.workflows[1].kpi.value.value, after.workflows[1].kpi.value.value)
+  assert.notEqual(nextDay.results.K_WF2_SLA.reading.observation.value, after.results.K_WF2_SLA.reading.observation.value)
   assert.equal((await adapter.read({ observationDate: '2026-09-27', snapshotId: original.id }, signal)).kind, 'missing')
   assert.equal((await adapter.read({ snapshotId: original.id }, signal)).read.selection.snapshot.id, original.id)
 })
@@ -161,20 +168,19 @@ test('synthetic states require explicit selection and keep all assessment dimens
   const { read } = await createWorkflowMockAdapter('display-states').read({}, signal)
   assert.deepEqual(read.availableSnapshots, [read.selection.snapshot])
   assert.equal(read.selection.provenance.kind, 'synthetic')
-  const [wf1, wf2, wf3] = read.selection.workflows
+  const { workflows: [wf1, wf2, wf3], results, populations } = read.selection
   const picking = wf1.stages[1]
-  assert.equal(picking.severity, 'critical')
-  assert.deepEqual(picking.relatedMetrics.map((metric) => metric.severity), ['critical', 'warning'])
+  assert.equal(picking.health.severity, 'warning')
+  assert.equal(results.K_WH_PICK_MED.evaluation.severity, 'critical')
+  assert.equal(results.K_WH_PICK_12H_PCT.evaluation.severity, 'warning')
+  assert.equal(picking.bottlenecks[0].outcome, 'observed-disruption')
   assert.equal(picking.signals.value[0].lifecycle, 'ongoing')
-  assert.equal(wf1.stages[2].severity, 'normal')
+  assert.equal(wf1.stages[2].health.severity, 'unknown')
   assert.equal(wf2.stages[1].applicability, 'not-applicable')
-  assert.equal(wf2.stages[1].severity, 'unknown')
-  const firstContact = wf3.stages[0]
-  assert.equal(wf3.severity, 'normal')
-  assert.equal(firstContact.severity, 'warning')
-  assert.equal(firstContact.completed.value, 0)
-  assert.equal(firstContact.completed.freshness, 'stale')
-  assert.deepEqual(firstContact.sla.percentage, {
+  assert.equal(wf2.stages[1].health.severity, 'unknown')
+  assert.equal(wf3.stages[0].health.severity, 'warning')
+  assert.deepEqual(populations['WF3.1:daily'].groups.completed, { availability: 'available', value: 0, freshness: 'stale' })
+  assert.deepEqual(results['WF3.1:sla'].reading.observation, {
     availability: 'empty-eligible-population', value: null, freshness: 'stale',
   })
   const noScenario = await createWorkflowMockAdapter().read({ snapshotId: read.selection.snapshot.id }, signal)
@@ -248,22 +254,28 @@ test('mock boundary rejects extra scope, invalid date, duplicate filters and oth
   assert.equal((await server.request('/subpath')).status, 404)
 })
 
-test('adapter validation rejects mixed snapshots, misplaced stages, and impossible SLA values', async (t) => {
+test('adapter validation rejects mixed snapshots, misplaced stages, and invalid or private data', async (t) => {
   const server = endpoint(t)
   const body = await (await server.request()).json()
   assert.ok(readWorkflowResponse(body))
   const invalid = [
-    (copy) => { copy.availableSnapshots[0].dataCutoff = '2026-10-19' },
-    (copy) => { copy.selection.workflows[0].stages[0].completionDate = '2026-10-19' },
+    (copy) => { copy.availableSnapshots[0].eventCutoffExclusive = '2026-10-20T19:00:00+03:30' },
+    (copy) => { copy.selection.populations['WF1.1:daily'].period.endDate = '2026-10-21' },
     (copy) => { copy.selection.workflows[0].stages[0].id = 'WF3.1' },
-    (copy) => { copy.selection.workflows[0].sla.withinSla.value = Number.MAX_SAFE_INTEGER },
-    (copy) => { copy.selection.workflows[0].kpi.value.value = 101 },
+    (copy) => { copy.selection.results.K_WF1_SLA.reading.observation.value = 101 },
+    (copy) => { copy.selection.workflows[0].stages[0].rows[0].resultId = 'absent' },
+    (copy) => { copy.selection.results.K_WF1_SLA.populationId = 'absent' },
+    (copy) => { copy.selection.results.K_WF1_SLA.reading.numeratorGroupId = 'absent' },
+    (copy) => { copy.selection.workflows[0].stages[0].ownership.managerId = 'private' },
+    (copy) => { copy.selection.populations['WF1.1:daily'].records = [{ orderId: 'private' }] },
   ]
   for (const corrupt of invalid) {
     const copy = structuredClone(body)
     corrupt(copy)
     assert.equal(readWorkflowResponse(copy), null)
   }
+  assert.equal((await server.request('/records')).status, 404)
+  assert.equal(createWorkflowMockAdapter().readRecords, undefined)
 })
 
 test('validation accepts each snapshot and rejects inconsistent counts and SLA percentages', async (t) => {
@@ -271,45 +283,52 @@ test('validation accepts each snapshot and rejects inconsistent counts and SLA p
   const latest = await (await server.request()).json()
   const synthetic = await (await server.request('/?scenario=display-states')).json()
   for (const { id } of latest.availableSnapshots) {
-    assert.ok(readWorkflowResponse(await (await server.request(`/?snapshot=${id}`)).json()), id)
+    const body = await (await server.request('/?snapshot=' + id)).text()
+    assert.ok(readWorkflowResponse(JSON.parse(body)), id)
+    assert.doesNotMatch(body, /"(?:managerId|staff_id|customer_id|order_id|lead_id|ticket_id|text_fa|amount_toman)"\s*:/)
   }
   assert.ok(readWorkflowResponse(synthetic))
 
   const invalid = {
-    'overdue exceeds open': (workflow, stage) => { stage.overdue.value = stage.open.value + 1 },
-    'within SLA exceeds eligible': (workflow) => { workflow.sla.withinSla.value = workflow.sla.eligible.value + 1 },
-    'workflow result exceeds SQL precision': (workflow) => { workflow.sla.percentage.value += 0.01 },
-    'workflow percentage has a different numerator': (workflow) => { workflow.sla.percentage.value = 1 },
-    'stage percentage has a different numerator': (workflow, stage) => { stage.sla.percentage.value = 1 },
-    'empty eligible population has a percentage': (workflow, stage) => {
-      stage.sla.eligible.value = 0
-      stage.sla.withinSla.value = 0
-      stage.sla.percentage.value = 0
+    'overdue exceeds open': ({ populations }) => { populations['WF1.2:closing'].groups.overdue.value = 9999 },
+    'within SLA exceeds eligible': ({ populations }) => { populations.K_WF1_SLA.groups['within-sla'].value = 9999 },
+    'workflow result exceeds SQL precision': ({ results }) => { results.K_WF1_SLA.reading.observation.value += 0.01 },
+    'workflow percentage has a different numerator': ({ results }) => { results.K_WF1_SLA.reading.observation.value = 1 },
+    'stage percentage has a different numerator': ({ results }) => { results['WF1.2:sla'].reading.observation.value = 1 },
+    'empty eligible population has a percentage': ({ results, populations }) => {
+      populations['WF1.2:daily'].groups.eligible.value = 0
+      populations['WF1.2:daily'].groups['within-sla'].value = 0
+      results['WF1.2:sla'].reading.observation.value = 0
     },
   }
   for (const [name, corrupt] of Object.entries(invalid)) {
     const copy = structuredClone(latest)
-    const workflow = copy.selection.workflows[0]
-    corrupt(workflow, workflow.stages[0])
+    corrupt(copy.selection)
     assert.equal(readWorkflowResponse(copy), null, name)
   }
-
   const copy = structuredClone(latest)
-  const [workflow] = copy.selection.workflows
-  const [stage] = workflow.stages
-  const measure = (value, availability = 'available') => ({ availability, value, freshness: 'current' })
-  workflow.sla = { withinSla: measure(1), eligible: measure(16), percentage: measure(6.3) }
-  stage.open = measure(0)
-  stage.overdue = measure(0, 'partial')
-  stage.sla = { withinSla: measure(1, 'partial'), eligible: measure(3, 'partial'), percentage: measure(100 / 3, 'partial') }
+  const { results, populations } = copy.selection
+  const official = populations.K_WF1_SLA.groups
+  const stage = populations['WF1.2:daily'].groups
+  const stock = populations['WF1.2:closing'].groups
+  const measure = (value, availability = 'available') => ({ availability, value })
+  official['within-sla'] = measure(1)
+  official.eligible = measure(16)
+  results.K_WF1_SLA.reading.observation = measure(6.3)
+  stock.open = measure(0)
+  stock.overdue = measure(0, 'partial')
+  stage['within-sla'] = measure(1, 'partial')
+  stage.eligible = measure(3, 'partial')
+  const stageRate = results['WF1.2:sla'].reading
+  stageRate.observation = measure(100 / 3, 'partial')
   assert.ok(readWorkflowResponse(copy), 'SQL rounds a tie up and the partial stage keeps its full ratio')
-  stage.sla.withinSla = measure(0)
-  stage.sla.percentage = measure(0)
+  stage['within-sla'] = measure(0)
+  stageRate.observation = measure(0)
   assert.ok(readWorkflowResponse(copy), 'zero percent with a positive eligible population')
-  stage.sla.percentage = measure(null, 'partial')
+  stageRate.observation = measure(null, 'partial')
   assert.ok(readWorkflowResponse(copy), 'a partial percentage may be null even when counts are present')
-  stage.open = measure(null, 'missing')
-  stage.overdue = measure(2, 'partial')
+  stock.open = measure(null, 'missing')
+  stock.overdue = measure(2, 'partial')
   assert.ok(readWorkflowResponse(copy), 'an unavailable count does not imply zero')
 })
 
@@ -400,13 +419,13 @@ test('missing, malformed and invalid Workflow fixtures do not disable the Dashbo
     await rmdir(folder)
   })
   const invalid = JSON.parse(await readFile(fixtureFile, 'utf8'))
-  invalid.snapshots[0].workflows[0].sla.percentage.value = 1
+  invalid.snapshots[0].results.K_WF1_SLA.reading.observation.value = 1
   const marker = 'fixture-content-must-stay-private'
   invalid.scenarios['display-states'].provenance.scenario = marker
   mockAccountFetch(t)
 
   for (const [content, diagnostic] of [[null, 'Cannot read'], [`{"${marker}":`, 'invalid JSON'],
-    [JSON.stringify(invalid), 'does not match the view model']]) {
+    [JSON.stringify(invalid), 'does not match the consumption contract']]) {
     await t.test(diagnostic, async (subtest) => {
       if (content !== null) await writeFile(file, content)
       const logger = createLogger('silent')
@@ -444,7 +463,7 @@ test('production build excludes workflow mock data and routes', async () => {
   const files = (await readdir(dist, { recursive: true })).filter((file) => /\.(?:html|js|json|map)$/.test(file))
   assert.ok(files.some((file) => file.endsWith('.js')), 'Run the production build first.')
   const contents = await Promise.all(files.map((file) => readFile(new URL(file.replaceAll('\\', '/'), dist), 'utf8')))
-  for (const marker of [workflowMockPath, 'arka-workflow-', 'synthetic-display-states', 'issue-46-provisional-v1',
+  for (const marker of [workflowMockPath, 'arka-workflow-', 'synthetic-display-states', 'wc-06.2-r4.2-reference-v1',
     'workflow-reference-data']) {
     assert.ok(contents.every((source) => !source.includes(marker)), marker)
   }

@@ -4,7 +4,7 @@ This roadmap records implementation progress, approval, and the next frontend ga
 
 ## Current implementation
 
-The Classic Mode Application Shell and shared Design System are in place. The Conversational Assistant presentation is complete and visually approved through CA-07.2. It uses static fixtures and local interactions. Production Assistant integration remains open. The Senior, Unit, and Team Dashboards and individual Team Workload are implemented at `/dashboard` for the authenticated development-fixture scope. Production Dashboard integration remains open. Home has a placeholder view. Workflow Control Room has an authenticated development overview and stage investigation. The next Workflow Control Room work is WC-06.2-R4. [Workflow checkpoint and resume point](#wc-062--investigation-and-analytical-rows) · [Dashboard delivery and approval](#dashboard-delivery-and-approval-record-2026-12-03) · [Assistant status and resume point](#conversational-assistant-delivery-sequence) · [Frontend setup](../README.md#frontend-development-setup)
+The Classic Mode Application Shell and shared Design System are in place. The Conversational Assistant presentation is complete and visually approved through CA-07.2. It uses static fixtures and local interactions. Production Assistant integration remains open. The Senior, Unit, and Team Dashboards and individual Team Workload are implemented at `/dashboard` for the authenticated development-fixture scope. Production Dashboard integration remains open. Home has a placeholder view. Workflow Control Room has an authenticated development overview, stage investigation, and provisional aggregate contract. Its next work is WC-06.2-R4.3, after approval of R4.2. [Workflow checkpoint and resume point](#wc-062--investigation-and-analytical-rows) · [Dashboard delivery and approval](#dashboard-delivery-and-approval-record-2026-12-03) · [Assistant status and resume point](#conversational-assistant-delivery-sequence) · [Frontend setup](../README.md#frontend-development-setup)
 
 ## Design System checkpoints
 
@@ -462,18 +462,31 @@ Commit `7f21c918` implements the development investigation view with the existin
 
 **Approved development boundary.** Use the existing development-only mock adapter and its nine snapshots across eight reference dates. Extend the existing offline Python fixture extractor only where the new interaction needs data. Prefer precomputed static JSON. Label dataset-derived observations and synthetic presentation scenarios separately. Remove personal customer and individual employee information from fixtures. Use the shared consumption contract and its population and snapshot consistency requirements. Exclude a temporary Backend, new database, parallel workflow engine, and duplicate production analytical pipeline. [Shared consumption contract](WORKFLOW_CONTROL_ROOM.md#5-shared-data-contract-and-drill-down) · [Mock adapter](../src/WebApp/src/features/workflow-control/fixtures/mock-workflow-control.ts) · [Offline extractor](../src/WebApp/scripts/extract-workflow-reference.py) · [Existing snapshots](../src/WebApp/src/features/workflow-control/fixtures/workflow-reference-data.json)
 
-**Minimum fixture candidates for R4.** Use the existing day 70 and day 90 pins for stage observations and both day 66 revisions for missing and restated data. Select representative supporting populations for payment outcomes, an inspection route or reopening, and active or abandoned leads. Use labeled synthetic records only where the existing observations lack a required interaction state. Confirm the subset during R4. [Verified reference cases](WORKFLOW_CONTROL_ROOM.md#verified-reference-cases)
+**R4.2 aggregate checkpoint.** The provisional Frontend consumption contract has one definition per metric in each response. Results refer to the Snapshot's populations and groups. Results carry their own evaluation and target deviation. Stages carry separate stage-wide or dimension-specific bottleneck observations. Use the existing authenticated Mock to read the nine aggregate snapshots across eight dates, including both day 66 versions. The offline extractor reads the registered KPI SQL. Its dataset observations preserve open evaluation policies. Its explicit synthetic scenario covers additional presentation states. The aggregate response advertises no record selections in R4.2. The contract defines `readRecords` and the supporting-record types for R4.3. [Consumption model](../src/WebApp/src/features/workflow-control/workflow-control-model.ts) · [Verified reference cases](WORKFLOW_CONTROL_ROOM.md#verified-reference-cases)
+
+**R4.3 supporting-record fixture plan.** Use the same immutable Snapshot and the exact aggregate group. Store records in a separate development-only file. Use opaque scoped references, coded outcomes and events, and the minimum business timestamps. Exclude raw IDs, personal fields, ticket text, and payment details. Enable only the selections that have a prepared record projection.
+
+| Stage | Group and pin | Planned coverage |
+|---|---|---|
+| WF1.1 | Orders with a failed payment attempt, day 70 | Complete 14-order numerator. Include the observed outcome distinctions and reconcile to `K_SAL_PAYFAIL`. |
+| WF1.2 | Late picking completions, day 70 | Complete 333-order stage group. Reconcile all pages to the aggregate. Use a stable sort and an opaque tie breaker. |
+| WF2.3 | Reopened complaints, day 90 | Small labeled sample of complaints with an observed prior resolution and reopening. Include only the evidence needed to show the two events. |
+| WF3.2 | Abandoned leads, day 90 | Small labeled sample from the abandoned stock at the cutoff. Keep this sample separate from active and overdue stock. |
+
+Production needs the Backend-owned versioned contract, separate supporting-record authorization and field projection, effective lifecycle and rollup policy, and a publication boundary. Coordinate publication and current access with Issues #28 and #30. [Production dependencies and joint acceptance](WORKFLOW_CONTROL_ROOM.md#6-production-dependencies-and-joint-acceptance) · [Issue #46](https://github.com/orgpilot-team/OrgPilot/issues/46)
 
 | Work package | Status and scope |
 |---|---|
 | WC-06.2-R1 | Complete. Audited the investigation, fixture semantics, and production gaps. |
 | WC-06.2-R2 | Complete. Identified the information requirements for all 12 stages and assessed the data independently. |
 | WC-06.2-R3 | Approved. Recorded lifecycle boundaries, evaluation and severity rules, and the bottleneck outcomes. Production parameters, authorization, and contract details remain open. |
-| WC-06.2-R4 | Next. Refine the shared consumption contract, prepare the minimum fixtures, and coordinate production dependencies with Backend. |
+| WC-06.2-R4.1 | Approved with refinements. Use the proposed common consumption contract for development and coordinate the production contract with Backend. |
+| WC-06.2-R4.2 | Implemented for development. Aggregate fixtures and validation cover the nine snapshots and 12 stages. Record types and the fixture plan are ready for review. |
+| WC-06.2-R4.3 | Pending approval of R4.2. Prepare the four supporting populations and implement the development adapter read. |
 | WC-06.2-R5 | Pending. Design the analytical rows and the authorized drill-down interaction for review. |
 | WC-06.2-R6 | Pending. Implement and validate the approved Frontend design and interaction. |
 
-**Resume at WC-06.2-R4 after approval of this documentation.** Start with the shared stage matrix, policy, evidence checks, and open decisions. Agree with Backend on the common consumption contract, required supporting-record access approvals, and which states the minimum fixtures must cover. Keep visual design in R5 and Frontend implementation in R6. [Production dependencies and joint acceptance](WORKFLOW_CONTROL_ROOM.md#6-production-dependencies-and-joint-acceptance) · [Issue #46](https://github.com/orgpilot-team/OrgPilot/issues/46)
+**Resume at WC-06.2-R4.3 after approval of R4.2.** Prepare the four pinned record populations, enable their explicit selections in the development adapter, and verify exact selection, coverage, and pagination. Keep visual design in R5 and Frontend interaction implementation in R6.
 
 ## First-install organization setup
 

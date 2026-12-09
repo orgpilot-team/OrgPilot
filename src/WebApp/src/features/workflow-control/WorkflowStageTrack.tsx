@@ -16,6 +16,7 @@ import { WorkflowFeatheredSeparator } from './WorkflowFeatheredSeparator'
 import { availabilityLabels } from './WorkflowSlaRadial'
 import { severityLabels, workflowCount } from './workflow-investigation-format'
 import { stageTabIndex } from './workflow-investigation-selection'
+import { stageBottleneck } from './workflow-presentation'
 import type { Workflow, WorkflowStage, WorkflowStageId } from './workflow-control-model'
 
 const artwork = {
@@ -36,7 +37,7 @@ const artwork = {
 const selectionTransition = { duration: .24, ease: [.22, 1, .36, 1] as const }
 
 function StageNotes({ stage }: { stage: WorkflowStage }) {
-  const { availability, applicability, freshness, participation, bottleneck } = stage
+  const { availability, applicability, freshness, participation } = stage
   return (
     <span className="workflow-stage__notes">
       {participation === 'optional' && <span>اختیاری</span>}
@@ -45,7 +46,7 @@ function StageNotes({ stage }: { stage: WorkflowStage }) {
       {applicability === 'unknown' && <span>کاربرد نامشخص</span>}
       {availability !== 'available' && <span>{availabilityLabels[availability]}</span>}
       {freshness === 'stale' && <span>داده به‌روز نیست</span>}
-      {bottleneck.kind === 'detected' && <span className="workflow-stage__bottleneck">گلوگاه</span>}
+      {stageBottleneck(stage) === 'strongly-supported' && <span className="workflow-stage__bottleneck">گلوگاه</span>}
     </span>
   )
 }
@@ -58,7 +59,7 @@ export function WorkflowStageTrack({ id, workflow, stageId, onSelect }: {
 }) {
   const tabs = useRef<Partial<Record<WorkflowStageId, HTMLButtonElement | null>>>({})
   const reducedMotion = useReducedMotion()
-  const { stages, bottleneckCount } = workflow
+  const { stages, bottleneckSummary: { count: bottleneckCount } } = workflow
   const hasBypass = stages.some(({ participation }) => participation === 'bypassable')
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -89,13 +90,13 @@ export function WorkflowStageTrack({ id, workflow, stageId, onSelect }: {
               <button type="button" role="tab" tabIndex={selected ? 0 : -1}
                 ref={(element) => { tabs.current[stage.id] = element }}
                 id={`${id}-tab-${stage.id}`} aria-selected={selected} aria-controls={`${id}-panel-${stage.id}`}
-                className="workflow-stage__button" data-severity={stage.severity}
+                className="workflow-stage__button" data-severity={stage.health.severity}
                 onClick={() => onSelect(stage.id)} onKeyDown={(event) => handleKeyDown(event, index)}>
                 <motion.img src={artwork[stage.id]} alt="" decoding="async" className="workflow-stage__art"
                   layout={!reducedMotion} transition={selectionTransition} />
                 <span className="workflow-stage__heading">{stage.label}</span>
                 <WorkflowFeatheredSeparator />
-                <span className="workflow-stage__severity">{severityLabels[stage.severity]}</span>
+                <span className="workflow-stage__severity">{severityLabels[stage.health.severity]}</span>
                 <StageNotes stage={stage} />
               </button>
               {next && <svg className="workflow-stage__arrow" viewBox="0 0 20 12"
