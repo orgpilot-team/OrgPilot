@@ -7,10 +7,14 @@ import { test } from 'node:test'
 import { createLogger, createServer, isFileLoadingAllowed, resolveConfig } from 'vite'
 import { dashboardMockPath } from '../../src/features/dashboard/analytics/dashboard-mock-contract.ts'
 import { mockDashboardAnalytics } from '../../src/features/dashboard/fixtures/mock-dashboard-analytics.ts'
-import { createWorkflowMockAdapter, workflowMockPath } from '../../src/features/workflow-control/workflow-control-api.ts'
+import {
+  createWorkflowMockAdapter, workflowMockPath, workflowMockRecordsSuffix,
+} from '../../src/features/workflow-control/workflow-control-api.ts'
 import { workflowStageIds } from '../../src/features/workflow-control/workflow-control-model.ts'
 import { readWorkflowResponse } from '../../src/features/workflow-control/workflow-control-validation.ts'
 import { mockWorkflowControl } from '../../src/features/workflow-control/fixtures/mock-workflow-control.ts'
+import { readSupportingFixture } from '../../src/features/workflow-control/fixtures/mock-workflow-records.ts'
+import supportingFixture from '../../src/features/workflow-control/fixtures/workflow-supporting-records.json' with { type: 'json' }
 
 const signal = new AbortController().signal
 const testCookie = 'test-session=workflow'
@@ -18,6 +22,8 @@ const backendOrigin = 'http://localhost:5080'
 const configFile = fileURLToPath(new URL('../../vite.config.ts', import.meta.url))
 const fixtureFile = fileURLToPath(new URL(
   '../../src/features/workflow-control/fixtures/workflow-reference-data.json', import.meta.url))
+const supportingFixtureFile = fileURLToPath(new URL(
+  '../../src/features/workflow-control/fixtures/workflow-supporting-records.json', import.meta.url))
 const visibleScopes = [
   ['ORG', null], ['U_OPS', 'ORG'], ['U_SAL', 'ORG'], ['U_SUP', 'ORG'],
 ].map(([id, parentId]) => ({ id, parentId }))
@@ -34,12 +40,12 @@ function account(overrides = {}) {
   }
 }
 
-function endpoint(t, fixtureUrl) {
+function endpoint(t, fixtureUrl, recordOptions) {
   let session = account()
   let cookie = testCookie
   let backendStatus
   let handler
-  mockWorkflowControl(backendOrigin, fixtureUrl).configureServer({
+  mockWorkflowControl(backendOrigin, fixtureUrl, recordOptions).configureServer({
     config: { logger: { error: assert.fail } },
     middlewares: { use(path, middleware) {
       assert.equal(path, workflowMockPath)
@@ -72,10 +78,10 @@ function endpoint(t, fixtureUrl) {
         ? Response.json(session) : new Response(null, { status: 401 })
     }
     const url = new URL(input, 'http://localhost:4173')
-    assert.equal(url.pathname, workflowMockPath)
+    assert.ok([workflowMockPath, workflowMockPath + workflowMockRecordsSuffix].includes(url.pathname))
     assert.equal(options.cache, 'no-store')
     assert.equal(options.credentials, 'same-origin')
-    return request('/' + url.search)
+    return request((url.pathname.slice(workflowMockPath.length) || '/') + url.search)
   })
 
   return {
@@ -85,6 +91,160 @@ function endpoint(t, fixtureUrl) {
     setSession(value) { session = value },
   }
 }
+
+const [payment, picking, complaints, leads] = supportingFixture.populations
+const recordOptions = { recordManagerIds: ['test-manager'] }
+
+test('record grants are separate from aggregate access and are checked on each in-memory middleware call', async (t) => {
+  const { setSession, setCookie } = endpoint(t, undefined, recordOptions)
+  const adapter = createWorkflowMockAdapter()
+  const request = { selection: payment.selection, pageSize: 1 }
+  const first = await adapter.readRecords(request, signal)
+  assert.equal(first.kind, 'available')
+  assert.ok(first.nextCursor)
+
+  setSession(account({ managerId: 'aggregate-only' }))
+  const aggregate = await adapter.read({ snapshotId: payment.selection.snapshotId }, signal)
+  assert.equal(aggregate.kind, 'available')
+  assert.deepEqual(aggregate.read.selection.workflows.flatMap(({ stages }) =>
+    stages.flatMap(({ recordSelections }) => recordSelections)), [])
+  assert.deepEqual(await adapter.readRecords({ ...request, cursor: first.nextCursor }, signal), { kind: 'unauthorized' })
+
+  setSession(account({ capabilities: [] }))
+  assert.deepEqual(await adapter.readRecords(request, signal), { kind: 'unauthorized' })
+  setCookie('')
+  assert.deepEqual(await adapter.readRecords(request, signal), { kind: 'unauthenticated' })
+})
+
+test('the mock advertises exactly the four validated fixture groups to a record-enabled session', async (t) => {
+  endpoint(t, undefined, recordOptions)
+  const adapter = createWorkflowMockAdapter()
+  const { read } = await adapter.read({}, signal)
+  const actual = []
+  for (const { id } of read.availableSnapshots) {
+    const { read: pinned } = await adapter.read({ snapshotId: id }, signal)
+    for (const workflow of pinned.selection.workflows) {
+      for (const stage of workflow.stages) {
+        for (const descriptor of stage.recordSelections) {
+          actual.push({ snapshotId: id, workflowId: workflow.id, stageId: stage.id, resultId: descriptor.resultId,
+            populationId: pinned.selection.results[descriptor.resultId].populationId, groupId: descriptor.groupId })
+          assert.ok(descriptor.filterKeys.includes('business-time'))
+        }
+      }
+    }
+  }
+  assert.deepEqual(actual, [complaints.selection, leads.selection, payment.selection, picking.selection])
+  const { read: synthetic } = await createWorkflowMockAdapter('display-states').read({}, signal)
+  assert.ok(synthetic.selection.workflows.every(({ stages }) => stages.every((stage) => !stage.recordSelections.length)))
+})
+
+test('complete record pages reconcile to 14 payment failures and 333 late picks in stable order', async (t) => {
+  endpoint(t, undefined, recordOptions)
+  const adapter = createWorkflowMockAdapter()
+  for (const [projection, count, sort] of [
+    [payment, 14, { by: 'business-time', direction: 'asc' }],
+    [picking, 333, { by: 'duration-hours', direction: 'desc' }],
+  ]) {
+    const { read } = await adapter.read({ snapshotId: projection.selection.snapshotId }, signal)
+    const { populationId, groupId } = projection.selection
+    assert.equal(read.selection.populations[populationId].groups[groupId].value, count)
+    const request = { selection: projection.selection, pageSize: 11, sort }
+    const rows = []
+    let cursor
+    do {
+      const page = await adapter.readRecords({ ...request, cursor }, signal)
+      assert.equal(page.kind, 'available')
+      assert.equal(page.authorizedTotal, count)
+      assert.equal(page.projectionCoverage, 'full-group')
+      assert.equal(page.coverage.status, 'complete')
+      rows.push(...page.rows)
+      cursor = page.nextCursor
+      assert.ok(rows.length <= count)
+    } while (cursor)
+    assert.equal(rows.length, count)
+    assert.equal(new Set(rows.map(({ rowRef }) => rowRef)).size, count)
+    const expected = [...projection.rows].sort((a, b) => {
+      const primary = sort.by === 'duration-hours' ? b.durationHours - a.durationHours :
+        Date.parse(a.events.find(({ code }) => code === 'payment_failed').at) -
+        Date.parse(b.events.find(({ code }) => code === 'payment_failed').at)
+      return primary || a.rowRef.localeCompare(b.rowRef)
+    })
+    assert.deepEqual(rows, expected)
+  }
+})
+
+test('record filters use approved projection codes and exact business time and label limited samples', async (t) => {
+  endpoint(t, undefined, recordOptions)
+  const adapter = createWorkflowMockAdapter()
+  for (const [projection, count] of [[complaints, 1], [leads, 5]]) {
+    const response = await adapter.readRecords({ selection: projection.selection }, signal)
+    assert.equal(response.kind, 'partial')
+    assert.equal(response.projectionCoverage, 'demo-sample')
+    assert.equal(response.coverage.status, 'partial')
+    assert.equal(response.authorizedTotal, count)
+    assert.deepEqual(response.rows, projection.rows.toSorted((a, b) =>
+      Date.parse(a.dueAt ?? a.events[1].at) - Date.parse(b.dueAt ?? b.events[1].at) || a.rowRef.localeCompare(b.rowRef)))
+    assert.equal(response.nextCursor, null)
+  }
+  const outcomeCode = payment.rows[0].outcomeCode
+  const time = payment.rows[0].events.find(({ code }) => code === 'payment_failed').at
+  const filters = { eventCode: 'payment_failed', outcomeCode, from: time }
+  const filtered = await adapter.readRecords({ selection: payment.selection, filters }, signal)
+  assert.deepEqual(new Set(filtered.rows.map(({ rowRef }) => rowRef)), new Set(payment.rows
+    .filter((row) => row.outcomeCode === outcomeCode &&
+      Date.parse(row.events.find(({ code }) => code === 'payment_failed').at) >= Date.parse(time))
+    .map(({ rowRef }) => rowRef)))
+  const empty = await adapter.readRecords({ selection: payment.selection, filters: { from: '2026-10-01T00:00:00+03:30' } }, signal)
+  assert.equal(empty.kind, 'empty')
+  assert.equal(empty.authorizedTotal, 0)
+  assert.deepEqual(empty.rows, [])
+})
+
+test('invalid projections, unsupplied groups and cursors bound to another read receive distinct results', async (t) => {
+  const { request: rawRequest, setSession } = endpoint(t, undefined, recordOptions)
+  const adapter = createWorkflowMockAdapter()
+  const selection = picking.selection
+  const first = await adapter.readRecords({ selection, pageSize: 1 }, signal)
+  for (const overrides of [
+    { selection: leads.selection }, { selection: payment.selection }, { pageSize: 2 },
+    { selection: { ...selection, snapshotId: leads.selection.snapshotId } },
+    { filters: { eventCode: 'picked' } }, { sort: { by: 'row-ref', direction: 'desc' } },
+    { cursor: '1.invalid' },
+  ]) {
+    assert.deepEqual(await adapter.readRecords({ selection, pageSize: 1, cursor: first.nextCursor, ...overrides }, signal),
+      { kind: 'conflict' })
+  }
+  setSession(account({ dashboard: { ...account().dashboard, policyVersion: 'new-policy' } }))
+  assert.deepEqual(await adapter.readRecords({ selection, pageSize: 1, cursor: first.nextCursor }, signal), { kind: 'conflict' })
+  assert.deepEqual(await adapter.readRecords({ selection: { ...selection, populationId: 'WF1.2:closing' } }, signal),
+    { kind: 'invalid' })
+  assert.deepEqual(await adapter.readRecords({ selection: { ...selection, resultId: 'WF1.1:daily:late' } }, signal),
+    { kind: 'invalid' })
+  assert.deepEqual(await adapter.readRecords({ selection, filters: { eventCode: 'reopened' } }, signal), { kind: 'invalid' })
+  assert.deepEqual(await adapter.readRecords({ selection: payment.selection, sort: { by: 'duration-hours', direction: 'asc' } }, signal),
+    { kind: 'invalid' })
+  const unsupported = { ...selection, resultId: 'WF1.2:daily:within-sla', groupId: 'within-sla' }
+  assert.deepEqual(await adapter.readRecords({ selection: unsupported }, signal), { kind: 'unavailable' })
+  const query = new URLSearchParams({ request: JSON.stringify({ selection: { ...selection, groupId: 'nonsense' } }) })
+  assert.equal((await rawRequest(`/records?${query}`)).status, 400)
+  query.append('request', '{}')
+  assert.equal((await rawRequest(`/records?${query}`)).status, 400)
+})
+
+test('record fixture validation rejects private fields, incomplete exports and unknown extra projections', async () => {
+  const { snapshots } = JSON.parse(await readFile(fixtureFile, 'utf8'))
+  assert.ok(readSupportingFixture(supportingFixture, snapshots))
+  for (const change of [
+    (fixture) => { fixture.populations[0].rows[0].customerName = 'forbidden' },
+    (fixture) => { fixture.populations[1].rows.pop() },
+    (fixture) => { fixture.populations.push(fixture.populations[0]) },
+    (fixture) => { fixture.populations[0].rows[0].events[0].rawId = 'forbidden' },
+  ]) {
+    const modified = structuredClone(supportingFixture)
+    change(modified)
+    assert.equal(readSupportingFixture(modified, snapshots), null)
+  }
+})
 
 test('latest read includes every stage, its registered deadline and median target, and official workflow KPIs', async (t) => {
   endpoint(t)
@@ -274,8 +434,7 @@ test('adapter validation rejects mixed snapshots, misplaced stages, and invalid 
     corrupt(copy)
     assert.equal(readWorkflowResponse(copy), null)
   }
-  assert.equal((await server.request('/records')).status, 404)
-  assert.equal(createWorkflowMockAdapter().readRecords, undefined)
+  assert.equal((await server.request('/records')).status, 403)
 })
 
 test('validation accepts each snapshot and rejects inconsistent counts and SLA percentages', async (t) => {
@@ -378,6 +537,7 @@ test('Vite enables the mock only in opted-in development serve and denies direct
   const config = await resolve('serve', 'development')
   assert.equal(enabled(config), true)
   assert.equal(isFileLoadingAllowed(config, fixtureFile), false)
+  assert.equal(isFileLoadingAllowed(config, supportingFixtureFile), false)
   assert.equal(enabled(await resolve('serve', 'development', true)), false)
   assert.equal(enabled(await resolve('build', 'production')), false)
 })
@@ -464,7 +624,7 @@ test('production build excludes workflow mock data and routes', async () => {
   assert.ok(files.some((file) => file.endsWith('.js')), 'Run the production build first.')
   const contents = await Promise.all(files.map((file) => readFile(new URL(file.replaceAll('\\', '/'), dist), 'utf8')))
   for (const marker of [workflowMockPath, 'arka-workflow-', 'synthetic-display-states', 'wc-06.2-r4.2-reference-v1',
-    'workflow-reference-data']) {
+    'workflow-reference-data', 'workflow-supporting-records', 'limited-demo-sample', payment.rows[0].rowRef]) {
     assert.ok(contents.every((source) => !source.includes(marker)), marker)
   }
 })

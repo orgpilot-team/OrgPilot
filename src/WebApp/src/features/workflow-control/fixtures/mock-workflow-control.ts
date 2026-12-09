@@ -1,11 +1,20 @@
 import { readFile } from 'node:fs/promises'
 import type { Connect, Logger, Plugin } from 'vite'
 import { readAccountSession } from '../../../shared/session/account-session.ts'
-import { workflowMockPath } from '../workflow-control-api.ts'
-import type { WorkflowRead } from '../workflow-control-model.ts'
-import { isObservationDate, isWorkflowSnapshot } from '../workflow-control-validation.ts'
+import { workflowMockPath, workflowMockRecordsSuffix } from '../workflow-control-api.ts'
+import type { WorkflowRead, WorkflowRecordResult, WorkflowSnapshot } from '../workflow-control-model.ts'
+import { isObservationDate, isWorkflowRecordRequest, isWorkflowSnapshot } from '../workflow-control-validation.ts'
+import { advertiseRecordSelections, createRecordReader, readSupportingFixture } from './mock-workflow-records.ts'
 
-async function loadWorkflowFixture(url: URL, logger: Logger) {
+type MockRecordOptions = {
+  recordManagerIds?: readonly string[]
+  recordFixtureUrl?: URL
+}
+
+async function loadWorkflowFixture(url: URL, logger: Logger): Promise<{
+  dataset: WorkflowSnapshot[]
+  displayStates: WorkflowSnapshot
+} | null> {
   const source = await readFile(url, 'utf8').catch(() => null)
   if (source === null) {
     logger.error('[Workflow mock] Cannot read workflow-reference-data.json. Check that the file exists and is readable.')
@@ -32,8 +41,47 @@ async function loadWorkflowFixture(url: URL, logger: Logger) {
   return { dataset: [...snapshots].reverse(), displayStates }
 }
 
-function readWorkflowMock(accountSessionUrl: URL, getFixture: () => ReturnType<typeof loadWorkflowFixture>): Connect.SimpleHandleFunction {
+async function loadRecords(url: URL, dataset: readonly WorkflowSnapshot[], logger: Logger) {
+  try {
+    const records = readSupportingFixture(JSON.parse(await readFile(url, 'utf8')), dataset)
+    if (records) return records
+  } catch {
+    // Keep diagnostics free of fixture data and preserve aggregate reads.
+  }
+  logger.error('[Workflow mock] Cannot load workflow-supporting-records.json for the aggregate snapshots.')
+  return null
+}
+
+function parseRecordQuery(params: URLSearchParams) {
+  const json = params.get('request')
+  if ([...params.keys()].length !== 1 || !json || json.length > 4_096) return null
+  try {
+    const request: unknown = JSON.parse(json)
+    return isWorkflowRecordRequest(request) ? request : null
+  } catch {
+    return null
+  }
+}
+
+function recordStatus(result: WorkflowRecordResult): number {
+  switch (result.kind) {
+    case 'invalid': return 400
+    case 'unauthenticated': return 401
+    case 'unauthorized': return 403
+    case 'missing': return 404
+    case 'conflict': return 409
+    default: return 200
+  }
+}
+
+function readWorkflowMock(
+  accountSessionUrl: URL,
+  getFixture: () => ReturnType<typeof loadWorkflowFixture>,
+  getRecords: (dataset: readonly WorkflowSnapshot[]) => ReturnType<typeof loadRecords>,
+  recordManagerIds: ReadonlySet<string>,
+): Connect.SimpleHandleFunction {
   const allowedParams = new Set(['date', 'snapshot', 'scenario'])
+  const readRecords = createRecordReader()
 
   return async (incoming, response) => {
     const request = incoming as Connect.IncomingMessage & {
@@ -50,7 +98,8 @@ function readWorkflowMock(accountSessionUrl: URL, getFixture: () => ReturnType<t
 
     try {
       const url = new URL(request.url ?? '/', 'http://localhost')
-      if (url.pathname !== '/') {
+      const recordRead = url.pathname === workflowMockRecordsSuffix
+      if (url.pathname !== '/' && !recordRead) {
         response.writeHead(404).end()
         return
       }
@@ -78,7 +127,32 @@ function readWorkflowMock(accountSessionUrl: URL, getFixture: () => ReturnType<t
         return
       }
 
+      const canReadRecords = recordManagerIds.has(session.managerId)
       const { searchParams } = url
+      if (recordRead) {
+        if (!canReadRecords) {
+          response.writeHead(403).end()
+          return
+        }
+        const recordRequest = parseRecordQuery(searchParams)
+        if (!recordRequest) {
+          response.writeHead(400).end()
+          return
+        }
+        const fixture = await getFixture()
+        if (!fixture) {
+          response.writeHead(503).end()
+          return
+        }
+        const accessKey = JSON.stringify([session.managerId, projection.scopeId, projection.organizationVersion,
+          projection.policyVersion])
+        const result = readRecords(recordRequest, fixture.dataset, await getRecords(fixture.dataset),
+          projection.scopeId, accessKey)
+        response.writeHead(recordStatus(result), { 'Content-Type': 'application/json; charset=utf-8' })
+          .end(JSON.stringify(result))
+        return
+      }
+
       const date = searchParams.get('date')
       const id = searchParams.get('snapshot')
       const scenario = searchParams.get('scenario')
@@ -108,7 +182,10 @@ function readWorkflowMock(accountSessionUrl: URL, getFixture: () => ReturnType<t
 
       const availableSnapshots = history.filter(({ organizationScopeId }) => organizationScopeId === projection.scopeId)
         .map(({ snapshot }) => snapshot)
-      const body: WorkflowRead = { selection, availableSnapshots }
+      const records = canReadRecords && selection.provenance.kind === 'dataset' ? await getRecords(fixture.dataset) : null
+      const body: WorkflowRead = {
+        selection: records ? advertiseRecordSelections(selection, records) : selection, availableSnapshots,
+      }
       response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(body))
     } catch {
       response.writeHead(503).end()
@@ -119,14 +196,19 @@ function readWorkflowMock(accountSessionUrl: URL, getFixture: () => ReturnType<t
 export function mockWorkflowControl(
   backendOrigin: string,
   fixtureUrl = new URL('./workflow-reference-data.json', import.meta.url),
+  { recordManagerIds = [], recordFixtureUrl = new URL('./workflow-supporting-records.json', import.meta.url) }:
+    MockRecordOptions = {},
 ): Plugin {
   const accountSessionUrl = new URL('/api/account/session', backendOrigin)
   return {
     name: 'didrah-workflow-control-mock',
     configureServer(server) {
       let fixture: ReturnType<typeof loadWorkflowFixture> | undefined
-      server.middlewares.use(workflowMockPath, readWorkflowMock(accountSessionUrl, () =>
-        fixture ??= loadWorkflowFixture(fixtureUrl, server.config.logger)))
+      let records: ReturnType<typeof loadRecords> | undefined
+      server.middlewares.use(workflowMockPath, readWorkflowMock(accountSessionUrl,
+        () => fixture ??= loadWorkflowFixture(fixtureUrl, server.config.logger),
+        (dataset) => records ??= loadRecords(recordFixtureUrl, dataset, server.config.logger),
+        new Set(recordManagerIds)))
     },
   }
 }

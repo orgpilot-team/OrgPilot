@@ -19,6 +19,68 @@ class WorkflowReferenceTests(unittest.TestCase):
         cls.snapshots = fixture['snapshots']
         cls.day70 = next(pin for pin in cls.snapshots if pin['snapshot']['observationDate'] == '2026-09-30')
         cls.day90 = cls.snapshots[-1]
+        cls.record_populations = json.loads(reference.RECORD_FIXTURE.read_text(encoding='utf-8'))['populations']
+
+    def test_supporting_records_match_the_four_pinned_groups_and_allowlisted_fields(self):
+        expected = [
+            (self.day70, 'WF1.1', 'K_SAL_PAYFAIL', 'failed-attempt', 14, 14),
+            (self.day70, 'WF1.2', 'WF1.2:daily:late', 'late', 333, 333),
+            (self.day90, 'WF2.3', 'WF2.3:reopened:reopened', 'reopened', 2, 1),
+            (self.day90, 'WF3.2', 'WF3.2:closing:abandoned', 'abandoned', 1612, 5),
+        ]
+        self.assertEqual(len(self.record_populations), len(expected))
+        references = set()
+        for projection, (pin, stage, result, group, total, delivered) in zip(self.record_populations, expected):
+            selection = projection['selection']
+            population = pin['results'][result]['populationId']
+            self.assertEqual(selection, {
+                'snapshotId': pin['snapshot']['id'], 'workflowId': stage.split('.')[0], 'stageId': stage,
+                'resultId': result, 'populationId': population, 'groupId': group,
+            })
+            self.assertEqual(pin['populations'][population]['groups'][group]['value'], total)
+            self.assertEqual(projection['aggregateCount'], total)
+            self.assertEqual(projection['projectionCoverage'], 'full-group' if delivered == total else 'demo-sample')
+            self.assertEqual(len(projection['rows']), delivered)
+            cutoff = datetime.fromisoformat(pin['snapshot']['eventCutoffExclusive'])
+            for row in projection['rows']:
+                self.assertLessEqual(set(row), {
+                    'rowRef', 'kind', 'events', 'outcomeCode', 'contribution', 'durationHours', 'dueAt',
+                })
+                self.assertRegex(row['rowRef'], r'^wcr-[a-f0-9]{32}$')
+                self.assertNotIn(row['rowRef'], references)
+                references.add(row['rowRef'])
+                for event in row['events']:
+                    self.assertEqual(set(event), {'code', 'at'})
+                    self.assertLess(datetime.fromisoformat(event['at']), cutoff)
+
+    def test_supporting_records_preserve_observed_events_and_the_abandonment_boundary(self):
+        payments, picks, complaints, leads = (projection['rows'] for projection in self.record_populations)
+        numerator = self.day70['populations']['K_SAL_PAYFAIL']['groups']
+        for outcome in ('failed-then-paid', 'cancelled-unpaid', 'continuation-unverified', 'other-observed-payment'):
+            self.assertEqual(sum(row['outcomeCode'] == outcome for row in payments), numerator[outcome]['value'])
+        for payment in payments:
+            self.assertEqual(payment['contribution'], 'numerator')
+            self.assertIn('payment_failed', {event['code'] for event in payment['events']})
+
+        for pick in picks:
+            paid, picked = pick['events']
+            self.assertEqual((paid['code'], picked['code']), ('paid', 'picked'))
+            duration = datetime.fromisoformat(picked['at']) - datetime.fromisoformat(paid['at'])
+            self.assertGreater(reference.hours(duration), 12)
+            self.assertAlmostEqual(pick['durationHours'], reference.hours(duration), places=5)
+
+        for complaint in complaints:
+            resolved, reopened = complaint['events']
+            self.assertEqual((resolved['code'], reopened['code']), ('resolved', 'reopened'))
+            self.assertLessEqual(datetime.fromisoformat(resolved['at']), datetime.fromisoformat(reopened['at']))
+
+        cutoff = datetime.fromisoformat(self.day90['snapshot']['eventCutoffExclusive'])
+        for lead in leads:
+            contact, = lead['events']
+            self.assertEqual(contact['code'], 'first_contact')
+            reached = datetime.fromisoformat(lead['dueAt'])
+            self.assertLess(reached, cutoff)
+            self.assertEqual((reached - datetime.fromisoformat(contact['at'])).days, 14)
 
     def test_registered_thresholds_include_adverse_equality(self):
         for direction, warn, crit in ((1, 82, 70), (-1, 5, 8)):

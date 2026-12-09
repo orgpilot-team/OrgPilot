@@ -9,7 +9,10 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
   const mock = mockEnabled && (await import('./src/features/dashboard/fixtures/mock-dashboard-analytics.ts'))
     .mockDashboardAnalytics(backendOrigin)
   const workflowMock = mockEnabled && (await import('./src/features/workflow-control/fixtures/mock-workflow-control.ts'))
-    .mockWorkflowControl(backendOrigin)
+    .mockWorkflowControl(backendOrigin, undefined, {
+      recordManagerIds: loadEnv(mode, process.cwd(), 'DIDRAH_DEV_WORKFLOW_RECORD_MANAGERS')
+        .DIDRAH_DEV_WORKFLOW_RECORD_MANAGERS?.split(',').map((id) => id.trim()).filter(Boolean),
+    })
 
   return {
     plugins: [react(), mock, workflowMock],

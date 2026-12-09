@@ -1,5 +1,8 @@
 import { workflowKpiIds, workflowStageIds } from './workflow-control-model.ts'
-import type { SnapshotIdentity, WorkflowId, WorkflowRead, WorkflowSnapshot } from './workflow-control-model.ts'
+import type {
+  SnapshotIdentity, WorkflowId, WorkflowRead, WorkflowRecordRequest, WorkflowRecordResult, WorkflowRecordSelection,
+  WorkflowSnapshot, WorkflowSupportingRecord,
+} from './workflow-control-model.ts'
 
 type Fields = Record<string, unknown>
 
@@ -43,6 +46,75 @@ export function isObservationDate(value: unknown): value is string {
 function instant(value: unknown): value is string {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
     isObservationDate(value.slice(0, 10)) && Number.isFinite(Date.parse(value))
+}
+
+export const workflowRecordPageLimit = 100
+const recordSortKeys = ['business-time', 'duration-hours', 'row-ref']
+const recordFilterKeys = ['event-code', 'outcome-code', 'business-time']
+const recordKinds = ['order', 'order-event', 'ticket', 'ticket-event', 'lead', 'opportunity']
+
+function recordCode(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(value)
+}
+
+export function isWorkflowRecordSelection(value: unknown): value is WorkflowRecordSelection {
+  return fields(value, 'snapshotId workflowId stageId resultId populationId groupId') &&
+    typeof value.workflowId === 'string' && Object.hasOwn(workflowStageIds, value.workflowId) &&
+    oneOf(value.stageId, workflowStageIds[value.workflowId as WorkflowId]) &&
+    [value.snapshotId, value.resultId, value.populationId, value.groupId].every((id) =>
+      text(id) && /^[a-zA-Z0-9._:-]{1,128}$/.test(id))
+}
+
+export function workflowRecordSelectionKey(selection: WorkflowRecordSelection): string {
+  const { snapshotId, workflowId, stageId, resultId, populationId, groupId } = selection
+  return JSON.stringify([snapshotId, workflowId, stageId, resultId, populationId, groupId])
+}
+
+export function isWorkflowRecordRequest(value: unknown): value is WorkflowRecordRequest {
+  if (!fields(value, 'selection filters sort pageSize cursor') || !isWorkflowRecordSelection(value.selection) ||
+    (value.pageSize !== undefined && (!count(value.pageSize) || value.pageSize < 1 ||
+      value.pageSize > workflowRecordPageLimit)) ||
+    (value.cursor !== undefined && (typeof value.cursor !== 'string' || value.cursor.length > 200))) return false
+
+  const { sort, filters } = value
+  if (sort !== undefined && (!fields(sort, 'by direction') || !oneOf(sort.by, recordSortKeys) ||
+    !oneOf(sort.direction, ['asc', 'desc']))) return false
+  return filters === undefined || (fields(filters, 'eventCode outcomeCode from toExclusive') &&
+    (filters.eventCode === undefined || recordCode(filters.eventCode)) &&
+    (filters.outcomeCode === undefined || recordCode(filters.outcomeCode)) &&
+    (filters.from === undefined || instant(filters.from)) &&
+    (filters.toExclusive === undefined || instant(filters.toExclusive)) &&
+    !(instant(filters.from) && instant(filters.toExclusive) && Date.parse(filters.from) >= Date.parse(filters.toExclusive)))
+}
+
+export function isWorkflowSupportingRecord(value: unknown): value is WorkflowSupportingRecord {
+  return fields(value, 'rowRef kind events outcomeCode dueAt durationHours contribution') &&
+    typeof value.rowRef === 'string' && /^wcr-[\da-f]{32}$/.test(value.rowRef) && oneOf(value.kind, recordKinds) &&
+    (value.events === undefined || (Array.isArray(value.events) && value.events.every((event: unknown) =>
+      fields(event, 'code at') && recordCode(event.code) && instant(event.at)))) &&
+    (value.outcomeCode === undefined || recordCode(value.outcomeCode)) &&
+    (value.dueAt === undefined || instant(value.dueAt)) &&
+    (value.durationHours === undefined || number(value.durationHours)) &&
+    (value.contribution === undefined || oneOf(value.contribution, ['numerator', 'denominator-only', 'excluded']))
+}
+
+export function readWorkflowRecordsResponse(value: unknown, request: WorkflowRecordRequest): WorkflowRecordResult | null {
+  if (!fields(value, 'kind selection coverage projectionCoverage authorizedTotal rows nextCursor')) return null
+  if (value.kind === 'unavailable' && Object.keys(value).length === 1) return { kind: 'unavailable' }
+  if (!oneOf(value.kind, ['available', 'partial', 'empty']) || !isWorkflowRecordSelection(value.selection) ||
+    workflowRecordSelectionKey(value.selection) !== workflowRecordSelectionKey(request.selection) ||
+    !coverage(value.coverage) ||
+    !oneOf(value.projectionCoverage, ['full-group', 'authorized-subset', 'demo-sample']) ||
+    !Array.isArray(value.rows) || !value.rows.every(isWorkflowSupportingRecord) ||
+    new Set(value.rows.map(({ rowRef }) => rowRef)).size !== value.rows.length ||
+    value.rows.length > (request.pageSize ?? workflowRecordPageLimit) ||
+    !count(value.authorizedTotal) || value.authorizedTotal < value.rows.length ||
+    (value.nextCursor !== null && (!text(value.nextCursor) || value.nextCursor.length > 200 ||
+      value.nextCursor === request.cursor || value.rows.length === 0 || value.authorizedTotal <= value.rows.length)) ||
+    ((value.kind === 'empty') !== (value.authorizedTotal === 0)) ||
+    (value.kind !== 'empty' && value.rows.length === 0) ||
+    (value.kind !== 'empty' && ((value.kind === 'available') !== (value.projectionCoverage === 'full-group')))) return null
+  return value as WorkflowRecordResult
 }
 
 const dayMs = 86_400_000
@@ -256,9 +328,9 @@ function stage(value: unknown, stageId: string, pin: SnapshotIdentity, definitio
     if (!fields(selection, 'resultId groupId projectionId filterKeys sortKeys') || !text(selection.projectionId) ||
       !text(selection.resultId) || !text(selection.groupId) || !rowIds.has(selection.resultId) ||
       !Array.isArray(selection.filterKeys) ||
-      !selection.filterKeys.every((key: unknown) => oneOf(key, ['event-code', 'outcome-code', 'business-time'])) ||
+      !selection.filterKeys.every((key: unknown) => oneOf(key, recordFilterKeys)) ||
       !Array.isArray(selection.sortKeys) ||
-      !selection.sortKeys.every((key: unknown) => oneOf(key, ['business-time', 'duration-hours', 'row-ref']))) return false
+      !selection.sortKeys.every((key: unknown) => oneOf(key, recordSortKeys))) return false
     const result = term(results, selection.resultId)
     const cohort = result && term(populations, result.populationId)
     const key = JSON.stringify([selection.resultId, selection.groupId])

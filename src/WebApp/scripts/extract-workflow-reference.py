@@ -18,8 +18,13 @@ from statistics import median
 WEB_APP = Path(__file__).resolve().parents[1]
 DATASET = WEB_APP.parents[1] / 'docs' / 'arka_dataset'
 FIXTURE = WEB_APP / 'src/features/workflow-control/fixtures/workflow-reference-data.json'
+RECORD_FIXTURE = FIXTURE.with_name('workflow-supporting-records.json')
 # Each pair is (observation day, last input drop). Both revisions of day 66 are intentional.
 PINS = ((61, 61), (65, 65), (66, 66), (66, 67), (67, 67), (70, 70), (76, 76), (82, 82), (90, 90))
+RECORD_PINS = {
+    (70, 70): ('WF1.1', 'WF1.2'),
+    (90, 90): ('WF2.3', 'WF3.2'),
+}
 SOURCES = {
     'orders': ('order_id', 'created_at', 'promised_by', 'channel', 'city', 'order_value_toman'),
     'order_events': ('order_id', 'at', 'event', 'amount_toman'),
@@ -337,7 +342,17 @@ def stock_group(stage_id, case, start, end, terminal, at):
     return 'open'
 
 
-def case_stage_counts(cases, workflow, rule, stage_id, deadline, day_end):
+def business_instant(at):
+    return at.isoformat() + '+03:30'
+
+
+def record_events(*points):
+    dated = ((code, at) for code, at in points if at is not None)
+    return [{'code': code, 'at': business_instant(at)}
+            for code, at in sorted(dated, key=lambda point: point[1])]
+
+
+def case_stage_counts(cases, workflow, rule, stage_id, deadline, day_end, record_rows=None):
     result = StageCounts()
     day_start = day_end - timedelta(days=1)
     for case in cases:
@@ -357,6 +372,11 @@ def case_stage_counts(cases, workflow, rule, stage_id, deadline, day_end):
                 increment(result.closing, 'reopened-pending')
             if day_start <= reopened:
                 increment(result.daily, 'reopened')
+                if record_rows is not None:
+                    record_rows.append((case['ticket_id'], {
+                        'kind': 'ticket', 'events': record_events(('resolved', terminal), ('reopened', reopened)),
+                        'outcomeCode': 'reopened',
+                    }))
         if stage_id == 'WF2.1' and not end and (observed_inspection or terminal):
             downstream = observed_inspection or terminal
             if day_start <= downstream < day_end:
@@ -383,6 +403,11 @@ def case_stage_counts(cases, workflow, rule, stage_id, deadline, day_end):
             increment(result.opening, opening)
         if close:
             increment(result.closing, close)
+        if record_rows is not None and close == 'abandoned':
+            record_rows.append((case['lead_id'], {
+                'kind': 'lead', 'events': record_events(('first_contact', start)),
+                'outcomeCode': 'abandoned', 'dueAt': business_instant(start + timedelta(days=14)),
+            }))
         if close == 'open':
             result.ages.append(hours(day_end - start))
             if due is None:
@@ -419,6 +444,11 @@ def case_stage_counts(cases, workflow, rule, stage_id, deadline, day_end):
         else:
             increment(result.daily, 'eligible')
             increment(result.daily, 'within-sla' if end <= due else 'late')
+            if record_rows is not None and stage_id == 'WF1.2' and end > due:
+                record_rows.append((case['order_id'], {
+                    'kind': 'order', 'events': record_events(('paid', start), ('picked', end)),
+                    'outcomeCode': 'late', 'durationHours': round(hours(end - start), 6),
+                }))
     return result
 
 
@@ -512,7 +542,7 @@ def scalar(observation, numerator=None, denominator=None):
     return result
 
 
-def stage_cases(db, cases, aggregate, rule, stage, observation, gaps, scope):
+def stage_cases(db, cases, aggregate, rule, stage, observation, gaps, scope, record_rows=None):
     workflow = rule['workflow_id']
     optional = stage == 'WF1.5'
     end = datetime.combine(date.fromisoformat(observation) + timedelta(days=1), time.min)
@@ -521,7 +551,7 @@ def stage_cases(db, cases, aggregate, rule, stage, observation, gaps, scope):
         metrics, unique = follow_up(db, observation)
         metrics.daily['unique-orders'] = unique
     else:
-        metrics = case_stage_counts(cases[workflow], workflow, rule, stage, deadline, end)
+        metrics = case_stage_counts(cases[workflow], workflow, rule, stage, deadline, end, record_rows)
 
     missing = observation in gaps
     incomplete = bool(gaps or metrics.daily.get('incomplete-chain'))
@@ -754,6 +784,13 @@ MEDIAN_COHORTS = {
 }
 
 
+PAYMENT_OUTCOME_SQL = """CASE
+    WHEN paid_at > failed_at THEN 'failed-then-paid'
+    WHEN cancelled_at IS NOT NULL AND paid_at IS NULL THEN 'cancelled-unpaid'
+    WHEN paid_at IS NULL THEN 'continuation-unverified'
+    ELSE 'other-observed-payment' END"""
+
+
 def official_groups(db, kpi, period, observation, dim, status):
     if kpi in WORKFLOW_KPIS.values() or kpi in RATIO_COHORTS:
         if kpi in RATIO_COHORTS:
@@ -771,14 +808,9 @@ def official_groups(db, kpi, period, observation, dim, status):
                   ((group, numerator), ('eligible', denominator), ('late' if group == 'within-sla' else 'other',
                     denominator - numerator), ('excluded', population - denominator))}
         if group == 'failed-attempt':
-            predicate = 'AND channel=:dimension' if dim is not None else ''
             outcomes = dict(db.execute(f"""
-                SELECT CASE
-                    WHEN paid_at > failed_at THEN 'failed-then-paid'
-                    WHEN cancelled_at IS NOT NULL AND paid_at IS NULL THEN 'cancelled-unpaid'
-                    WHEN paid_at IS NULL THEN 'continuation-unverified'
-                    ELSE 'other-observed-payment' END outcome, COUNT(*)
-                FROM order_fact WHERE date(created_at)=:end AND failed_at IS NOT NULL {predicate}
+                SELECT {PAYMENT_OUTCOME_SQL} outcome, COUNT(*)
+                FROM {table} WHERE {predicate} AND ({expression})
                 GROUP BY outcome
             """, {'end': observation, 'dimension': dim}))
             for outcome in ('failed-then-paid', 'cancelled-unpaid', 'continuation-unverified', 'other-observed-payment'):
@@ -918,7 +950,7 @@ def stage_bottlenecks(stage, observation, period):
 
 
 def build_snapshot(db, rules, definitions, files, calendar, observation_day, input_digest, config_digest,
-                   cutoff, observation, gaps):
+                   cutoff, observation, gaps, record_rows):
     aggregate = Aggregate()
     scopes = owners(files, observation_day)
     cases = case_facts(db)
@@ -934,7 +966,8 @@ def build_snapshot(db, rules, definitions, files, calendar, observation_day, inp
             scope = stage_owner.get('scopeId', 'ORG')
             stage_sources = CASE_SOURCES[workflow] + (('tickets',) if stage == 'WF1.5' else ())
             stage_gaps = set().union(*(gaps[source] for source in stage_sources))
-            rows, availability = stage_cases(db, cases, aggregate, rule, stage, observation, stage_gaps, scope)
+            rows, availability = stage_cases(db, cases, aggregate, rule, stage, observation, stage_gaps, scope,
+                                             record_rows.get(stage))
             direct, contextual = STAGE_KPIS[stage]
             if stage != 'WF1.5':
                 contextual = (*contextual, kpi)
@@ -1028,6 +1061,53 @@ def build_scenarios(base):
     return {'display-states': scenario}
 
 
+def payment_failure_rows(db, observation):
+    expression, table, predicate = RATIO_COHORTS['K_SAL_PAYFAIL']
+    rows = db.execute(f"""
+        SELECT order_id, created_at, failed_at, paid_at, cancelled_at, {PAYMENT_OUTCOME_SQL} outcome
+        FROM {table} WHERE {predicate} AND ({expression})
+    """, {'end': observation})
+    return [(row['order_id'], {
+        'kind': 'order', 'outcomeCode': row['outcome'], 'contribution': 'numerator',
+        'events': record_events(('created', timestamp(row['created_at'])),
+                                ('payment_failed', timestamp(row['failed_at'])),
+                                ('paid', timestamp(row['paid_at'])),
+                                ('cancelled', timestamp(row['cancelled_at']))),
+    }) for row in rows]
+
+
+def supporting_populations(snapshot, record_rows):
+    approved = {
+        'WF1.1': ('payment-failure', 'K_SAL_PAYFAIL', 'failed-attempt', None),
+        'WF1.2': ('late-picking', 'WF1.2:daily:late', 'late', None),
+        'WF2.3': ('reopened-complaint', 'WF2.3:reopened:reopened', 'reopened', 1),
+        'WF3.2': ('abandoned-lead', 'WF3.2:closing:abandoned', 'abandoned', 5),
+    }
+    for stage, cases in record_rows.items():
+        projection, result, group, limit = approved[stage]
+        pin = snapshot['snapshot']['id']
+        population = snapshot['results'][result]['populationId']
+        count = snapshot['populations'][population]['groups'][group]
+        if count['availability'] != AVAILABLE or count['value'] != len(cases):
+            raise ValueError(f'Supporting records do not reconcile to {stage} {group}')
+        if len({source_id for source_id, _ in cases}) != len(cases) or (limit and limit >= len(cases)):
+            raise ValueError(f'Invalid record coverage for {stage} {group}')
+
+        # Use the source key only to order candidates. It is not an input to the public reference.
+        ordered = sorted(cases, key=lambda case: case[0])[:limit]
+        rows = []
+        for index, (_, row) in enumerate(ordered):
+            reference = sha256(f'{pin}:{projection}:{index}'.encode()).hexdigest()[:32]
+            rows.append({'rowRef': f'wcr-{reference}', **row})
+        yield {
+            'projectionId': projection,
+            'selection': {'snapshotId': pin, 'workflowId': stage.split('.')[0], 'stageId': stage,
+                          'resultId': result, 'populationId': population, 'groupId': group},
+            'projectionCoverage': 'demo-sample' if limit else 'full-group',
+            'aggregateCount': count['value'], 'rows': rows,
+        }
+
+
 def build_fixture():
     files, config_digest = load_inputs()
     calendar = {int(row['day_idx']): row for row in read_csv(files['calendar/calendar_days.csv'])}
@@ -1036,29 +1116,45 @@ def build_fixture():
     rules = read_csv(files['config/workflow_definitions.csv'])
     records, gaps, digests = load_drops()
     snapshots = []
+    populations = []
     for observation_day, last_drop in PINS:
         observation, cutoff = calendar[observation_day]['date'], calendar[last_drop]['date']
         with closing(sqlite3.connect(':memory:')) as db:
             db.row_factory = sqlite3.Row
             missing = load_reference(db, records, gaps, files, calendar, observation, last_drop)
+            record_rows = {stage: [] for stage in RECORD_PINS.get((observation_day, last_drop), ())}
             snapshots.append(build_snapshot(db, rules, definitions, files, calendar_by_date, observation_day,
-                                            digests[last_drop], config_digest, cutoff, observation, missing))
-    return snapshots, build_scenarios(snapshots[2])
+                                            digests[last_drop], config_digest, cutoff, observation, missing, record_rows))
+            if 'WF1.1' in record_rows:
+                record_rows['WF1.1'] = payment_failure_rows(db, observation)
+            populations.extend(supporting_populations(snapshots[-1], record_rows))
+    return snapshots, build_scenarios(snapshots[2]), populations
+
+
+def encode_populations(populations):
+    groups = []
+    for population in populations:
+        metadata = {key: value for key, value in population.items() if key != 'rows'}
+        rows = ',\n'.join(f'        {encode(row)}' for row in population['rows'])
+        groups.append(f'    {encode(metadata)[:-1]}, "rows": [\n{rows}\n      ]}}')
+    return '{\n  "populations": [\n' + ',\n'.join(groups) + '\n  ]\n}\n'
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='Verify the fixture matches a fresh extraction.')
     args = parser.parse_args()
-    snapshots, scenarios = build_fixture()
+    snapshots, scenarios, populations = build_fixture()
     rows = ',\n'.join(f'    {encode(snapshot)}' for snapshot in snapshots)
     content = f'{{\n  "snapshots": [\n{rows}\n  ],\n  "scenarios": {encode(scenarios)}\n}}\n'
-    if args.check:
-        if input_bytes(FIXTURE) != content.encode('utf-8'):
-            parser.exit(1, f'{FIXTURE.name} differs from regenerated data.\n')
-    else:
-        FIXTURE.parent.mkdir(parents=True, exist_ok=True)
-        FIXTURE.write_text(content, encoding='utf-8', newline='\n')
-    print(f'{len(snapshots)} dataset snapshots, {len(scenarios)} synthetic scenario')
+    for path, output in ((FIXTURE, content), (RECORD_FIXTURE, encode_populations(populations))):
+        if args.check:
+            if not path.is_file() or input_bytes(path) != output.encode('utf-8'):
+                parser.exit(1, f'{path.name} differs from regenerated data.\n')
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(output, encoding='utf-8', newline='\n')
+    print(f'{len(snapshots)} dataset snapshots, {len(scenarios)} synthetic scenario, '
+          f'{len(populations)} supporting-record populations')
 
 
 if __name__ == '__main__':

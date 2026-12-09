@@ -4,7 +4,7 @@ This roadmap records implementation progress, approval, and the next frontend ga
 
 ## Current implementation
 
-The Classic Mode Application Shell and shared Design System are in place. The Conversational Assistant presentation is complete and visually approved through CA-07.2. It uses static fixtures and local interactions. Production Assistant integration remains open. The Senior, Unit, and Team Dashboards and individual Team Workload are implemented at `/dashboard` for the authenticated development-fixture scope. Production Dashboard integration remains open. Home has a placeholder view. Workflow Control Room has an authenticated development overview, stage investigation, and provisional aggregate contract. Its next work is WC-06.2-R4.3, after approval of R4.2. [Workflow checkpoint and resume point](#wc-062--investigation-and-analytical-rows) · [Dashboard delivery and approval](#dashboard-delivery-and-approval-record-2026-12-03) · [Assistant status and resume point](#conversational-assistant-delivery-sequence) · [Frontend setup](../README.md#frontend-development-setup)
+The Classic Mode Application Shell and shared Design System are in place. The Conversational Assistant presentation is complete and visually approved through CA-07.2. It uses static fixtures and local interactions. Production Assistant integration remains open. The Senior, Unit, and Team Dashboards and individual Team Workload are implemented at `/dashboard` for the authenticated development-fixture scope. Production Dashboard integration remains open. Home has a placeholder view. Workflow Control Room has an authenticated development overview, stage investigation, provisional aggregate contract, and four supporting-record fixtures. Its next work is WC-06.2-R4.4, after approval of R4.3. [Workflow checkpoint and resume point](#wc-062--investigation-and-analytical-rows) · [Dashboard delivery and approval](#dashboard-delivery-and-approval-record-2026-12-03) · [Assistant status and resume point](#conversational-assistant-delivery-sequence) · [Frontend setup](../README.md#frontend-development-setup)
 
 ## Design System checkpoints
 
@@ -464,14 +464,18 @@ Commit `7f21c918` implements the development investigation view with the existin
 
 **R4.2 aggregate checkpoint.** The provisional Frontend consumption contract has one definition per metric in each response. Results refer to the Snapshot's populations and groups. Results carry their own evaluation and target deviation. Stages carry separate stage-wide or dimension-specific bottleneck observations. Use the existing authenticated Mock to read the nine aggregate snapshots across eight dates, including both day 66 versions. The offline extractor reads the registered KPI SQL. Its dataset observations preserve open evaluation policies. Its explicit synthetic scenario covers additional presentation states. The aggregate response advertises no record selections in R4.2. The contract defines `readRecords` and the supporting-record types for R4.3. [Consumption model](../src/WebApp/src/features/workflow-control/workflow-control-model.ts) · [Verified reference cases](WORKFLOW_CONTROL_ROOM.md#verified-reference-cases)
 
-**R4.3 supporting-record fixture plan.** Use the same immutable Snapshot and the exact aggregate group. Store records in a separate development-only file. Use opaque scoped references, coded outcomes and events, and the minimum business timestamps. Exclude raw IDs, personal fields, ticket text, and payment details. Enable only the selections that have a prepared record projection.
+**R4.3 supporting-record checkpoint.** The offline extractor uses the same immutable Snapshot and aggregate group. It saves the records in a separate development-only file. Each record has an opaque reference scoped to its Snapshot and group. The records contain only the applicable coded outcomes, events, and business times. [Supporting-record fixture](../src/WebApp/src/features/workflow-control/fixtures/workflow-supporting-records.json)
 
-| Stage | Group and pin | Planned coverage |
+| Stage | Group and pin | Implemented coverage |
 |---|---|---|
-| WF1.1 | Orders with a failed payment attempt, day 70 | Complete 14-order numerator. Include the observed outcome distinctions and reconcile to `K_SAL_PAYFAIL`. |
-| WF1.2 | Late picking completions, day 70 | Complete 333-order stage group. Reconcile all pages to the aggregate. Use a stable sort and an opaque tie breaker. |
-| WF2.3 | Reopened complaints, day 90 | Small labeled sample of complaints with an observed prior resolution and reopening. Include only the evidence needed to show the two events. |
-| WF3.2 | Abandoned leads, day 90 | Small labeled sample from the abandoned stock at the cutoff. Keep this sample separate from active and overdue stock. |
+| WF1.1 | Orders with a failed payment attempt, day 70 | All 14 orders in the `K_SAL_PAYFAIL` numerator, with observed outcome codes. |
+| WF1.2 | Late picking completions, day 70 | All 333 late picks in the aggregate stage group. |
+| WF2.3 | Complaints reopened on day 90 | Labeled sample of 1 of 2 complaints. The record includes the observed resolution and reopening. |
+| WF3.2 | Abandoned leads at the day 90 cutoff | Labeled sample of 5 of 1,612 abandoned leads. Each record includes the first contact and the 14-day boundary. |
+
+With the development analytics mock enabled, set `DIDRAH_DEV_WORKFLOW_RECORD_MANAGERS` on the Vite server to a comma-separated list of authenticated manager IDs for local testing. If the setting is empty, the mock denies all record reads. Each page requires a current organization-level Workflow session and a separate mock record grant. Only granted sessions see the record selections in the aggregate response. The mock grant applies to local fixtures only. Production authorization requires Backend approval under Issue #46.
+
+The development `readRecords()` validates the complete selection against the matching aggregate group. Event and outcome filters use the codes approved for each fixture. The time filter includes the start and excludes the end. It uses failure, pick, reopening, or the abandonment boundary for the applicable group. Sort by this business time or by the opaque record reference. Late picks also support sorting by duration. Pages contain 50 records by default and up to 100. A signed cursor binds the next page to the current access context, Snapshot, selection, filters, sort, and page size. Cursors expire when the dev mock restarts. The returned total counts the filtered records in the authorized projection. For a demo sample, it counts the sample records. The projection coverage identifies the sample. [Mock adapter](../src/WebApp/src/features/workflow-control/fixtures/mock-workflow-control.ts) · [Record validation and pagination](../src/WebApp/src/features/workflow-control/fixtures/mock-workflow-records.ts)
 
 Production needs the Backend-owned versioned contract, separate supporting-record authorization and field projection, effective lifecycle and rollup policy, and a publication boundary. Coordinate publication and current access with Issues #28 and #30. [Production dependencies and joint acceptance](WORKFLOW_CONTROL_ROOM.md#6-production-dependencies-and-joint-acceptance) · [Issue #46](https://github.com/orgpilot-team/OrgPilot/issues/46)
 
@@ -482,11 +486,12 @@ Production needs the Backend-owned versioned contract, separate supporting-recor
 | WC-06.2-R3 | Approved. Recorded lifecycle boundaries, evaluation and severity rules, and the bottleneck outcomes. Production parameters, authorization, and contract details remain open. |
 | WC-06.2-R4.1 | Approved with refinements. Use the proposed common consumption contract for development and coordinate the production contract with Backend. |
 | WC-06.2-R4.2 | Implemented for development. Aggregate fixtures and validation cover the nine snapshots and 12 stages. Record types and the fixture plan are ready for review. |
-| WC-06.2-R4.3 | Pending approval of R4.2. Prepare the four supporting populations and implement the development adapter read. |
+| WC-06.2-R4.3 | Implemented for development. Four pinned record populations and the separately authorized mock record read are ready for review. |
+| WC-06.2-R4.4 | Pending approval of R4.3. Continue the contract handoff under Issue #46 with the verified aggregate and record fixtures. |
 | WC-06.2-R5 | Pending. Design the analytical rows and the authorized drill-down interaction for review. |
 | WC-06.2-R6 | Pending. Implement and validate the approved Frontend design and interaction. |
 
-**Resume at WC-06.2-R4.3 after approval of R4.2.** Prepare the four pinned record populations, enable their explicit selections in the development adapter, and verify exact selection, coverage, and pagination. Keep visual design in R5 and Frontend interaction implementation in R6.
+**Resume at WC-06.2-R4.4 after approval of R4.3.** Use the verified fixtures to review the production contract dependencies under Issue #46. Keep visual design in R5 and Frontend interaction implementation in R6.
 
 ## First-install organization setup
 
