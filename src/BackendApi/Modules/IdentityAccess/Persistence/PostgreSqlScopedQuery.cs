@@ -402,6 +402,28 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return verified;
     }
 
+    internal async Task<string?> ReadPeriodAggregationAsync(EvidenceGrant grant,
+        IReadOnlyList<string> queryIds, CancellationToken cancellationToken)
+    {
+        if (grant.Request.Resource != EvidenceResource.Metrics ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance ||
+            grant.Request.Measure is not { } measure || queryIds.Count is < 1 or > 40)
+            return null;
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
+        await using var command = new NpgsqlCommand("""
+            SELECT kpi.read_scoped_period_aggregation(@snapshot,@scope,@measure,@queries)
+            """, connection, transaction);
+        command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+        command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+        command.Parameters.AddWithValue("measure", measure);
+        command.Parameters.AddWithValue("queries", queryIds.Distinct(StringComparer.Ordinal).ToArray());
+        var method = await command.ExecuteScalarAsync(cancellationToken) as string;
+        await transaction.RollbackAsync(cancellationToken);
+        return method;
+    }
+
     public async Task<IReadOnlyList<VerifiedMetricEvidence>> ReadVerifiedMetricHistoryAsync(EvidenceGrant grant,
         RegisteredMetricSelection selection, CancellationToken cancellationToken)
     {

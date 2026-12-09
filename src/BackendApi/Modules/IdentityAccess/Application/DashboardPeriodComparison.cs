@@ -14,7 +14,7 @@ internal sealed record DashboardPeriodComparison(EvidenceSnapshot Snapshot, stri
 {
     internal static DashboardPeriodComparison Build(EvidenceSnapshot snapshot, DateOnly cutoff,
         RegisteredMetricSelection currentSelection, RegisteredMetricSelection previousSelection,
-        RegisteredMetricRead current, RegisteredMetricRead previous)
+        RegisteredMetricRead current, RegisteredMetricRead previous, string? aggregationMethod = null)
     {
         var expected = currentSelection.PeriodEnd.DayNumber - currentSelection.PeriodStart.DayNumber + 1;
         DashboardPeriodWindow Window(RegisteredMetricSelection selection, RegisteredMetricRead read, decimal? value = null) =>
@@ -43,15 +43,24 @@ internal sealed record DashboardPeriodComparison(EvidenceSnapshot Snapshot, stri
             !row.Dependencies.Order(StringComparer.Ordinal).SequenceEqual(first.Dependencies.Order(StringComparer.Ordinal))))
             return Result("non_comparable");
 
-        // This increment supports only the difference between two registered daily observations.
-        // It does not present rolling/MTD observations as an aggregate over a selected period.
-        if (expected != 1)
-            return Result("non_comparable");
-
+        // Counts are exact and additive; backlog is a point-in-time observation.
+        // Never average percentages/medians or sum rolling, MTD or rounded currency points.
         try
         {
-            return Result("available", "observed_value", current.Rows[0].Metric.Value,
-                previous.Rows[0].Metric.Value, first.Metric.DefinitionId, first.Metric.Unit);
+            if (expected == 1)
+                return Result("available", "observed_value", current.Rows[0].Metric.Value,
+                    previous.Rows[0].Metric.Value, first.Metric.DefinitionId, first.Metric.Unit);
+            if (aggregationMethod == "sum_daily_counts" &&
+                all.All(row => row.Metric.Value >= 0 && decimal.Truncate(row.Metric.Value) == row.Metric.Value))
+                return Result("available", aggregationMethod, current.Rows.Sum(row => row.Metric.Value),
+                    previous.Rows.Sum(row => row.Metric.Value), first.Metric.DefinitionId, first.Metric.Unit);
+            if (aggregationMethod == "period_end_snapshot" &&
+                all.All(row => row.Metric.Value >= 0 && decimal.Truncate(row.Metric.Value) == row.Metric.Value))
+                return Result("available", aggregationMethod,
+                    current.Rows.Single(row => row.Metric.Period == currentSelection.PeriodEnd).Metric.Value,
+                    previous.Rows.Single(row => row.Metric.Period == previousSelection.PeriodEnd).Metric.Value,
+                    first.Metric.DefinitionId, first.Metric.Unit);
+            return Result("non_comparable");
         }
         catch (OverflowException)
         {

@@ -75,8 +75,18 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
             previousSelection, null, token);
         if (previous.Outcome == "refused_out_of_scope")
             return null;
+        string? method = null;
+        if (days > 1 && current.Outcome == "available" && previous.Outcome == "available" &&
+            !current.Truncated && !previous.Truncated &&
+            policy.Authorize(new(actor.Id), projection, new(EvidenceResource.Metrics,
+                EvidencePurpose.MonitorPerformance, selection.ScopeId, selection.Measures[0])) is { } grant)
+        {
+            method = await query.ReadPeriodAggregationAsync(grant,
+                current.Rows.Concat(previous.Rows).Select(row => row.Metric.QueryId)
+                    .Distinct(StringComparer.Ordinal).ToArray(), token);
+        }
         return DashboardPeriodComparison.Build(projection.Snapshot, cutoff, currentSelection, previousSelection,
-            current, previous);
+            current, previous, method);
     }
 
     internal async Task<DashboardSalesTarget?> ReadSalesTargetAsync(DecisionActor actor,

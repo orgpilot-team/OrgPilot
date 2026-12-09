@@ -517,6 +517,35 @@ internal static class ExtendedEvidenceChecks
             comparisonSelection with { PeriodStart = new DateOnly(2026, 11, 29) }, default);
         Check(multiDayComparison is { Outcome: "data_unavailable" or "incomplete" or "non_comparable", Difference: null },
             "Multi-day observations without an approved aggregation method never produce a fabricated aggregate.");
+        var earlierSelection = metricSelection with
+        {
+            PeriodStart = new DateOnly(2026, 11, 27), PeriodEnd = new DateOnly(2026, 11, 28)
+        };
+        // Deterministic arithmetic fixture, separate from the real PostgreSQL receipt checks above.
+        var earlierRows = metricHistory.Rows.Select(row => row with
+        {
+            Metric = row.Metric with { Period = row.Metric.Period.AddDays(-2), Value = row.Metric.Value - 3m }
+        }).ToArray();
+        var earlier = metricHistory with { QueryId = Guid.NewGuid(), Rows = earlierRows };
+        var countComparison = DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+            metricSelection, earlierSelection, metricHistory, earlier, "sum_daily_counts");
+        Check(countComparison is { Outcome: "available", Current.Value: "30", Previous.Value: "24", Difference: "6" },
+            "Count aggregation sums complete exact daily observations.");
+        var snapshotComparison = DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+            metricSelection, earlierSelection, metricHistory, earlier, "period_end_snapshot");
+        Check(snapshotComparison is { Outcome: "available", Current.Value: "17", Previous.Value: "14", Difference: "3" },
+            "Backlog aggregation selects period-end observation rather than summing.");
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                metricSelection, earlierSelection, metricHistory, earlier).Outcome == "non_comparable",
+            "Unknown definition cannot implicitly select an aggregation method.");
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                metricSelection, earlierSelection, metricHistory, earlier with { Rows = [earlierRows[0]] },
+                "sum_daily_counts").Outcome == "incomplete",
+            "Missing daily count never becomes zero.");
+        var aggregationGrant = new AccessPolicy().Authorize(new("M1"), projection,
+            new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, "ORG", "KPI"))!;
+        Check(await gateway.ReadPeriodAggregationAsync(aggregationGrant, ["query-org"], default) is null,
+            "An unregistered fixture definition cannot obtain a period aggregation method.");
         Check(productDashboard.ReadHierarchy(productActor, projection) is { Hierarchy.ManagedLevelId: "organization" } &&
             productDashboard.ReadHierarchy(productTeam, projection) is { Hierarchy.ManagedLevelId: "team" },
             "Product hierarchy returns current authorized configurable level metadata");
