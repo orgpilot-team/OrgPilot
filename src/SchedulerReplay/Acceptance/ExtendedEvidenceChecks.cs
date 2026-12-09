@@ -517,7 +517,11 @@ internal static class ExtendedEvidenceChecks
             comparisonSelection with { PeriodStart = new DateOnly(2026, 11, 29) }, default);
         Check(multiDayComparison is { Outcome: "data_unavailable" or "incomplete" or "non_comparable", Difference: null },
             "Multi-day observations without an approved aggregation method never produce a fabricated aggregate.");
-        var earlierSelection = metricSelection with
+        var twoDaySelection = metricSelection with
+        {
+            PeriodStart = new DateOnly(2026, 11, 29), PeriodEnd = new DateOnly(2026, 11, 30)
+        };
+        var earlierSelection = twoDaySelection with
         {
             PeriodStart = new DateOnly(2026, 11, 27), PeriodEnd = new DateOnly(2026, 11, 28)
         };
@@ -528,18 +532,18 @@ internal static class ExtendedEvidenceChecks
         }).ToArray();
         var earlier = metricHistory with { QueryId = Guid.NewGuid(), Rows = earlierRows };
         var countComparison = DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
-            metricSelection, earlierSelection, metricHistory, earlier, "sum_daily_counts");
+            twoDaySelection, earlierSelection, metricHistory, earlier, "sum_daily_counts");
         Check(countComparison is { Outcome: "available", Current.Value: "30", Previous.Value: "24", Difference: "6" },
             "Count aggregation sums complete exact daily observations.");
         var snapshotComparison = DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
-            metricSelection, earlierSelection, metricHistory, earlier, "period_end_snapshot");
+            twoDaySelection, earlierSelection, metricHistory, earlier, "period_end_snapshot");
         Check(snapshotComparison is { Outcome: "available", Current.Value: "17", Previous.Value: "14", Difference: "3" },
             "Backlog aggregation selects period-end observation rather than summing.");
         Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
-                metricSelection, earlierSelection, metricHistory, earlier).Outcome == "non_comparable",
+                twoDaySelection, earlierSelection, metricHistory, earlier).Outcome == "non_comparable",
             "Unknown definition cannot implicitly select an aggregation method.");
         Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
-                metricSelection, earlierSelection, metricHistory, earlier with { Rows = [earlierRows[0]] },
+                twoDaySelection, earlierSelection, metricHistory, earlier with { Rows = [earlierRows[0]] },
                 "sum_daily_counts").Outcome == "incomplete",
             "Missing daily count never becomes zero.");
         var aggregationGrant = new AccessPolicy().Authorize(new("M1"), projection,

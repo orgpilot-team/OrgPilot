@@ -57,6 +57,28 @@ internal static class ScopedEvidenceChecks
         Check((await ReadAsync("M03", sales, target)).Outcome == "refused_out_of_scope", "Sales target rejects another unit");
         var executiveKpi = await ReadAsync("M01", latest, kpi);
         Check(executiveKpi.Rows.Count == 1, "Executive organization KPI");
+        var latestProjection = await gateway.ReadProjectionAsync(latest.Id, default)
+            ?? throw new InvalidDataException("Missing latest projection.");
+        var cutoff = await gateway.ReadCutoffAsync(latest.Id, default)
+            ?? throw new InvalidDataException("Missing latest cutoff.");
+        var countGrant = new AccessPolicy().Authorize(new("M01"), latestProjection,
+            kpi with { Measure = "K_ORG_ORDERS" })!;
+        var countCurrent = new RegisteredMetricSelection("ORG", ["K_ORG_ORDERS"],
+            cutoff.AddDays(-1), cutoff, null, null, 20);
+        var countPrevious = countCurrent with { PeriodStart = cutoff.AddDays(-3), PeriodEnd = cutoff.AddDays(-2) };
+        var currentCounts = await gateway.ReadVerifiedMetricHistoryAsync(countGrant, countCurrent, default);
+        var previousCounts = await gateway.ReadVerifiedMetricHistoryAsync(countGrant, countPrevious, default);
+        Check(currentCounts.Count > 0 && previousCounts.Count > 0,
+            "Real registered order count history has verified observations in both adjacent periods.");
+        var countQueries = currentCounts.Concat(previousCounts).Select(row => row.Metric.QueryId)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        Check(await gateway.ReadPeriodAggregationAsync(countGrant, countQueries, default) == "sum_daily_counts",
+            "Exact registered order count SQL authorizes additive aggregation against real receipts.");
+        Check(await gateway.ReadPeriodAggregationAsync(countGrant, [.. countQueries, "unknown-query"], default) is null,
+            "An unverified query cannot obtain a registered period method.");
+        var revenueGrant = new AccessPolicy().Authorize(new("M01"), latestProjection, kpi)!;
+        Check(await gateway.ReadPeriodAggregationAsync(revenueGrant, countQueries, default) is null,
+            "An authorized count receipt cannot confer an aggregation method on a different measure.");
         Check((await ReadAsync("M01", latest, kpi with { ScopeId = "U_SAL", Measure = null })).Rows.Count > 0,
             "Executive unit drill");
         Check((await ReadAsync("M01", latest, kpi with { ScopeId = "T_WH", Measure = null })).Outcome == "refused_out_of_scope",
