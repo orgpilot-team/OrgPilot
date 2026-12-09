@@ -35,6 +35,21 @@ internal static class ScopedEvidenceChecks
                 ["net_revenue_million_toman", "proportional_target_attainment_pct"]) &&
             q03.Rows.Select(row => row.GetProperty("value").GetDecimal()).SequenceEqual([4726.8m, 102.8m]),
             "Q03 matches the reference revenue and proportional sales target at the pinned cutoff");
+        var q03Dashboard = DashboardSalesTarget.FromRead(sales, "U_SAL", new DateOnly(2026, 9, 29), q03);
+        Check(q03Dashboard is { Outcome: "available", NetRevenueMillionToman: "4726.8",
+                ProportionalTargetAttainmentPct: "102.8" } &&
+            q03Dashboard.QueryId == q03.QueryId && q03Dashboard.SourceQueryIds.Count > 0,
+            "Dashboard Q03 preserves the actual scoped result, exact values and source receipts.");
+        var q03Denied = await ReadAsync("M03", sales, target);
+        Check(DashboardSalesTarget.FromRead(sales, "U_SAL", new DateOnly(2026, 9, 29), q03Denied) is null,
+            "Dashboard Q03 cannot turn a denied evidence read into a visible result.");
+        Check(DashboardSalesTarget.FromRead(sales, "U_SAL", new DateOnly(2026, 9, 30), q03) is
+            { Outcome: "data_unavailable", NetRevenueMillionToman: null, ProportionalTargetAttainmentPct: null },
+            "Dashboard Q03 rejects evidence from another cutoff.");
+        Check(DashboardSalesTarget.FromRead(sales, "U_SAL", new DateOnly(2026, 9, 29),
+                q03 with { Rows = [q03.Rows[0]] }) is
+            { Outcome: "data_unavailable", NetRevenueMillionToman: null, ProportionalTargetAttainmentPct: null },
+            "Dashboard Q03 never infers missing revenue or attainment.");
         Console.WriteLine($"Q03 values: {string.Join(", ", q03.Rows.Select(row => row.GetProperty("value").GetDecimal()))}");
         Check((await ReadAsync("M03", sales, target)).Outcome == "refused_out_of_scope", "Sales target rejects another unit");
         var executiveKpi = await ReadAsync("M01", latest, kpi);

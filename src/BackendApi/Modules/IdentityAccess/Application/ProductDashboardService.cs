@@ -79,6 +79,18 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
             current, previous);
     }
 
+    internal async Task<DashboardSalesTarget?> ReadSalesTargetAsync(DecisionActor actor,
+        EvidenceProjection projection, string scopeId, CancellationToken token)
+    {
+        if (Access(actor, projection) is null ||
+            await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
+            return null;
+
+        var result = await evidence.ReadForActorAsync(new(actor.Id), projection.Snapshot,
+            new(EvidenceResource.SalesTarget, EvidencePurpose.MonitorPerformance, scopeId), token);
+        return DashboardSalesTarget.FromRead(projection.Snapshot, scopeId, cutoff, result);
+    }
+
     internal async Task<WorkflowStateResponse?> ReadWorkflowsAsync(DecisionActor actor, EvidenceProjection projection,
         string scopeId, CancellationToken token)
     {
