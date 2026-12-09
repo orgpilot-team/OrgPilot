@@ -82,6 +82,19 @@ internal static class ReplayRestatementChainChecks
             "D+1 Worker snapshot pins the approved operational definition and its certified proof");
         var kpiCalculator = scope.ServiceProvider.GetRequiredService<KpiCalculator>();
         var nativeRef = thresholdVersions.KpiVersions.Single(v => v.KpiId == "P_NATIVE_SESSIONS");
+        // Pure pinning boundary: a disabled additional definition is excluded from new
+        // calculation pins, but the active configuration keeps its immutable reference.
+        var disabledReferences = thresholdVersions with
+        {
+            KpiVersions = thresholdVersions.KpiVersions.Select(v => v.KpiId == nativeRef.KpiId
+                ? v with { Disabled = true } : v).ToArray()
+        };
+        var disabledPins = SnapshotVersionPinning.Create(3,
+            thresholdPrepared.Projection.Snapshot.Versions.Sources!, thresholdPrepared.Baseline, disabledReferences);
+        Require(disabledPins.KpiVersions!.All(v => v.KpiId != nativeRef.KpiId) &&
+            disabledPins.ActiveConfiguration!.KpiVersions.Single(v => v.KpiId == nativeRef.KpiId).Disabled &&
+            pinnedThreshold == disabledPins.KpiVersions!.Single(v => v.KpiId == thresholdBase.KpiId),
+            "Availability pinning excludes disabled native calculations without rewriting other KPI pins");
         var nativeRun = await kpiCalculator.CalculateAsync(thresholdPrepared.Projection, nativeRef.DefinitionId);
         var nativeDefinition = await scope.ServiceProvider.GetRequiredService<IKpiRegistry>().ReadAsync(nativeRef.DefinitionId);
         var expectedNative = KpiQuery.CreateRun(thresholdPrepared.Projection, nativeDefinition,

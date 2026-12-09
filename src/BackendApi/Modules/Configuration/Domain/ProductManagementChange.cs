@@ -18,3 +18,10 @@ internal sealed record ProductManagedKpiChange(string KpiId, string DefinitionVe
 {
     internal const string Prefix = "product:kpi:";
 }
+
+internal sealed record ProductKpiAvailabilityChange(string KpiId, string DefinitionVersion,
+    OperationalThresholdProof ThresholdProof, bool Disabled, string BaseCandidateId,
+    string OrganizationVersion, string PolicyVersion)
+{
+    internal const string Prefix = "product:availability:";
+}

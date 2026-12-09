@@ -233,3 +233,18 @@ test('management preview preserves exact SQL, version, and decimal strings', () 
   assert.equal(validateOperationResponse('ConfirmManagedKpi',204,undefined),true)
   assert.equal(validateOperationResponse('ConfirmOrganizationRevision',204,undefined),true)
 })
+
+
+test('management catalog separates unavailable entries and retains disabled definitions', () => {
+  const item = { kpiId:'P_SESSIONS',definitionId:'definition',entityId:'ORG',name:'Sessions',unit:'count',
+    sql:'SELECT date AS d, SUM(sessions) AS value FROM web_sessions GROUP BY date',owner:'M01',
+    direction:1,target:'20',warn:'18',crit:'15',escalateAfterDays:2,precision:0,
+    certifiedReceiptId:null,disabled:true,status:'registered' }
+  const page = {configurationVersion:'config',organizationVersion:'org',businessDay:7,mode:'active',
+    items:[item],nextCursor:null}
+  assert.equal(validateOperationResponse('GetManagementKpis',200,page),true)
+  assert.equal(validateOperationResponse('GetManagementKpis',200,{...page,items:[{...item,target:20}]}),false)
+  assert.equal(validateOperationResponse('PreviewKpiAvailability',200,{candidateId:'candidate',
+    kpiId:'P_SESSIONS',entityId:'ORG',definitionId:'definition',disabled:true,effectiveDay:8,organizationVersion:'org'}),true)
+  assert.equal(validateOperationResponse('ConfirmKpiAvailability',204,undefined),true)
+})

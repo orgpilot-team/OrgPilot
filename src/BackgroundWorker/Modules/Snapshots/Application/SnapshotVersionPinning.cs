@@ -27,6 +27,14 @@ public static class SnapshotVersionPinning
         }, StringComparer.Ordinal);
         foreach (var change in active.KpiVersions)
         {
+            if (change.Disabled)
+            {
+                if (change.ThresholdProof is null || !change.KpiId.StartsWith("P_", StringComparison.Ordinal) ||
+                    versions.ContainsKey(change.KpiId))
+                    throw new InvalidDataException("Only additional native KPI registrations may be disabled.");
+                continue;
+            }
+
             if (!versions.ContainsKey(change.KpiId) &&
                 (change.ThresholdProof is null || !change.KpiId.StartsWith("P_",StringComparison.Ordinal)))
             {

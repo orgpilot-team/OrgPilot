@@ -21,6 +21,10 @@ internal sealed record ManagedKpiPreviewView(string CandidateId, string KpiId, s
     int Direction, string? Target, string? Warn, string? Crit, int EscalateAfterDays, int Precision,
     string ValidationMode, int EffectiveDay, string OrganizationVersion);
 internal sealed record ManagementConfirmationCommand(string CandidateId, bool Confirmed);
+internal sealed record KpiAvailabilityCommand(Guid CommandId, string KpiId, string EntityId,
+    string CurrentDefinitionId, bool Disabled);
+internal sealed record KpiAvailabilityPreview(string CandidateId, string KpiId, string EntityId,
+    string DefinitionId, bool Disabled, int EffectiveDay, string OrganizationVersion);
 
 internal sealed class ProductManagementService(ConfigurationDbContext db, IConfigurationStore store,
     ConfigurationValidator validator, ConfigurationVersionReader versions,
@@ -107,6 +111,66 @@ internal sealed class ProductManagementService(ConfigurationDbContext db, IConfi
             d.Direction, ProductThresholdEndpoints.Format(d.Target), ProductThresholdEndpoints.Format(d.Warn),
             ProductThresholdEndpoints.Format(d.Crit), d.EscalateAfterDays, d.Precision ?? 0, preview.ValidationMode,
             candidate.EffectiveDay, access.OrganizationVersion);
+    }
+
+    internal async Task<KpiAvailabilityPreview> PreviewAvailabilityAsync(VerifiedLogin? login,
+        KpiAvailabilityCommand request, CancellationToken token)
+    {
+        var day = Day();
+        var access = await authorization.RequireSeniorAsync(login, day, token);
+        if (request.CommandId == Guid.Empty || !NativeKpiSql.ValidId(request.KpiId) ||
+            !request.KpiId.StartsWith("P_", StringComparison.Ordinal) || !NativeKpiSql.ValidId(request.EntityId))
+            throw new ArgumentException("Availability changes are limited to additional native KPIs.");
+        var active = await versions.ResolveAsync(day, token);
+        var current = Current(active, CandidateKind.KpiDefinition, request.KpiId)
+            ?? throw new InvalidOperationException("KPI is not registered.");
+        var (id, proof) = ProductThresholdService.ReadBase(current, request.EntityId, allowDisabled: true);
+        var reference = ConfigurationVersionReader.References(active).KpiVersions.Single(v => v.KpiId == request.KpiId);
+        if (id != request.CurrentDefinitionId || reference.Disabled == request.Disabled ||
+            proof.CertifiedReceiptId != PostgreSqlManagedKpiRegistry.NativeReceipt(proof.CertifiedDefinitionId) ||
+            !authorization.CanConfigureScope(access, proof.EntityId))
+            throw new InvalidOperationException("KPI availability proposal is stale or ineligible.");
+        var change = new ProductKpiAvailabilityChange(request.KpiId, id, proof, request.Disabled, current.Id,
+            access.OrganizationVersion, EvidenceProjectionVersion.Current);
+        var command = ProductKpiAvailabilityChange.Prefix + access.Actor.Id + ":" + request.CommandId.ToString("N");
+        var candidate = await Service(login, day, access, CandidateKind.KpiDefinition, request.KpiId, command)
+            .SubmitValidatedAsync(CandidateKind.KpiDefinition, request.KpiId, day, access.Actor.Id, command, change, token);
+        return new(candidate.Id, request.KpiId, request.EntityId, id, request.Disabled, candidate.EffectiveDay,
+            access.OrganizationVersion);
+    }
+
+    internal async Task ConfirmAvailabilityAsync(VerifiedLogin? login, ManagementConfirmationCommand request,
+        CancellationToken token)
+    {
+        if (!request.Confirmed || request.CandidateId is not { Length: 64 } id ||
+            !id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
+            throw new ArgumentException("Explicit confirmation of an exact availability candidate required.");
+        var day = Day();
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        var access = await authorization.RequireSeniorAsync(login, day, token);
+        if (!await db.Candidates.AsNoTracking().AnyAsync(c => c.Id == id && c.ActorId == access.Actor.Id &&
+            c.Kind == CandidateKind.KpiDefinition && c.CommandId.StartsWith(ProductKpiAvailabilityChange.Prefix), token))
+            throw new UnauthorizedAccessException("Availability proposal is not accessible.");
+        var candidate = await store.ReadCandidateAsync(id, token);
+        var change = JsonSerializer.Deserialize<ProductKpiAvailabilityChange>(candidate.PayloadJson)
+            ?? throw new InvalidDataException("Missing availability proposal.");
+        var active = await versions.ResolveAsync(day, token);
+        var next = await versions.ResolveAsync(day + 1, token);
+        var current = Current(active, candidate.Kind, candidate.Key)
+            ?? throw new InvalidOperationException("KPI is not registered.");
+        var scheduled = Current(next, candidate.Kind, candidate.Key);
+        var (definition, proof) = ProductThresholdService.ReadBase(current, change.ThresholdProof.EntityId, allowDisabled: true);
+        var reference = ConfigurationVersionReader.References(active).KpiVersions.Single(v => v.KpiId == candidate.Key);
+        if (candidate.SubmittedDay != day || change.BaseCandidateId != current.Id ||
+            change.OrganizationVersion != access.OrganizationVersion || change.PolicyVersion != EvidenceProjectionVersion.Current ||
+            Current(next, CandidateKind.Organization, "ORG")?.Id != access.OrganizationVersion ||
+            (scheduled?.Id != current.Id && scheduled?.Id != id) ||
+            definition != change.DefinitionVersion || proof != change.ThresholdProof ||
+            reference.Disabled == change.Disabled || !authorization.CanConfigureScope(access, proof.EntityId))
+            throw new InvalidOperationException("Availability proposal is stale or conflicts with a scheduled revision.");
+        await Service(login, day, access, candidate.Kind, candidate.Key, candidate.CommandId)
+            .ApproveAsync(id, access.Actor.Id, day, token);
+        await tx.CommitAsync(token);
     }
 
     internal async Task ConfirmAsync(VerifiedLogin? login, ManagementConfirmationCommand request,

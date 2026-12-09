@@ -43,7 +43,8 @@ internal static class WebProductSchemas
                 SetProperty(schema, "crit", NullableExactDecimal());
             }
         }
-        if (type == typeof(ManagedKpiPreviewCommand) || type == typeof(ManagedKpiPreviewView))
+        if (type == typeof(ManagedKpiPreviewCommand) || type == typeof(ManagedKpiPreviewView) ||
+            type == typeof(ManagementKpiItem))
         {
             SetProperty(schema, "target", NullableExactDecimal());
             SetProperty(schema, "warn", NullableExactDecimal());

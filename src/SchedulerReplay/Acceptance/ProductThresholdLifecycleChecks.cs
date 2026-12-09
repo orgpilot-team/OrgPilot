@@ -179,6 +179,41 @@ internal static class ProductThresholdLifecycleChecks
         Check(await catalog.FindPinnedAsync(finalNative, ct) is { Crit: 16m, EscalateAfterDays: 4 },
             "Senior Manager critical and escalation change is independently eligible at D+1");
 
+        var managementReads = new ProductManagementReadService(db, versions, authority, catalog,
+            managementRegistry, source, new AuditService(new PostgreSqlAuditStore(source)), settings, clock);
+        await ForbiddenAsync(() => managementReads.OrganizationAsync(unitLogin, ct));
+        await ForbiddenAsync(() => managementReads.CatalogAsync(teamLogin, "active", null, null, null, ct));
+        var disableRequest = new KpiAvailabilityCommand(Guid.NewGuid(), "P_TICKETS", teamId,
+            finalNative.DefinitionId, true);
+        await ForbiddenAsync(() => management.PreviewAvailabilityAsync(unitLogin, disableRequest, ct));
+        var disable = await management.PreviewAvailabilityAsync(login, disableRequest, ct);
+        await ForbiddenAsync(() => management.ConfirmAvailabilityAsync(teamLogin, new(disable.CandidateId, true), ct));
+        await management.ConfirmAvailabilityAsync(login, new(disable.CandidateId, true), ct);
+        await management.ConfirmAvailabilityAsync(login, new(disable.CandidateId, true), ct);
+        Check(!(await NativeReferenceAsync(day + 7)).Disabled && (await NativeReferenceAsync(day + 8)).Disabled,
+            "Approved availability tombstone changes only next-day state");
+        SetDay(day + 8);
+        var disabled = await NativeReferenceAsync(day + 8);
+        Check(disabled.DefinitionId == finalNative.DefinitionId && disabled.ThresholdProof == finalNative.ThresholdProof,
+            "Disabling preserves the registered definition and its proof");
+        await RefusedAsync(() => service.PreviewAsync(teamLogin,
+            new(Guid.NewGuid(), "P_TICKETS", teamId, disabled.DefinitionId, 25m, 19m), ct));
+        await RefusedAsync(() => priority.PreviewAsync(teamLogin, new(Guid.NewGuid(), ["P_TICKETS"]), ct));
+        var catalogPage = await managementReads.CatalogAsync(login, "active", null, 100, null, ct);
+        Check(catalogPage.Items.Single(i => i.KpiId == "P_TICKETS") is { Disabled: true, Status: "registered" },
+            "Senior management catalog retains the disabled KPI for explicit reactivation");
+        var reenable = await management.PreviewAvailabilityAsync(login,
+            new(Guid.NewGuid(), "P_TICKETS", teamId, disabled.DefinitionId, false), ct);
+        await management.ConfirmAvailabilityAsync(login, new(reenable.CandidateId, true), ct);
+        SetDay(day + 9);
+        Check(!(await NativeReferenceAsync(day + 9)).Disabled && (await NativeReferenceAsync(day + 8)).Disabled &&
+            (await NativeReferenceAsync(day + 9)).DefinitionId == finalNative.DefinitionId,
+            "Reactivation reuses the exact definition and preserves historical disabled state");
+
+        async Task<KpiVersionReference> NativeReferenceAsync(int ordinal) =>
+            ConfigurationVersionReader.References(await versions.ResolveAsync(ordinal, ct))
+                .KpiVersions.Single(v => v.KpiId == "P_TICKETS");
+
         static async Task ForbiddenAsync(Func<Task> action)
         {
             try { await action(); } catch (UnauthorizedAccessException) { return; }

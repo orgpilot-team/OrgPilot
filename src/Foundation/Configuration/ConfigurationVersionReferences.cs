@@ -8,6 +8,11 @@ public sealed record KpiVersionReference(string KpiId, string DefinitionId)
     // Omit in legacy and Replay versions to preserve their canonical snapshot identities.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public OperationalThresholdProof? ThresholdProof { get; init; }
+
+    // Only product-native additional KPIs may carry an availability tombstone.
+    // Omitting false preserves existing and evaluation snapshot identities.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Disabled { get; init; }
 }
 public sealed record ManagerPriorityVersionReference(string ManagerId, string CandidateId);
 public sealed record ConfigurationVersionReferences(int BusinessDay, string Version,

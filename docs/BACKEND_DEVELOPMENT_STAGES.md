@@ -311,7 +311,7 @@ The decision test uses explicitly synthetic approval/execution receipts and obse
 
 ### Stage 7 substages
 
-All substages below are planned, not implemented. The design approval portion of 7.1 is recorded; detailed contract design and all verification remain outstanding. Work on independent authorized tasks may overlap, but each dependent integration must wait for its own accepted and verified contract.
+Implementation is in progress on PR #47. The accepted architecture and implemented 7.1–7.7 increments have passing verification at commit `934d27fed94fd90c029de9cae98a40fd3a81968d` (Web API contract 48348847959; Product integration 48348847767). The subsequent management catalog and additional native KPI availability increment remains pending verification. Do not interpret the table as a completion claim: remaining ADR-0030 capabilities and the Stage 7 exit evidence are explicitly tracked in [command checkpoint](verification/stage-7-command-checkpoint.md) and [frontend handoff](verification/stage-7-frontend-handoff.md).
 
 | Substage | Implementation and dependency | Acceptance evidence |
 |---|---|---|

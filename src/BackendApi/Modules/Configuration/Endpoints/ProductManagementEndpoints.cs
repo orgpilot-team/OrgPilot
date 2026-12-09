@@ -11,6 +11,15 @@ internal static class ProductManagementEndpoints
     {
         var group = accounts.MapGroup("/configuration/management")
             .RequireAuthorization(policy => policy.AddAuthenticationSchemes(ProductLogin.SessionScheme).RequireAuthenticatedUser());
+        group.MapGet("/organization", (HttpContext http, ProductManagementReadService service, CancellationToken token) =>
+            ReadAsync(http, async login => Results.Ok(await service.OrganizationAsync(login, token))))
+            .WithName("GetManagementOrganization").Produces<ManagementOrganizationView>()
+            .Produces(400).Produces(401).Produces(403).Produces<ProductCommandError>(409);
+        group.MapGet("/kpis", (string mode, string? after, int? limit, string? expectedVersion,
+            HttpContext http, ProductManagementReadService service, CancellationToken token) =>
+            ReadAsync(http, async login => Results.Ok(await service.CatalogAsync(login, mode, after, limit, expectedVersion, token))))
+            .WithName("GetManagementKpis").Produces<ManagementKpiPage>()
+            .Produces(400).Produces(401).Produces(403).Produces<ProductCommandError>(409);
         group.MapPost("/organization/preview", (OrganizationPreviewCommand request, HttpContext http, IAntiforgery antiforgery,
             ProductManagementService service, CancellationToken token) => ProductPriorityEndpoints.WriteAsync(http, antiforgery,
                 async login => Results.Ok(await service.PreviewOrganizationAsync(login, request, token))))
@@ -31,5 +40,26 @@ internal static class ProductManagementEndpoints
                 async login => { await service.ConfirmAsync(login, request, CandidateKind.KpiDefinition, token); return Results.NoContent(); }))
             .WithName("ConfirmManagedKpi").Produces(204).Produces(400).Produces(401)
             .Produces(403).Produces<ProductCommandError>(409);
+        group.MapPost("/availability/preview", (KpiAvailabilityCommand request, HttpContext http, IAntiforgery antiforgery,
+            ProductManagementService service, CancellationToken token) => ProductPriorityEndpoints.WriteAsync(http, antiforgery,
+                async login => Results.Ok(await service.PreviewAvailabilityAsync(login, request, token))))
+            .WithName("PreviewKpiAvailability").Produces<KpiAvailabilityPreview>().Produces(400).Produces(401)
+            .Produces(403).Produces<ProductCommandError>(409);
+        group.MapPost("/availability/confirm", (ManagementConfirmationCommand request, HttpContext http, IAntiforgery antiforgery,
+            ProductManagementService service, CancellationToken token) => ProductPriorityEndpoints.WriteAsync(http, antiforgery,
+                async login => { await service.ConfirmAvailabilityAsync(login, request, token); return Results.NoContent(); }))
+            .WithName("ConfirmKpiAvailability").Produces(204).Produces(400).Produces(401)
+            .Produces(403).Produces<ProductCommandError>(409);
+    }
+
+    private static async Task<IResult> ReadAsync(HttpContext http, Func<VerifiedLogin,Task<IResult>> apply)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (ProductLogin.ReadLogin(http.User) is not { } login) return Results.StatusCode(403);
+        try { return await apply(login); }
+        catch (UnauthorizedAccessException) { return Results.StatusCode(403); }
+        catch (ArgumentException) { return Results.BadRequest(); }
+        catch (InvalidOperationException) { return Results.Conflict(new ProductCommandError("configuration_conflict")); }
+        catch (InvalidDataException) { return Results.Conflict(new ProductCommandError("configuration_conflict")); }
     }
 }

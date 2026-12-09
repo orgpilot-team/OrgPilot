@@ -37,6 +37,10 @@ internal static class WebProductOperations
         "ConfirmOrganizationRevision",
         "PreviewManagedKpi",
         "ConfirmManagedKpi",
+        "GetManagementOrganization",
+        "GetManagementKpis",
+        "PreviewKpiAvailability",
+        "ConfirmKpiAvailability",
         "GetScopedEvidence",
         "GetPinnedEvidenceSource",
     };

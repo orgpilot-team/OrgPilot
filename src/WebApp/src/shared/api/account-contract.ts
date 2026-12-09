@@ -385,6 +385,24 @@ export type FollowUpTaskStatus = number
 
 export type IFormFile = string
 
+export type KpiAvailabilityCommand = {
+  readonly "commandId": string
+  readonly "kpiId": string
+  readonly "entityId": string
+  readonly "currentDefinitionId": string
+  readonly "disabled": boolean
+}
+
+export type KpiAvailabilityPreview = {
+  readonly "candidateId": string
+  readonly "kpiId": string
+  readonly "entityId": string
+  readonly "definitionId": string
+  readonly "disabled": boolean
+  readonly "effectiveDay": number | string
+  readonly "organizationVersion": string
+}
+
 export type ManagedKpiPreviewCommand = {
   readonly "commandId": string
   readonly "kpiId": string
@@ -426,6 +444,44 @@ export type ManagedKpiPreviewView = {
 export type ManagementConfirmationCommand = {
   readonly "candidateId": string
   readonly "confirmed": boolean
+}
+
+export type ManagementKpiItem = {
+  readonly "kpiId": string
+  readonly "definitionId": string
+  readonly "entityId": null | string
+  readonly "name": null | string
+  readonly "unit": null | string
+  readonly "sql": null | string
+  readonly "owner": null | string
+  readonly "direction": null | number | string
+  readonly "target": null | string
+  readonly "warn": null | string
+  readonly "crit": null | string
+  readonly "escalateAfterDays": null | number | string
+  readonly "precision": null | number | string
+  readonly "certifiedReceiptId": null | string
+  readonly "disabled": boolean
+  readonly "status": string
+}
+
+export type ManagementKpiPage = {
+  readonly "configurationVersion": string
+  readonly "organizationVersion": string
+  readonly "businessDay": number | string
+  readonly "mode": string
+  readonly "items": ReadonlyArray<ManagementKpiItem>
+  readonly "nextCursor": null | string
+}
+
+export type ManagementOrganizationView = {
+  readonly "organizationVersion": string
+  readonly "businessDay": number | string
+  readonly "units": ReadonlyArray<OrganizationUnit>
+  readonly "teams": ReadonlyArray<OrganizationTeam>
+  readonly "managers": ReadonlyArray<OrganizationManager>
+  readonly "staff": ReadonlyArray<OrganizationStaff>
+  readonly "levelDefinitions": ReadonlyArray<OrganizationLevelDefinition>
 }
 
 export type ManagerQuestionRequest = {

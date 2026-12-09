@@ -48,8 +48,17 @@ product exec -T postgresql psql -X -q -v ON_ERROR_STOP=1 -U orgpilot_admin -d or
 DO $$
 BEGIN
     IF (SELECT count(*) FROM configuration.first_install WHERE completed_at IS NOT NULL) <> 1
-        OR (SELECT count(*) FROM configuration.candidates) <> 7
-        OR (SELECT count(*) FROM configuration.approvals) <> 5
+        OR (SELECT count(*) FROM configuration.candidates) <> 9
+        OR (SELECT count(*) FROM configuration.approvals) <> 6
+        OR (SELECT count(*) FROM configuration.candidates WHERE "CommandId" LIKE 'product:organization:%') <> 1
+        OR EXISTS (SELECT 1 FROM configuration.candidates c JOIN configuration.approvals a ON a."CandidateId"=c."Id"
+            WHERE c."CommandId" LIKE 'product:organization:%')
+        OR (SELECT count(*) FROM configuration.candidates c JOIN configuration.approvals a ON a."CandidateId"=c."Id"
+            JOIN kpi.definitions d ON d."Id"=c."PayloadJson"::jsonb->>'DefinitionVersion'
+            WHERE c."CommandId" LIKE 'product:kpi:%' AND c."EffectiveDay"=c."SubmittedDay"+1
+                AND a."ActorId"=c."ActorId" AND a."ApprovedDay"=c."SubmittedDay"
+                AND d."KpiId"='P_HTTP_SESSIONS' AND d."DictionaryHash"='product-native-v1'
+                AND NOT EXISTS (SELECT 1 FROM kpi.parity_receipts p WHERE p."DefinitionId"=d."Id")) <> 1
         OR (SELECT count(*) FROM configuration.candidates WHERE "CommandId" LIKE 'product:threshold:%') <> 2
         OR (SELECT count(*) FROM configuration.candidates c JOIN configuration.approvals a ON a."CandidateId"=c."Id"
             JOIN kpi.definitions d ON d."Id"=c."PayloadJson"::jsonb->>'DefinitionVersion'

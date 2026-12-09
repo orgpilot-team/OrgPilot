@@ -111,7 +111,7 @@ internal sealed class ProductPriorityService(ConfigurationDbContext db, IConfigu
         var registered = await scopes.ReadAsync(ordered, cancellationToken);
         var active = await versions.ResolveAsync(BusinessDay(), cancellationToken);
         var pinned = ConfigurationVersionReader.References(active).KpiVersions;
-        if (ordered.Any(id => id.StartsWith("P_", StringComparison.Ordinal) && !pinned.Any(v => v.KpiId == id)))
+        if (ordered.Any(id => id.StartsWith("P_", StringComparison.Ordinal) && !pinned.Any(v => v.KpiId == id && !v.Disabled)))
             throw new InvalidOperationException("Native KPI priority requires an active product registration.");
         foreach (var kpi in ordered)
         {

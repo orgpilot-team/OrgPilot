@@ -12,6 +12,21 @@ public sealed class ConfigurationValidator(IKpiVersionCatalog catalog)
         {
             case CandidateKind.KpiDefinition:
                 {
+                    if (candidate.CommandId.StartsWith(ProductKpiAvailabilityChange.Prefix, StringComparison.Ordinal))
+                    {
+                        var availability = Read<ProductKpiAvailabilityChange>(candidate.PayloadJson);
+                        if (availability.KpiId != candidate.Key || !candidate.Key.StartsWith("P_", StringComparison.Ordinal) ||
+                            availability.ThresholdProof is null || availability.PolicyVersion != EvidenceProjectionVersion.Current ||
+                            availability.ThresholdProof.CertifiedReceiptId !=
+                                PostgreSqlManagedKpiRegistry.NativeReceipt(availability.ThresholdProof.CertifiedDefinitionId) ||
+                            await catalog.FindOperationalEligibleAsync(availability.DefinitionVersion,
+                                availability.ThresholdProof, cancellationToken) is not { } version ||
+                            version.KpiId != candidate.Key || version.EntityId != availability.ThresholdProof.EntityId)
+                            throw new InvalidDataException("Only a valid additional native KPI can change availability.");
+                        return ConfigurationFingerprint.Of(new { candidate.Id, Validator = "product-availability-v1",
+                            availability.ThresholdProof, availability.Disabled });
+                    }
+
                     if (candidate.CommandId.StartsWith(ProductManagedKpiChange.Prefix, StringComparison.Ordinal))
                     {
                         var managed = Read<ProductManagedKpiChange>(candidate.PayloadJson);

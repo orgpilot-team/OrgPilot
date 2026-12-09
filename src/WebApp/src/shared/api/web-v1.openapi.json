@@ -1630,6 +1630,120 @@
         }
       }
     },
+    "/api/account/configuration/management/organization": {
+      "get": {
+        "tags": [
+          "OrgPilot.BackendApi"
+        ],
+        "operationId": "GetManagementOrganization",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagementOrganizationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCommandError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/configuration/management/kpis": {
+      "get": {
+        "tags": [
+          "OrgPilot.BackendApi"
+        ],
+        "operationId": "GetManagementKpis",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "expectedVersion",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagementKpiPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCommandError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/account/configuration/management/organization/preview": {
       "post": {
         "tags": [
@@ -1776,6 +1890,97 @@
           "OrgPilot.BackendApi"
         ],
         "operationId": "ConfirmManagedKpi",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagementConfirmationCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCommandError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/configuration/management/availability/preview": {
+      "post": {
+        "tags": [
+          "OrgPilot.BackendApi"
+        ],
+        "operationId": "PreviewKpiAvailability",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KpiAvailabilityCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KpiAvailabilityPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCommandError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/configuration/management/availability/confirm": {
+      "post": {
+        "tags": [
+          "OrgPilot.BackendApi"
+        ],
+        "operationId": "ConfirmKpiAvailability",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3491,6 +3696,74 @@
         "type": "string",
         "format": "binary"
       },
+      "KpiAvailabilityCommand": {
+        "required": [
+          "commandId",
+          "kpiId",
+          "entityId",
+          "currentDefinitionId",
+          "disabled"
+        ],
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kpiId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "currentDefinitionId": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "KpiAvailabilityPreview": {
+        "required": [
+          "candidateId",
+          "kpiId",
+          "entityId",
+          "definitionId",
+          "disabled",
+          "effectiveDay",
+          "organizationVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "candidateId": {
+            "type": "string"
+          },
+          "kpiId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "definitionId": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "effectiveDay": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "organizationVersion": {
+            "type": "string"
+          }
+        }
+      },
       "ManagedKpiPreviewCommand": {
         "required": [
           "commandId",
@@ -3717,6 +3990,222 @@
           },
           "confirmed": {
             "type": "boolean"
+          }
+        }
+      },
+      "ManagementKpiItem": {
+        "required": [
+          "kpiId",
+          "definitionId",
+          "entityId",
+          "name",
+          "unit",
+          "sql",
+          "owner",
+          "direction",
+          "target",
+          "warn",
+          "crit",
+          "escalateAfterDays",
+          "precision",
+          "certifiedReceiptId",
+          "disabled",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "kpiId": {
+            "type": "string"
+          },
+          "definitionId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sql": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "owner": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "direction": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "target": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warn": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "escalateAfterDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "precision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "certifiedReceiptId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ManagementKpiPage": {
+        "required": [
+          "configurationVersion",
+          "organizationVersion",
+          "businessDay",
+          "mode",
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "configurationVersion": {
+            "type": "string"
+          },
+          "organizationVersion": {
+            "type": "string"
+          },
+          "businessDay": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagementKpiItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ManagementOrganizationView": {
+        "required": [
+          "organizationVersion",
+          "businessDay",
+          "units",
+          "teams",
+          "managers",
+          "staff",
+          "levelDefinitions"
+        ],
+        "type": "object",
+        "properties": {
+          "organizationVersion": {
+            "type": "string"
+          },
+          "businessDay": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationUnit"
+            }
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationTeam"
+            }
+          },
+          "managers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationManager"
+            }
+          },
+          "staff": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationStaff"
+            }
+          },
+          "levelDefinitions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationLevelDefinition"
+            }
           }
         }
       },

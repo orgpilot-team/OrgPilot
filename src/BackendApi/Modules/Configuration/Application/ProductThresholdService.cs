@@ -147,8 +147,19 @@ internal sealed class ProductThresholdService(ConfigurationDbContext db, IConfig
             ?? throw new InvalidOperationException("An approved current KPI registration is required.");
 
     internal static (string DefinitionId, OperationalThresholdProof Proof) ReadBase(ConfigurationCandidate current,
-        string entityId)
+        string entityId, bool allowDisabled = false)
     {
+        if (current.CommandId.StartsWith(ProductKpiAvailabilityChange.Prefix, StringComparison.Ordinal))
+        {
+            var availability = JsonSerializer.Deserialize<ProductKpiAvailabilityChange>(current.PayloadJson)
+                ?? throw new InvalidDataException("Invalid current KPI availability.");
+            if (availability.KpiId != current.Key || availability.ThresholdProof.EntityId != entityId)
+                throw new InvalidDataException("Current KPI scope differs.");
+            if (availability.Disabled && !allowDisabled)
+                throw new InvalidOperationException("Disabled KPI must be explicitly re-enabled first.");
+            return (availability.DefinitionVersion, availability.ThresholdProof);
+        }
+
         if (current.CommandId.StartsWith(ProductManagedKpiChange.Prefix, StringComparison.Ordinal))
         {
             var managed = JsonSerializer.Deserialize<ProductManagedKpiChange>(current.PayloadJson)

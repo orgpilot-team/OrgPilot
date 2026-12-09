@@ -278,6 +278,91 @@ with sync_playwright() as playwright:
             {"candidateId": competing_threshold.json()["candidateId"], "confirmed": True}, priority_headers),
             409, "Competing same-day threshold cannot replace scheduled version")
 
+        # Management-only reads and writes reuse the verified current organization,
+        # not the historical analytical projection. The separate service lifecycle
+        # advances the isolated trusted clock for positive D+1 organization/availability.
+        management_url = origin + "/api/account/configuration/management"
+        def management_post(context, action, body, csrf=None):
+            return context.request.post(management_url + "/" + action, data=body,
+                                        headers=csrf or {}, max_redirects=0)
+        def management_get(context, path, params=None):
+            return context.request.get(management_url + "/" + path, params=params or {}, max_redirects=0)
+        require_status(management_get(anonymous, "organization"), 401, "Anonymous management read denied")
+        require_status(management_get(admin, "organization"), 403, "Unbound administrator management read denied")
+        organization = management_get(manager, "organization")
+        require_status(organization, 200, "Senior Manager reads current organization for manual configuration")
+        org = organization.json()
+        require(org["organizationVersion"] == current_session["dashboard"]["organizationVersion"]
+                and len(org["units"]) == 1 and org["units"][0]["id"] == "ORG"
+                and len(org["levelDefinitions"]) == 3, "Management reads the approved organization and configured levels")
+        require_status(management_get(admin, "kpis", {"mode": "active"}), 403, "Administrator cannot read configuration SQL")
+        first_page = management_get(manager, "kpis", {"mode": "active", "limit": 1})
+        require_status(first_page, 200, "Senior Manager reads bounded current KPI catalog")
+        first_catalog = first_page.json()
+        require(len(first_catalog["items"]) == 1 and first_catalog["nextCursor"] is not None,
+                "Catalog page is bounded and has a continuation cursor")
+        require_status(management_get(manager, "kpis", {"mode": "active", "after": first_catalog["nextCursor"]}),
+                       400, "Catalog continuation requires current configuration version")
+        require_status(management_get(manager, "kpis", {"mode": "active", "after": first_catalog["nextCursor"],
+                       "expectedVersion": "stale"}), 409, "Stale catalog continuation is rejected")
+        second_page = management_get(manager, "kpis", {"mode": "active", "limit": 1,
+                       "after": first_catalog["nextCursor"], "expectedVersion": first_catalog["configurationVersion"]})
+        require_status(second_page, 200, "Catalog continuation preserves configuration version")
+        target_row = second_page.json()["items"][0]
+        require(target_row["kpiId"] == "HTTP_TARGET" and target_row["definitionId"] == threshold_base
+                and target_row["sql"] == "SELECT 1" and target_row["target"] == "20"
+                and target_row["status"] == "registered" and not target_row["disabled"],
+                "Management catalog returns exact currently approved SQL and thresholds, not next-day proposal")
+        certified = management_get(manager, "kpis", {"mode": "certified"})
+        require_status(certified, 200, "Senior Manager can discover certified registration options")
+        require(certified.json()["items"] == [], "Already registered KPI identities are not new registration options")
+        require_status(management_get(manager, "kpis", {"mode": "active", "limit": 101}),
+                       400, "Catalog page limit is enforced")
+        organization_draft = {"commandId": str(uuid.uuid4()), "baseVersion": org["organizationVersion"],
+                              "units": org["units"], "teams": org["teams"],
+                              "managers": org["managers"], "staff": org["staff"]}
+        require_status(management_post(manager, "organization/preview", organization_draft),
+                       403, "Organization preview requires antiforgery")
+        require_status(management_post(admin, "organization/preview", organization_draft,
+                       {"X-OrgPilot-Antiforgery": token}), 403, "Unbound administrator cannot propose organization")
+        org_preview = management_post(manager, "organization/preview", organization_draft, priority_headers)
+        require_status(org_preview, 200, "Senior Manager previews exact organization proposal over HTTP")
+        org_confirm = {"candidateId": org_preview.json()["candidateId"], "confirmed": True}
+        require_status(management_post(manager, "organization/confirm", org_confirm, priority_headers), 409,
+                       "Organization confirmation cannot invalidate already scheduled operational changes")
+        native_request = {"commandId": str(uuid.uuid4()), "kpiId": "P_HTTP_SESSIONS", "entityId": "ORG",
+                          "currentDefinitionId": None, "certifiedDefinitionId": None, "certifiedReceiptId": None,
+                          "name": "Sessions", "unit": "count",
+                          "sql": "SELECT date AS d, SUM(sessions) AS value FROM web_sessions GROUP BY date",
+                          "direction": 1, "target": "20", "warn": "18", "crit": "15",
+                          "escalateAfterDays": 2, "precision": 0}
+        require_status(management_post(anonymous, "kpi/preview", native_request), 401, "Anonymous KPI management denied")
+        require_status(management_post(manager, "kpi/preview", native_request), 403, "KPI management requires antiforgery")
+        require_status(management_post(manager, "kpi/preview", dict(native_request, sql="SELECT pg_sleep(10)"),
+                       priority_headers), 409, "Unsupported SQL rejected before registration")
+        native_preview = management_post(manager, "kpi/preview", native_request, priority_headers)
+        require_status(native_preview, 200, "Senior Manager previews native SQL through authenticated HTTP")
+        native_candidate = native_preview.json()
+        require(native_candidate["sql"] == native_request["sql"] and native_candidate["validationMode"] == "product-native-v1"
+                and native_candidate["effectiveDay"] == threshold_proposal["effectiveDay"],
+                "Native HTTP preview binds validated SQL and trusted effective day")
+        native_confirm = {"candidateId": native_candidate["candidateId"], "confirmed": True}
+        require_status(management_post(manager, "kpi/confirm", native_confirm), 403, "Native confirmation requires antiforgery")
+        require_status(management_post(admin, "kpi/confirm", native_confirm, {"X-OrgPilot-Antiforgery": token}),
+                       403, "Administrator cannot confirm native KPI")
+        require_status(management_post(manager, "kpi/confirm", dict(native_confirm, confirmed=False),
+                       priority_headers), 400, "Native confirmation requires explicit confirmation")
+        require_status(management_post(manager, "kpi/confirm", native_confirm, priority_headers),
+                       204, "Senior Manager registers and schedules exact native definition via HTTP")
+        require_status(management_post(manager, "kpi/confirm", native_confirm, priority_headers),
+                       204, "Native confirmation is idempotent")
+        availability_request = {"commandId": str(uuid.uuid4()), "kpiId": "P_HTTP_SESSIONS", "entityId": "ORG",
+                                "currentDefinitionId": native_candidate["definitionId"], "disabled": True}
+        require_status(management_post(manager, "availability/preview", availability_request, priority_headers),
+                       409, "Next-day native registration cannot be disabled before activation")
+        require_status(management_post(manager, "availability/preview", dict(availability_request, kpiId="HTTP_TARGET",
+                       currentDefinitionId=threshold_base), priority_headers), 400, "Protected baseline disabling is refused")
+
         question_url = origin + "/api/account/questions"
         headers = {"Content-Type": "application/json",
                    "X-OrgPilot-Antiforgery": current_session["antiforgeryToken"]}

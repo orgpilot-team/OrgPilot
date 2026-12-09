@@ -1,3 +1,4 @@
+using OrgPilot.Foundation.Configuration;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -51,6 +52,16 @@ internal static class ProductLogin
         builder.Services.AddScoped<ProductPriorityService>();
         builder.Services.AddScoped<ProductThresholdService>();
         builder.Services.AddScoped<ProductManagementService>();
+        builder.Services.AddScoped(services => new ProductManagementReadService(
+            services.GetRequiredService<ConfigurationDbContext>(),
+            services.GetRequiredService<ConfigurationVersionReader>(),
+            services.GetRequiredService<CurrentConfigurationAuthorization>(),
+            services.GetRequiredService<IKpiVersionCatalog>(),
+            services.GetRequiredService<PostgreSqlManagedKpiRegistry>(),
+            services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence"),
+            services.GetRequiredService<AuditService>(),
+            services.GetRequiredService<IConfiguration>(),
+            services.GetRequiredService<TimeProvider>()));
         builder.Services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-OrgPilot-Antiforgery";
