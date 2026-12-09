@@ -30,6 +30,13 @@ internal sealed record DashboardPeriodComparison(EvidenceSnapshot Snapshot, stri
                 currentValue is { } c && previousValue is { } p ? (c - p).ToString(CultureInfo.InvariantCulture) : null,
                 definitionId, unit);
 
+        if (expected <= 0 || previousSelection.PeriodEnd.DayNumber - previousSelection.PeriodStart.DayNumber + 1 != expected ||
+            previousSelection.PeriodEnd.DayNumber != currentSelection.PeriodStart.DayNumber - 1 ||
+            currentSelection.PeriodEnd > cutoff || currentSelection.ScopeId != previousSelection.ScopeId ||
+            !currentSelection.Measures.SequenceEqual(previousSelection.Measures) ||
+            currentSelection.DimensionType != previousSelection.DimensionType ||
+            currentSelection.DimensionValue != previousSelection.DimensionValue)
+            return Result("non_comparable");
         if (current.Rows.Count == 0 || previous.Rows.Count == 0)
             return Result("data_unavailable");
         if (current.Truncated || previous.Truncated || current.Rows.Count != expected || previous.Rows.Count != expected ||
@@ -54,6 +61,13 @@ internal sealed record DashboardPeriodComparison(EvidenceSnapshot Snapshot, stri
                 all.All(row => row.Metric.Value >= 0 && decimal.Truncate(row.Metric.Value) == row.Metric.Value))
                 return Result("available", aggregationMethod, current.Rows.Sum(row => row.Metric.Value),
                     previous.Rows.Sum(row => row.Metric.Value), first.Metric.DefinitionId, first.Metric.Unit);
+            // The registered rolling calculation already covers precisely the selected seven days.
+            // Its last point is the period result; overlapping daily rolling values are never averaged.
+            if (aggregationMethod == "registered_rolling_7d" && expected == 7)
+                return Result("available", aggregationMethod,
+                    current.Rows.Single(row => row.Metric.Period == currentSelection.PeriodEnd).Metric.Value,
+                    previous.Rows.Single(row => row.Metric.Period == previousSelection.PeriodEnd).Metric.Value,
+                    first.Metric.DefinitionId, first.Metric.Unit);
             if (aggregationMethod == "period_end_snapshot" &&
                 all.All(row => row.Metric.Value >= 0 && decimal.Truncate(row.Metric.Value) == row.Metric.Value))
                 return Result("available", aggregationMethod,

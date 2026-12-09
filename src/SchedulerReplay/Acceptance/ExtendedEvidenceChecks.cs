@@ -546,6 +546,31 @@ internal static class ExtendedEvidenceChecks
                 twoDaySelection, earlierSelection, metricHistory, earlier with { Rows = [earlierRows[0]] },
                 "sum_daily_counts").Outcome == "incomplete",
             "Missing daily count never becomes zero.");
+        var rollingSelection = twoDaySelection with { PeriodStart = new DateOnly(2026, 11, 24) };
+        var rollingPrevious = rollingSelection with
+        {
+            PeriodStart = new DateOnly(2026, 11, 17), PeriodEnd = new DateOnly(2026, 11, 23)
+        };
+        var rollingRows = Enumerable.Range(0, 7).Select(i => metricHistory.Rows[0] with
+        {
+            Metric = metricHistory.Rows[0].Metric with { Period = rollingSelection.PeriodStart.AddDays(i), Value = 10.5m + i }
+        }).ToArray();
+        var rollingRead = metricHistory with { Rows = rollingRows };
+        var rollingPrior = earlier with { Rows = rollingRows.Select(row => row with
+        {
+            Metric = row.Metric with { Period = row.Metric.Period.AddDays(-7), Value = row.Metric.Value - 2.5m }
+        }).ToArray() };
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                rollingSelection, rollingPrevious, rollingRead, rollingPrior, "registered_rolling_7d") is
+            { Outcome: "available", Current.Value: "16.5", Previous.Value: "14.0", Difference: "2.5" },
+            "Registered seven-day rolling KPI uses the exact window endpoint, not an average of rolling values.");
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                twoDaySelection, earlierSelection, metricHistory, earlier, "registered_rolling_7d").Outcome == "non_comparable",
+            "A seven-day rolling result cannot represent an arbitrary two-day period.");
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                rollingSelection, rollingPrevious with { PeriodEnd = rollingPrevious.PeriodEnd.AddDays(-1) },
+                rollingRead, rollingPrior, "registered_rolling_7d").Outcome == "non_comparable",
+            "Nonadjacent or unequal comparison windows cannot return an aggregate.");
         var aggregationGrant = new AccessPolicy().Authorize(new("M1"), projection,
             new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, "ORG", "KPI"))!;
         Check(await gateway.ReadPeriodAggregationAsync(aggregationGrant, ["query-org"], default) is null,
