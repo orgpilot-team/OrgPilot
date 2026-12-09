@@ -56,11 +56,11 @@ BEGIN
         OR (SELECT count(*) FROM agent_jobs.jobs) <> 2
         OR (SELECT count(*) FROM agent_jobs.document_receipts) <> 2
         OR (SELECT count(*) FROM agent_jobs.document_results) <> 0
-        OR NOT EXISTS (SELECT 1 FROM agent_jobs.jobs WHERE job_type=\'AnalyzeDocument\' AND state=\'ready\' AND result_ref IS NULL)
+        OR NOT EXISTS (SELECT 1 FROM agent_jobs.jobs WHERE job_type='AnalyzeDocument' AND state='ready' AND result_ref IS NULL)
         OR (SELECT count(*) FROM decision_follow_up.decisions) <> 1
         OR (SELECT count(*) FROM decision_follow_up.history) <> 4
         OR NOT EXISTS (SELECT 1 FROM decision_follow_up.decisions WHERE revision=4
-            AND state#>>\'{Review,Status}\'=\'1\' AND state#>>\'{Tasks,0,History,1,Update,Status}\'=\'2\')
+            AND state#>>'{Review,Status}'='1' AND state#>>'{Tasks,0,History,1,Update,Status}'='2')
         OR NOT EXISTS (SELECT 1 FROM agent_jobs.jobs WHERE job_type='AnswerManagerQuestion'
             AND run_id IS NULL AND state='ready' AND result_ref IS NULL
             AND trusted_context->>'snapshot_id'='http-command-fixture')
