@@ -520,6 +520,16 @@ TypeScript, both client builds and 28 Node checks passed. The Python suite passe
 
 **Next checkpoint.** Review `/workflow-control` in Dark Mode and Light Mode. Check the aggregate breakdowns in the supplementary section and the «وضعیت:» labels. Confirm that the analytical rows have no record buttons. Wait for project lead approval before starting WC-07.
 
+#### WC-07 — Local integration and PR readiness
+
+**Accepted on 2026-12-10.** The project lead accepted the manual integration review on `integration/workflow-control-room`. The branch includes the Backend Stage 7 merge at `8c9e745c`. The local Backend image rebuilt successfully. The Backend, Worker, and Report Analysis migrations completed. Backend readiness returned HTTP 200. Authentication worked after the stale Keycloak loopback container was recreated.
+
+- Management Dashboard, Workflow Control Room, and Assistant loaded in the authenticated local environment. Dashboard and Workflow use development mock data.
+- Home loaded, but `GET /api/account/decisions` returned HTTP 403. The local database lacks an approved organization version and a completed First Install. This prerequisite also applies on `origin/main`. [First Install](PRODUCT_SETUP.md#5-create-the-initial-organization-and-senior-manager)
+- The project lead accepted the known false positive in `production-dashboard.test.mjs` as a non-blocking limitation for this PR. The test flags the valid KPI identifier `K_SAL_PAYFAIL` in the Workflow production bundle. Reassess the test during post-Backend-integration cleanup. [Production bundle test](../src/WebApp/scripts/tests/production-dashboard.test.mjs)
+
+Production API connections, temporary development infrastructure cleanup, and full system acceptance remain open. [Workflow production dependencies](WORKFLOW_CONTROL_ROOM.md#6-production-dependencies-and-joint-acceptance)
+
 ## First-install organization setup
 
 **Planned — Frontend Stage 2 presentation and Stage 5 Backend integration.** Design and review the setup experience for the authenticated deployment-provisioned Account Administrator. Use the approved first-install authority and sequence in [ADR-0030](Analytics/adrs/0030-configure-organization-kpis-and-management-access.md#first-install-bootstrap-amendment-2026-12-03) and [Product Setup](PRODUCT_SETUP.md#5-create-the-initial-organization-and-senior-manager). The Backend owns eligibility, validation, provisioning, recovery and authorization; the Web Application presents the Backend-provided state and never infers authority from analytical snapshot availability.
