@@ -46,6 +46,9 @@ internal static class ProductLogin
             services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
         builder.Services.AddScoped<FirstInstallApplication>();
         builder.Services.AddScoped<CurrentConfigurationAuthorization>();
+        builder.Services.AddScoped(services => new ProductKpiScopeReader(
+            services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+        builder.Services.AddScoped<ProductPriorityService>();
         builder.Services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-OrgPilot-Antiforgery";
@@ -157,15 +160,18 @@ internal static class ProductLogin
         {
             accounts.MapPost("/first-install", ConfirmFirstInstallAsync).RequireAuthorization(AccountAdmin);
             accounts.MapGet("/configuration-access", async (HttpContext context,
-                CurrentConfigurationAuthorization authorization, CancellationToken cancellationToken) =>
+                CurrentConfigurationAuthorization authorization, IConfiguration configuration, TimeProvider time,
+                CancellationToken cancellationToken) =>
             {
                 context.Response.Headers.CacheControl = "no-store";
-                return await authorization.CanManageAsync(ReadLogin(context.User), null, cancellationToken)
+                var (_, _, day) = ProductBusinessCalendar.Resolve(configuration, time);
+                return await authorization.CanManageAsync(ReadLogin(context.User), day, cancellationToken)
                     ? Results.NoContent()
                     : Results.StatusCode(StatusCodes.Status403Forbidden);
             }).WithName("GetConfigurationAccess").Produces(204).Produces(401).Produces(403)
                 .RequireAuthorization(policy =>
                 policy.AddAuthenticationSchemes(SessionScheme).RequireAuthenticatedUser());
+            accounts.MapProductPriority();
         }
         accounts.MapGet("/evidence", ReadEvidenceAsync).WithName("GetScopedEvidence")
             .Produces<EvidenceRead>().Produces(401).Produces(403).Produces(409).RequireAuthorization(policy =>

@@ -498,6 +498,24 @@ export type PresentationResponseOfJsonElement = {
   readonly "unavailableCharts": ReadonlyArray<ChartUnavailable>
 }
 
+export type PriorityConfirmRequest = {
+  readonly "candidateId": null | string
+  readonly "confirmed": boolean
+}
+
+export type PriorityPreview = {
+  readonly "candidateId": string
+  readonly "orderedKpiIds": ReadonlyArray<string>
+  readonly "effectiveDay": number | string
+  readonly "organizationVersion": string
+  readonly "basePriorityId": null | string
+}
+
+export type PriorityPreviewRequest = {
+  readonly "commandId": string
+  readonly "orderedKpiIds": null | ReadonlyArray<string>
+}
+
 export type ProductCommandError = {
   readonly "code": string
 }

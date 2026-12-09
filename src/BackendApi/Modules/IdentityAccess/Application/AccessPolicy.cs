@@ -197,6 +197,13 @@ internal sealed class AccessPolicy
                 organization.Teams.Any(team => team.Id == scopeId)
             : AllowsMetricScope(assignment, organization, scopeId);
 
+    internal string? PersonalPriorityScope(AuthenticatedManager actor, OrganizationRevision organization) =>
+        ResolveAssignment(actor, organization)?.ScopeId;
+
+    internal bool CanConfigureOperationalScope(AuthenticatedManager actor, OrganizationRevision organization,
+        string scopeId) => ResolveAssignment(actor, organization) is { } assignment &&
+        AllowsOperationalConfigurationScope(assignment, organization, scopeId);
+
     internal bool CanManageConfiguration(AuthenticatedManager actor, OrganizationRevision organization) =>
         ResolveAssignment(actor, organization) is { Role: ManagementRole.SeniorManager };
 

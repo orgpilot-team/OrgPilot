@@ -19,3 +19,7 @@ Use the pure shared readers in `src/WebApp/src/shared/api/dashboard-validation.t
 ## Configuration permission clarification (2026-12-09)
 
 The project lead accepted the explicit role matrix in [ADR-0030](../Analytics/adrs/0030-configure-organization-kpis-and-management-access.md#stage-7-operational-access-clarification-2026-12-09). The AccessPolicy change recognizes the scoped product permissions, but the confirmed product configuration mutation API, exact current-base/metadata validation, and consumer contract still require implementation and CI verification. The existing configuration-access endpoint remains an advanced Management Center capability check, not a scoped write grant. Do not interpret the new policy as a working write endpoint.
+
+## Personal priority contract increment (2026-12-09)
+
+Product-only POST `/api/account/configuration/priority/preview` accepts a command UUID and ordered KPI IDs; the authenticated manager is inferred by the Backend. POST `/api/account/configuration/priority/confirm` accepts the exact candidate ID and explicit confirmation. Both require the session and antiforgery token. The preview returns the ordered IDs, effective day, organization version and base priority ID. The Backend rejects invalid/out-of-scope KPIs and stale proposals. Confirmation schedules D+1; it does not change the current report. Existing advanced configuration-access capability remains senior-only. The versioned OpenAPI and TypeScript changes must pass the existing generation/drift gate before consumer integration.

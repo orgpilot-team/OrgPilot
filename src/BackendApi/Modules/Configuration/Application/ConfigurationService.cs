@@ -15,7 +15,15 @@ public sealed class ConfigurationService(IConfigurationStore store, IConfigurati
     ConfigurationValidator validator)
 {
     public async Task<ConfigurationCandidate> SubmitAsync<T>(CandidateKind kind, string key, int businessDay,
-        string actorId, string commandId, T payload, CancellationToken cancellationToken = default)
+        string actorId, string commandId, T payload, CancellationToken cancellationToken = default) =>
+        SubmitCoreAsync(kind, key, businessDay, actorId, commandId, payload, false, cancellationToken);
+
+    internal Task<ConfigurationCandidate> SubmitValidatedAsync<T>(CandidateKind kind, string key, int businessDay,
+        string actorId, string commandId, T payload, CancellationToken cancellationToken) =>
+        SubmitCoreAsync(kind, key, businessDay, actorId, commandId, payload, true, cancellationToken);
+
+    private async Task<ConfigurationCandidate> SubmitCoreAsync<T>(CandidateKind kind, string key, int businessDay,
+        string actorId, string commandId, T payload, bool validateBeforeSave, CancellationToken cancellationToken)
     {
         if (businessDay < 1 || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(commandId) ||
             commandId == FirstInstallPlan.CommandId)
@@ -30,6 +38,11 @@ public sealed class ConfigurationService(IConfigurationStore store, IConfigurati
         {
             Id = ConfigurationFingerprint.Of(candidate)
         };
+        if (validateBeforeSave)
+        {
+            await validator.ValidateAsync(candidate, cancellationToken);
+        }
+
         var existingId = await store.SaveCandidateAsync(candidate, cancellationToken);
         if (existingId != candidate.Id)
         {

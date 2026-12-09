@@ -29,6 +29,8 @@ internal static class WebProductOperations
         "ReviewDecision",
         "UpdateDecisionTask",
         "GetConfigurationAccess",
+        "PreviewManagerPriority",
+        "ConfirmManagerPriority",
         "GetScopedEvidence",
         "GetPinnedEvidenceSource",
     };

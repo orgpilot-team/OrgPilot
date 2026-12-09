@@ -43,12 +43,7 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
             return null;
         }
 
-        var now = time.GetUtcNow();
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(configuration["DecisionFollowUp:TimeZone"] ?? "Asia/Tehran");
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
-        var day = configuration.GetValue<DateOnly?>("DecisionFollowUp:FirstBusinessDay") is { } first
-            ? today.DayNumber - first.DayNumber + 1
-            : (int?)null;
+        var (now, today, day) = ProductBusinessCalendar.Resolve(configuration, time);
         var revision = await versions.ReadCurrentOrganizationAsync(day, cancellationToken);
         if (revision is null)
         {

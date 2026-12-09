@@ -166,6 +166,51 @@ with sync_playwright() as playwright:
         current_session = current.json()
         require(current_session["dashboard"]["snapshotId"] == "http-command-fixture",
                 "Manager session pins the approved organization and fixture snapshot")
+        # Personal priority is a product configuration command, not an Agent job.
+        priority_url = origin + "/api/account/configuration/priority"
+        priority_headers = {"X-OrgPilot-Antiforgery": current_session["antiforgeryToken"]}
+        priority_request = {"commandId": str(uuid.uuid4()), "orderedKpiIds": ["HTTP_TARGET", "HTTP_GUARD"]}
+        def preview_priority(context, body, csrf=None):
+            return context.request.post(priority_url + "/preview", data=body,
+                                        headers=csrf or {}, max_redirects=0)
+        require_status(preview_priority(anonymous, priority_request), 401, "Anonymous priority preview refused")
+        require_status(preview_priority(admin, priority_request, {"X-OrgPilot-Antiforgery": token}), 403,
+                       "Account administrator cannot configure personal priority")
+        require_status(preview_priority(manager, priority_request), 403, "Priority preview requires antiforgery")
+        require_status(preview_priority(manager, dict(priority_request, orderedKpiIds=["unknown"]), priority_headers),
+                       409, "Unknown priority KPI is refused at runtime")
+        require_status(preview_priority(manager, dict(priority_request, orderedKpiIds=["HTTP_TARGET", "HTTP_TARGET"]),
+                                        priority_headers), 409, "Duplicate KPI is refused")
+        preview = preview_priority(manager, priority_request, priority_headers)
+        require_status(preview, 200, "Authorized manager previews exact personal priority")
+        proposal = preview.json()
+        require(proposal["orderedKpiIds"] == priority_request["orderedKpiIds"]
+                and proposal["basePriorityId"] is None and len(proposal["candidateId"]) == 64,
+                "Preview is bound to the exact priority and its base")
+        retry = preview_priority(manager, priority_request, priority_headers)
+        require_status(retry, 200, "Identical preview is idempotent")
+        require(retry.json() == proposal, "Retry returns the same immutable candidate")
+        require_status(preview_priority(manager, dict(priority_request, orderedKpiIds=["HTTP_GUARD"]),
+                                        priority_headers), 409, "Command ID cannot be reused with changed priorities")
+        competing = preview_priority(manager, {"commandId": str(uuid.uuid4()), "orderedKpiIds": ["HTTP_GUARD"]},
+                                     priority_headers)
+        require_status(competing, 200, "Another unconfirmed proposal has the same base")
+        confirmation = {"candidateId": proposal["candidateId"], "confirmed": True}
+        def confirm_priority(context, body, csrf=None):
+            return context.request.post(priority_url + "/confirm", data=body,
+                                        headers=csrf or {}, max_redirects=0)
+        require_status(confirm_priority(manager, confirmation), 403, "Confirmation requires antiforgery")
+        require_status(confirm_priority(admin, confirmation, {"X-OrgPilot-Antiforgery": token}), 403,
+                       "Another account cannot confirm the proposal")
+        require_status(confirm_priority(manager, dict(confirmation, confirmed=False), priority_headers), 400,
+                       "Unconfirmed proposal is refused")
+        require_status(confirm_priority(manager, confirmation, priority_headers), 204,
+                       "Explicit confirmation schedules personal priority")
+        require_status(confirm_priority(manager, confirmation, priority_headers), 204,
+                       "Exact confirmation retry is idempotent")
+        require_status(confirm_priority(manager, {"candidateId": competing.json()["candidateId"], "confirmed": True},
+                                        priority_headers), 409, "Competing same-base revision cannot overwrite approval")
+
         question_url = origin + "/api/account/questions"
         headers = {"Content-Type": "application/json",
                    "X-OrgPilot-Antiforgery": current_session["antiforgeryToken"]}

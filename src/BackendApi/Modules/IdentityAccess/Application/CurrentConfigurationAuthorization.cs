@@ -22,6 +22,47 @@ internal sealed class CurrentConfigurationAuthorization(IManagerIdentityResolver
     internal IConfigurationAuthority OrganizationAuthorityFor(VerifiedLogin login, int trustedBusinessDay) =>
         new OrganizationAuthority(this, login, trustedBusinessDay);
 
+    internal async Task<CurrentPriorityAccess?> ResolvePriorityAsync(VerifiedLogin? login, int businessDay,
+        CancellationToken cancellationToken)
+    {
+        var actor = await identities.ResolveAsync(login, cancellationToken);
+        var revision = actor is null ? null : await versions.ReadCurrentOrganizationAsync(businessDay, cancellationToken);
+        var organization = revision is null ? null : JsonSerializer.Deserialize<OrganizationRevision>(revision.PayloadJson);
+        if (actor is null || revision is null || organization is null ||
+            policy.PersonalPriorityScope(actor, organization) is not { } scope)
+        {
+            return null;
+        }
+
+        return new(actor, revision.Id, organization, scope);
+    }
+
+    internal IConfigurationAuthority PriorityAuthorityFor(VerifiedLogin? login, int businessDay,
+        string organizationVersion, string commandId) =>
+        new PriorityAuthority(this, login, businessDay, organizationVersion, commandId);
+
+    private sealed class PriorityAuthority(CurrentConfigurationAuthorization authorization, VerifiedLogin? login,
+        int businessDay, string organizationVersion, string commandId) : IConfigurationAuthority
+    {
+        public async Task DemandAsync(string actorId, CandidateKind kind, string key,
+            CancellationToken cancellationToken)
+        {
+            var access = await authorization.ResolvePriorityAsync(login, businessDay, cancellationToken);
+            var allowed = access is not null && access.Actor.Id == actorId &&
+                access.OrganizationVersion == organizationVersion && kind == CandidateKind.ManagerPriority &&
+                key == actorId;
+            await authorization._audit.RecordAsync(new(AuditEventKind.CommandDecision,
+                access?.Actor.Id ?? "", "", access?.OrganizationVersion ?? "", EvidenceProjectionVersion.Current,
+                "manager-priority", "configure-management", allowed ? access!.ScopeId : "",
+                allowed ? "authorized" : "refused_out_of_scope", "", commandId, null, null,
+                AuditService.CurrentTraceId(), null), cancellationToken);
+            if (!allowed)
+            {
+                throw new UnauthorizedAccessException("Current personal priority authority is required.");
+            }
+        }
+    }
+
     private async Task<(AuthenticatedManager Actor, ConfigurationCandidate Revision)?> ResolveAsync(
         VerifiedLogin? login, int? trustedBusinessDay, CancellationToken cancellationToken)
     {
@@ -65,3 +106,6 @@ internal sealed class CurrentConfigurationAuthorization(IManagerIdentityResolver
         }
     }
 }
+
+internal sealed record CurrentPriorityAccess(AuthenticatedManager Actor, string OrganizationVersion,
+    OrganizationRevision Organization, string ScopeId);

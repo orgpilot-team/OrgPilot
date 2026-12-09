@@ -48,8 +48,13 @@ product exec -T postgresql psql -X -q -v ON_ERROR_STOP=1 -U orgpilot_admin -d or
 DO $$
 BEGIN
     IF (SELECT count(*) FROM configuration.first_install WHERE completed_at IS NOT NULL) <> 1
-        OR (SELECT count(*) FROM configuration.candidates) <> 3
-        OR (SELECT count(*) FROM configuration.approvals) <> 3
+        OR (SELECT count(*) FROM configuration.candidates) <> 5
+        OR (SELECT count(*) FROM configuration.approvals) <> 4
+        OR (SELECT count(*) FROM configuration.candidates WHERE "CommandId" LIKE 'product:priority:%') <> 2
+        OR (SELECT count(*) FROM configuration.candidates c JOIN configuration.approvals a ON a."CandidateId"=c."Id"
+            WHERE c."CommandId" LIKE 'product:priority:%' AND c."EffectiveDay"=c."SubmittedDay"+1
+                AND a."ApprovedDay"=c."SubmittedDay" AND a."ActorId"=c."ActorId"
+                AND c."PayloadJson"::jsonb->'OrderedKpiIds'='["HTTP_TARGET","HTTP_GUARD"]'::jsonb) <> 1
         OR (SELECT count(*) FROM identity_access.manager_bindings) <> 1
         OR (SELECT count(*) FROM scoped_evidence.projections) <> 1
         OR NOT EXISTS (SELECT 1 FROM scoped_evidence.projections WHERE snapshot_id='http-command-fixture')
