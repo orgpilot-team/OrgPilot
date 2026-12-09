@@ -27,7 +27,13 @@ export ProductLogin__ClientSecret="$ORGPILOT_OIDC_CLIENT_SECRET"
 export ProductLogin__ProvisioningClientId=orgpilot-provision
 export ProductLogin__ProvisioningClientSecret="$ORGPILOT_OIDC_PROVISION_SECRET"
 export Replay__ControlKey=
-mkdir -p "$Archive__RootPath"
+# The real question endpoint resolves SubmissionSchemas and SubmissionExporter
+# even before admission. Supply their real contract inputs and isolated output.
+git sparse-checkout add docs/arka_dataset/output_contract
+export DATA_DIR="$STATE/http-contract"
+export OUTPUT_DIR="$STATE/http-output"
+mkdir -p "$Archive__RootPath" "$DATA_DIR/output_contract" "$OUTPUT_DIR"
+install -m 644 docs/arka_dataset/output_contract/{qa_answer_schema,brief_schema}.json "$DATA_DIR/output_contract/"
 dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$STATE/host-api"
 dotnet "$STATE/host-api/OrgPilot.BackendApi.dll" > "$STATE/host-api.log" 2>&1 &
 echo "$!" > "$STATE/host-api.pid"
@@ -42,7 +48,12 @@ BEGIN
         OR (SELECT count(*) FROM configuration.candidates) <> 1
         OR (SELECT count(*) FROM configuration.approvals) <> 1
         OR (SELECT count(*) FROM identity_access.manager_bindings) <> 1
-        OR EXISTS (SELECT 1 FROM scoped_evidence.projections)
+        OR (SELECT count(*) FROM scoped_evidence.projections) <> 1
+        OR NOT EXISTS (SELECT 1 FROM scoped_evidence.projections WHERE snapshot_id='http-command-fixture')
+        OR (SELECT count(*) FROM agent_jobs.jobs) <> 1
+        OR NOT EXISTS (SELECT 1 FROM agent_jobs.jobs WHERE job_type='AnswerManagerQuestion'
+            AND run_id IS NULL AND state='ready' AND result_ref IS NULL
+            AND trusted_context->>'snapshot_id'='http-command-fixture')
         OR (SELECT count(*) FROM configuration.first_install_audit WHERE outcome = 'completed') <> 2
         OR (SELECT count(*) FROM configuration.first_install_audit WHERE outcome = 'invalid') <> 1
         OR (SELECT count(*) FROM configuration.first_install_audit WHERE outcome = 'conflict') <> 1
@@ -52,5 +63,5 @@ BEGIN
     END IF;
 END $$;
 SQL
-echo "PASS Exactly one completed installation, separate binding, audited attempts and no analytical projection"
+echo "PASS Exactly one completed installation, separate binding, audited attempts and one unexecuted fixture job"
 echo 'Authenticated loopback first-install HTTP acceptance passed; not a public preview or production deployment.' >> "$GITHUB_STEP_SUMMARY"

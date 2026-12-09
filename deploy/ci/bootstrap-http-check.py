@@ -3,6 +3,7 @@ No Web UI or Cloudflare dependency. Never print response bodies, protocol URLs o
 """
 import os
 import secrets
+import subprocess
 import uuid
 from playwright.sync_api import sync_playwright
 
@@ -16,6 +17,11 @@ def require(condition, label):
     if not condition:
         raise AssertionError(label)
     print("PASS " + label, flush=True)
+
+
+def require_status(response, expected, label):
+    require(response.status == expected,
+            f"{label} (expected {expected}, received {response.status})")
 
 
 def sign_in(context, username, password):
@@ -125,29 +131,68 @@ with sync_playwright() as playwright:
                                          "commandId": str(uuid.uuid4()), "recipientId": "absent"}, 403),
             ("/decisions/" + str(uuid.uuid4()) + "/review", {"review": None, "tasks": []}, 409),
         ]
+        # Use explicit JSON media type so a malformed test payload cannot be
+        # mistaken for an authorization result.
+        question = commands[0][1]
         for route, body, expected in commands:
             url = origin + "/api/account" + route
-            require(anonymous.request.post(url, data=body).status == 401,
-                    "Anonymous product command denied: " + route)
-            require(admin.request.post(url, data=body,
-                    headers={"X-OrgPilot-Antiforgery": token}).status == 403,
-                    "Unbound administrator product command denied: " + route)
-            require(manager.request.post(url, data=body).status == 403,
-                    "Manager product command without antiforgery denied: " + route)
-            require(manager.request.post(url, data=body,
-                    headers={"X-OrgPilot-Antiforgery": token}).status == 403,
-                    "Cross-session antiforgery token denied: " + route)
-            require(manager.request.post(url, data=body,
-                    headers={"X-OrgPilot-Antiforgery": manager_session["antiforgeryToken"]}).status == expected,
-                    "Authenticated invalid or unavailable command denied: " + route)
+            def send(context, csrf=None):
+                headers = {"Content-Type": "application/json"}
+                if csrf is not None:
+                    headers["X-OrgPilot-Antiforgery"] = csrf
+                return context.request.post(url, data=body, headers=headers, max_redirects=0)
+            require_status(send(anonymous), 401, "Anonymous product command denied: " + route)
+            require_status(send(admin, token), 403, "Unbound administrator product command denied: " + route)
+            require_status(send(manager), 403, "Manager product command without antiforgery denied: " + route)
+            require_status(send(manager, token), 403, "Cross-session antiforgery token denied: " + route)
+            require_status(send(manager, manager_session["antiforgeryToken"]), expected,
+                           "Authenticated invalid or unavailable command denied: " + route)
         for route in ("/questions/absent", "/documents/absent"):
             url = origin + "/api/account" + route
             require(anonymous.request.get(url).status == 401, "Anonymous job status denied: " + route)
             require(admin.request.get(url).status == 403, "Unbound administrator job status denied: " + route)
             require(manager.request.get(url).status == 404, "Unknown job status is not enumerable: " + route)
         worklist = manager.request.get(origin + "/api/account/decisions")
-        require(worklist.status == 200 and worklist.json()["worklist"]["decisions"] == [],
+        require_status(worklist, 200, "Authorized manager reads decision worklist")
+        require(worklist.json()["worklist"]["decisions"] == [],
                 "Authorized manager reads empty decision worklist before data exists")
+
+        # Positive admission against real HTTP, current authenticated identity and
+        # durable PostgreSQL, with an explicitly synthetic projection and no model.
+        subprocess.run(["bash", "deploy/ci/bootstrap-http-fixture.sh"], check=True)
+        current = manager.request.get(session_path)
+        require_status(current, 200, "Manager session after scoped fixture")
+        current_session = current.json()
+        require(current_session["dashboard"]["snapshotId"] == "http-command-fixture",
+                "Manager session pins the approved organization and fixture snapshot")
+        question_url = origin + "/api/account/questions"
+        headers = {"Content-Type": "application/json",
+                   "X-OrgPilot-Antiforgery": current_session["antiforgeryToken"]}
+        accepted = manager.request.post(question_url, data=question, headers=headers, max_redirects=0)
+        require_status(accepted, 202, "Authorized question commits a durable job")
+        job_id = accepted.json()["jobId"]
+        require(isinstance(job_id, str) and job_id.startswith("agent-"),
+                "Question returns a durable job identifier")
+        status_url = question_url + "/" + job_id
+        ready = manager.request.get(status_url, max_redirects=0)
+        require_status(ready, 200, "Submitting manager can read durable job status")
+        status = ready.json()
+        require(status["state"] == "ready" and status["answer"] is None
+                and status["resultRef"] is None and status["validationReceiptRef"] is None,
+                "A queued job never pretends to be a completed answer")
+        retry = manager.request.post(question_url, data=question, headers=headers, max_redirects=0)
+        require_status(retry, 202, "Exact question retry is accepted")
+        require(retry.json()["jobId"] == job_id, "Exact retry returns the original durable job")
+        require_status(manager.request.post(question_url, data=dict(question, text="Changed request"),
+                                           headers=headers, max_redirects=0), 409,
+                       "Changed payload with the same question identity conflicts")
+        require_status(manager.request.post(question_url, data=dict(question, questionId="http-next-question"),
+                                           headers=headers, max_redirects=0), 409,
+                       "Concurrent question cannot change a pending conversation")
+        require_status(admin.request.get(status_url, max_redirects=0), 403,
+                       "Unbound account cannot read the known job")
+        require_status(anonymous.request.get(status_url, max_redirects=0), 401,
+                       "Anonymous account cannot read the known job")
     except Exception as exc:
         # A browser exception can contain OAuth state, a code or a form value.
         raise SystemExit(str(exc) if isinstance(exc, AssertionError)
