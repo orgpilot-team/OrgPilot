@@ -12,6 +12,35 @@ public sealed class ConfigurationValidator(IKpiVersionCatalog catalog)
         {
             case CandidateKind.KpiDefinition:
                 {
+                    if (candidate.CommandId.StartsWith(ProductThresholdChange.CommandPrefix, StringComparison.Ordinal))
+                    {
+                        var operational = Read<ProductThresholdChange>(candidate.PayloadJson);
+                        if (operational.KpiId != candidate.Key || operational.ThresholdProof is null ||
+                            operational.CurrentDefinitionId == operational.DefinitionVersion ||
+                            operational.PolicyVersion != EvidenceProjectionVersion.Current)
+                        {
+                            throw new InvalidDataException("Invalid product threshold candidate.");
+                        }
+
+                        var before = await catalog.FindOperationalEligibleAsync(operational.CurrentDefinitionId,
+                            operational.ThresholdProof, cancellationToken);
+                        var after = await catalog.FindOperationalEligibleAsync(operational.DefinitionVersion,
+                            operational.ThresholdProof, cancellationToken);
+                        if (before is null || after is null || before.KpiId != candidate.Key ||
+                            after.KpiId != candidate.Key || after.Target != operational.Target ||
+                            after.Warn != operational.Warn || (before.Target == after.Target && before.Warn == after.Warn))
+                        {
+                            throw new InvalidDataException("Operational threshold registration is not eligible.");
+                        }
+
+                        return ConfigurationFingerprint.Of(new
+                        {
+                            candidate.Id,
+                            Validator = "operational-threshold-v1",
+                            operational.ThresholdProof
+                        });
+                    }
+
                     var change = Read<KpiChange>(candidate.PayloadJson);
                     if (change.KpiId != candidate.Key)
                     {

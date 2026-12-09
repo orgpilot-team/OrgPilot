@@ -41,6 +41,34 @@ internal sealed class CurrentConfigurationAuthorization(IManagerIdentityResolver
         string organizationVersion, string commandId) =>
         new PriorityAuthority(this, login, businessDay, organizationVersion, commandId);
 
+    internal IConfigurationAuthority ThresholdAuthorityFor(VerifiedLogin? login, int businessDay,
+        string organizationVersion, string scopeId, string kpiId, string commandId) =>
+        new ThresholdAuthority(this, login, businessDay, organizationVersion, scopeId, kpiId, commandId);
+
+    private sealed class ThresholdAuthority(CurrentConfigurationAuthorization authorization, VerifiedLogin? login,
+        int businessDay, string organizationVersion, string scopeId, string kpiId, string commandId) : IConfigurationAuthority
+    {
+        public async Task DemandAsync(string actorId, CandidateKind kind, string key, CancellationToken cancellationToken)
+        {
+            var access = await authorization.ResolvePriorityAsync(login, businessDay, cancellationToken);
+            var allowed = access is not null && access.Actor.Id == actorId &&
+                access.OrganizationVersion == organizationVersion && kind == CandidateKind.KpiDefinition &&
+                key == kpiId && authorization.CanConfigureScope(access, scopeId);
+            await authorization._audit.RecordAsync(new(AuditEventKind.CommandDecision,
+                access?.Actor.Id ?? "", "", access?.OrganizationVersion ?? "", EvidenceProjectionVersion.Current,
+                "operational-threshold", "configure-management", allowed ? scopeId : "",
+                allowed ? "authorized" : "refused_out_of_scope", "", commandId, null, null,
+                AuditService.CurrentTraceId(), null), cancellationToken);
+            if (!allowed)
+            {
+                throw new UnauthorizedAccessException("Current scoped threshold authority is required.");
+            }
+        }
+    }
+
+    internal bool CanConfigureScope(CurrentPriorityAccess access, string scopeId) =>
+        policy.CanConfigureOperationalScope(access.Actor, access.Organization, scopeId);
+
     private sealed class PriorityAuthority(CurrentConfigurationAuthorization authorization, VerifiedLogin? login,
         int businessDay, string organizationVersion, string commandId) : IConfigurationAuthority
     {

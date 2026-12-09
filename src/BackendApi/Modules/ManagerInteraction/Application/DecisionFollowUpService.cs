@@ -239,7 +239,7 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
                 !scopes.Any(scope => DecisionFollowUpPolicy.Covers(actor.Organization, scope, metric.EntityId)) ||
                 references.KpiVersions.SingleOrDefault(kpi => kpi.KpiId == metric.KpiId) is not { } reference ||
                 requireReportRevision && metric.DefinitionId != reference.DefinitionId ||
-                await catalog.FindEligibleAsync(reference.DefinitionId, null, cancellationToken) is not { } definition ||
+                await catalog.FindPinnedAsync(reference, cancellationToken) is not { } definition ||
                 definition.KpiId != metric.KpiId || definition.EntityId != metric.EntityId ||
                 !Compatible(definition.Direction, metric.Comparison))
             {
@@ -263,7 +263,7 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
                     DecisionFollowUpPolicy.Covers(actor.Organization, metrics[0].EntityId, plan.EntityId))) ||
                 references.KpiVersions.SingleOrDefault(kpi => kpi.KpiId == plan.KpiId) is not { } reference ||
                 requireReportRevision && plan.DefinitionId != reference.DefinitionId ||
-                await catalog.FindEligibleAsync(reference.DefinitionId, null, cancellationToken) is not { } definition ||
+                await catalog.FindPinnedAsync(reference, cancellationToken) is not { } definition ||
                 definition.KpiId != plan.KpiId || definition.EntityId != plan.EntityId)
             {
                 return null;

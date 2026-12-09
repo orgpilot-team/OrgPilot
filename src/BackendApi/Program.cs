@@ -50,6 +50,9 @@ builder.Services.AddSingleton(chartPolicy);
 var productConnection = builder.Configuration.GetConnectionString("Product")!;
 builder.Services.AddDbContext<ConfigurationDbContext>(options => ConfigurationDbContext.Configure(options, productConnection));
 builder.Services.AddSingleton<IKpiVersionCatalog>(new PostgreSqlKpiCatalog(productConnection));
+builder.Services.AddSingleton(services => new PostgreSqlThresholdRegistry(productConnection,
+    services.GetRequiredService<IKpiVersionCatalog>()));
+builder.Services.AddScoped<ProductThresholdService>();
 builder.Services.AddScoped<ConfigurationValidator>();
 builder.Services.AddScoped<IConfigurationStore, ConfigurationStore>();
 builder.Services.AddScoped<ConfigurationVersionReader>();

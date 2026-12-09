@@ -132,12 +132,12 @@ internal static class ConfigurationChecks
 
         // Registry registration is append-only and independent of the rolled-back configuration
         // fixture. The disposable CI database retains the inactive derivative; no receipt is minted.
-        await CheckOperationalThresholdAsync(connection, definition, receipt, registry);
+        await CheckOperationalThresholdAsync(db, connection, definition, receipt, registry, day);
 
     }
 
-    private static async Task CheckOperationalThresholdAsync(string connection, KpiDefinition definition,
-        ParityReceipt receipt, IKpiRegistry registry)
+    private static async Task CheckOperationalThresholdAsync(ConfigurationDbContext db, string connection,
+        KpiDefinition definition, ParityReceipt receipt, IKpiRegistry registry, int day)
     {
         var catalog = new PostgreSqlKpiCatalog(connection);
         var thresholds = new PostgreSqlThresholdRegistry(connection, catalog);
@@ -179,6 +179,49 @@ internal static class ConfigurationChecks
             "The Worker restores the registered canonical definition with unchanged SQL, ownership and other metadata");
         Check(await catalog.FindEligibleAsync(preview.DefinitionId, null) is null,
             "A metadata derivative never fabricates evaluation parity eligibility");
+
+        var proof = new OperationalThresholdProof(definition.Id, receipt.Id, definition.EntityId);
+        var eligible = await catalog.FindOperationalEligibleAsync(preview.DefinitionId, proof);
+        Check(eligible is not null && eligible.Target == target && eligible.Warn == definition.Warn &&
+            eligible.Crit == definition.Crit && eligible.EntityId == definition.EntityId,
+            "Product eligibility inherits only the exact certified SQL and preserves threshold metadata");
+        Check(await catalog.FindOperationalEligibleAsync(preview.DefinitionId, proof with { EntityId = "other" }) is null,
+            "A product derivative cannot inherit eligibility across scopes");
+        Check(await catalog.FindOperationalEligibleAsync(preview.DefinitionId,
+            proof with { CertifiedReceiptId = new string('0', 64) }) is null,
+            "A derivative requires the exact certified receipt");
+
+        // Use the same shared Configuration Service and production validator. Keep activation
+        // in an isolated rolled-back fixture; the product registry remains append-only.
+        await using (var activation = await db.Database.BeginTransactionAsync())
+        {
+            const string actor = "threshold-activation-fixture";
+            var service = new ConfigurationService(new ConfigurationStore(db), new FixtureAuthority(actor),
+                new ConfigurationValidator(catalog));
+            var command = ProductThresholdChange.CommandPrefix + Guid.NewGuid().ToString("N");
+            var payload = new ProductThresholdChange(definition.KpiId, preview.DefinitionId, definition.Id,
+                proof, target, definition.Warn, "fixture-organization", "fixture-base", EvidenceProjectionVersion.Current);
+            var before = await service.ResolveAsync(day);
+            var proposal = await service.SubmitAsync(CandidateKind.KpiDefinition, definition.KpiId, day,
+                actor, command, payload);
+            Check(!(await service.ResolveAsync(day + 1)).CandidateIds().Contains(proposal.Id),
+                "Unconfirmed threshold derivative does not activate");
+            await service.ApproveAsync(proposal.Id, actor, day);
+            Check((await service.ResolveAsync(day)).Version == before.Version,
+                "Threshold approval cannot alter current-day configuration");
+            var next = ConfigurationVersionReader.References(await service.ResolveAsync(day + 1));
+            var pinned = next.KpiVersions.Single(row => row.KpiId == definition.KpiId);
+            Check(pinned.DefinitionId == preview.DefinitionId && pinned.ThresholdProof == proof,
+                "D+1 configuration carries the certified proof with the exact new definition");
+            var malformed = await service.SubmitAsync(CandidateKind.KpiDefinition, definition.KpiId, day,
+                actor, command + ":bad", payload with { ThresholdProof = proof with { EntityId = "other" } });
+            var refused = false;
+            try { await service.ApproveAsync(malformed.Id, actor, day); }
+            catch (InvalidDataException) { refused = true; }
+            Check(refused && !(await service.ResolveAsync(day + 1)).CandidateIds().Contains(malformed.Id),
+                "Configuration approval refuses a forged operational proof");
+            await activation.RollbackAsync();
+        }
 
         // Test the real restricted database operation, not merely the C# guard.
         await using var source = Npgsql.NpgsqlDataSource.Create(connection);
