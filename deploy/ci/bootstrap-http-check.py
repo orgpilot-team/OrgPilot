@@ -107,6 +107,47 @@ with sync_playwright() as playwright:
                                     "&scopeId=ORG").status == 409, "Evidence without a snapshot stays unavailable")
         require(post(manager, payload, manager_session["antiforgeryToken"]) == 403,
                 "Senior Manager cannot exercise account administrator bootstrap authority")
+
+        # Exercise the real browser session against every existing product command.
+        # This installation intentionally has no analytical projection or eligible KPI.
+        commands = [
+            ("/questions", {"questionId": "http-question", "conversationId": "http-conversation",
+                            "text": "Registered metric", "scopeId": "ORG", "resource": "metrics",
+                            "mode": "registered", "measure": "KPI"}, 403),
+            ("/documents/absent/revise", {"requestId": "http-revision", "feedback": "Revise"}, 409),
+            ("/documents/absent/adopt", {"expectedCardVersion": 1}, 409),
+            ("/decisions", {"id": str(uuid.uuid4()), "action": "Test", "affectedScopes": ["ORG"],
+                            "deadline": "2099-01-01", "criterion": None}, 409),
+            ("/decisions/from-report", {"sourceRef": "absent", "affectedScopes": ["ORG"]}, 409),
+            ("/decisions/signals/close", {"reportId": "absent", "episodeId": "absent",
+                                         "commandId": str(uuid.uuid4())}, 403),
+            ("/decisions/signals/refer", {"reportId": "absent", "episodeId": "absent",
+                                         "commandId": str(uuid.uuid4()), "recipientId": "absent"}, 403),
+            ("/decisions/" + str(uuid.uuid4()) + "/review", {"review": None, "tasks": []}, 409),
+        ]
+        for route, body, expected in commands:
+            url = origin + "/api/account" + route
+            require(anonymous.request.post(url, data=body).status == 401,
+                    "Anonymous product command denied: " + route)
+            require(admin.request.post(url, data=body,
+                    headers={"X-OrgPilot-Antiforgery": token}).status == 403,
+                    "Unbound administrator product command denied: " + route)
+            require(manager.request.post(url, data=body).status == 403,
+                    "Manager product command without antiforgery denied: " + route)
+            require(manager.request.post(url, data=body,
+                    headers={"X-OrgPilot-Antiforgery": token}).status == 403,
+                    "Cross-session antiforgery token denied: " + route)
+            require(manager.request.post(url, data=body,
+                    headers={"X-OrgPilot-Antiforgery": manager_session["antiforgeryToken"]}).status == expected,
+                    "Authenticated invalid or unavailable command denied: " + route)
+        for route in ("/questions/absent", "/documents/absent"):
+            url = origin + "/api/account" + route
+            require(anonymous.request.get(url).status == 401, "Anonymous job status denied: " + route)
+            require(admin.request.get(url).status == 403, "Unbound administrator job status denied: " + route)
+            require(manager.request.get(url).status == 404, "Unknown job status is not enumerable: " + route)
+        worklist = manager.request.get(origin + "/api/account/decisions")
+        require(worklist.status == 200 and worklist.json()["worklist"]["decisions"] == [],
+                "Authorized manager reads empty decision worklist before data exists")
     except Exception as exc:
         # A browser exception can contain OAuth state, a code or a form value.
         raise SystemExit(str(exc) if isinstance(exc, AssertionError)

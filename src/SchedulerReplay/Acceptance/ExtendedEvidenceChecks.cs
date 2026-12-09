@@ -1656,6 +1656,10 @@ internal static class ExtendedEvidenceChecks
             var registeredCandidate = await SaveFixtureCandidateAsync(1, "generation", null, """{"kind":"registered"}""");
             var firstAccepted = await productQuestions.AcceptAsync(fence, registeredCandidate, default);
             var firstStatus = await productQuestions.ReadStatusAsync(productActor, firstJob, default);
+            Check(await productQuestions.ReadStatusAsync(productActor with { ScopeId = "T1" }, firstJob, default) is null &&
+                await productQuestions.ReadStatusAsync(productActor with { OrganizationVersion = "stale-organization" },
+                    firstJob, default) is null,
+                "Question status rechecks the current assignment and organization even for the same manager identity.");
             if (OpenApiWireChecks.Enabled)
                 Check(OpenApiWireChecks.Matches("QuestionStatusView", firstStatus),
                     "Actual serialized question fallback conforms to web-v1.");

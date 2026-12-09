@@ -42,7 +42,8 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         CancellationToken cancellationToken)
     {
         var projection = await query.ReadLatestProjectionAsync(cancellationToken);
-        if (projection is null || projection.Snapshot.OrganizationVersion != actor.OrganizationVersion)
+        if (projection is null || projection.Snapshot.OrganizationVersion != actor.OrganizationVersion ||
+            policy.DescribeDashboardAccess(new(actor.Id), projection)?.ScopeId != actor.ScopeId)
         {
             throw new UnauthorizedAccessException("No current authorized evidence projection is available.");
         }
@@ -256,7 +257,8 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             await store.ReadStatusAsync(jobId, actor.Id, actor.OrganizationVersion,
                 EvidenceProjectionVersion.Current, cancellationToken) is not { } stored ||
             stored.Context.QuestionRunId is not null ||
-            await ResolveAsync(stored.Context, cancellationToken) is not { } authorized)
+            await ResolveAsync(stored.Context, cancellationToken) is not { } authorized ||
+            policy.DescribeDashboardAccess(new(actor.Id), authorized.Projection)?.ScopeId != actor.ScopeId)
         {
             return null;
         }
