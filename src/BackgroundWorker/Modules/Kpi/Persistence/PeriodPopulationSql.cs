@@ -45,7 +45,7 @@ public static class PeriodPopulationSql
         return sql is null ? null : """
             WITH period_windows AS (
                 SELECT a.d AS period_from,b.d AS period_through
-                FROM cal a JOIN cal b ON b.d BETWEEN a.d AND a.d+19
+                FROM cal a JOIN cal b ON b.d BETWEEN a.d AND a.d+29
             )
             """ + "\n" + sql;
     }

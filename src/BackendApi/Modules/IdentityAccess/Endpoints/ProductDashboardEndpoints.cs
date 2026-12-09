@@ -49,7 +49,7 @@ internal static class ProductDashboardEndpoints
         try
         {
             var selection = new RegisteredMetricSelection(scopeId, [measure], from, through,
-                dimensionType, dimensionValue, limit ?? RegisteredMetricSelection.MaximumRecords);
+                dimensionType, dimensionValue, limit ?? RegisteredMetricSelection.DashboardMaximumRecords);
             var response = await dashboard.ReadHistoryAsync(actor!, projection!, selection, token);
             return response is null ? Results.StatusCode(403) : Results.Ok(response);
         }
@@ -69,7 +69,7 @@ internal static class ProductDashboardEndpoints
         try
         {
             var selection = new RegisteredMetricSelection(scopeId, [measure], from, through,
-                dimensionType, dimensionValue, RegisteredMetricSelection.MaximumRecords);
+                dimensionType, dimensionValue, RegisteredMetricSelection.DashboardMaximumRecords);
             var response = await dashboard.ReadComparisonAsync(actor!, projection!, selection, token);
             return response is null ? Results.StatusCode(403) : Results.Ok(response);
         }

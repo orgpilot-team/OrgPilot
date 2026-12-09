@@ -69,7 +69,8 @@ internal sealed record DashboardPeriodComparison(EvidenceSnapshot Snapshot, stri
                     previous.Rows.Sum(row => row.Metric.Value), first.Metric.DefinitionId, first.Metric.Unit);
             // The registered rolling calculation already covers precisely the selected seven days.
             // Its last point is the period result; overlapping daily rolling values are never averaged.
-            if (aggregationMethod == "registered_rolling_7d" && expected == 7)
+            if ((aggregationMethod == "registered_rolling_7d" && expected == 7) ||
+                (aggregationMethod == "registered_rolling_30d" && expected == 30))
                 return Result("available", aggregationMethod,
                     current.Rows.Single(row => row.Metric.Period == currentSelection.PeriodEnd).Metric.Value,
                     previous.Rows.Single(row => row.Metric.Period == previousSelection.PeriodEnd).Metric.Value,

@@ -150,6 +150,24 @@ internal static class KpiSqlChecks
             if (!seen) throw new InvalidDataException("Period rate must use the full population, not daily mean 50%.");
         }
         Console.WriteLine("PASS Population-weighted period rate uses all four orders.");
+        const string thirtyDayPopulation = """
+            WITH cal(d) AS (SELECT date '2026-09-01'+n FROM generate_series(0,29) n),
+            order_fact(delivered_at,promised_by) AS (
+                SELECT d+time '12:00',d+CASE WHEN d<date '2026-09-16' THEN time '13:00' ELSE time '11:00' END
+                FROM cal
+            )
+            """;
+        await using (var population = new NpgsqlCommand(thirtyDayPopulation + ",\n" + periodSql[5..], postgres, transaction))
+        await using (var result = await population.ExecuteReaderAsync())
+        {
+            var seen = false;
+            while (await result.ReadAsync())
+                if (result.GetFieldValue<DateOnly>(0) == new DateOnly(2026,9,1) &&
+                    result.GetFieldValue<DateOnly>(1) == new DateOnly(2026,9,30))
+                    seen = result.GetDecimal(3) == 50m;
+            if (!seen) throw new InvalidDataException("Thirty-day population calculation missing or incorrect.");
+        }
+        Console.WriteLine("PASS Thirty-day population calculation includes the entire selected range.");
 
 
 

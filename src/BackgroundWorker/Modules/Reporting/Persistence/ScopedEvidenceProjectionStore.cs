@@ -148,15 +148,22 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
             if (!scopeIds.Contains(definition.EntityId) || PeriodPopulationSql.Resolve(definition) is null)
                 continue;
             var periods = await reader.ReadPopulationPeriodsAsync(projection, definition, run, token);
-            if (periods.Count == 0) continue;
-            await using var command = new NpgsqlCommand("""
-                SELECT kpi.record_period_population(@query,@hash,@values)
-                """, connection, transaction);
-            command.Parameters.AddWithValue("query", run.QueryId);
-            command.Parameters.AddWithValue("hash", run.ResultHash);
-            AddJson(command, "values", periods);
-            if (await command.ExecuteScalarAsync(token) is not true)
-                throw new InvalidDataException("Population period projection differs from its immutable query.");
+            var shortPeriods = periods.Where(period => period.Through.DayNumber - period.From.DayNumber < 20).ToArray();
+            var longPeriods = periods.Where(period => period.Through.DayNumber - period.From.DayNumber >= 20).ToArray();
+            // Keep the already persisted short-window projection equivalent.
+            await SavePeriodsAsync(shortPeriods, "SELECT kpi.record_period_population(@query,@hash,@values)");
+            await SavePeriodsAsync(longPeriods, "SELECT kpi.record_long_period_population(@query,@hash,@values)");
+
+            async Task SavePeriodsAsync(KpiPeriodValue[] values, string sql)
+            {
+                if (values.Length == 0) return;
+                await using var command = new NpgsqlCommand(sql, connection, transaction);
+                command.Parameters.AddWithValue("query", run.QueryId);
+                command.Parameters.AddWithValue("hash", run.ResultHash);
+                AddJson(command, "values", values);
+                if (await command.ExecuteScalarAsync(token) is not true)
+                    throw new InvalidDataException("Population period projection differs from its immutable query.");
+            }
         }
     }
 

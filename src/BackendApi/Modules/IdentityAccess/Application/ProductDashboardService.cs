@@ -31,6 +31,7 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
     {
         if (Access(actor, projection) is null)
             return null;
+        selection = selection with { DashboardRead = true };
         if (!selection.IsValid())
             throw new ArgumentException("Invalid registered metric history selection.");
         if (await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
@@ -50,18 +51,19 @@ internal sealed class ProductDashboardService(AccessPolicy policy, PostgreSqlSco
     {
         if (Access(actor, projection) is null)
             return null;
+        selection = selection with { DashboardRead = true };
         if (!selection.IsValid() || selection.Measures.Count != 1 ||
             (selection.DimensionType is not null && selection.DimensionValue is null))
             throw new ArgumentException("A comparison requires a single registered measure and exact dimension.");
         var days = selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber + 1;
-        if (days > RegisteredMetricSelection.MaximumRecords || selection.PeriodStart.DayNumber < days)
+        if (days > RegisteredMetricSelection.DashboardMaximumRecords || selection.PeriodStart.DayNumber < days)
             throw new ArgumentException("A comparison exceeds the bounded history window.");
         if (await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
             return null;
         if (selection.PeriodEnd > cutoff)
             throw new ArgumentException("A comparison cannot extend beyond its pinned cutoff.");
 
-        var currentSelection = selection with { Limit = RegisteredMetricSelection.MaximumRecords };
+        var currentSelection = selection with { Limit = RegisteredMetricSelection.DashboardMaximumRecords };
         var previousSelection = currentSelection with
         {
             PeriodStart = selection.PeriodStart.AddDays(-days),

@@ -78,7 +78,7 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
             .Select(row => (row.From, row.Dimension)).ToHashSet();
         if (reproduced.Count != daily.Count) return [];
         return rows.Where(row => row.Through > row.From && row.Through <= data.Snapshot.Cutoff &&
-            row.Through.DayNumber - row.From.DayNumber < 20 &&
+            row.Through.DayNumber - row.From.DayNumber < 30 &&
             Enumerable.Range(0, row.Through.DayNumber - row.From.DayNumber + 1)
                 .All(offset => reproduced.Contains((row.From.AddDays(offset), row.Dimension))))
             .OrderBy(row => row.From).ThenBy(row => row.Through).ThenBy(row => row.Dimension, StringComparer.Ordinal)

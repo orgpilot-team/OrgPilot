@@ -305,7 +305,7 @@ internal sealed class ReportEvidenceService(IManagerIdentityResolver identities,
     {
         using var activity = new Activity("evidence.registered-metric-read").SetIdFormat(ActivityIdFormat.W3C).Start();
         var id = Guid.NewGuid();
-        if (!selection.IsValid())
+        if (!selection.IsValid() || (selection.DashboardRead && fence is not null))
         {
             return new(id, "invalid_request", [], false);
         }

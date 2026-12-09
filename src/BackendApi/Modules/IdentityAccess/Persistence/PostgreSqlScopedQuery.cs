@@ -409,14 +409,15 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             grant.Request.Purpose != EvidencePurpose.MonitorPerformance || selection.Measures.Count != 1 ||
             grant.Request.Measure != selection.Measures[0] || grant.Request.ScopeId != selection.ScopeId ||
             (selection.DimensionType is null) != (selection.DimensionValue is null) ||
-            selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber is < 1 or > 19)
+            selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber is < 1 or > 29)
             return null;
         await using var connection = await dataSource.OpenConnectionAsync(token);
         await using var transaction = await connection.BeginTransactionAsync(token);
         await BindGrantAsync(connection, transaction, grant, useReaderRole: false, token);
-        await using var command = new NpgsqlCommand("""
-            SELECT kpi.read_scoped_period_population(@snapshot,@scope,@measure,@query,@from,@through,@dimension_type,@dimension_value)
-            """, connection, transaction);
+        var sql = selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber >= 20
+            ? "SELECT kpi.read_scoped_long_period_population(@snapshot,@scope,@measure,@query,@from,@through,@dimension_type,@dimension_value)"
+            : "SELECT kpi.read_scoped_period_population(@snapshot,@scope,@measure,@query,@from,@through,@dimension_type,@dimension_value)";
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
         command.Parameters.AddWithValue("scope", selection.ScopeId);
         command.Parameters.AddWithValue("measure", selection.Measures[0]);
@@ -437,13 +438,13 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             grant.Request.Purpose != EvidencePurpose.MonitorPerformance || selection.Measures.Count != 1 ||
             grant.Request.Measure != selection.Measures[0] || grant.Request.ScopeId != selection.ScopeId ||
             selection.DimensionType is not null || selection.DimensionValue is not null ||
-            selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber >= 20)
+            selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber >= 30)
             return null;
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
         await using var command = new NpgsqlCommand("""
-            SELECT kpi.read_scoped_period_revenue(@snapshot,@scope,@measure,@query,@from,@through)
+            SELECT kpi.read_scoped_dashboard_period_revenue(@snapshot,@scope,@measure,@query,@from,@through)
             """, connection, transaction);
         command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
         command.Parameters.AddWithValue("scope", selection.ScopeId);
@@ -493,10 +494,10 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
         var results = new List<VerifiedMetricEvidence>();
-        await using (var command = new NpgsqlCommand("""
-            SELECT * FROM kpi.read_scoped_verified_metric_history(@snapshot,@scope,@measures,
-                @period_start,@period_end,@dimension_type,@dimension_value,@limit)
-            """, connection, transaction))
+        var sql = selection.DashboardRead
+            ? "SELECT * FROM kpi.read_scoped_dashboard_metric_history(@snapshot,@scope,@measures,@period_start,@period_end,@dimension_type,@dimension_value,@limit)"
+            : "SELECT * FROM kpi.read_scoped_verified_metric_history(@snapshot,@scope,@measures,@period_start,@period_end,@dimension_type,@dimension_value,@limit)";
+        await using (var command = new NpgsqlCommand(sql, connection, transaction))
         {
             command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
             command.Parameters.AddWithValue("scope", selection.ScopeId);

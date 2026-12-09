@@ -571,6 +571,37 @@ internal static class ExtendedEvidenceChecks
                 rollingSelection, rollingPrevious with { PeriodEnd = rollingPrevious.PeriodEnd.AddDays(-1) },
                 rollingRead, rollingPrior, "registered_rolling_7d").Outcome == "non_comparable",
             "Nonadjacent or unequal comparison windows cannot return an aggregate.");
+        var thirtyDays = twoDaySelection with
+        {
+            PeriodStart = new DateOnly(2026, 11, 1), Limit = 30, DashboardRead = true
+        };
+        var precedingThirtyDays = thirtyDays with
+        {
+            PeriodStart = new DateOnly(2026, 10, 2), PeriodEnd = new DateOnly(2026, 10, 31)
+        };
+        Check(thirtyDays.IsValid() && !(thirtyDays with { DashboardRead = false }).IsValid(),
+            "Dashboard thirty-day history does not expand the Agent's twenty-record bound.");
+        var thirtyRows = Enumerable.Range(0, 30).Select(i => metricHistory.Rows[0] with
+        {
+            Metric = metricHistory.Rows[0].Metric with { Period = thirtyDays.PeriodStart.AddDays(i), Value = 10m + i }
+        }).ToArray();
+        var thirtyRead = metricHistory with { Rows = thirtyRows };
+        var priorThirtyRead = earlier with { Rows = thirtyRows.Select(row => row with
+        {
+            Metric = row.Metric with { Period = row.Metric.Period.AddDays(-30), Value = row.Metric.Value - 1m }
+        }).ToArray() };
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                thirtyDays, precedingThirtyDays, thirtyRead, priorThirtyRead, "registered_rolling_30d") is
+            { Outcome: "available", Current.Value: "39", Previous.Value: "38", Difference: "1" },
+            "Thirty-day rolling comparison uses the two exact registered endpoints.");
+        Check(DashboardPeriodComparison.Build(snapshot, new DateOnly(2026, 11, 30),
+                thirtyDays, precedingThirtyDays, thirtyRead, priorThirtyRead, "sum_daily_counts") is
+            { Outcome: "available", Current.ObservedDays: 30, Current.Value: "735", Previous.Value: "705", Difference: "30" },
+            "Complete thirty-day additive comparison preserves all observations.");
+        var thirtyReadWithFence = await reports.ReadRegisteredMetricsForActorAsync(new("M1"), snapshot,
+            thirtyDays, fence, default);
+        Check(thirtyReadWithFence.Outcome == "invalid_request",
+            "Agent-fenced requests cannot use the product history selector.");
         var aggregationGrant = new AccessPolicy().Authorize(new("M1"), projection,
             new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, "ORG", "KPI"))!;
         Check(await gateway.ReadPeriodAggregationAsync(aggregationGrant, ["query-org"], default) is null,
