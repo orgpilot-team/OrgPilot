@@ -1,8 +1,4 @@
-using System.Data;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
-using Npgsql;
-using NpgsqlTypes;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.Foundation.Configuration;
 
@@ -21,16 +17,16 @@ internal sealed record ManagementKpiPage(string ConfigurationVersion, string Org
 // The management exception to SQL visibility is senior-only. The query uses
 // existing restricted registry views, never unregistered raw definitions or facts.
 // Ordinary analytical endpoints and other managers receive no additional access.
-internal sealed class ProductManagementReadService(ConfigurationDbContext db,
+internal sealed class ProductManagementReadService(IProductConfigurationPersistence persistence,
     ConfigurationVersionReader versions, CurrentConfigurationAuthorization authorization,
-    IKpiVersionCatalog catalog, PostgreSqlManagedKpiRegistry registry, NpgsqlDataSource source,
+    IKpiVersionCatalog catalog, PostgreSqlManagedKpiRegistry registry,
     AuditService audit, IConfiguration configuration, TimeProvider time)
 {
     internal async Task<ManagementOrganizationView> OrganizationAsync(VerifiedLogin? login,
         CancellationToken token)
     {
         var day = Day();
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
+        await using var tx = await persistence.BeginConsistentReadAsync(token);
         var access = await authorization.RequireSeniorAsync(login, day, token);
         var org = access.Organization;
         var response = new ManagementOrganizationView(access.OrganizationVersion, day,
@@ -48,7 +44,7 @@ internal sealed class ProductManagementReadService(ConfigurationDbContext db,
         string? after, int? limit, string? expectedVersion, CancellationToken token)
     {
         var day = Day();
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
+        await using var tx = await persistence.BeginConsistentReadAsync(token);
         var access = await authorization.RequireSeniorAsync(login, day, token);
         var max = Math.Clamp(configuration.GetValue("Management:MaxCatalogPageSize", 100), 1, 100);
         var size = limit ?? Math.Min(25, max);
@@ -100,24 +96,8 @@ internal sealed class ProductManagementReadService(ConfigurationDbContext db,
             // recheck its hash and canonical identity before returning it.
             var scopes = OrganizationHierarchy.Nodes(access.Organization).Select(n => n.Id)
                 .Where(id => authorization.CanConfigureScope(access, id)).ToArray();
-            var rows = new List<(string DefinitionId, string KpiId, string Scope, string Receipt)>();
-            await using (var command = source.CreateCommand("""
-                SELECT e."DefinitionId", e."KpiId", s."EntityId", min(e."ReceiptId")
-                FROM kpi.eligible_versions e JOIN kpi.eligible_version_scopes s USING ("DefinitionId")
-                WHERE s."EntityId"=ANY(@scopes) AND NOT (e."KpiId"=ANY(@registered))
-                    AND (@after IS NULL OR e."DefinitionId" COLLATE "C" > @after COLLATE "C")
-                GROUP BY e."DefinitionId",e."KpiId",s."EntityId"
-                ORDER BY e."DefinitionId" COLLATE "C" LIMIT @limit
-                """))
-            {
-                command.Parameters.AddWithValue("scopes", scopes);
-                command.Parameters.AddWithValue("registered", references.Select(v => v.KpiId).ToArray());
-                command.Parameters.AddWithValue("after", NpgsqlDbType.Text, (object?)after ?? DBNull.Value);
-                command.Parameters.AddWithValue("limit", size + 1);
-                await using var result = await command.ExecuteReaderAsync(token);
-                while (await result.ReadAsync(token))
-                    rows.Add((result.GetString(0),result.GetString(1),result.GetString(2),result.GetString(3)));
-            }
+            var rows = await persistence.ReadCertifiedOptionsAsync(scopes,
+                references.Select(v => v.KpiId).ToArray(), after, size + 1, token);
             if (rows.Count > size) nextCursor = rows[size - 1].DefinitionId;
             foreach (var row in rows.Take(size))
             {

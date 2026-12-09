@@ -1,6 +1,4 @@
-using System.Data;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.Foundation.Configuration;
 
@@ -16,7 +14,7 @@ internal sealed record PriorityPreview(string CandidateId, string[] OrderedKpiId
 internal sealed record ProductPriorityPayload(string ManagerId, string[] OrderedKpiIds,
     string OrganizationVersion, string? BasePriorityId, string PolicyVersion);
 
-internal sealed class ProductPriorityService(ConfigurationDbContext db, IConfigurationStore store,
+internal sealed class ProductPriorityService(IProductConfigurationPersistence persistence, IConfigurationStore store,
     ConfigurationValidator validator, ConfigurationVersionReader versions,
     CurrentConfigurationAuthorization authorization, AccessPolicy policy, ProductKpiScopeReader scopes,
     IConfiguration configuration, TimeProvider time)
@@ -58,13 +56,10 @@ internal sealed class ProductPriorityService(ConfigurationDbContext db, IConfigu
         // Both the active base and the scheduled next-day revision are checked in
         // the same serializable transaction as approval. Concurrent confirmations
         // of different proposals cannot silently replace each other.
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable,
-            cancellationToken);
+        await using var transaction = await persistence.BeginConfirmationAsync(cancellationToken);
         var access = await RequireAccessAsync(login, day, cancellationToken);
-        var owned = await db.Candidates.AsNoTracking().AnyAsync(row => row.Id == id &&
-            row.ActorId == access.Actor.Id && row.Key == access.Actor.Id &&
-            row.Kind == CandidateKind.ManagerPriority && row.CommandId.StartsWith(CommandPrefix),
-            cancellationToken);
+        var owned = await persistence.OwnsCandidateAsync(id, access.Actor.Id, CandidateKind.ManagerPriority,
+            CommandPrefix, access.Actor.Id, cancellationToken);
         if (!owned)
         {
             throw new UnauthorizedAccessException("Personal priority proposal is not accessible.");

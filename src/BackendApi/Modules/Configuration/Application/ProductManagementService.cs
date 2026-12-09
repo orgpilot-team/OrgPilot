@@ -1,7 +1,5 @@
-using System.Data;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.EntityFrameworkCore;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.Foundation.Configuration;
 
@@ -26,7 +24,7 @@ internal sealed record KpiAvailabilityCommand(Guid CommandId, string KpiId, stri
 internal sealed record KpiAvailabilityPreview(string CandidateId, string KpiId, string EntityId,
     string DefinitionId, bool Disabled, int EffectiveDay, string OrganizationVersion);
 
-internal sealed class ProductManagementService(ConfigurationDbContext db, IConfigurationStore store,
+internal sealed class ProductManagementService(IProductConfigurationPersistence persistence, IConfigurationStore store,
     ConfigurationValidator validator, ConfigurationVersionReader versions,
     CurrentConfigurationAuthorization authorization, IKpiVersionCatalog catalog,
     PostgreSqlManagedKpiRegistry registry, IConfiguration configuration, TimeProvider time)
@@ -157,10 +155,10 @@ internal sealed class ProductManagementService(ConfigurationDbContext db, IConfi
             !id.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
             throw new ArgumentException("Explicit confirmation of an exact availability candidate required.");
         var day = Day();
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        await using var tx = await persistence.BeginConfirmationAsync(token);
         var access = await authorization.RequireSeniorAsync(login, day, token);
-        if (!await db.Candidates.AsNoTracking().AnyAsync(c => c.Id == id && c.ActorId == access.Actor.Id &&
-            c.Kind == CandidateKind.KpiDefinition && c.CommandId.StartsWith(ProductKpiAvailabilityChange.Prefix), token))
+        if (!await persistence.OwnsCandidateAsync(id, access.Actor.Id, CandidateKind.KpiDefinition,
+            ProductKpiAvailabilityChange.Prefix, null, token))
             throw new UnauthorizedAccessException("Availability proposal is not accessible.");
         var candidate = await store.ReadCandidateAsync(id, token);
         var change = JsonSerializer.Deserialize<ProductKpiAvailabilityChange>(candidate.PayloadJson)
@@ -192,11 +190,10 @@ internal sealed class ProductManagementService(ConfigurationDbContext db, IConfi
             throw new ArgumentException("Explicit confirmation of an exact candidate required.");
 
         var day = Day();
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        await using var tx = await persistence.BeginConfirmationAsync(token);
         var access = await authorization.RequireSeniorAsync(login, day, token);
         var prefix = kind == CandidateKind.Organization ? ProductOrganizationChange.Prefix : ProductManagedKpiChange.Prefix;
-        if (!await db.Candidates.AsNoTracking().AnyAsync(c => c.Id == id && c.ActorId == access.Actor.Id &&
-            c.Kind == kind && c.CommandId.StartsWith(prefix), token))
+        if (!await persistence.OwnsCandidateAsync(id, access.Actor.Id, kind, prefix, null, token))
             throw new UnauthorizedAccessException("Management proposal is not accessible.");
 
         var candidate = await store.ReadCandidateAsync(id, token);

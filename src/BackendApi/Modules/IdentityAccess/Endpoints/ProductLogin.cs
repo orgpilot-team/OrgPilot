@@ -49,18 +49,20 @@ internal static class ProductLogin
         builder.Services.AddScoped<CurrentConfigurationAuthorization>();
         builder.Services.AddScoped(services => new ProductKpiScopeReader(
             services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+        builder.Services.AddScoped<IProductConfigurationPersistence>(services =>
+            new ProductConfigurationPersistence(services.GetRequiredService<ConfigurationDbContext>(),
+                services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
         builder.Services.AddScoped<ProductPriorityService>();
         builder.Services.AddScoped<ProductThresholdService>();
         builder.Services.AddScoped<ProductManagementService>();
         builder.Services.AddScoped<ProductVisualizationService>();
         builder.Services.AddScoped<ProductNativePreviewService>();
         builder.Services.AddScoped(services => new ProductManagementReadService(
-            services.GetRequiredService<ConfigurationDbContext>(),
+            services.GetRequiredService<IProductConfigurationPersistence>(),
             services.GetRequiredService<ConfigurationVersionReader>(),
             services.GetRequiredService<CurrentConfigurationAuthorization>(),
             services.GetRequiredService<IKpiVersionCatalog>(),
             services.GetRequiredService<PostgreSqlManagedKpiRegistry>(),
-            services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence"),
             services.GetRequiredService<AuditService>(),
             services.GetRequiredService<IConfiguration>(),
             services.GetRequiredService<TimeProvider>()));

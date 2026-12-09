@@ -66,7 +66,7 @@ internal static class ProductThresholdLifecycleChecks
             Check(ProductBusinessCalendar.Resolve(settings, clock).Day == day, "Trusted test calendar resolves requested ordinal");
         }
 
-        var service = new ProductThresholdService(db, new ConfigurationStore(db),
+        var service = new ProductThresholdService(new ProductConfigurationPersistence(db, source), new ConfigurationStore(db),
             new ConfigurationValidator(catalog), versions, authority, catalog, registry, settings, clock);
         var day = initial.EffectiveDay;
         SetDay(day);
@@ -112,7 +112,7 @@ internal static class ProductThresholdLifecycleChecks
             "Restoration becomes effective only on D+1 and retains both historical versions");
 
         var managementRegistry = new PostgreSqlManagedKpiRegistry(connection, catalog);
-        var management = new ProductManagementService(db, new ConfigurationStore(db), new ConfigurationValidator(catalog),
+        var management = new ProductManagementService(new ProductConfigurationPersistence(db, source), new ConfigurationStore(db), new ConfigurationValidator(catalog),
             versions, authority, catalog, managementRegistry, settings, clock);
         var org = await authority.RequireSeniorAsync(login, day + 2, ct);
         const string unitId = "U_FIXTURE";
@@ -156,7 +156,7 @@ internal static class ProductThresholdLifecycleChecks
             native.DefinitionId, 23m, 19m), ct);
         await ForbiddenAsync(() => service.ConfirmAsync(teamLogin, new(unitThreshold.CandidateId, true), ct));
         await service.ConfirmAsync(unitLogin, new(unitThreshold.CandidateId, true), ct);
-        var priority = new ProductPriorityService(db, new ConfigurationStore(db), new ConfigurationValidator(catalog),
+        var priority = new ProductPriorityService(new ProductConfigurationPersistence(db, source), new ConfigurationStore(db), new ConfigurationValidator(catalog),
             versions, authority, new AccessPolicy(), new ProductKpiScopeReader(source), settings, clock);
         var ownPriority = await priority.PreviewAsync(teamLogin, new(Guid.NewGuid(), ["P_TICKETS"]), ct);
         await ForbiddenAsync(() => priority.ConfirmAsync(unitLogin, new(ownPriority.CandidateId, true), ct));
@@ -179,8 +179,8 @@ internal static class ProductThresholdLifecycleChecks
         Check(await catalog.FindPinnedAsync(finalNative, ct) is { Crit: 16m, EscalateAfterDays: 4 },
             "Senior Manager critical and escalation change is independently eligible at D+1");
 
-        var managementReads = new ProductManagementReadService(db, versions, authority, catalog,
-            managementRegistry, source, new AuditService(new PostgreSqlAuditStore(source)), settings, clock);
+        var managementReads = new ProductManagementReadService(new ProductConfigurationPersistence(db, source), versions, authority, catalog,
+            managementRegistry, new AuditService(new PostgreSqlAuditStore(source)), settings, clock);
         await ForbiddenAsync(() => managementReads.OrganizationAsync(unitLogin, ct));
         await ForbiddenAsync(() => managementReads.CatalogAsync(teamLogin, "active", null, null, null, ct));
         var disableRequest = new KpiAvailabilityCommand(Guid.NewGuid(), "P_TICKETS", teamId,
@@ -213,7 +213,7 @@ internal static class ProductThresholdLifecycleChecks
         // Pure presentation revisions activate immediately and do not enter the
         // analytical configuration hash, even with multiple approvals in one day.
         var visualizationReader=new SharedVisualizationReader(db);
-        var visualization=new ProductVisualizationService(db,new ConfigurationStore(db),new ConfigurationValidator(catalog),
+        var visualization=new ProductVisualizationService(new ProductConfigurationPersistence(db, source),new ConfigurationStore(db),new ConfigurationValidator(catalog),
             versions,authority,visualizationReader,settings,clock);
         var analyticalBefore=await versions.ResolveAsync(day+9,ct);
         var defaultSetting=await visualization.ReadAsync(login,"P_TICKETS",teamId,ct);

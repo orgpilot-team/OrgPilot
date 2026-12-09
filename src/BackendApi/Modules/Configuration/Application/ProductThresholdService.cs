@@ -1,6 +1,4 @@
-using System.Data;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.Foundation.Configuration;
 
@@ -16,7 +14,7 @@ internal sealed record ThresholdPreview(string CandidateId, string KpiId, string
 // Product-only application lifecycle. The exact current approved registration is the base;
 // a historical snapshot, arbitrary eligible version or client-supplied receipt never grants authority.
 // The product registration lifecycle must establish an approved initial KPI pointer.
-internal sealed class ProductThresholdService(ConfigurationDbContext db, IConfigurationStore store,
+internal sealed class ProductThresholdService(IProductConfigurationPersistence persistence, IConfigurationStore store,
     ConfigurationValidator validator, ConfigurationVersionReader versions,
     CurrentConfigurationAuthorization authorization, IKpiVersionCatalog catalog,
     PostgreSqlThresholdRegistry registry, IConfiguration configuration, TimeProvider time)
@@ -65,11 +63,10 @@ internal sealed class ProductThresholdService(ConfigurationDbContext db, IConfig
         }
 
         var day = BusinessDay();
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        await using var transaction = await persistence.BeginConfirmationAsync(cancellationToken);
         var access = await RequireAccessAsync(login, day, cancellationToken);
-        var owned = await db.Candidates.AsNoTracking().AnyAsync(row => row.Id == request.CandidateId &&
-            row.ActorId == access.Actor.Id && row.Kind == CandidateKind.KpiDefinition &&
-            row.CommandId.StartsWith(ProductThresholdChange.CommandPrefix), cancellationToken);
+        var owned = await persistence.OwnsCandidateAsync(request.CandidateId, access.Actor.Id, CandidateKind.KpiDefinition,
+            ProductThresholdChange.CommandPrefix, null, cancellationToken);
         if (!owned)
         {
             throw new UnauthorizedAccessException("Threshold proposal is not accessible.");

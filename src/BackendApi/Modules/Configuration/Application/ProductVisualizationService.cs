@@ -1,6 +1,4 @@
-using System.Data;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.Foundation.Configuration;
 
@@ -11,7 +9,7 @@ internal sealed record VisualizationPreviewCommand(Guid CommandId,string KpiId,s
 internal sealed record VisualizationPreviewView(string CandidateId,string KpiId,string DefinitionId,
     string ChartType,string? BaseVersion,int EffectiveDay,string OrganizationVersion);
 
-internal sealed class ProductVisualizationService(ConfigurationDbContext db,IConfigurationStore store,
+internal sealed class ProductVisualizationService(IProductConfigurationPersistence persistence,IConfigurationStore store,
     ConfigurationValidator validator,ConfigurationVersionReader versions,CurrentConfigurationAuthorization authorization,
     SharedVisualizationReader settings,IConfiguration configuration,TimeProvider time)
 {
@@ -50,10 +48,10 @@ internal sealed class ProductVisualizationService(ConfigurationDbContext db,ICon
             !id.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f'))
             throw new ArgumentException("Explicit confirmation of the exact proposal is required.");
         var day=Day();
-        await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable,token);
+        await using var tx=await persistence.BeginConfirmationAsync(token);
         var access=await authorization.RequireSeniorAsync(login,day,token);
-        if(!await db.Candidates.AsNoTracking().AnyAsync(c=>c.Id==id&&c.ActorId==access.Actor.Id&&
-            c.Kind==CandidateKind.SharedVisualization&&c.CommandId.StartsWith(SharedVisualizationChange.Prefix),token))
+        if(!await persistence.OwnsCandidateAsync(id, access.Actor.Id, CandidateKind.SharedVisualization,
+            SharedVisualizationChange.Prefix, null, token))
             throw new UnauthorizedAccessException("Shared visualization candidate is not accessible.");
         var candidate=await store.ReadCandidateAsync(id,token);
         var change=JsonSerializer.Deserialize<SharedVisualizationChange>(candidate.PayloadJson)
