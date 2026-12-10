@@ -60,6 +60,7 @@ internal static class WorkflowBrowserFixtureChecks
         var baseline = await processor.PrepareAsync(dataDirectory, 91, lastDay,
             ConfigurationVersionReader.References(ConfigurationVersionReader.Select(91, [])));
         var baselineDefinitions = baseline.Baseline.ToDictionary(d => d.KpiId, StringComparer.Ordinal);
+        string? documentKpiReceipt = null;
         // Certify using the original SQLite dictionary, not the browser payload.
         await using (var view = await archive.OpenVerifiedAsync(baseline.Projection.Snapshot.Versions.Sources!.ReferenceViews))
         using (var reader = new StreamReader(view))
@@ -73,6 +74,7 @@ internal static class WorkflowBrowserFixtureChecks
                 var receipt = ParityCheck.Compare(baseline.Projection, definition, expected, actual);
                 Require(receipt.Passed, "Independent KPI eligibility: " + definition.KpiId);
                 await ParityCheck.PersistAsync(parityConnection, receipt);
+                if (definition.KpiId == "K_ORG_ONTIME") documentKpiReceipt = receipt.Id;
             }
         }
 
@@ -85,6 +87,11 @@ internal static class WorkflowBrowserFixtureChecks
         var proposed = new ConfigurationCandidate("", CandidateKind.Organization, "ORG", 75, 76,
             senior.Id, "browser-acceptance:organization", JsonSerializer.Serialize(organization));
         var approved = proposed with { Id = ConfigurationFingerprint.Of(proposed) };
+        var metric = baselineDefinitions["K_ORG_ONTIME"];
+        var metricProposal = new ConfigurationCandidate("", CandidateKind.KpiDefinition, metric.KpiId, 75, 76,
+            senior.Id, "browser-acceptance:document-kpi", JsonSerializer.Serialize(new KpiChange(metric.KpiId, metric.Id,
+                documentKpiReceipt ?? throw new InvalidDataException("Missing independent document KPI certification."))));
+        var metricApproved = metricProposal with { Id = ConfigurationFingerprint.Of(metricProposal) };
         var options = new DbContextOptionsBuilder<ConfigurationDbContext>();
         ConfigurationDbContext.Configure(options, apiConnection);
         await using (var db = new ConfigurationDbContext(options.Options))
@@ -92,6 +99,8 @@ internal static class WorkflowBrowserFixtureChecks
             var store = new ConfigurationStore(db);
             Require(await store.SaveCandidateAsync(approved, default) == approved.Id, "Canonical test configuration is stored");
             await store.SaveApprovalAsync(new(approved.Id, senior.Id, 75, "isolated-browser-acceptance"), default);
+            Require(await store.SaveCandidateAsync(metricApproved, default) == metricApproved.Id, "Certified decision KPI candidate is stored");
+            await store.SaveApprovalAsync(new(metricApproved.Id, senior.Id, 75, "isolated-browser-acceptance"), default);
             Require((await new ConfigurationVersionReader(db).ReadCurrentOrganizationAsync(92, default))?.Id == approved.Id,
                 "Current organization uses the same canonical approved revision");
         }
@@ -172,7 +181,7 @@ internal static class WorkflowBrowserFixtureChecks
         // test configuration. Do not project the earlier certification-only
         // baseline snapshot, which would create an ambiguous latest cutoff.
         var latest = await processor.PrepareAsync(dataDirectory, 91, lastDay,
-            ConfigurationVersionReader.References(ConfigurationVersionReader.Select(91, [approved])));
+            ConfigurationVersionReader.References(ConfigurationVersionReader.Select(91, [approved, metricApproved])));
         var latestRuns = await processor.CalculateAsync(latest.Projection);
         var latestAnalytics = await analytics.BuildAsync(latest.Projection, latestRuns, null, [], default);
         // Controlled publication in the isolated acceptance fixture, with the

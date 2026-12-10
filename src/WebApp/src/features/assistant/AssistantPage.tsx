@@ -17,6 +17,7 @@ import { assistantSession, questionHistory, reportVersions, reportVersion, submi
 import type { AssistantSession } from './assistant-backend-api'
 import { ProductHttpError } from '../../shared/api/product-http'
 import { questionContext } from './question-context'
+import { documentAccept, documentAttachmentIssue } from './document-attachment'
 import './assistant.css'
 
 const suggestedQuestions = ['کدام شاخص‌ها از هدف این هفته فاصله دارند؟','کدام سفارش‌ها بیشتر از حد انتظار تأخیر داشته‌اند؟',
@@ -194,8 +195,12 @@ function AssistantContent({accessKey:key}:{accessKey:string|null}) {
       if(files.length){
         if(contextHistorical||context.scopeId!==s.dashboard.scopeId||files.length!==1||!files[0].file||!report||report.version.snapshotId!==s.dashboard.snapshotId)
           throw new Error('A current report and one file are required')
+        const issue=documentAttachmentIssue([files[0].file])
+        if(issue){setNotice(issue);return}
         const result=await uploadDocument(s,report.version,files[0].file,text,signal)
         if(!result.jobId){setNotice('فایل برای تحلیل پذیرفته نشد: '+result.parseStatus);return}
+        signal.throwIfAborted()
+        setNotice('سند پذیرفته شد و در صف تحلیل قرار گرفت.')
         updateParams(next=>next.set('document',result.jobId!))
       }else{
         const id=conversation??crypto.randomUUID(),questionId=crypto.randomUUID()
@@ -294,11 +299,15 @@ function AssistantContent({accessKey:key}:{accessKey:string|null}) {
         <DecisionComposer composer={{value:draft,attachments,onChange:setDraft,processing,
           submissionDisabled:!session||contextInvalid||!draft.trim()||draft.length>4000,
           onSubmit:(text,files)=>void send(text,files),
-          accept:'.pdf,.docx,.txt,.csv',
+          accept:documentAccept,
           onFilesSelected:report&&session&&context&&!contextHistorical&&context.scopeId===session.dashboard.scopeId&&report.version.snapshotId===session.dashboard.snapshotId?
-            files=>setAttachments(files.slice(0,1).map(file=>({id:crypto.randomUUID(),name:file.name,file}))):undefined,
+            files=>{
+              const issue=documentAttachmentIssue(files)
+              if(issue){setNotice(issue);return}
+              setNotice('');setAttachments(files.map(file=>({id:crypto.randomUUID(),name:file.name,file})))
+            }:undefined,
           onRemoveAttachment:id=>setAttachments(current=>current.filter(file=>file.id!==id))}}/>
-        <p>برای تحلیل سند، ابتدا گزارش نسخهٔ جاری را انتخاب کنید. پاسخ‌های پردازش‌نشده به‌صورت نتیجهٔ نهایی نمایش داده نمی‌شوند.</p>
+        <p>برای تحلیل سند، ابتدا گزارش نسخهٔ جاری را انتخاب کنید. فرمت‌های مجاز Markdown و CSV هستند. پاسخ‌های پردازش‌نشده به‌صورت نتیجهٔ نهایی نمایش داده نمی‌شوند.</p>
       </div>
     </div>
     <NavigationHistorySidebar groups={[{id:'history',label:'گفت‌وگوها',items:[...conversations].map(([id,title])=>({id,title}))}]}

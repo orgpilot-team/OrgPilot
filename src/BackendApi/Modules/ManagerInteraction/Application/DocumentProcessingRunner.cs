@@ -199,7 +199,7 @@ internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, Ar
     {
         if (await ReadProductStatusAsync(actor, jobId, token) is not
             { State: "succeeded", Result.Draft: { } draft, ValidationReceiptRef: { } receipt } saved ||
-            (saved.Receipt.ParentJobId is null) != (expectedCardVersion is null))
+            saved.Receipt.ParentJobId is null && expectedCardVersion is not null)
         {
             throw new InvalidOperationException("A validated document proposal and compatible revision are required.");
         }
@@ -245,7 +245,20 @@ internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, Ar
             }
         }
 
-        return (receipt, metrics, canonical.Report.Cutoff.AddDays(1));
+        // A product document may use the latest authorized report even when its
+        // evidence is old. Its proposed operational deadline must be anchored
+        // to the immutable trusted admission date, not the age of the evidence.
+        // Replay retains the original report-day calendar.
+        var businessDate = canonical.Report.Cutoff.AddDays(1);
+        if (receipt.RunId is null)
+        {
+            if (await store.ReadProductAdmissionTimeAsync(fence, token) is not { } admittedAt)
+                return null;
+            var zone = TimeZoneInfo.FindSystemTimeZoneById(configuration["DecisionFollowUp:TimeZone"] ?? "Asia/Tehran");
+            businessDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(admittedAt, zone).DateTime);
+        }
+
+        return (receipt, metrics, businessDate);
     }
 
     private async Task<StoredDocumentStatus?> ReadProductStatusAsync(DecisionActor actor, string jobId,

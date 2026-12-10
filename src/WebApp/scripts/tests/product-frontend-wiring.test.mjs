@@ -4,6 +4,7 @@ import { productRequest, productUrl, ProductHttpError } from '../../src/shared/a
 import { validateOperationResponse } from '../../src/shared/api/contract-validation.ts'
 import { pollJob } from '../../src/features/assistant/assistant-backend-api.ts'
 import { questionContext } from '../../src/features/assistant/question-context.ts'
+import { documentAccept, documentAttachmentIssue } from '../../src/features/assistant/document-attachment.ts'
 
 test('product request pins transport to same origin and validates the operation', async t => {
   const signal = new AbortController().signal
@@ -80,4 +81,18 @@ test('conversation routing keeps authorized historical scope and immutable snaps
   assert.equal(questionContext(dashboard,entry,{conversation:'saved',scope:'ORG',snapshot:null}),null)
   assert.equal(questionContext(dashboard,entry,{conversation:'saved',scope:null,snapshot:'current'}),null)
   assert.deepEqual(questionContext(dashboard,undefined,{conversation:null,scope:null,snapshot:null}),{scopeId:'ORG',snapshotId:'current'})
+})
+
+
+test('document selection follows the approved Markdown and CSV parser contract', () => {
+  assert.equal(documentAccept,'.md,.markdown,.csv')
+  for (const name of ['note.md','note.MARKDOWN','table.CSV']) {
+    assert.equal(documentAttachmentIssue([{name,size:1}]),null)
+  }
+  for (const name of ['note.txt','note.pdf','note.docx','note.md.exe','note']) {
+    assert.notEqual(documentAttachmentIssue([{name,size:1}]),null)
+  }
+  assert.notEqual(documentAttachmentIssue([{name:'note.md',size:0}]),null)
+  assert.notEqual(documentAttachmentIssue([]),null)
+  assert.notEqual(documentAttachmentIssue([{name:'a.md',size:1},{name:'b.csv',size:1}]),null)
 })

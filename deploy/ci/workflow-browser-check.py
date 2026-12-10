@@ -6,6 +6,7 @@ credentials in artifacts. The administrator provisions two real OIDC accounts.
 import os
 import re
 import secrets
+import subprocess
 import importlib.util
 from decimal import Decimal
 from pathlib import Path
@@ -109,6 +110,18 @@ def assert_cards(page, expected_values):
         text = label.get_attribute("aria-label").translate(digits)
         require(("داده در دسترس نیست" in text) if value is None else
                 (f"{value:g}%" in text), "Rendered SLA matches Worker evidence for " + workflow)
+
+def complete_browser_job(kind, job_id):
+    # The disposable .NET acceptance executable claims the real job and
+    # simulates only a candidate/provider selection. It cannot set final rows.
+    completed = subprocess.run(["dotnet", os.environ["BROWSER_ACCEPTANCE_DLL"],
+                                "--complete-browser-job", "--isolated-https-fixture", kind, job_id],
+                               capture_output=True, timeout=90, check=False)
+    for line in (completed.stdout + completed.stderr).decode("utf-8", errors="replace").splitlines():
+        if line.startswith("PASS Browser fixture ") or re.fullmatch(r"FAIL Browser fixture [A-Za-z]+(?: SQLSTATE [A-Z0-9]{5})?", line):
+            print(line, flush=True)
+    require(completed.returncode == 0, "Fenced isolated " + kind + " completion exited successfully")
+
 
 def independent_reference():
     path = Path(__file__).resolve().parents[2] / "src/WebApp/scripts/extract-dashboard-reference.py"
@@ -404,6 +417,15 @@ with sync_playwright() as playwright:
         actual.reload(wait_until="domcontentloaded")
         expect(actual.get_by_text(question["text"], exact=True).first).to_be_visible()
         require(True, "Actual assistant reload restores persisted historical conversation")
+        complete_browser_job("question", job)
+        answered = senior.request.get(origin + "/api/account/questions/" + job)
+        require(answered.status == 200 and answered.json()["state"] == "succeeded"
+                and answered.json()["validationReceiptRef"], "Actual registered question has a validated durable result")
+        answer = answered.json()["answer"]
+        require(answer["answer_status"] == "answered" and any(
+            row.get("measure") == "K_ORG_ORDERS" and Decimal(str(row["value"])) == Decimal(corrected_values["K_ORG_ORDERS"])
+            for row in answer["rows"]), "Historical answer values match independently verified corrected data")
+        expect(actual.get_by_text(answer["answer_fa"], exact=True).first).to_be_visible(timeout=60_000)
         phase = "published report and document admission"
         actual.goto(origin + "/assistant?view=morning-brief", wait_until="domcontentloaded")
         expect(actual.get_by_text("گزارش آزمون یکپارچه بر پایه دادهٔ معتبر", exact=True)).to_be_visible()
@@ -422,12 +444,29 @@ with sync_playwright() as playwright:
             "expectedSnapshotId":latest_id,"versionRef":report["versionRef"]})).status == 404,
             "Another manager cannot read the published senior report")
         actual.get_by_role("textbox", name="متن پیام", exact=True).fill("لطفاً سند را بررسی کنید")
-        actual.locator('input[type="file"]').set_input_files({
-            "name":"acceptance-note.txt","mimeType":"text/plain","buffer":b"Review the verified organization report."})
+        picker = actual.locator('input[type="file"]')
+        expect(picker).to_have_attribute("accept", ".md,.markdown,.csv")
+        picker.set_input_files({
+            "name":"unsupported.txt","mimeType":"text/plain","buffer":b"Unsupported extension."})
+        expect(actual.get_by_text("فرمت سند پشتیبانی نمی‌شود؛ فایل Markdown یا CSV انتخاب کنید.", exact=True)).to_be_visible()
+        require(actual.get_by_role("button", name="حذف پیوست unsupported.txt", exact=True).count() == 0,
+                "Unsupported document does not become an attachment")
+        rejected = senior.request.post(origin + "/api/account/documents", multipart={
+            "requestId": secrets.token_hex(16), "reportId": report["reportId"],
+            "text": "Unsupported file check",
+            "file": {"name": "unsupported.txt", "mimeType": "text/plain", "buffer": b"Unsupported extension."}},
+            headers=header)
+        require(rejected.status == 422 and rejected.json()["parseStatus"] == "unsupported_format"
+                and rejected.json()["jobId"] is None, "Server rejects unsupported format without admitting a job")
+        picker.set_input_files({
+            "name":"acceptance-note.md","mimeType":"text/markdown","buffer":b"# Verify discrepancy with delivery evidence.\n\nReview the quality of the source."})
+        expect(actual.get_by_role("button", name="حذف پیوست acceptance-note.md", exact=True)).to_be_visible()
         with actual.expect_response(lambda r: urlparse(r.url).path.rstrip("/") == "/api/account/documents"
                                     and r.request.method == "POST", timeout=60_000) as uploaded:
             actual.get_by_role("button", name="ارسال پیام", exact=True).click()
-        require(uploaded.value.status == 202 and uploaded.value.json()["parseStatus"] == "parsed",
+        require(uploaded.value.status == 202,
+                "Actual Web UI document HTTP status: " + str(uploaded.value.status))
+        require(uploaded.value.json()["parseStatus"] == "parsed" and uploaded.value.json()["jobId"],
                 "Actual Web UI submits and parses an authorized document")
         doc = uploaded.value.json()["jobId"]
         expect(actual.get_by_role("heading", name="وضعیت تحلیل سند", exact=True)).to_be_visible()
@@ -436,6 +475,40 @@ with sync_playwright() as playwright:
                 "Pending document does not manufacture an accepted proposal")
         require(unit.request.get(origin + "/api/account/documents/" + doc).status == 404,
                 "Another manager cannot read the document job")
+        phase = "validated document revision and worklist"
+        complete_browser_job("document", doc)
+        first = senior.request.get(origin + "/api/account/documents/" + doc)
+        require(first.status == 200 and first.json()["state"] == "succeeded"
+                and first.json()["validationReceiptRef"], "Original document has a validated result")
+        first_draft = first.json()["result"]["draft"]
+        expect(actual.get_by_text(first_draft["action"], exact=True)).to_be_visible(timeout=60_000)
+        actual.get_by_role("textbox", name="درخواست اصلاح سند", exact=True).fill("کیفیت منبع سند را بررسی کنید")
+        with actual.expect_response(lambda r: urlparse(r.url).path.endswith("/documents/" + doc + "/revise")
+                                    and r.request.method == "POST", timeout=60_000) as revised:
+            actual.get_by_role("button", name="درخواست اصلاح", exact=True).click()
+        require(revised.value.status == 202, "Real UI admits document revision")
+        revised_id = revised.value.json()["jobId"]
+        require(revised_id and revised_id != doc, "Revision has a distinct durable job")
+        complete_browser_job("document", revised_id)
+        final_document = senior.request.get(origin + "/api/account/documents/" + revised_id)
+        require(final_document.status == 200 and final_document.json()["state"] == "succeeded",
+                "Revised document is validated by the Backend")
+        draft = final_document.json()["result"]["draft"]
+        require(draft["id"] == first_draft["id"] and draft["action"] != first_draft["action"]
+                and final_document.json()["result"]["fragments"][0]["ordinal"] == 2,
+                "Revision preserves decision identity and changes only the supported proposal")
+        expect(actual.get_by_text(draft["action"], exact=True)).to_be_visible(timeout=60_000)
+        with actual.expect_response(lambda r: urlparse(r.url).path.endswith("/documents/" + revised_id + "/adopt")
+                                    and r.request.method == "POST", timeout=60_000) as adopted:
+            actual.get_by_role("button", name="ثبت پیشنهاد در کارتابل", exact=True).click()
+        require(adopted.value.status == 204, "Manager explicitly adopts revised draft for review")
+        worklist = senior.request.get(origin + "/api/account/decisions")
+        require(worklist.status == 200 and any(d["id"] == draft["id"] and d["status"] == "Pending"
+                and not d["tasks"] for d in worklist.json()["worklist"]["decisions"]),
+                "Adoption creates a pending review card, not confirmed or executed tasks")
+        actual.goto(origin + "/", wait_until="domcontentloaded")
+        expect(actual.get_by_role("heading", name="کارتابل پیگیری", exact=True)).to_be_visible()
+        expect(actual.get_by_text(draft["action"], exact=True).first).to_be_visible(timeout=60_000)
         actual.goto(origin + "/management", wait_until="domcontentloaded")
         expect(actual.get_by_role("heading", name="مرکز مدیریت", exact=True)).to_be_visible()
         phase = "management preview and confirmation"
