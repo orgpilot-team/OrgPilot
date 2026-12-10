@@ -130,3 +130,14 @@ Other decisions requiring project-lead approval include the production identity 
 ## Registry-only product calculation (Stage 7 increment, pending CI)
 
 The earlier incomplete-catalog statements above describe the historical prototype. Native registration now goes through authenticated Management Center preview and same-manager confirmation. With an approved organization and a configured trusted business calendar, the Worker supports the explicit product command `--process-product-day N --cutoff yyyy-MM-dd` (N >= 2, DATA_DIR points to canonical drop inputs). It loads approved product registrations, archives their actual manifest and computes only enabled definitions, without reading config/kpi_dictionary.csv or org/*.csv. It still requires the canonical intake format and pinned calendar, monthly targets, reference views, escalation rules and workflow definitions. Missing mapped KPI workflow inputs do not create fictitious stages. Use the existing report-evidence command for the resulting snapshot; this does not schedule a production daily ingestion or replace the accepted evaluation Replay entrypoint. Never seed product authority with evaluation identities or invent parity receipts. See the command checkpoint for the exact verification state and limitations.
+
+
+## Existing snapshot Workflow Control Room rebuild
+
+After the Workflow Control Room schema migration is applied and the existing scoped reader is provisioned, an operator using the configured Worker role and protected archive can rebuild only the missing aggregate for an explicitly selected existing scoped snapshot:
+
+```sh
+docker compose run --rm --no-deps background-worker --rebuild-workflow-control SNAPSHOT_ID
+```
+
+The command reads the persisted snapshot, immutable configuration/archive pins and stored KPI runs. It verifies their identities and result hashes using the existing daily analytics validation, then writes the derived aggregate through the same Worker persistence as daily processing. It creates no report, signal episode, KPI run, new snapshot, grant, or replay/publication receipt. The existing scoped projection FK is required; repeated execution must match the immutable content hash. Missing/mismatched pinned runs, unavailable archive/configuration, absent parent or an incomplete workflow mapping fail instead of manufacturing data. Run only on a trusted operator-selected ID with the same configured database and archive; do not use this command to publish a pending day, select a latest revision, or reset analytics. No bulk production backfill has been executed by CI. See [verification](verification/workflow-control-followup.md).

@@ -11,7 +11,7 @@ public interface IScopedEvidenceProjectionStore
         IReadOnlyList<KpiRun> runs, IReadOnlyList<WorkflowObservation> workflows, OrganizationRevision organization,
         CancellationToken cancellationToken);
 
-    Task SaveWorkflowControlAsync(ProjectionData projection, IReadOnlyDictionary<string, KpiDefinition> definitions,
+    Task<bool> SaveWorkflowControlAsync(ProjectionData projection, IReadOnlyDictionary<string, KpiDefinition> definitions,
         IReadOnlyList<KpiRun> runs, IReadOnlyList<WorkflowStageRule> rules, OrganizationRevision organization,
-        CancellationToken cancellationToken) => Task.CompletedTask;
+        CancellationToken cancellationToken) => Task.FromResult(false);
 }

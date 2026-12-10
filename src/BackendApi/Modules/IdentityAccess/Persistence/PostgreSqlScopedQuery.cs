@@ -176,7 +176,9 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
 
     private static JsonElement AddWorkflowSignals(JsonElement projection, string? context)
     {
-        if (context is null) return projection;
+        // The caller disposes its JsonDocument before returning the row. Preserve
+        // the pinned aggregate even when no unique recipient signal context exists.
+        if (context is null) return projection.Clone();
         using var document = JsonDocument.Parse(context);
         var allowed = document.RootElement.EnumerateArray().ToArray();
         var room = JsonNode.Parse(projection.GetRawText())!.AsObject();
