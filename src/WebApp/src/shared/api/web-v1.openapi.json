@@ -6228,6 +6228,12 @@
             "items": {
               "$ref": "#/components/schemas/WorkflowStageView"
             }
+          },
+          "controlRoom": {
+            "type": [
+              "null",
+              "object"
+            ]
           }
         }
       }

@@ -1,26 +1,31 @@
 import { ArrowRightOutlined } from '@ant-design/icons'
-import { Button } from 'antd'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Button, Select } from 'antd'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { Ref } from 'react'
 import { PanelState } from '../../shared/design-system/patterns/PanelState'
 import { ReferenceDateControl } from '../../shared/design-system/patterns/ReferenceDateControl'
 import { fullDate } from '../../shared/design-system/patterns/reference-date-format'
 import { accountLoginPath } from '../../shared/session/account-session'
+import { usePresentationContext } from '../../shared/session/PresentationContext'
 import { WorkflowOverviewPage } from './WorkflowOverviewPage'
-import { requestForObservationDate } from './workflow-investigation-selection'
+import { requestForObservationDate, requestForSnapshot } from './workflow-investigation-selection'
 import type { SnapshotIdentity, WorkflowControlAdapter, WorkflowId, WorkflowReadRequest, WorkflowReadResult, WorkflowStageId } from './workflow-control-model'
 import './workflow-overview.css'
 
-const adapter = import.meta.env.DEV && import.meta.env.VITE_DIDRAH_MOCK_ANALYTICS === 'true'
+const mockAdapter = import.meta.env.DEV && import.meta.env.VITE_DIDRAH_MOCK_ANALYTICS === 'true'
   ? import('./workflow-control-api').then(({ createWorkflowMockAdapter }) => createWorkflowMockAdapter())
   : null
 
 const WorkflowInvestigation = lazy(() => import('./WorkflowInvestigation'))
 
 export function WorkflowControlPage() {
+  const { dashboardAccessKey } = usePresentationContext()
+  const adapter = useMemo(() => mockAdapter ?? (dashboardAccessKey
+    ? import('./workflow-backend-api').then(({ createWorkflowBackendAdapter }) => createWorkflowBackendAdapter(dashboardAccessKey))
+    : null), [dashboardAccessKey])
   return (
     <section className="workflow-overview" aria-labelledby="workflow-overview-title">
-      {adapter ? <WorkflowControl adapter={adapter} /> : (
+      {adapter ? <WorkflowControl key={dashboardAccessKey ?? 'mock'} adapter={adapter} /> : (
         <>
           <WorkflowHeader workflowId={null} />
           <PanelState kind="empty" title="داده‌های گردش کار در دسترس نیست" />
@@ -30,13 +35,16 @@ export function WorkflowControlPage() {
   )
 }
 
-function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onReturn }: {
+function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onReturn, revisions, selectedRevision, onRevision }: {
   headingRef?: Ref<HTMLHeadingElement>
   workflowId: WorkflowId | null
   dates?: readonly string[]
   date?: string
   onChange?: (date: string) => void
   onReturn?: () => void
+  revisions?: readonly SnapshotIdentity[]
+  selectedRevision?: string
+  onRevision?: (id: string) => void
 }) {
   return (
     <header className="workflow-overview__header">
@@ -47,6 +55,17 @@ function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onRetur
       <div className="workflow-overview__header-actions">
         {workflowId && <Button onClick={onReturn} icon={<ArrowRightOutlined aria-hidden="true" />}>بازگشت به نمای کلی</Button>}
         {dates && date && onChange && <ReferenceDateControl dates={dates} date={date} onChange={onChange} />}
+        {revisions && revisions.length > 1 && selectedRevision && onRevision && (
+          <Select aria-label="نسخهٔ داده‌های گردش کار" value={selectedRevision} onChange={onRevision}
+            popupMatchSelectWidth={false} style={{ minWidth: 160 }}
+            options={revisions.map((revision) => ({
+              value: revision.id,
+              label: revision.revision === 'original' ? 'نسخهٔ اولیه'
+                : 'بازنگری · ' + (revision.sourceArrivalCutoff.kind === 'dataset-drop'
+                  ? fullDate(revision.sourceArrivalCutoff.throughDate)
+                  : fullDate(revision.sourceArrivalCutoff.at.slice(0, 10))),
+            }))} />
+        )}
       </div>
     </header>
   )
@@ -109,6 +128,8 @@ function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAda
   const selection = result?.kind === 'available' ? result.read.selection : null
   const date = selection?.snapshot.observationDate ?? request.observationDate
   const dates = [...new Set(snapshots.map(({ observationDate }) => observationDate))].sort().reverse()
+  const revisions = snapshots.filter((snapshot) => snapshot.observationDate === date)
+  const selectedRevision = selection?.snapshot.id ?? request.snapshotId
 
   function selectDate(observationDate: string) {
     if (observationDate === date) return
@@ -116,10 +137,17 @@ function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAda
     if (nextRequest) load(nextRequest)
   }
 
+  function selectRevision(id: string) {
+    if (id === selectedRevision) return
+    const nextRequest = requestForSnapshot(snapshots, id)
+    if (nextRequest) load(nextRequest)
+  }
+
   return (
     <>
       <WorkflowHeader headingRef={heading} workflowId={workflowId}
         dates={dates.length ? dates : undefined} date={date} onChange={selectDate}
+        revisions={revisions} selectedRevision={selectedRevision} onRevision={selectRevision}
         onReturn={() => changeView(null)} />
       {workflowId ? (
         <Suspense fallback={<PanelState kind="loading" title="در حال بارگیری نمای بررسی مراحل" />}>
@@ -130,6 +158,7 @@ function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAda
       ) : selection && <WorkflowOverviewPage snapshot={selection} onInvestigate={changeView} />}
       {selection ? (
         <p className="workflow-overview__source">
+          {selection.provenance.kind === 'backend' && 'داده‌های سامانه'}
           {selection.provenance.kind === 'dataset' && 'داده‌های مرجع توسعه'}
           {selection.provenance.kind === 'synthetic' && 'داده‌های آزمایشی برای بررسی نما'}
           {selection.snapshot.revision === 'restated' && (

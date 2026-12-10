@@ -14,6 +14,11 @@ export function requestForObservationDate(snapshots: readonly SnapshotIdentity[]
   return snapshot ? { observationDate, snapshotId: snapshot.id } : null
 }
 
+export function requestForSnapshot(snapshots: readonly SnapshotIdentity[], id: string): WorkflowReadRequest | null {
+  const snapshot = snapshots.find(item => item.id === id)
+  return snapshot ? { observationDate: snapshot.observationDate, snapshotId: snapshot.id } : null
+}
+
 export function stageTabIndex(key: string, index: number, count: number): number | null {
   switch (key) {
     case 'ArrowLeft': return (index + 1) % count

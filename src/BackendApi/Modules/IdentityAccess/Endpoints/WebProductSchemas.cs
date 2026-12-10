@@ -20,6 +20,11 @@ internal static class WebProductSchemas
     {
         cancellationToken.ThrowIfCancellationRequested();
         var type = context.JsonTypeInfo.Type;
+        if (type == typeof(WorkflowStateResponse))
+        {
+            SetProperty(schema, "controlRoom", new OpenApiSchema { Type = JsonSchemaType.Object | JsonSchemaType.Null });
+            schema.Required?.Remove("controlRoom");
+        }
         if (type == typeof(ChartPoint) || type == typeof(ChartTargetSpec))
         {
             if (schema.Properties is null || !schema.Properties.ContainsKey("value"))

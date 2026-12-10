@@ -27,6 +27,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.20.0
       - name: Validate CI shell scripts
         run: |
           bash -n deploy/ci/common.sh

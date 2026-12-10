@@ -6,6 +6,18 @@ internal static class AccessSchemaMapping
 {
     internal static void Configure(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<AccessWorkflowControlRow>(entity =>
+        {
+            entity.ToTable("workflow_control_projections", "scoped_evidence");
+            entity.Property<string>("SnapshotId").HasColumnName("snapshot_id").HasColumnType("text").IsRequired().ValueGeneratedNever();
+            entity.Property<string>("ScopeId").HasColumnName("scope_id").HasColumnType("text").IsRequired().ValueGeneratedNever();
+            entity.Property<string>("Payload").HasColumnName("payload").HasColumnType("jsonb").IsRequired();
+            entity.Property<string>("ContentHash").HasColumnName("content_hash").HasColumnType("text").IsRequired();
+            entity.HasKey("SnapshotId", "ScopeId").HasName("workflow_control_projections_pkey");
+            entity.HasOne<AccessProjectionsRow>().WithMany().HasForeignKey("SnapshotId")
+                .OnDelete(DeleteBehavior.NoAction).HasConstraintName("workflow_control_projections_snapshot_id_fkey");
+        });
+
         modelBuilder.Entity<AccessProjectionsRow>(entity =>
         {
             entity.ToTable("projections", "scoped_evidence");
