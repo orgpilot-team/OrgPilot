@@ -137,14 +137,14 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
         await transaction.CommitAsync(cancellationToken);
     }
 
-    public async Task SaveWorkflowControlAsync(ProjectionData projection, IReadOnlyDictionary<string, KpiDefinition> definitions,
+    public async Task<bool> SaveWorkflowControlAsync(ProjectionData projection, IReadOnlyDictionary<string, KpiDefinition> definitions,
         IReadOnlyList<KpiRun> runs, IReadOnlyList<WorkflowStageRule> rules, OrganizationRevision organization,
         CancellationToken cancellationToken)
     {
-        if (rules.Count != 12) return;
+        if (rules.Count != 12) return false;
         var cohorts = await WorkflowControlCohortReader.ReadAsync(connectionString, projection, definitions, runs, cancellationToken);
         if (WorkflowControlProjection.Build(projection, definitions, runs, rules, organization, cancellationToken, cohorts)
-            is not { } payload) return;
+            is not { } payload) return false;
         var json = payload.GetRawText();
         if (System.Text.Encoding.UTF8.GetByteCount(json) > 2 * 1024 * 1024)
             throw new InvalidDataException("Workflow Control Room exceeds its aggregate projection bound.");
@@ -174,6 +174,7 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
                 throw new InvalidDataException("Rebuilding Workflow Control Room produced different content.");
         }
         await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     private async Task SavePopulationPeriodsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,

@@ -17,7 +17,8 @@ var productDay = args.FirstOrDefault() == "--process-product-day";
 var processDay = args.FirstOrDefault() == "--process-day" || productDay;
 var replaySnapshot = args.FirstOrDefault() == "--replay-snapshot";
 var report = args.FirstOrDefault() == "--build-report-evidence";
-var builder = Host.CreateApplicationBuilder(smokeOnly || migrate || processDay || replaySnapshot || report ? [] : args);
+var rebuildWorkflow = args.FirstOrDefault() == "--rebuild-workflow-control";
+var builder = Host.CreateApplicationBuilder(smokeOnly || migrate || processDay || replaySnapshot || report || rebuildWorkflow ? [] : args);
 builder.Services.AddFoundationObservability(builder.Logging, builder.Configuration, "orgpilot-background-worker");
 builder.Services.AddFoundationPersistence(builder.Configuration);
 var chartPolicy = builder.Configuration.GetSection("ChartPresentation").Get<ChartPolicy>() ?? new ChartPolicy();
@@ -26,7 +27,7 @@ builder.Services.AddSingleton(chartPolicy);
 builder.Services.AddProtectedArchive(builder.Configuration);
 builder.Services.AddDailyKpiProcessing(builder.Configuration.GetConnectionString("Product")!);
 builder.Services.AddDailyAnalyticsProcessing(builder.Configuration.GetConnectionString("Product")!);
-if (!smokeOnly && !migrate && !processDay && !replaySnapshot && !report)
+if (!smokeOnly && !migrate && !processDay && !replaySnapshot && !report && !rebuildWorkflow)
 {
     builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(builder.Configuration.GetConnectionString("Product")!));
     builder.Services.AddSingleton(TimeProvider.System);
@@ -42,6 +43,17 @@ if (migrate)
     await using var migrationScope = host.Services.CreateAsyncScope();
     await migrationScope.ServiceProvider.GetRequiredService<SnapshotKpiDbContext>().Database.MigrateAsync();
     await migrationScope.ServiceProvider.GetRequiredService<DailyAnalyticsDbContext>().Database.MigrateAsync();
+    return;
+}
+if (rebuildWorkflow)
+{
+    if (args is not ["--rebuild-workflow-control", var workflowSnapshotId])
+        throw new ArgumentException("Use --rebuild-workflow-control SNAPSHOT_ID for an existing scoped snapshot.");
+    using var activity = new Activity("analytics.workflow-control-rebuild").Start();
+    await using var scope = host.Services.CreateAsyncScope();
+    if (!await scope.ServiceProvider.GetRequiredService<DailyAnalyticsProcessor>().RebuildWorkflowControlAsync(workflowSnapshotId))
+        throw new InvalidOperationException("The pinned snapshot has no applicable complete Workflow Control Room mapping.");
+    Console.WriteLine("Workflow Control Room aggregate verified for snapshot: " + workflowSnapshotId);
     return;
 }
 if (report)

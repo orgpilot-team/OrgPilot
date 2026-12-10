@@ -87,7 +87,13 @@ public sealed class PostgreSqlKpiQuery(string connectionString) : IKpiReadQuery
             "SET TRANSACTION READ ONLY; SET LOCAL TIME ZONE 'Asia/Tehran'; SET LOCAL statement_timeout = '60s'",
             connection, transaction))
             await settings.ExecuteNonQueryAsync(token);
-        await using var command = new NpgsqlCommand(PostgreSqlProjection.Bind(sql), connection, transaction);
+        // Keep the existing 60-second server-side statement limit authoritative.
+        // Allow five seconds for PostgreSQL's timeout response and network reads;
+        // Npgsql's default 30-second limit otherwise aborts valid long-period queries.
+        await using var command = new NpgsqlCommand(PostgreSqlProjection.Bind(sql), connection, transaction)
+        {
+            CommandTimeout = 65
+        };
         command.Parameters.AddWithValue("data", data.InputFor(definition.Dependencies));
         var rows = new List<KpiPeriodValue>();
         await using (var reader = await command.ExecuteReaderAsync(token))
