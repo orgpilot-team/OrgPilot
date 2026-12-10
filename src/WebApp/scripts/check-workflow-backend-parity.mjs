@@ -11,7 +11,13 @@ const { snapshots } = JSON.parse(await readFile(new URL('../src/features/workflo
 const expected = snapshots.find(s => s.snapshot.observationDate === actual.snapshot.observationDate &&
   s.snapshot.revision === actual.snapshot.revision)
 assert.ok(expected, 'Same-date independent fixture exists')
-assert.ok(isWorkflowSnapshot(actual), 'Actual Worker payload satisfies the final frontend consumption validator')
+const issues = []
+function check(label, run) {
+  try { run() } catch (error) {
+    issues.push(label + ': ' + (error instanceof Error ? error.message : String(error)))
+  }
+}
+check('contract validator', () => assert.ok(isWorkflowSnapshot(actual), 'Actual Worker payload satisfies the final frontend consumption validator'))
 assert.equal(actual.provenance.kind, 'backend')
 assert.deepEqual(actual.snapshot.sourceArrivalCutoff, expected.snapshot.sourceArrivalCutoff)
 assert.equal(actual.snapshot.eventCutoffExclusive, expected.snapshot.eventCutoffExclusive)
@@ -26,6 +32,7 @@ const equalValue = (actualValue, expectedValue, label) => {
   verified++
 }
 for (const workflow of expected.workflows) {
+  check(workflow.id + ' summary and stages', () => {
   const w = actual.workflows.find(w => w.id === workflow.id)
   assert.ok(w, workflow.id)
   const kpi = expected.results[workflow.kpiResultId]
@@ -58,10 +65,12 @@ for (const workflow of expected.workflows) {
       }
     }
   }
+  })
 }
 // Every reference population, including official cohorts and supplementary breakdowns,
 // is compared independently. Do not equate missing evidence to zero.
 for (const [id, population] of Object.entries(expected.populations)) {
+  check(id + ' population', () => {
   const measured = actual.populations[id]
   assert.ok(measured, id + ' population')
   assert.equal(measured.scopeId, population.scopeId, id + ' scope')
@@ -73,8 +82,10 @@ for (const [id, population] of Object.entries(expected.populations)) {
     equalValue(value.value, observation.value, id + ':' + group)
     assert.equal(value.availability, observation.availability, id + ':' + group + ' availability')
   }
+  })
 }
 for (const [id, result] of Object.entries(expected.results)) {
+  check(id + ' result', () => {
   const measured = actual.results[id]
   assert.ok(measured, id + ' result')
   assert.equal(measured.metricId, result.metricId, id + ' metric')
@@ -90,5 +101,10 @@ for (const [id, result] of Object.entries(expected.results)) {
     assert.deepEqual(measured.reading.inputs, result.reading.inputs, id + ' inputs')
   }
   assert.equal(measured.evaluation.severity, result.evaluation.severity, id + ' severity')
+  })
 }
-console.log('PASS actual Worker / frontend reference: ' + actual.snapshot.observationDate + ' ' + actual.snapshot.revision + ': 12 stages and ' + verified + ' aggregate values')
+if (issues.length) {
+  console.error('FAIL parity ' + actual.snapshot.observationDate + ' ' + actual.snapshot.revision + ': ' + issues.length + ' checks')
+  for (const issue of issues) console.error(issue)
+  process.exitCode = 1
+} else console.log('PASS actual Worker / frontend reference: ' + actual.snapshot.observationDate + ' ' + actual.snapshot.revision + ': 12 stages and ' + verified + ' aggregate values')

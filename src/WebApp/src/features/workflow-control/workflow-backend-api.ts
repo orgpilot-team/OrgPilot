@@ -49,9 +49,9 @@ export function createWorkflowBackendAdapter(expectedAccessKey: string): Workflo
           read.selection.snapshot.id !== envelope.snapshot.id ||
           read.selection.snapshot.observationDate !== envelope.cutoff ||
           read.selection.versions.organization !== envelope.snapshot.organizationVersion) return { kind: 'invalid' }
-        const visible = new Set(dashboard.visibleScopes.map(scope => scope.id))
-        if (Object.values(read.selection.populations).some(population => !visible.has(population.scopeId)))
-          return { kind: 'unauthorized' }
+        // The workflow endpoint intersects current and pinned organization-wide aggregate
+        // authority on the server. Dashboard.visibleScopes describes ordinary metric reads,
+        // not this dedicated aggregate resource; using it here would reject valid team stages.
         signal.throwIfAborted()
         return { kind: 'available', read }
       } catch (error) {

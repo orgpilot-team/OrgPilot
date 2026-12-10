@@ -244,6 +244,16 @@ internal static class ReplayRestatementChainChecks
         var workflowPolicy = new AccessPolicy();
         var workflowGrant = workflowPolicy.Authorize(new(senior.Id), originalProjection, workflowRequest)
             ?? throw new InvalidDataException("Original senior workflow grant missing.");
+        var ordinaryScopes = workflowPolicy.DescribeDashboardAccess(new(senior.Id), originalProjection)!.VisibleScopes
+            .Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+        var workflowScopes = workflowPolicy.DescribeWorkflowAggregateScopes(new(senior.Id), originalProjection, "ORG");
+        Require(originalProjection.Organization.Teams.Any(team => !ordinaryScopes.Contains(team.Id) &&
+            workflowScopes.Contains(team.Id) && workflowPolicy.Authorize(new(senior.Id), originalProjection,
+                new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, team.Id)) is null),
+            "Workflow aggregate scope includes team-owned stages without expanding ordinary metric permission");
+        Require(originalProjection.Organization.Managers.Where(m => m.ScopeId != "ORG").All(m =>
+            workflowPolicy.DescribeWorkflowAggregateScopes(new(m.Id), originalProjection, "ORG").Count == 0),
+            "Workflow aggregate scope cannot be acquired by subordinate managers");
         var originalControl = (await gateway.ReadWorkflowControlAsync(workflowGrant, false, default)).Single();
         Require(originalControl.GetProperty("snapshot").GetProperty("id").GetString() == originalSnapshot.Id &&
             originalControl.GetProperty("workflows").EnumerateArray().Sum(w => w.GetProperty("stages").GetArrayLength()) == 12 &&

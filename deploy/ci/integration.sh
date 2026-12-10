@@ -119,9 +119,13 @@ product run --rm --no-deps -v "$restatement_dir:/restatement-data:ro" \
   -v "$workflow_output:/workflow-parity" \
   -e WORKFLOW_CONTROL_ACCEPTANCE_OUTPUT=/workflow-parity/worker.json \
   -e DATA_DIR=/restatement-data analytics-acceptance --check-restatement-rebuild
+parity_failed=0
 for pin in worker day70 day66-original day66-restated; do
-  node --experimental-strip-types src/WebApp/scripts/check-workflow-backend-parity.mjs "$workflow_output/$pin.json"
+  if ! node --experimental-strip-types src/WebApp/scripts/check-workflow-backend-parity.mjs "$workflow_output/$pin.json"; then
+    parity_failed=1
+  fi
 done
+[[ "$parity_failed" == 0 ]]
 product stop backend-api
 dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$STATE/host-api"
 dotnet "$STATE/host-api/OrgPilot.BackendApi.dll" > "$STATE/host-api.log" 2>&1 &

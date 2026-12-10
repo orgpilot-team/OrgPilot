@@ -19,7 +19,9 @@ const session = {
     role: 'seniorManager', managedScopeType: 'organization', scopeId,
     organizationVersion: selection.versions.organization, policyVersion: 'policy-v1',
     snapshotId: selection.snapshot.id,
+    // The ordinary senior dashboard only exposes its root and direct units.
     visibleScopes: [...new Set([scopeId, ...Object.values(selection.populations).map(p => p.scopeId)])]
+      .filter(id => id === scopeId || id.startsWith('U_'))
       .map(id => ({ id, parentId: id === scopeId ? null : scopeId })),
   },
 }
@@ -45,6 +47,7 @@ test('production adapter enforces session and pin, never falls back to fixtures'
   })
   const adapter = createWorkflowBackendAdapter(dashboardAccessKey(session))
   const signal = new AbortController().signal
+  assert.ok(Object.values(selection.populations).some(p => !session.dashboard.visibleScopes.some(s => s.id === p.scopeId)))
   assert.equal((await adapter.read({}, signal)).kind, 'available')
   response = { ...envelope, snapshot: { ...envelope.snapshot, id: 'foreign-snapshot' } }
   assert.equal((await adapter.read({}, signal)).kind, 'invalid')

@@ -201,7 +201,7 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
     internal async Task<WorkflowStateResponse?> ReadWorkflowsAsync(DecisionActor actor, EvidenceProjection projection,
         string scopeId, CancellationToken token, string? currentSnapshotId = null)
     {
-        if (Access(actor, projection) is not { } access || !CurrentlyAuthorized(actor, projection,
+        if (Access(actor, projection) is null || !CurrentlyAuthorized(actor, projection,
                 new(EvidenceResource.Workflow, EvidencePurpose.MonitorWorkflows, scopeId)) ||
             await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
         {
@@ -213,26 +213,25 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
         {
             return null;
         }
-        var room = await ReadControlRoomAsync(actor, projection, access, scopeId, cutoff, currentSnapshotId, token);
+        var room = await ReadControlRoomAsync(actor, projection, scopeId, cutoff, currentSnapshotId, token);
         return new(projection.Snapshot, scopeId, cutoff, result.QueryId, result.Outcome,
             result.Rows.Select(ToStage).ToArray(), room);
     }
 
     private async Task<JsonElement?> ReadControlRoomAsync(DecisionActor actor, EvidenceProjection projection,
-        DashboardAccessContext access, string scopeId, DateOnly cutoff, string? currentSnapshotId, CancellationToken token)
+        string scopeId, DateOnly cutoff, string? currentSnapshotId, CancellationToken token)
     {
         var request = new EvidenceRequest(EvidenceResource.Workflow, EvidencePurpose.MonitorWorkflows, scopeId);
         var result = await evidence.ReadForActorAsync(new(actor.Id), projection.Snapshot, request, token,
             workflowControl: true);
         if (result.Outcome != "available" || result.Rows.Count != 1) return null;
         var selection = result.Rows[0];
-        var visible = access.VisibleScopes.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        var visible = WorkflowAggregateScopes(actor, projection, scopeId);
         if (selection.GetProperty("organizationScopeId").GetString() != scopeId ||
             selection.GetProperty("snapshot").GetProperty("id").GetString() != projection.Snapshot.Id ||
             selection.GetProperty("snapshot").GetProperty("observationDate").Deserialize<DateOnly>() != cutoff ||
             selection.GetProperty("versions").GetProperty("organization").GetString() != projection.Snapshot.OrganizationVersion ||
-            selection.GetProperty("populations").EnumerateObject().Any(item =>
-                !visible.Contains(item.Value.GetProperty("scopeId").GetString()!)))
+            !WorkflowPayloadScopes(selection).All(visible.Contains))
         {
             return null;
         }
@@ -248,11 +247,11 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
             {
                 if (date.SnapshotId == projection.Snapshot.Id) continue;
                 if (await query.ReadProjectionAsync(date.SnapshotId, token) is not { } pinned ||
-                    Access(actor, pinned) is not { } pinnedAccess || !CurrentlyAuthorized(actor, pinned, request))
+                    Access(actor, pinned) is null || !CurrentlyAuthorized(actor, pinned, request))
                     continue;
                 var identity = await evidence.ReadForActorAsync(new(actor.Id), pinned.Snapshot, request, token,
                     workflowControl: true, identityOnly: true);
-                var allowed = pinnedAccess.VisibleScopes.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+                var allowed = WorkflowAggregateScopes(actor, pinned, scopeId);
                 if (identity.Outcome == "available" && identity.Rows.Count == 1 &&
                     identity.Rows[0].GetProperty("snapshot") is var pin &&
                     pin.GetProperty("id").GetString() == pinned.Snapshot.Id &&
@@ -273,6 +272,33 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
                 }, StringComparer.Ordinal)
                 .ThenBy(item => item.GetProperty("id").GetString(), StringComparer.Ordinal).ToArray()
         });
+    }
+
+    private HashSet<string> WorkflowAggregateScopes(DecisionActor actor, EvidenceProjection pinned, string root)
+    {
+        var manager = new AuthenticatedManager(actor.Id);
+        var scopes = policy.DescribeWorkflowAggregateScopes(manager, pinned, root).ToHashSet(StringComparer.Ordinal);
+        scopes.IntersectWith(policy.DescribeWorkflowAggregateScopes(manager, CurrentAuthority(actor, pinned), root));
+        return scopes;
+    }
+
+    private static IEnumerable<string> WorkflowPayloadScopes(JsonElement selection)
+    {
+        yield return selection.GetProperty("organizationScopeId").GetString()!;
+        foreach (var population in selection.GetProperty("populations").EnumerateObject())
+            yield return population.Value.GetProperty("scopeId").GetString()!;
+        foreach (var workflow in selection.GetProperty("workflows").EnumerateArray())
+        {
+            foreach (var scope in workflow.GetProperty("scopeIds").EnumerateArray())
+                yield return scope.GetString()!;
+            foreach (var item in workflow.GetProperty("stages").EnumerateArray().Prepend(workflow))
+            {
+                var owner = item.GetProperty("ownership");
+                if (owner.TryGetProperty("scopeId", out var assigned)) yield return assigned.GetString()!;
+                if (owner.TryGetProperty("candidateScopeIds", out var candidates))
+                    foreach (var candidate in candidates.EnumerateArray()) yield return candidate.GetString()!;
+            }
+        }
     }
 
     // Current authority is evaluated against the approved current organization.
