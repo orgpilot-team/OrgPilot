@@ -15,6 +15,8 @@ import type { MorningBriefReport } from './MorningBrief'
 import { assistantSession, questionHistory, reportVersions, reportVersion, submitQuestion, questionStatus, uploadDocument,
   documentStatus, reviseDocument, adoptDocument, pollJob } from './assistant-backend-api'
 import type { AssistantSession } from './assistant-backend-api'
+import { ProductHttpError } from '../../shared/api/product-http'
+import { questionContext } from './question-context'
 import './assistant.css'
 
 const suggestedQuestions = ['کدام شاخص‌ها از هدف این هفته فاصله دارند؟','کدام سفارش‌ها بیشتر از حد انتظار تأخیر داشته‌اند؟',
@@ -48,6 +50,10 @@ function AnswerDetail({status}:{status:QuestionStatusView}) {
 
 export function AssistantPage() {
   const {dashboardAccessKey:key}=usePresentationContext()
+  return <AssistantContent key={key??'no-access'} accessKey={key}/>
+}
+
+function AssistantContent({accessKey:key}:{accessKey:string|null}) {
   const [params,setParams]=useSearchParams()
   const [draft,setDraft]=useState(()=>params.get('measure')?'لطفاً شاخص '+params.get('measure')+' را تحلیل کنید.':'')
   const [session,setSession]=useState<AssistantSession>()
@@ -71,22 +77,35 @@ export function AssistantPage() {
   const conversation=params.get('conversation')
   const documentJob=params.get('document')
   const briefOpen=params.get('view')==='morning-brief'
-  const contextMeasure=params.get('measure')
-  const contextSnapshot=params.get('snapshot')
-  const contextMismatch=Boolean(contextSnapshot&&session&&contextSnapshot!==session.dashboard.snapshotId)
+  const contextMeasure=conversation?null:params.get('measure')
+  const selectedEntry=entries.find(item=>item.conversationId===conversation)
+  const context=session?questionContext(session.dashboard,selectedEntry,{conversation,scope:params.get('scope'),snapshot:params.get('snapshot')}):null
+  const contextInvalid=Boolean(session&&!context)
+  const contextHistorical=Boolean(context&&session&&context.snapshotId!==session.dashboard.snapshotId)
 
   useEffect(()=>{
     const controller=new AbortController()
     lifetime.current=controller
+    setSession(undefined);setEntries([]);setStatuses({});setStatusFailures([]);setReports([]);setReport(undefined)
+    setHistoryCursor(undefined);setReportCursor(undefined);setDocument(undefined);setNotice('')
     if(!key)return ()=>controller.abort()
     void assistantSession(key,controller.signal).then(async s=>{
-      const [history,versions]=await Promise.all([questionHistory(s,controller.signal),reportVersions(s,controller.signal)])
       controller.signal.throwIfAborted()
-      setSession(s);setEntries([...history.items]);setHistoryCursor(history.nextBeforeCreatedAt&&history.nextBeforeJobId?
-        {at:history.nextBeforeCreatedAt,job:history.nextBeforeJobId}:undefined)
-      setReports([...versions.items]);setReportCursor(versions.nextBeforeVersionRef??undefined)
-      setReportRef(current=>current??versions.items[0]?.versionRef)
-    }).catch(()=>{if(!controller.signal.aborted){setSession(undefined);setEntries([]);setReports([]);setNotice('دریافت تاریخچه و گزارش انجام نشد.')}})
+      setSession(s)
+      const [history,versions]=await Promise.allSettled([questionHistory(s,controller.signal),reportVersions(s,controller.signal)])
+      controller.signal.throwIfAborted()
+      if(history.status==='fulfilled'){
+        const page=history.value
+        setEntries([...page.items]);setHistoryCursor(page.nextBeforeCreatedAt&&page.nextBeforeJobId?
+          {at:page.nextBeforeCreatedAt,job:page.nextBeforeJobId}:undefined)
+      }
+      if(versions.status==='fulfilled'){
+        const page=versions.value
+        setReports([...page.items]);setReportCursor(page.nextBeforeVersionRef??undefined)
+        setReportRef(current=>page.items.some(item=>item.versionRef===current)?current:page.items[0]?.versionRef)
+      }
+      if(history.status==='rejected'||versions.status==='rejected')setNotice('بخشی از تاریخچه یا گزارش در دسترس نیست؛ دوباره بارگیری کنید.')
+    }).catch(()=>{if(!controller.signal.aborted){setSession(undefined);setEntries([]);setReports([]);setNotice('نشست دستیار در دسترس نیست.')}})
     return ()=>{controller.abort();lifetime.current=null}
   },[key,reload])
 
@@ -167,13 +186,13 @@ export function AssistantPage() {
     }catch{setNotice('بارگیری ادامهٔ گزارش‌ها انجام نشد.')}
   }
   async function send(text:string,files:readonly LuminousChatAttachment[]){
-    if(busy||!text.trim()||text.length>4000||contextMismatch||!lifetime.current)return
+    if(busy||!text.trim()||text.length>4000||!context||!lifetime.current)return
     const signal=lifetime.current.signal
     setBusy(true);setNotice('')
     try{
       const s=await currentSession(signal)
       if(files.length){
-        if(files.length!==1||!files[0].file||!report||report.version.snapshotId!==s.dashboard.snapshotId)
+        if(contextHistorical||context.scopeId!==s.dashboard.scopeId||files.length!==1||!files[0].file||!report||report.version.snapshotId!==s.dashboard.snapshotId)
           throw new Error('A current report and one file are required')
         const result=await uploadDocument(s,report.version,files[0].file,text,signal)
         if(!result.jobId){setNotice('فایل برای تحلیل پذیرفته نشد: '+result.parseStatus);return}
@@ -181,18 +200,32 @@ export function AssistantPage() {
       }else{
         const id=conversation??crypto.randomUUID(),questionId=crypto.randomUUID()
         const admitted=await submitQuestion(s,{questionId,conversationId:id,text:text.trim(),
-          scopeId:s.dashboard.scopeId,resource:contextMeasure?'metrics':null,
+          scopeId:context.scopeId,resource:contextMeasure||contextHistorical?'metrics':selectedEntry?.resource??null,
           mode:contextMeasure?'registered':null,measure:contextMeasure,
-          expectedSnapshotId:s.dashboard.snapshotId,chartIntent:contextMeasure?{type:'line',measureRef:contextMeasure}:null},signal)
-        // The server owns history and timestamps. Do not invent a successful answer or a publication.
+          expectedSnapshotId:s.dashboard.snapshotId,
+          expectedHistoricalSnapshotId:contextHistorical?context.snapshotId:null,
+          chartIntent:contextMeasure?{type:'line',measureRef:contextMeasure}:null},signal)
+        // Admission is authoritative even when a subsequent history request fails.
+        // Never manufacture a server timestamp or silently submit the same question twice.
+        signal.throwIfAborted()
         setNotice('درخواست پذیرفته شد: '+admitted.jobId)
-        const page=await questionHistory(s,signal)
-        setEntries([...page.items]);setHistoryCursor(page.nextBeforeCreatedAt&&page.nextBeforeJobId?
-          {at:page.nextBeforeCreatedAt,job:page.nextBeforeJobId}:undefined)
-        updateParams(next=>{next.set('conversation',id);next.delete('document')})
+        setDraft('');setAttachments([])
+        updateParams(next=>{next.set('conversation',id);next.set('snapshot',context.snapshotId);
+          next.set('scope',context.scopeId);next.delete('document');next.delete('measure')})
+        try {
+          const page=await questionHistory(s,signal)
+          signal.throwIfAborted()
+          setEntries(current=>[...page.items,...current.filter(old=>!page.items.some(item=>item.jobId===old.jobId))])
+          setHistoryCursor(page.nextBeforeCreatedAt&&page.nextBeforeJobId?
+            {at:page.nextBeforeCreatedAt,job:page.nextBeforeJobId}:undefined)
+          if(!page.items.some(item=>item.jobId===admitted.jobId))
+            setNotice('درخواست پذیرفته شد؛ برای مشاهدهٔ نتیجه تاریخچه را دوباره بارگیری کنید.')
+        } catch { if(!signal.aborted)setNotice('درخواست پذیرفته شد؛ بازیابی تاریخچه ناموفق بود. دوباره بارگیری کنید.') }
       }
       setDraft('');setAttachments([])
-    }catch{if(!signal.aborted)setNotice('درخواست کامل نشد. نشست، محدودهٔ دسترسی و نسخهٔ داده را بررسی کنید.')}
+    }catch(error){if(!signal.aborted)setNotice(error instanceof ProductHttpError&&error.status===409?
+      'نسخهٔ انتخاب‌شده دیگر معتبر نیست. دادهٔ دیگری جایگزین نشده است؛ از داشبورد دوباره انتخاب کنید.':
+      'درخواست کامل نشد. نشست، محدودهٔ دسترسی و نسخهٔ داده را بررسی کنید.')}
     finally{if(!signal.aborted)setBusy(false)}
   }
   async function changeDocument(action:'revise'|'adopt'){
@@ -233,7 +266,10 @@ export function AssistantPage() {
           <Select aria-label="نسخهٔ گزارش" value={reportRef} onChange={setReportRef}
             options={reports.map(item=>({value:item.versionRef,label:item.dataThrough+' · '+item.versionKind}))}/>
           {reportCursor&&<Button onClick={()=>void moreReports()}>گزارش‌های بیشتر</Button>}
-          {report&&<><ProductCharts charts={report.presentation.charts} unavailable={report.presentation.unavailableCharts}/>
+          {report&&<><p>تاریخ مرجع داده: <bdi>{report.version.dataThrough}</bdi> · نسخه: <bdi>{report.version.versionRef}</bdi></p>
+            {'numbers' in report.presentation.content&&<details><summary>مقادیر و شواهد گزارش</summary>
+              <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(report.presentation.content.numbers,null,2)}</pre></details>}
+            <ProductCharts charts={report.presentation.charts} unavailable={report.presentation.unavailableCharts}/>
             <Link to="/">بررسی پیشنهادهای گزارش در کارتابل</Link></>}
         </section>}
         {conversation&&<ConversationTranscript messages={messages}/>}
@@ -250,21 +286,28 @@ export function AssistantPage() {
         </section>}
         {historyCursor&&<Button onClick={()=>void moreHistory()}>گفت‌وگوهای بیشتر</Button>}
         {notice&&<p role="status">{notice}</p>}
-        {!session&&<Button onClick={()=>setReload(n=>n+1)}>بارگیری دوباره</Button>}
+        <Button disabled={busy} onClick={()=>setReload(n=>n+1)}>بارگیری دوبارهٔ گزارش و تاریخچه</Button>
       </div>
       <div className="didrah-assistant-composer">
-        {contextMismatch&&<p role="alert">نسخهٔ تاریخی شاخص با نسخهٔ جاری یکسان نیست؛ برای پرسش دربارهٔ دادهٔ جاری، گفت‌وگوی جدید ایجاد کنید.</p>}
+        {contextInvalid&&<p role="alert">مکالمه یا دامنهٔ انتخاب‌شده در تاریخچهٔ مجاز موجود نیست؛ تاریخچه را بارگیری کنید یا گفت‌وگوی جدید بسازید.</p>}
+        {contextHistorical&&<p role="status">تحلیل نسخهٔ تاریخی انتخاب‌شده: <bdi>{context?.snapshotId}</bdi>. دادهٔ جاری جایگزین نمی‌شود.</p>}
         <DecisionComposer composer={{value:draft,attachments,onChange:setDraft,processing,
-          submissionDisabled:!session||contextMismatch||!draft.trim()||draft.length>4000,
+          submissionDisabled:!session||contextInvalid||!draft.trim()||draft.length>4000,
           onSubmit:(text,files)=>void send(text,files),
           accept:'.pdf,.docx,.txt,.csv',
-          onFilesSelected:report&&session&&report.version.snapshotId===session.dashboard.snapshotId?
+          onFilesSelected:report&&session&&context&&!contextHistorical&&context.scopeId===session.dashboard.scopeId&&report.version.snapshotId===session.dashboard.snapshotId?
             files=>setAttachments(files.slice(0,1).map(file=>({id:crypto.randomUUID(),name:file.name,file}))):undefined,
           onRemoveAttachment:id=>setAttachments(current=>current.filter(file=>file.id!==id))}}/>
         <p>برای تحلیل سند، ابتدا گزارش نسخهٔ جاری را انتخاب کنید. پاسخ‌های پردازش‌نشده به‌صورت نتیجهٔ نهایی نمایش داده نمی‌شوند.</p>
       </div>
     </div>
     <NavigationHistorySidebar groups={[{id:'history',label:'گفت‌وگوها',items:[...conversations].map(([id,title])=>({id,title}))}]}
-      activeItemId={conversation} onNewChat={newChat} onSelect={id=>updateParams(next=>{next.set('conversation',id);next.delete('measure');next.delete('snapshot');next.delete('document')})}/>
+      activeItemId={conversation} onNewChat={newChat} onSelect={id=>{
+        const entry=entries.find(item=>item.conversationId===id)
+        if(!entry)return
+        setDraft('');setAttachments([]);setNotice('')
+        updateParams(next=>{next.set('conversation',id);next.set('snapshot',entry.snapshotId);next.set('scope',entry.scopeId);
+          next.delete('measure');next.delete('date');next.delete('document')})
+      }}/>
   </div>
 }

@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 import type { PropsWithChildren } from 'react'
 import type { ManagedScopeType, PageAccessState } from './account-session'
 
-export type PresentationCapability = 'home' | 'assistant' | 'dashboard' | 'workflow-control' | 'management' | 'setup'
+export type PresentationCapability = 'home' | 'assistant' | 'dashboard' | 'workflow-control' | 'management' | 'setup' | 'accounts'
 
 export type PresentationContextValue = Readonly<{
   managedScopeType: ManagedScopeType | null

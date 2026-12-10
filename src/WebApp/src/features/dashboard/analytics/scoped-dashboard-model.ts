@@ -15,6 +15,7 @@ export type KpiEvaluation = {
 export type ScopedMetric = TrendMetric & {
   window: 'day' | 'history' | 'rolling7' | 'rolling30' | 'month-to-date'
   evaluation: KpiEvaluation
+  support?: { numerator: number | null; population: number | null }
 }
 
 export type KpiGroup = { label: string; metricIds: readonly string[] }

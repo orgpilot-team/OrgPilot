@@ -786,7 +786,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
                     reader.GetString(3), reader.GetInt32(4), reader.GetString(5), reader.GetString(6),
                     Optional(7), Optional(8), Optional(9),
                     reader.IsDBNull(10) ? null : reader.GetFieldValue<DateOnly>(10),
-                    Optional(11), Optional(12), reader.GetString(13)));
+                    Optional(11), Optional(12), reader.GetString(13), Optional(14), Optional(15), Optional(16)));
         }
         await tx.RollbackAsync(token);
         return items;

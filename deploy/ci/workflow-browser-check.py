@@ -6,6 +6,9 @@ credentials in artifacts. The administrator provisions two real OIDC accounts.
 import os
 import re
 import secrets
+import importlib.util
+from decimal import Decimal
+from pathlib import Path
 from urllib.parse import urlparse, urlencode
 
 from playwright.sync_api import expect, sync_playwright
@@ -107,6 +110,68 @@ def assert_cards(page, expected_values):
         require(("داده در دسترس نیست" in text) if value is None else
                 (f"{value:g}%" in text), "Rendered SLA matches Worker evidence for " + workflow)
 
+def independent_reference():
+    path = Path(__file__).resolve().parents[2] / "src/WebApp/scripts/extract-dashboard-reference.py"
+    spec = importlib.util.spec_from_file_location("dashboard_reference", path)
+    reference = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reference)
+    calendar = [{"d": row.pop("date"), **row} for row in
+                reference.read_rows(reference.DATASET / "calendar/calendar_days.csv")]
+    definitions = {row["kpi_id"]: row for row in reference.read_rows(reference.CONFIG / "kpi_dictionary.csv")}
+    latest, support = reference.reference_results(calendar, definitions, 90, 90)
+    corrected, corrected_support = reference.reference_results(calendar, definitions, 67, 66)
+    teams = {row["team_id"]: row for row in reference.read_rows(reference.DATASET / "org/teams.csv")}
+    starts = {key: team["effective_from_date"] for key, team in teams.items()}
+    metrics = {**reference.UNIT_METRICS, **{
+        kpi: (reference.registered_precision(definitions[kpi]["sql"]), *window)
+        for kpi, window in {**reference.TEAM_METRICS, **{
+            f"K_TASK_OVERDUE_{team}": ("history", reference.TASK_FACT) for team in teams}}.items()
+    }}
+    scoped = reference.scoped_history(calendar, definitions, metrics, starts, "2026-10-20", "2026-10-20")
+    return latest[-1]["values"], support, corrected[-1]["values"], corrected_support, scoped[-1]["values"], definitions
+
+
+def verify_dashboard_values(context, bound, values, support=None, historical_id=None, cutoff="2026-10-20"):
+    dashboard = bound["dashboard"]
+    params = {"scopeId": dashboard["scopeId"], "expectedSnapshotId": dashboard["snapshotId"]}
+    if historical_id is not None:
+        params.update(dataThrough=cutoff, expectedHistoricalSnapshotId=historical_id)
+    expected_pin = historical_id or dashboard["snapshotId"]
+    seen = set()
+    for _ in range(32):
+        response = context.request.get(origin + "/api/account/dashboard/scope?" + urlencode(params), timeout=120_000)
+        require(response.status == 200, "Authorized reference dashboard batch")
+        body = response.json()
+        require(body["scopeId"] == dashboard["scopeId"] and body["snapshot"]["id"] == expected_pin
+                and body["cutoff"] == cutoff, "Reference batch preserves selected snapshot and scope")
+        for item in body["items"]:
+            definition = item["definition"]
+            key = definition["kpiId"]
+            if key not in values:
+                continue
+            require(key not in seen, "No repeated reference measure across pages")
+            seen.add(key)
+            points = [point for history in item["historyPages"] for point in history["points"] if point["period"] == cutoff]
+            expected = values[key]
+            if expected in (None, "missing-source", "not-computable", "unavailable"):
+                require(not points and definition["referenceStatus"] != "available", "Unavailable independent observation remains missing: " + key)
+            else:
+                require(len(points) == 1 and Decimal(points[0]["value"]) == Decimal(expected)
+                        and definition["referenceStatus"] == "available", "Independent SQLite daily value matches " + key)
+            if support and key == "K_ORG_ORDERS":
+                require(definition.get("baseline") is not None and Decimal(definition["baseline"]) == Decimal(str(support["orderBaseline"])),
+                        "Independent weekday order baseline matches")
+            if support and key == "K_ORG_ONTIME":
+                require(int(definition["numerator"]) == support["onTime"] and int(definition["population"]) == support["delivered"],
+                        "Independent on-time delivery numerator and population match")
+            if support and key == "K_ORG_CSAT":
+                require(int(definition["population"]) == support["responses"], "Independent CSAT population matches")
+        if body["nextCursor"] is None:
+            break
+        require(body["nextCursor"] != params.get("after"), "Dashboard cursor advances")
+        params["after"] = body["nextCursor"]
+    require(seen == set(values), "Every applicable independent direct KPI is covered")
+
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(args=["--no-proxy-server"])
@@ -127,19 +192,29 @@ with sync_playwright() as playwright:
                 "Anonymous reader cannot access Workflow aggregates")
 
         phase = "real account provisioning"
+        provision = admin.new_page()
+        provision.set_default_timeout(60_000)
+        provision.goto(origin + "/accounts", wait_until="domcontentloaded")
+        expect(provision.get_by_role("heading", name="ایجاد حساب مدیران")).to_be_visible()
         sessions = []
         for context, manager_id, username in ((senior, "M01", "workflow-senior"),
                                                (unit, "M02", "workflow-unit"),
                                                (team, "M07", "workflow-team")):
             password = secrets.token_hex(24)
-            response = admin.request.post(origin + "/api/account/managers",
-                data={"username": username, "temporaryPassword": password, "managerId": manager_id},
-                headers={"X-OrgPilot-Antiforgery": administrator["antiforgeryToken"]})
-            require(response.status == 204, "Administrator provisions a real manager account")
+            provision.get_by_label("شناسه مدیر", exact=True).fill(manager_id)
+            provision.get_by_label("نام کاربری", exact=True).fill(username)
+            provision.get_by_label("رمز موقت", exact=True).fill(password)
+            provision.get_by_role("checkbox").check()
+            with provision.expect_response(lambda response: urlparse(response.url).path == "/api/account/managers"
+                                           and response.request.method == "POST", timeout=60_000) as created:
+                provision.get_by_role("button", name="ایجاد حساب", exact=True).click()
+            require(created.value.status == 204, "Administrator provisions a real manager account through Web UI")
+            expect(provision.get_by_text("حساب ایجاد و به شناسهٔ مدیر متصل شد.", exact=False)).to_be_visible()
             bound = sign_in(context, username, password, True)
             require(bound["managerId"] == manager_id and not bound["canManageAccounts"],
                     "Real identity binding is not administrator authority")
             sessions.append(bound)
+        provision.close()
         senior_session, unit_session, team_session = sessions
         require("workflow-control" in senior_session["capabilities"] and
                 senior_session["dashboard"]["scopeId"] == "ORG" and
@@ -217,6 +292,16 @@ with sync_playwright() as playwright:
         expect(denied_page.locator("article[data-workflow]")).to_have_count(0)
         require(True, "Unit Manager sees no Workflow data on the actual product route")
 
+        phase = "independent dashboard reference"
+        latest_values, latest_support, corrected_values, corrected_support, scoped_values, definitions = independent_reference()
+        verify_dashboard_values(senior, senior_session, latest_values, latest_support)
+        verify_dashboard_values(senior, senior_session, corrected_values, corrected_support, corrected_id, "2026-09-26")
+        for context, bound in ((unit, unit_session), (team, team_session)):
+            direct = {key: value for key, value in scoped_values.items()
+                      if definitions[key]["entity_id"] == bound["dashboard"]["scopeId"]}
+            require(bool(direct), "Independent scoped reference has direct metrics")
+            verify_dashboard_values(context, bound, direct)
+
         phase = "real product dashboards"
         for context, bound, selector in ((senior, senior_session, ".senior-dashboard"),
                                           (unit, unit_session, ".unit-dashboard"),
@@ -263,15 +348,113 @@ with sync_playwright() as playwright:
         require(senior.request.get(origin + "/api/account/dashboard/workload?" + urlencode({
             "scopeId": team_session["dashboard"]["scopeId"]})).status == 403,
                 "Senior dashboard does not acquire team workload grant")
+        phase = "actual historical dashboard selection"
+        historic = senior.new_page()
+        historic.set_default_timeout(120_000)
+        historic.goto(origin + "/dashboard", wait_until="domcontentloaded")
+        expect(historic.get_by_role("button", name=re.compile("تاریخ مرجع"))).to_be_visible()
+        with historic.expect_response(lambda r: urlparse(r.url).path == "/api/account/dashboard/scope"
+                and "expectedHistoricalSnapshotId=" in r.url, timeout=120_000) as changed:
+            historic.get_by_role("button", name=re.compile("تاریخ مرجع")).click()
+            historic.locator('[role="menuitemradio"] time[datetime="2026-09-26"]').click()
+        require(changed.value.status == 200 and changed.value.json()["snapshot"]["id"] == corrected_id,
+                "Actual dashboard selects corrected historical snapshot")
+        expect(historic.get_by_text("دادهٔ اصلاح‌شده", exact=True)).to_be_visible()
+        historic.close()
+
         phase = "real assistant and management routes"
         require(senior.request.get(origin + "/api/account/questions/history").status == 200,
                 "Bound manager can read durable question history")
         actual = senior.new_page()
         actual.set_default_timeout(60_000)
-        actual.goto(origin + "/assistant", wait_until="domcontentloaded")
+        actual.goto(origin + "/assistant?" + urlencode({"snapshot": corrected_id, "scope": "ORG",
+                    "measure": "K_ORG_ORDERS"}), wait_until="domcontentloaded")
         expect(actual.locator(".didrah-assistant-body")).to_be_visible()
+        expect(actual.get_by_text("تحلیل نسخهٔ تاریخی انتخاب‌شده:", exact=False)).to_be_visible()
+        # Admission is tested against actual product authorization. The preview
+        # deliberately has no paid Runtime; simulated completion is covered by
+        # the isolated backend acceptance suite.
+        question = {"questionId": secrets.token_hex(16), "conversationId": secrets.token_hex(16),
+            "text": "تعداد سفارش‌ها در تاریخ انتخاب‌شده چقدر است؟", "scopeId": "ORG",
+            "resource": "metrics", "mode": "registered", "measure": "K_ORG_ORDERS",
+            "expectedSnapshotId": latest_id, "expectedHistoricalSnapshotId": corrected_id}
+        header = {"X-OrgPilot-Antiforgery": senior_session["antiforgeryToken"]}
+        actual.get_by_role("textbox", name="متن پیام", exact=True).fill(question["text"])
+        with actual.expect_response(lambda r: urlparse(r.url).path.rstrip("/") == "/api/account/questions"
+                                    and r.request.method == "POST", timeout=60_000) as sent:
+            actual.get_by_role("button", name="ارسال پیام", exact=True).click()
+        admitted = sent.value
+        require(admitted.status == 202, "Real UI admits historical question with both authority and evidence pins")
+        submitted = admitted.request.post_data_json
+        require(submitted["expectedSnapshotId"] == latest_id and submitted["expectedHistoricalSnapshotId"] == corrected_id
+                and submitted["scopeId"] == "ORG" and submitted["measure"] == "K_ORG_ORDERS",
+                "Browser question preserves requested scope, definition and historical pin")
+        question["conversationId"] = submitted["conversationId"]
+        job = admitted.json()["jobId"]
+        status = senior.request.get(origin + "/api/account/questions/" + job)
+        require(status.status == 200, "Owner can read durable historical job status")
+        require(unit.request.get(origin + "/api/account/questions/" + job).status == 404,
+                "Another manager cannot read the historical job")
+        history = senior.request.get(origin + "/api/account/questions/history")
+        require(history.status == 200 and any(entry["jobId"] == job and entry["snapshotId"] == corrected_id
+                for entry in history.json()["items"]), "Server-owned history preserves historical evidence identity")
+        actual.goto(origin + "/assistant?" + urlencode({"conversation": question["conversationId"],
+                    "snapshot": corrected_id, "scope": "ORG"}), wait_until="domcontentloaded")
+        expect(actual.get_by_text(question["text"], exact=True).first).to_be_visible()
+        actual.reload(wait_until="domcontentloaded")
+        expect(actual.get_by_text(question["text"], exact=True).first).to_be_visible()
+        require(True, "Actual assistant reload restores persisted historical conversation")
+        phase = "published report and document admission"
+        actual.goto(origin + "/assistant?view=morning-brief", wait_until="domcontentloaded")
+        expect(actual.get_by_text("گزارش آزمون یکپارچه بر پایه دادهٔ معتبر", exact=True)).to_be_visible()
+        report_page = senior.request.get(origin + "/api/account/reports?" + urlencode({"expectedSnapshotId":latest_id}))
+        require(report_page.status == 200 and len(report_page.json()["items"]) == 1, "Real published report index is authorized")
+        report = report_page.json()["items"][0]
+        require(report["snapshotId"] == latest_id and report["scopeId"] == "ORG", "Report preserves current evidence pin")
+        report_response = senior.request.get(origin + "/api/account/reports/version?" + urlencode({
+            "expectedSnapshotId":latest_id,"versionRef":report["versionRef"]}))
+        require(report_response.status == 200 and Decimal(str(report_response.json()["presentation"]["content"]["numbers"][0]["value"])) == Decimal(latest_values["K_ORG_ORDERS"]),
+                "Published report's verified value matches independent reference")
+        expect(actual.get_by_text(report["versionRef"], exact=True)).to_be_visible()
+        actual.get_by_text("مقادیر و شواهد گزارش", exact=True).click()
+        expect(actual.locator("pre").filter(has_text="K_ORG_ORDERS").first).to_be_visible()
+        require(unit.request.get(origin + "/api/account/reports/version?" + urlencode({
+            "expectedSnapshotId":latest_id,"versionRef":report["versionRef"]})).status == 404,
+            "Another manager cannot read the published senior report")
+        actual.get_by_role("textbox", name="متن پیام", exact=True).fill("لطفاً سند را بررسی کنید")
+        actual.locator('input[type="file"]').set_input_files({
+            "name":"acceptance-note.txt","mimeType":"text/plain","buffer":b"Review the verified organization report."})
+        with actual.expect_response(lambda r: urlparse(r.url).path.rstrip("/") == "/api/account/documents"
+                                    and r.request.method == "POST", timeout=60_000) as uploaded:
+            actual.get_by_role("button", name="ارسال پیام", exact=True).click()
+        require(uploaded.value.status == 202 and uploaded.value.json()["parseStatus"] == "parsed",
+                "Actual Web UI submits and parses an authorized document")
+        doc = uploaded.value.json()["jobId"]
+        expect(actual.get_by_role("heading", name="وضعیت تحلیل سند", exact=True)).to_be_visible()
+        pending_doc = senior.request.get(origin + "/api/account/documents/" + doc)
+        require(pending_doc.status == 200 and pending_doc.json()["result"] is None,
+                "Pending document does not manufacture an accepted proposal")
+        require(unit.request.get(origin + "/api/account/documents/" + doc).status == 404,
+                "Another manager cannot read the document job")
         actual.goto(origin + "/management", wait_until="domcontentloaded")
         expect(actual.get_by_role("heading", name="مرکز مدیریت", exact=True)).to_be_visible()
+        phase = "management preview and confirmation"
+        expect(actual.get_by_role("heading", name="مدیریت شاخص‌ها", exact=True)).to_be_visible(timeout=120_000)
+        native = actual.locator("form").filter(has=actual.get_by_role("button", name="پیش‌نمایش تعریف شاخص", exact=True))
+        for field, value in {"kpiId":"P_BROWSER_SESSIONS","entityId":"ORG","name":"Sessions",
+                "unit":"count","sql":"SELECT date AS d, SUM(sessions) AS value FROM web_sessions GROUP BY date",
+                "target":"20","warn":"18","crit":"15","escalate":"2","precision":"0"}.items():
+            native.locator(f'[name="{field}"]').fill(value)
+        with actual.expect_response(lambda r: urlparse(r.url).path.endswith("/management/kpi/preview")
+                                    and r.request.method == "POST", timeout=60_000) as proposed:
+            native.get_by_role("button", name="پیش‌نمایش تعریف شاخص", exact=True).click()
+        require(proposed.value.status == 200, "Real UI previews native KPI with explicit values")
+        candidate = proposed.value.json()
+        expect(actual.get_by_text(candidate["candidateId"], exact=False).first).to_be_visible()
+        with actual.expect_response(lambda r: urlparse(r.url).path.endswith("/management/kpi/confirm")
+                                    and r.request.method == "POST", timeout=60_000) as confirmed:
+            actual.get_by_role("button", name="تأیید همین پیش‌نمایش", exact=True).click()
+        require(confirmed.value.status == 204, "Real UI confirms exact native KPI candidate")
         actual.close()
     except Exception as exc:
         # Even browser assertion diagnostics can contain URLs, cookies or data.

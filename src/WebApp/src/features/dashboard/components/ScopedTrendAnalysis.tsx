@@ -1,4 +1,5 @@
 import { Radio, Select, Switch } from 'antd'
+import { Link } from 'react-router'
 import { useId, useMemo, useState } from 'react'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
 import { useDidrahTheme } from '../../../shared/design-system/theme/DidrahThemeProvider'
@@ -58,6 +59,8 @@ export function ScopedTrendAnalysis({ metrics, selection, onSelectionChange, hea
           {series.coverageNotice && <span>{series.coverageNotice}</span>}
           {compare && series.comparisonNotice && <span>{series.comparisonNotice}</span>}
         </div>
+        {metric.evidence && <Link to={'/assistant?' + new URLSearchParams({measure:metric.id,
+          scope:metric.evidence.scopeId,snapshot:metric.evidence.snapshotId})}>تحلیل با دستیار</Link>}
         <details open={showTable} onToggle={(event) => setShowTable(event.currentTarget.open)}>
           <summary>جدول داده‌های روند</summary>
           {showTable && <div className="dashboard-trend-table didrah-scrollbar" role="region" tabIndex={0} aria-label="جدول داده‌های روند">

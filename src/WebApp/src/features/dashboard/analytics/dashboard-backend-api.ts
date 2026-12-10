@@ -69,6 +69,9 @@ async function catalog(d: Session, scopeId: string, expected: EvidenceSnapshot, 
       text(item.sourceQueryId) && (item.direction === 1 || item.direction === -1) &&
       windows.includes(item.window as typeof windows[number]) &&
       [item.target, item.warn, item.crit].every(x => x === null || decimal(x)) &&
+      [item.baseline,item.numerator,item.population].every(x => x == null || decimal(x)) &&
+      [item.numerator,item.population].every(x => x == null || Number.isSafeInteger(Number(x)) && Number(x)>=0) &&
+      (item.numerator == null || item.population != null && Number(item.numerator)<=Number(item.population)) &&
       (item.historyStart === null || isBusinessDate(item.historyStart) && item.historyStart <= value.cutoff) &&
       (item.referenceStatus === null || ['available','data_unavailable','no_population'].includes(item.referenceStatus)) &&
       (item.thresholdStatus === null || item.referenceStatus === 'available' &&
@@ -119,6 +122,10 @@ function evaluation(item: DashboardCatalogEntry): KpiEvaluation {
   const target = number(item.target), warning = number(item.warn), critical = number(item.crit)
   const status = item.thresholdStatus === 'normal' || item.thresholdStatus === 'warning' || item.thresholdStatus === 'critical'
     ? item.thresholdStatus : null
+  if (item.rule.startsWith('dow_baseline:')) {
+    const limit=number(item.rule.slice('dow_baseline:'.length))
+    if(limit!==null&&limit>=0)return {kind:'weekday-baseline',direction,status,baseline:number(item.baseline),adverseDeviationLimit:limit}
+  }
   if (target !== null && warning !== null && critical !== null) return { kind: 'threshold', direction, target, warning, critical, status }
   return { kind: 'informational', direction, status: null }
 }
@@ -163,7 +170,8 @@ function metric(batch: DashboardScopeMetric, pin: Pin): ScopedMetric {
   for (let date=from;date<=cutoff;date=shift(date,1)) {
     const observation = values.get(date)
     const current: KpiResult = observation ? {status:'available',value:observation.point.value} :
-      date === cutoff && item.referenceStatus === 'no_population' ? {status:'not-computable',value:null} : unavailable
+      date === cutoff && item.referenceStatus === 'no_population' ? {status:'not-computable',value:null} :
+      date === cutoff && item.referenceStatus === 'data_unavailable' ? {status:'missing-source',value:null} : unavailable
     rows.push({date,current,previous:null,previousDate:null,
       ...(observation ? { evidence: { pointId: observation.point.id, readQueryId: observation.readQueryId } } : {})})
   }
@@ -185,7 +193,7 @@ function metric(batch: DashboardScopeMetric, pin: Pin): ScopedMetric {
   }
   assert(seen.size===batch.comparisons.length)
   return { id:item.kpiId,label:item.label,name:item.label,unit:item.unit === '%' ? 'درصد' : item.unit,
-    reference,series,window:item.window as ScopedMetric['window'],evaluation:evaluation(item),
+    reference,series,window:item.window as ScopedMetric['window'],evaluation:evaluation(item), support:{numerator:number(item.numerator),population:number(item.population)},
     evidence: { snapshotId: pin.snapshot.id, scopeId: pin.scopeId, definitionId: item.definitionId,
       sourceQueryId: item.sourceQueryId } }
 }
@@ -235,7 +243,11 @@ async function dataFor(catalog: DashboardCatalogResponse, fence: Fence,
   const historyStart = catalog.items.reduce<string|null>((first,item)=>item.historyStart && (!first || item.historyStart<first) ? item.historyStart : first,null)
   const additional = await additionalFor(catalog, fence, signal)
   const specialized = metrics.filter(m => !m.id.startsWith('P_'))
-  return {children,metrics:specialized,historyStart,groups:specialized.length ? [{label:'شاخص‌های ثبت‌شده',metricIds:specialized.map(m=>m.id)}] : [],
+  return {children,metrics:specialized,historyStart,groups:windows.flatMap(window=>{
+      const metricIds=specialized.filter(m=>m.window===window).map(m=>m.id)
+      const labels:Record<typeof windows[number],string>={day:'روزانه',history:'تجمعی',rolling7:'هفت‌روزه',rolling30:'سی‌روزه','month-to-date':'ماه تا تاریخ مرجع'}
+      return metricIds.length?[{label:labels[window],metricIds}]:[]
+    }),
     correctedMetricIds:[], additional}
 }
 
@@ -324,11 +336,11 @@ export async function fetchBackendSeniorDashboard(signal: AbortSignal, authoriza
         atThreshold:Number(value(attainment).value)===(e.status==='critical'?e.critical:e.warning)} : null
     return {kind:'available',mocked:false,referenceDates:result.referenceDates,data:{
       ...snapshot,correction:null,additional:data.additional,
-      financial:{revenue:value(revenue),revenueUnit:unit(revenue),orders:value(orders),ordersUnit:unit(orders),orderBaseline:null,
+      financial:{revenue:value(revenue),revenueUnit:unit(revenue),orders:value(orders),ordersUnit:unit(orders),orderBaseline:(()=>{const e=find(orders)?.evaluation;return e?.kind==='weekday-baseline'?e.baseline:null})(),
         attainment:value(attainment),attainmentUnit:unit(attainment),attainmentTarget:target(attainment),threshold},
       operational:{delivery:value(delivery),deliveryUnit:unit(delivery),deliveryTarget:target(delivery),
-        deliveryStatus:find(delivery)?.evaluation.status??null,onTime:null,delivered:null,csat:value(csat),csatUnit:unit(csat),
-        csatTarget:target(csat),responses:null,responseTime:value(response),responseUnit:unit(response),responseTarget:target(response)},
+        deliveryStatus:find(delivery)?.evaluation.status??null,onTime:find(delivery)?.support?.numerator??null,delivered:find(delivery)?.support?.population??null,csat:value(csat),csatUnit:unit(csat),
+        csatTarget:target(csat),responses:find(csat)?.support?.population??null,responseTime:value(response),responseUnit:unit(response),responseTarget:target(response)},
       trend:{metrics:data.metrics.filter(m => [revenue, orders, attainment, delivery, csat, response].includes(m.id)),
         ranges:dashboardRanges,defaultRange:30,evidenceScope:d.scopeDisplayName,
         evidenceSource:'تاریخچهٔ شاخص‌های اعتبارسنجی‌شده در بک‌اند'},units:data.children,

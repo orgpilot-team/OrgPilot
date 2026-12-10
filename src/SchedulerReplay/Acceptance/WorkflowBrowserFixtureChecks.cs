@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Reporting;
@@ -173,7 +174,51 @@ internal static class WorkflowBrowserFixtureChecks
         var latest = await processor.PrepareAsync(dataDirectory, 91, lastDay,
             ConfigurationVersionReader.References(ConfigurationVersionReader.Select(91, [approved])));
         var latestRuns = await processor.CalculateAsync(latest.Projection);
-        await analytics.BuildAsync(latest.Projection, latestRuns, null, [], default);
+        var latestAnalytics = await analytics.BuildAsync(latest.Projection, latestRuns, null, [], default);
+        // Controlled publication in the isolated acceptance fixture, with the
+        // real formal schema, authorized Worker numbers and publication service.
+        // This is not a production report or a fabricated model response.
+        const string latestRun = "workflow-browser-acceptance-latest";
+        await using (var seed = fixture.CreateCommand("""
+            INSERT INTO run_control.runs(id,replay_id,drop_day,plan,due_at,state,trace_parent)
+            VALUES(@run,@replay,90,jsonb_build_object('Cutoff',@cutoff::date),
+                clock_timestamp()+interval '10 minutes','succeeded','fixture');
+            INSERT INTO run_control.jobs(run_id,stage,sequence,state,result)
+            VALUES(@run,'report-evidence',3,'succeeded',@analytics);
+            """))
+        {
+            seed.Parameters.AddWithValue("run", latestRun);
+            seed.Parameters.AddWithValue("replay", replay);
+            seed.Parameters.AddWithValue("cutoff", lastDay);
+            seed.Parameters.AddWithValue("analytics", latestAnalytics.Id);
+            await seed.ExecuteNonQueryAsync();
+        }
+        var scheduled = (await new PostgreSqlScheduledReportStore(api).ReadReportsAsync(latestRun, default))
+            .Single(r => r.ActorId == senior.Id);
+        var reportEvidence = new ReportEvidenceService(new ManagerIdentityResolver([]), new AccessPolicy(),
+            gateway, new AuditService(new PostgreSqlAuditStore(api)));
+        var proven = (await reportEvidence.ReadForActorAsync(new(senior.Id), scheduled.Snapshot,
+            scheduled.ScopeId, scheduled.Id, null, default)).Evidence
+            ?? throw new InvalidDataException("Browser report evidence unavailable.");
+        var selectedNumber = proven.Numbers.FirstOrDefault(n => n.Measure == "K_ORG_ORDERS" && n.Period == lastDay)
+            ?? throw new InvalidDataException("Browser report lacks the independently checked order count.");
+        var payload = JsonSerializer.Serialize(new
+        {
+            report_day = scheduled.ReportDay, manager_id = scheduled.ActorId,
+            items = Array.Empty<object>(),
+            numbers = new[] { new
+            {
+                kpi_id = selectedNumber.Measure, entity_id = selectedNumber.ScopeId,
+                dim = selectedNumber.DimensionValue ?? "", kpi_date = selectedNumber.Period,
+                value = selectedNumber.Value, query_id = selectedNumber.SourceQueryId
+            } },
+            data_issues = Array.Empty<object>(), text_fa = "گزارش آزمون یکپارچه بر پایه دادهٔ معتبر"
+        });
+        var published = await new ReportPublisher(new PostgreSqlReportPublicationStore(api),
+            new SubmissionSchemas(dataDirectory), reportEvidence).PublishAsync(latestRun, scheduled, payload,
+                ActivityTraceId.CreateRandom().ToHexString(), [selectedNumber], default);
+        Require(published.VersionRef == "report-version/" + scheduled.Id,
+            "Browser fixture publishes an immutable authorized report through the actual publisher");
         Require((await gateway.ReadLatestProjectionAsync(default))?.Snapshot.Id == latest.Projection.Snapshot.Id,
             "Unique latest real Workflow snapshot matches the approved test organization");
         Require(priorHash == await ScopedHashAsync(originalId), "Latest and restated processing leave the original legacy manifest unchanged");

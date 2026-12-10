@@ -85,6 +85,11 @@ const productPages: readonly ProductPage[] = [
     load: async () => (await import('../features/setup/SetupPage')).SetupPage,
   },
   {
+    path: '/accounts',
+    capability: 'accounts',
+    load: async () => (await import('../features/setup/AccountProvisioningPage')).AccountProvisioningPage,
+  },
+  {
     path: '/workflow-control',
     capability: 'workflow-control',
     load: async () => (await import('../features/workflow-control/WorkflowControlPage')).WorkflowControlPage,
@@ -160,7 +165,8 @@ function ProductShell() {
   }
 
   const { managerId, canManageAccounts, antiforgeryToken, dashboard, pageAccess } = result.session
-  const allowedPages = productPages.filter(({ capability }) => capability === 'setup' ? result.setupAccess === true
+  const allowedPages = productPages.filter(({ capability }) => capability === 'accounts' ? canManageAccounts && result.setupAccess !== true
+    : capability === 'setup' ? result.setupAccess === true
     : capability === 'management' ? result.configurationAccess === true || Boolean(managerId && dashboard && pageAccess === 'authorized')
       : result.session.capabilities.includes(capability))
   const capabilities = allowedPages.map(({ capability }) => capability)
@@ -191,7 +197,7 @@ function createProductRoute({ path, capability, load }: ProductPage): RouteObjec
 
     function ProtectedPage() {
       const { capabilities, managedScopeType, pageAccess } = usePresentationContext()
-      if (capability === 'management' || capability === 'setup')
+      if (capability === 'management' || capability === 'setup' || capability === 'accounts')
         return capabilities.includes(capability) ? <Page /> : <ForbiddenState />
       if (pageAccess === 'unavailable') {
         return <PanelState kind="warning" title="اطلاعات دسترسی در دسترس نیست"

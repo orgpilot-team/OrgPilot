@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { productRequest, productUrl, ProductHttpError } from '../../src/shared/api/product-http.ts'
 import { validateOperationResponse } from '../../src/shared/api/contract-validation.ts'
 import { pollJob } from '../../src/features/assistant/assistant-backend-api.ts'
+import { questionContext } from '../../src/features/assistant/question-context.ts'
 
 test('product request pins transport to same origin and validates the operation', async t => {
   const signal = new AbortController().signal
@@ -65,4 +66,18 @@ test('navigation cancellation never publishes a late result', async () => {
     return { state: 'succeeded' }
   }, () => { updates++ }, navigation.signal), { name: 'AbortError' })
   assert.equal(updates, 0)
+})
+
+
+test('conversation routing keeps authorized historical scope and immutable snapshot', () => {
+  const dashboard = {scopeId:'ORG',snapshotId:'current',visibleScopes:[{id:'ORG'},{id:'U1'}]}
+  const request = {conversation:null,scope:'U1',snapshot:'historical'}
+  assert.deepEqual(questionContext(dashboard,undefined,request),{scopeId:'U1',snapshotId:'historical'})
+  assert.equal(questionContext(dashboard,undefined,{...request,scope:'other'}),null)
+  assert.equal(questionContext(dashboard,undefined,{...request,conversation:'unknown'}),null)
+  const entry = {conversationId:'saved',scopeId:'U1',snapshotId:'historical'}
+  assert.deepEqual(questionContext(dashboard,entry,{conversation:'saved',scope:null,snapshot:null}),{scopeId:'U1',snapshotId:'historical'})
+  assert.equal(questionContext(dashboard,entry,{conversation:'saved',scope:'ORG',snapshot:null}),null)
+  assert.equal(questionContext(dashboard,entry,{conversation:'saved',scope:null,snapshot:'current'}),null)
+  assert.deepEqual(questionContext(dashboard,undefined,{conversation:null,scope:null,snapshot:null}),{scopeId:'ORG',snapshotId:'current'})
 })

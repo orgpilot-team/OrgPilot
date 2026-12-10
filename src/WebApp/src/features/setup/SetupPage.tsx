@@ -1,12 +1,15 @@
 import { Button, Input, Checkbox } from 'antd'
 import { useEffect,useRef,useState } from 'react'
 import { Panel } from '../../shared/design-system/patterns/Panel'
+import { PanelState } from '../../shared/design-system/patterns/PanelState'
 import { fetchAccountSession } from '../../shared/session/account-session'
 import { confirmFirstInstall,readFirstInstallAccess } from './first-install-api'
 import type { FirstInstallAccess } from './first-install-api'
 
 export function SetupPage(){
   const [access,setAccess]=useState<FirstInstallAccess>()
+  const [loading,setLoading]=useState(true)
+  const [reload,setReload]=useState(0)
   const [operationId,setOperationId]=useState<string>(()=>crypto.randomUUID())
   const [organizationName,setOrganization]=useState('')
   const [managerName,setManager]=useState('')
@@ -19,15 +22,18 @@ export function SetupPage(){
   const lifetime=useRef<AbortController|null>(null)
   useEffect(()=>{
     const controller=new AbortController();lifetime.current=controller
+    setLoading(true);setAccess(undefined);setNotice('')
     void readFirstInstallAccess(controller.signal).then(value=>{
-      if(!value||controller.signal.aborted)return
+      if(controller.signal.aborted)return
+      if(!value){setNotice('راه‌اندازی اولیه در این نشست مجاز یا در دسترس نیست.');return}
       setAccess(value)
       if(value.state==='resume'){
         setOperationId(value.operationId!);setOrganization(value.organizationName!);setManager(value.managerName!);setUsername(value.username!)
       }
     }).catch(()=>{if(!controller.signal.aborted)setNotice('راه‌اندازی اولیه در دسترس نیست.')})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false)})
     return ()=>{controller.abort();lifetime.current=null}
-  },[])
+  },[reload])
   async function submit(){
     if(!access||busy||!confirmed||!lifetime.current)return
     const signal=lifetime.current.signal
@@ -37,6 +43,7 @@ export function SetupPage(){
       if(s.kind!=='authenticated'||!s.session.canManageAccounts)throw new Error('Forbidden')
       await confirmFirstInstall(s.session.antiforgeryToken,{operationId,organizationName:organizationName.trim(),
         managerName:managerName.trim(),username:username.trim(),temporaryPassword,confirmed:true},signal)
+      signal.throwIfAborted()
       setDone(true);setPassword('');setNotice('راه‌اندازی اولیه تکمیل شد. از حساب مدیر حساب‌ها خارج و با مدیر ارشد جدید وارد شوید.')
     }catch{
       if(!signal.aborted){
@@ -52,6 +59,8 @@ export function SetupPage(){
     }finally{if(!signal.aborted)setBusy(false)}
   }
   return <Panel><h1>راه‌اندازی اولیهٔ سازمان</h1>
+    {loading&&<PanelState kind="loading" title="در حال بررسی وضعیت راه‌اندازی"/>}
+    {!loading&&!access&&!done&&<Button onClick={()=>setReload(n=>n+1)}>تلاش دوباره</Button>}
     {access&&!done&&<form onSubmit={event=>{event.preventDefault();void submit()}}>
       <fieldset disabled={busy}>
         <legend>{access.state==='resume'?'ادامهٔ عملیات رزروشده':'تعریف سازمان و مدیر ارشد'}</legend>

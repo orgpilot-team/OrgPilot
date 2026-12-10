@@ -93,6 +93,8 @@ function KpiEditor({item,preview,busy}:{item?:ManagementKpiItem;preview:Preview;
 
 export function ManagementPage(){
   const [session,setSession]=useState<AccountSession>()
+  const [loading,setLoading]=useState(true)
+  const [analyticsUnavailable,setAnalyticsUnavailable]=useState(false)
   const [advanced,setAdvanced]=useState(false)
   const [org,setOrg]=useState<ManagementOrganizationView>()
   const [catalog,setCatalog]=useState<ManagementKpiPage>()
@@ -109,6 +111,8 @@ export function ManagementPage(){
   const lifetime=useRef<AbortController|null>(null)
   useEffect(()=>{
     const controller=new AbortController();lifetime.current=controller
+    setLoading(true);setSession(undefined);setAdvanced(false);setOrg(undefined);setMetrics([])
+    setCandidate(undefined);setSqlPreview(undefined);setThresholdKey(undefined);setAnalyticsUnavailable(false)
     void(async()=>{
       const s=await fetchAccountSession(controller.signal)
       if(s.kind!=='authenticated'||!s.session.managerId)throw new Error('Forbidden')
@@ -116,13 +120,15 @@ export function ManagementPage(){
       try{await read<void>('GetConfigurationAccess','configuration-access',controller.signal);canManage=true}
       catch(error){if(!(error instanceof ProductHttpError&&error.status===403))throw error}
       if(!canManage&&!s.session.dashboard)throw new Error('Forbidden')
+      controller.signal.throwIfAborted()
       setSession(s.session);setAdvanced(canManage)
       if(canManage){
         const value=await read<ManagementOrganizationView>('GetManagementOrganization',root+'organization',controller.signal)
+        controller.signal.throwIfAborted()
         setOrg(value)
       }
       const d=s.session.dashboard,all:Metric[]=[]
-      if(d)for(const scope of d.visibleScopes){
+      try{if(d)for(const scope of d.visibleScopes){
         const page=await read<DashboardCatalogResponse>('GetDashboardCatalog','dashboard/catalog',controller.signal,
           {scopeId:scope.id,expectedSnapshotId:d.snapshotId})
         if(page.scopeId!==scope.id||page.snapshot.id!==d.snapshotId||page.snapshot.organizationVersion!==d.organizationVersion||
@@ -130,7 +136,9 @@ export function ManagementPage(){
         all.push(...page.items.map(definition=>({scopeId:scope.id,definition})))
       }
       if(!controller.signal.aborted)setMetrics(all)
-    })().catch(()=>{if(!controller.signal.aborted){setSession(undefined);setOrg(undefined);setMetrics([]);setNotice('اطلاعات مدیریتی در دسترس نیست.')}})
+      }catch{if(!controller.signal.aborted){setMetrics([]);setAnalyticsUnavailable(true)}}
+    })().catch(()=>{if(!controller.signal.aborted){setSession(undefined);setAdvanced(false);setOrg(undefined);setMetrics([]);setNotice('اطلاعات مدیریتی در دسترس نیست.')}})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false)})
     return()=>{controller.abort();lifetime.current=null}
   },[reload])
   useEffect(()=>{
@@ -186,14 +194,18 @@ export function ManagementPage(){
     finally{if(!signal.aborted)setBusy(false)}
   }
   async function more(){
-    if(!catalog?.nextCursor||!lifetime.current)return
+    if(!catalog?.nextCursor||!lifetime.current||busy)return
+    const signal=lifetime.current.signal
+    setBusy(true)
     try{
       const next=await read<ManagementKpiPage>('GetManagementKpis',root+'kpis',lifetime.current.signal,
         {mode,after:catalog.nextCursor,expectedVersion:catalog.configurationVersion})
       if(next.configurationVersion!==catalog.configurationVersion||next.organizationVersion!==catalog.organizationVersion||next.mode!==mode)
         throw new Error('Version changed')
-      setCatalog({...next,items:[...catalog.items,...next.items.filter(i=>!catalog.items.some(old=>old.definitionId===i.definitionId))]})
-    }catch{setNotice('نسخهٔ فهرست تغییر کرده یا ادامهٔ آن در دسترس نیست.')}
+      signal.throwIfAborted()
+      setCatalog(current=>current===catalog?{...next,items:[...catalog.items,...next.items.filter(i=>!catalog.items.some(old=>old.definitionId===i.definitionId))]}:current)
+    }catch{if(!signal.aborted)setNotice('نسخهٔ فهرست تغییر کرده یا ادامهٔ آن در دسترس نیست.')}
+    finally{if(!signal.aborted)setBusy(false)}
   }
   async function previewSql(f:FormData){
     if(!lifetime.current||busy||!session?.dashboard)return
@@ -215,7 +227,9 @@ export function ManagementPage(){
   const threshold=metrics.find(m=>metricKey(m)===thresholdKey)
   return <section className="management-page">
     <h1>مرکز مدیریت</h1>
-    {!session&&<PanelState kind="loading" title="در حال بررسی مجوز تنظیمات"/>}
+    {loading&&<PanelState kind="loading" title="در حال بررسی مجوز تنظیمات"/>}
+    {!loading&&!session&&<PanelState kind="warning" title="اطلاعات مدیریتی در دسترس نیست"/>}
+    {analyticsUnavailable&&<PanelState kind="warning" title="فهرست تحلیلی در دسترس نیست" description="تنظیمات مستقل سازمان همچنان قابل استفاده است."/>}
     {notice&&<p role="status">{notice}</p>}
     <Button onClick={()=>{setCandidate(undefined);setReload(n=>n+1)}} disabled={busy}>بارگیری دوباره</Button>
     {candidate&&<Panel surface="raised"><SectionHeader level={2} title="پیش‌نمایش معتبر برای تأیید"/>
@@ -225,12 +239,12 @@ export function ManagementPage(){
         <Button disabled={busy} onClick={()=>setCandidate(undefined)}>انصراف</Button></Space>
     </Panel>}
     {advanced&&org&&<OrganizationEditor key={org.organizationVersion} org={org} preview={preview} busy={busy}/>}
-    {advanced&&<Panel><SectionHeader level={2} title="مدیریت شاخص‌ها"/>
-      <Space wrap><Select aria-label="نوع فهرست شاخص" value={mode} onChange={setMode} options={[
+    {advanced&&org&&<Panel><SectionHeader level={2} title="مدیریت شاخص‌ها"/>
+      <Space wrap><Select aria-label="نوع فهرست شاخص" value={mode} disabled={busy} onChange={setMode} options={[
         {value:'active',label:'ثبت‌شده'},{value:'certified',label:'قابل ثبت با گواهی'}]}/>
-        <Select aria-label="انتخاب شاخص" value={selected} allowClear onChange={setSelected} placeholder="تعریف شاخص جدید"
+        <Select aria-label="انتخاب شاخص" value={selected} disabled={busy} allowClear onChange={setSelected} placeholder="تعریف شاخص جدید"
           options={(catalog?.items??[]).map(i=>({value:i.definitionId,label:i.kpiId+' · '+(i.name??i.status)+(i.disabled?' · غیرفعال':'')}))}/>
-        {catalog?.nextCursor&&<Button onClick={()=>void more()}>شاخص‌های بیشتر</Button>}</Space>
+        {catalog?.nextCursor&&<Button disabled={busy} onClick={()=>void more()}>شاخص‌های بیشتر</Button>}</Space>
       {item&&<Tag>{item.status}{item.disabled?' · غیرفعال':''}</Tag>}
       <KpiEditor key={item?.definitionId??mode} item={item} preview={preview} busy={busy}/>
       {item?.status==='registered'&&item.entityId&&<>
@@ -252,7 +266,7 @@ export function ManagementPage(){
         {sqlPreview&&<><p>نتیجهٔ تشخیصی؛ جایگزین ثبت یا گواهی شاخص نیست.</p><pre>{JSON.stringify(sqlPreview,null,2)}</pre></>}
       </>}
     </Panel>}
-    {session&&<Panel><SectionHeader level={2} title="اولویت‌های شخصی و آستانه‌های مجاز"/>
+    {session?.dashboard&&!analyticsUnavailable&&!loading&&<Panel><SectionHeader level={2} title="اولویت‌های شخصی و آستانه‌های مجاز"/>
       <details><summary>شناسه‌های شاخص قابل مشاهده در نسخهٔ جاری</summary>{metrics.map(m=><p key={metricKey(m)}>{m.scopeId} · {m.definition.kpiId} · {m.definition.label}</p>)}</details>
       <Form busy={busy} label="پیش‌نمایش اولویت" onSubmit={f=>void preview('PreviewManagerPriority','configuration/priority/preview',
         {commandId:commandId(),orderedKpiIds:field(f,'ids').split(/[,،\s]+/u).filter(Boolean)},'ConfirmManagerPriority','configuration/priority/confirm')}>

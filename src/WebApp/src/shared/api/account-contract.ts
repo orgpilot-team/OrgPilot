@@ -132,6 +132,9 @@ export type DashboardCatalogEntry = {
   readonly "referenceStatus": null | string
   readonly "thresholdStatus": null | string
   readonly "sourceQueryId": string
+  readonly "baseline"?: null | string
+  readonly "numerator"?: null | string
+  readonly "population"?: null | string
 }
 
 export type DashboardCatalogResponse = {
@@ -565,6 +568,7 @@ export type ManagerQuestionRequest = {
   readonly "measure": null | string
   readonly "chartIntent"?: null | ChartIntent
   readonly "expectedSnapshotId"?: null | string
+  readonly "expectedHistoricalSnapshotId"?: null | string
 }
 
 export type NativeCatalogEntry = {
@@ -780,6 +784,7 @@ export type QuestionHistoryItem = {
   readonly "scopeId": string
   readonly "snapshotId": string
   readonly "createdAt": string
+  readonly "resource": string
 }
 
 export type QuestionHistoryPage = {

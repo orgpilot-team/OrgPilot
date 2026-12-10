@@ -3210,6 +3210,24 @@
           },
           "sourceQueryId": {
             "type": "string"
+          },
+          "baseline": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "numerator": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "population": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -5189,6 +5207,12 @@
               "null",
               "string"
             ]
+          },
+          "expectedHistoricalSnapshotId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -6095,7 +6119,8 @@
           "text",
           "scopeId",
           "snapshotId",
-          "createdAt"
+          "createdAt",
+          "resource"
         ],
         "type": "object",
         "properties": {
@@ -6120,6 +6145,9 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "resource": {
+            "type": "string"
           }
         }
       },

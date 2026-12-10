@@ -28,7 +28,7 @@ export async function questionHistory(s: AssistantSession, signal: AbortSignal,
     value.policyVersion === s.dashboard.policyVersion && value.items.length <= 50 &&
     new Set(value.items.map(x=>x.jobId)).size === value.items.length &&
     value.items.every(x=>[x.jobId,x.questionId,x.conversationId,x.text,x.scopeId,x.snapshotId].every(text) &&
-      Number.isFinite(Date.parse(x.createdAt))) &&
+      Number.isFinite(Date.parse(x.createdAt)) && ['metrics','workflow','workload','workload-totals','sales-target','decision-effects'].includes(x.resource)) &&
     (value.nextBeforeCreatedAt === null) === (value.nextBeforeJobId === null))
   return value
 }
@@ -52,7 +52,9 @@ export async function reportVersion(s: AssistantSession, item: ScopedPublishedRe
   return value
 }
 export async function submitQuestion(s: AssistantSession, request: ManagerQuestionRequest, signal: AbortSignal) {
-  assert(request.expectedSnapshotId===s.dashboard.snapshotId && request.scopeId===s.dashboard.scopeId)
+  assert(request.expectedSnapshotId===s.dashboard.snapshotId &&
+    s.dashboard.visibleScopes.some(scope => scope.id === request.scopeId) &&
+    (!request.expectedHistoricalSnapshotId || request.resource === 'metrics'))
   const value=await productRequest<QuestionAdmissionView>('SubmitManagerQuestion',productUrl('questions'),signal,
     {body:request,token:s.antiforgeryToken})
   assert(text(value.jobId))
