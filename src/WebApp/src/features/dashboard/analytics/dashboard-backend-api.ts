@@ -1,6 +1,6 @@
 import type { DashboardCatalogEntry, DashboardCatalogResponse, DashboardDatesResponse, DashboardHierarchyResponse,
   DashboardSalesTarget, DashboardWorkloadResponse, DashboardScopeResponse, DashboardScopeMetric, EvidenceSnapshot,
-  DashboardMetricPoint } from '../../../shared/api/account-contract.ts'
+  DashboardMetricPoint, AdditionalKpiPage, AdditionalKpiItem } from '../../../shared/api/account-contract.ts'
 import { productRequest, productUrl, ProductHttpError } from '../../../shared/api/product-http.ts'
 import { readDashboardDates, readDashboardHistory, readDashboardComparison, readDashboardSalesTarget } from '../../../shared/api/dashboard-validation.ts'
 import { dashboardAccessKey, fetchAccountSession } from '../../../shared/session/account-session.ts'
@@ -8,7 +8,8 @@ import type { AccountSession } from '../../../shared/session/account-session.ts'
 import { isBusinessDate } from './dashboard-api-validation.ts'
 import type { AnalyticalSnapshot, HistoryRow, KpiResult, ScopeEntry, TrendSeries } from './dashboard-analytics-model'
 import { dashboardRanges } from './scoped-dashboard-model.ts'
-import type { KpiEvaluation, ScopedDashboardData, ScopedDashboardRootResult, ScopedDashboardResult, ScopedMetric } from './scoped-dashboard-model'
+import { readAdditionalKpiPage } from '../../../shared/api/additional-kpi-validation.ts'
+import type { AdditionalDashboardData, KpiEvaluation, ScopedDashboardData, ScopedDashboardRootResult, ScopedDashboardResult, ScopedMetric } from './scoped-dashboard-model'
 import type { ScopedDashboardRootRequest, ScopedDashboardRequest } from './scoped-dashboard-api'
 import type { SeniorDashboardResult } from '../senior/senior-dashboard-model'
 
@@ -189,6 +190,28 @@ function metric(batch: DashboardScopeMetric, pin: Pin): ScopedMetric {
       sourceQueryId: item.sourceQueryId } }
 }
 
+async function additionalFor(pin: Pin, fence: Fence, signal: AbortSignal): Promise<AdditionalDashboardData> {
+  const through = pin.cutoff, from = shift(through, -29)
+  const items: AdditionalKpiItem[] = []
+  let after: string | undefined
+  try {
+    do {
+      const raw = await get<AdditionalKpiPage>('GetDashboardAdditionalKpis', 'additional-kpis',
+        { ...fence, scopeId: pin.scopeId, from, through, after, limit: 5 }, signal)
+      const page = readAdditionalKpiPage(raw, { ...pin, from, through, after, limit: 5 })
+      assert(page)
+      items.push(...page.items)
+      assert(items.length <= 256)
+      after = page.nextCursor ?? undefined
+    } while (after)
+    return { kind: 'available', items, from, through }
+  } catch (error) {
+    const kind = failure(error, signal)
+    if (kind === 'unauthenticated' || kind === 'forbidden' || kind === 'conflict') throw error
+    return { kind: 'unavailable' }
+  }
+}
+
 async function dataFor(catalog: DashboardCatalogResponse, fence: Fence,
   nodes: DashboardHierarchyResponse['hierarchy']['nodes'], signal: AbortSignal): Promise<ScopedDashboardData> {
   const metrics: ScopedMetric[]=[]
@@ -210,8 +233,10 @@ async function dataFor(catalog: DashboardCatalogResponse, fence: Fence,
   const children: ScopeEntry[] = nodes.filter(node=>node.parentId===catalog.scopeId)
     .map(node=>({id:node.id,name:node.id,acceptsChildren:node.presentationClassification!=='terminal'}))
   const historyStart = catalog.items.reduce<string|null>((first,item)=>item.historyStart && (!first || item.historyStart<first) ? item.historyStart : first,null)
-  return {children,metrics,historyStart,groups:metrics.length ? [{label:'شاخص‌های ثبت‌شده',metricIds:metrics.map(m=>m.id)}] : [],
-    correctedMetricIds:[]}
+  const additional = await additionalFor(catalog, fence, signal)
+  const specialized = metrics.filter(m => !m.id.startsWith('P_'))
+  return {children,metrics:specialized,historyStart,groups:specialized.length ? [{label:'شاخص‌های ثبت‌شده',metricIds:specialized.map(m=>m.id)}] : [],
+    correctedMetricIds:[], additional}
 }
 
 function fenceFor(d: Session, pin: EvidenceSnapshot, cutoff: string): Fence {
@@ -298,13 +323,14 @@ export async function fetchBackendSeniorDashboard(signal: AbortSignal, authoriza
       {status:e.status,value:e.status==='critical'?e.critical:e.warning,
         atThreshold:Number(value(attainment).value)===(e.status==='critical'?e.critical:e.warning)} : null
     return {kind:'available',mocked:false,referenceDates:result.referenceDates,data:{
-      ...snapshot,correction:null,
+      ...snapshot,correction:null,additional:data.additional,
       financial:{revenue:value(revenue),revenueUnit:unit(revenue),orders:value(orders),ordersUnit:unit(orders),orderBaseline:null,
         attainment:value(attainment),attainmentUnit:unit(attainment),attainmentTarget:target(attainment),threshold},
       operational:{delivery:value(delivery),deliveryUnit:unit(delivery),deliveryTarget:target(delivery),
         deliveryStatus:find(delivery)?.evaluation.status??null,onTime:null,delivered:null,csat:value(csat),csatUnit:unit(csat),
         csatTarget:target(csat),responses:null,responseTime:value(response),responseUnit:unit(response),responseTarget:target(response)},
-      trend:{metrics:data.metrics,ranges:dashboardRanges,defaultRange:30,evidenceScope:d.scopeDisplayName,
+      trend:{metrics:data.metrics.filter(m => [revenue, orders, attainment, delivery, csat, response].includes(m.id)),
+        ranges:dashboardRanges,defaultRange:30,evidenceScope:d.scopeDisplayName,
         evidenceSource:'تاریخچهٔ شاخص‌های اعتبارسنجی‌شده در بک‌اند'},units:data.children,
     }}
   } catch(error) { const kind=failure(error,signal);return {kind:kind==='conflict'?'error':kind} }

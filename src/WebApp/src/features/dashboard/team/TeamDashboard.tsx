@@ -6,6 +6,7 @@ import { KpiCardRow } from '../../../shared/design-system/patterns/kpi/KpiCardRo
 import { ScopedDashboardHeader } from '../components/ScopedDashboardHeader'
 import { ScopedDashboardStatus } from '../components/ScopedDashboardStatus'
 import { ScopedTrendAnalysis } from '../components/ScopedTrendAnalysis'
+import { AdditionalKpiSection } from '../components/AdditionalKpiSection'
 import type { TrendSelection } from '../components/ScopedTrendAnalysis'
 import type { ScopedMetric } from '../analytics/scoped-dashboard-model'
 import { useScopedDashboardRoot } from '../scoped-dashboard-read'
@@ -46,6 +47,7 @@ export function TeamDashboardContent({ read }: {
 
       <ScopedTrendAnalysis metrics={metrics} selection={trend} onSelectionChange={setTrend} headingLevel={2} />
       <TeamWorkload workload={root?.workload} loading={kind === 'loading'} />
+      <AdditionalKpiSection data={root?.data.additional} />
     </div>
   )
 }

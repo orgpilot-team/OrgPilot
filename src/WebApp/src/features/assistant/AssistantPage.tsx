@@ -128,7 +128,7 @@ export function AssistantPage() {
     setDocument(undefined);setAdopted(false)
     if(!session||!documentJob)return
     const controller=new AbortController()
-    void pollJob(signal => documentStatus(documentJob, signal), setDocument, controller.signal)
+    void pollJob<DocumentStatusView>(signal => documentStatus(documentJob, signal), result => setDocument(result), controller.signal)
       .then(outcome => {
         if (outcome === 'expired' && !controller.signal.aborted)
           setNotice('مهلت پیگیری وضعیت سند پایان یافت؛ پردازش سرور ممکن است ادامه داشته باشد.')

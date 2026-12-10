@@ -235,7 +235,12 @@ with sync_playwright() as playwright:
             expect(actual.locator(selector)).to_be_visible()
             # A visible shell alone is not proof of data rendering. Verify actual
             # pinned server evidence in the default trend selection for each role.
-            metric = body["items"][0]
+            specialized = [item for item in body["items"] if not item["definition"]["kpiId"].startswith("P_")]
+            if selector == ".senior-dashboard":
+                senior_ids = {"K_ORG_NET_REV", "K_ORG_REV_MTD_ATTAIN", "K_ORG_ORDERS", "K_ORG_ONTIME", "K_ORG_CSAT", "K_ORG_FRT_MED"}
+                specialized = [item for item in specialized if item["definition"]["kpiId"] in senior_ids]
+            require(len(specialized) > 0, "Reference data has specialized KPI evidence")
+            metric = specialized[0]
             definition = metric["definition"]
             if selector == ".senior-dashboard":
                 actual.get_by_role("button", name="جزئیات و شواهد", exact=True).click()

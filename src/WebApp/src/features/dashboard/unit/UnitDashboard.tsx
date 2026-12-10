@@ -8,6 +8,7 @@ import { OrganizationalExplorer } from '../OrganizationalExplorer'
 import { ScopedDashboardHeader } from '../components/ScopedDashboardHeader'
 import { ScopedDashboardStatus } from '../components/ScopedDashboardStatus'
 import { ScopedTrendAnalysis } from '../components/ScopedTrendAnalysis'
+import { AdditionalKpiSection } from '../components/AdditionalKpiSection'
 import type { TrendSelection } from '../components/ScopedTrendAnalysis'
 import type { fetchScopedDashboardRoot, ScopedDashboardReader } from '../analytics/scoped-dashboard-api'
 import type { ScopedMetric } from '../analytics/scoped-dashboard-model'
@@ -54,6 +55,7 @@ export function UnitDashboard({ scopeId, authorizationKey, beforeArrival, readUn
         </dl> : <PanelState kind="empty" title="هدف فروش در دسترس نیست" />}
       </Panel>}
       <ScopedTrendAnalysis metrics={metrics} selection={trend} onSelectionChange={setTrend} headingLevel={2} />
+      <AdditionalKpiSection data={root?.data.additional} />
       {scope && <div className="unit-dashboard-explorer" hidden={!root}>
         <OrganizationalExplorer scopes={root?.data.children} rootName={scope.name} title="کاوش واحدهای سازمانی"
           snapshot={root?.snapshot} authorizationKey={authorizationKey} beforeArrival={beforeArrival} readScope={readScope}

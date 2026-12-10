@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { assertContractVocabulary, validateComponent, validateOperationResponse,
   validateFormalContent } from '../../src/shared/api/contract-validation.ts'
+import { readAdditionalKpiPage } from '../../src/shared/api/additional-kpi-validation.ts'
 import { readPresentation, readReportVersion, readQuestionStatus } from '../../src/shared/api/presentation-validation.ts'
 
 import { readDashboardDates, readDashboardHistory, readDashboardComparison,
@@ -268,4 +269,44 @@ test('additional KPI metadata, preview values and shared setting have closed wir
   assert.equal(validateOperationResponse('GetDashboardAdditionalKpis',200,page),true)
   assert.equal(validateOperationResponse('GetDashboardAdditionalKpis',200,{...page,items:[{...page.items[0],definition:{...page.items[0].definition,target:20}}]}),false)
   assert.equal(validateOperationResponse('ConfirmSharedKpiVisualization',204,undefined),true)
+})
+
+test('additional KPI page binds exact scope, definition, observations and shared chart type', () => {
+  const snapshot = {id:'snapshot', organizationVersion:'org', policyVersion:'policy'}
+  const pin = {snapshot, scopeId:'ORG', cutoff:'2026-01-01', from:'2026-01-01', through:'2026-01-01', limit:5}
+  const definition = {kpiId:'P_SESSIONS',definitionId:'definition',label:'Sessions',unit:'count',
+    precision:3,target:null,warn:null,crit:null}
+  const visualization = {kpiId:definition.kpiId,definitionId:definition.definitionId,chartType:'bar',
+    version:'version',baseVersion:'version'}
+  const point = {id:'point-1',scopeId:'ORG',measure:definition.kpiId,period:pin.through,dimensionType:null,
+    dimensionValue:null,value:'9007199254740993.125',sourceQueryId:'query-1',definitionId:definition.definitionId,
+    unit:'count',precision:3,label:'Sessions'}
+  const spec = {...chart, sourceKind:'dashboard',sourceId:'additional/P_SESSIONS',sourceVersion:'version-hash',
+    scopeRef:'ORG',snapshotId:snapshot.id,type:'bar',measureRef:definition.kpiId,titleFa:definition.label,unit:'count',
+    axis:{unit:'count',displayPrecision:3},categories:[{id:pin.through,labelFa:pin.through,order:0}],
+    series:[{id:definition.kpiId,labelFa:definition.label,unit:'count',order:0,points:[{categoryId:pin.through,
+      value:point.value,lineage:{queryId:point.sourceQueryId,evidenceRef:point.id,scopeRef:'ORG',
+        snapshotId:snapshot.id,sourceVersion:'version-hash',measureRef:definition.kpiId}}]}]}
+  const item = {definition,visualization,outcome:'available',queryId:'00000000-0000-0000-0000-000000000001',
+    points:[point],charts:[spec],chartUnavailableCode:null}
+  const page = {snapshot,scopeId:'ORG',from:pin.from,through:pin.through,items:[item],nextCursor:null}
+  assert.deepEqual(readAdditionalKpiPage(page,pin)?.items[0].charts,[spec])
+  assert.equal(readAdditionalKpiPage({...page,scopeId:'OTHER'},pin),null)
+  assert.equal(readAdditionalKpiPage({...page,items:[{...item,points:[{...point,definitionId:'other'}]}]},pin),null)
+  assert.equal(readAdditionalKpiPage({...page,nextCursor:'P_SESSIONS'},pin),null)
+  assert.equal(readAdditionalKpiPage(page,{...pin,after:'P_SESSIONS'}),null)
+  for(const mutate of [
+    c=>{c.type='line'},
+    c=>{c.series[0].points[0].value='9007199254740993.126'},
+    c=>{c.series[0].points[0].lineage.evidenceRef='other'},
+    c=>{c.series[0].points[0].lineage.snapshotId='other'}
+  ]) {
+    const bad=structuredClone(spec);mutate(bad)
+    const result=readAdditionalKpiPage({...page,items:[{...item,charts:[bad]}]},pin)
+    assert.deepEqual(result?.items[0].points,[point])
+    assert.deepEqual(result?.items[0].charts,[])
+    assert.equal(result?.items[0].chartUnavailableCode,'chart_unavailable')
+  }
+  const empty={...item,outcome:'data_unavailable',points:[],charts:[],chartUnavailableCode:'data_unavailable'}
+  assert.equal(readAdditionalKpiPage({...page,items:[empty]},pin)?.items[0].outcome,'data_unavailable')
 })

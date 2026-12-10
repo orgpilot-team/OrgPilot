@@ -10,6 +10,7 @@ import type { ScopedDashboardResult } from '../analytics/scoped-dashboard-model'
 import { toScopedKpiCard } from '../scoped-kpi-card'
 import { fullDate } from '../analytics/dashboard-format'
 import { ScopedTrendAnalysis } from './ScopedTrendAnalysis'
+import { AdditionalKpiSection } from './AdditionalKpiSection'
 import type { TrendSelection } from './ScopedTrendAnalysis'
 import './organizational-explorer.css'
 
@@ -62,6 +63,7 @@ export function ExpandedScopeSection({ id, scope, path, date, headingRef, result
         </KpiCardRow>
         <ScopedTrendAnalysis metrics={data.metrics} selection={selection} onSelectionChange={onSelectionChange} />
       </> : <PanelState kind="empty" title="شاخصی برای نمایش در این حوزه در دسترس نیست" />)}
+      <AdditionalKpiSection data={data?.additional} headingLevel={3} />
       {navigation}
     </section>
   )

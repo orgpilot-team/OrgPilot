@@ -1,4 +1,5 @@
 import type { AnalyticalSnapshot, ScopeEntry, TrendMetric } from './dashboard-analytics-model'
+import type { AdditionalKpiItem } from '../../../shared/api/account-contract'
 
 type EvaluationStatus = 'normal' | 'warning' | 'critical' | null
 
@@ -24,7 +25,12 @@ export type TeamWorkload =
   | { kind: 'available'; rows: readonly TeamWorkloadRow[] }
   | { kind: 'unavailable' }
 
+export type AdditionalDashboardData =
+  | { kind: 'available'; items: readonly AdditionalKpiItem[]; from: string; through: string }
+  | { kind: 'unavailable' }
+
 export type ScopedDashboardData = {
+  additional?: AdditionalDashboardData
   children: readonly ScopeEntry[]
   historyStart: string | null
   metrics: readonly ScopedMetric[]
