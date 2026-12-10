@@ -1,0 +1,106 @@
+.didrah-analytical-readings {
+  display: grid;
+  gap: 0.25rem var(--didrah-space-gap);
+  margin: 0;
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-caption);
+}
+
+.didrah-analytical-readings > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.25rem;
+}
+
+.didrah-analytical-readings dd {
+  margin: 0;
+  color: var(--didrah-color-text-primary);
+  font-weight: var(--didrah-weight-semibold);
+}
+
+.didrah-analytical-readings dt {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+}
+
+.didrah-target-direction,
+.didrah-chart-unavailable {
+  margin: 0;
+  color: var(--didrah-color-text-muted);
+  font: var(--didrah-type-caption);
+}
+
+.didrah-target-comparison,
+.didrah-ratio-breakdown,
+.didrah-category-breakdown,
+.didrah-flow-balance {
+  --didrah-chart-height: 4.5rem;
+  display: grid;
+  gap: var(--didrah-space-compact);
+  min-inline-size: 0;
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-caption);
+}
+
+.didrah-flow-balance {
+  --didrah-chart-height: 13rem;
+}
+
+.didrah-analytical-visualization .didrah-chart {
+  display: grid;
+}
+
+.didrah-analytical-visualization :is(.didrah-chart-canvas, .didrah-chart-error) {
+  grid-area: 1 / 1;
+}
+
+.didrah-analytical-visualization .didrah-chart-error {
+  position: static;
+}
+
+.didrah-analytical-visualization .didrah-sales-chart-tooltip {
+  max-inline-size: 13rem;
+  overflow-wrap: break-word;
+}
+
+.didrah-population-key {
+  flex: none;
+  inline-size: 0.4375rem;
+  block-size: 0.4375rem;
+  border-radius: 0.125rem;
+  align-self: center;
+  background: var(--didrah-color-brand-primary);
+}
+
+.didrah-population-key[data-segment="secondary"] {
+  background: var(--didrah-color-text-muted);
+}
+
+.didrah-ratio-breakdown .didrah-population-key[data-segment="secondary"] {
+  opacity: 0.6;
+}
+
+.didrah-category-breakdown summary,
+.didrah-flow-balance summary {
+  inline-size: fit-content;
+  cursor: pointer;
+}
+
+.didrah-category-breakdown summary:focus-visible,
+.didrah-flow-balance summary:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.didrah-category-breakdown details dl,
+.didrah-flow-balance details dl {
+  margin-block-start: 0.25rem;
+}
+
+.didrah-reading-context {
+  margin-inline-start: var(--didrah-space-compact);
+  color: var(--didrah-color-text-secondary);
+  font-weight: var(--didrah-weight-regular);
+}

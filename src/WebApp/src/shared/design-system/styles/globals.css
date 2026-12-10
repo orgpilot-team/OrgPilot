@@ -34,6 +34,11 @@ textarea {
     --didrah-scrollbar-thumb: color-mix(in srgb, var(--didrah-color-text-secondary) 65%, transparent);
   }
 
+  .didrah-scrollbar--inset {
+    --didrah-scrollbar-thumb: color-mix(in srgb, var(--didrah-color-text-secondary) 30%, transparent);
+    --didrah-scrollbar-thumb-hover: color-mix(in srgb, var(--didrah-color-text-secondary) 50%, transparent);
+  }
+
   @supports selector(::-webkit-scrollbar) {
     .didrah-scrollbar::-webkit-scrollbar {
       width: 6px;
@@ -53,12 +58,24 @@ textarea {
     .didrah-scrollbar::-webkit-scrollbar-button {
       display: none;
     }
+
+    .didrah-scrollbar--inset::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    .didrah-scrollbar--inset::-webkit-scrollbar-thumb:hover {
+      background: var(--didrah-scrollbar-thumb-hover);
+    }
   }
 
   @supports not selector(::-webkit-scrollbar) {
     .didrah-scrollbar {
       scrollbar-width: thin;
       scrollbar-color: var(--didrah-scrollbar-thumb) transparent;
+    }
+
+    .didrah-scrollbar--inset:hover {
+      scrollbar-color: var(--didrah-scrollbar-thumb-hover) transparent;
     }
   }
 }

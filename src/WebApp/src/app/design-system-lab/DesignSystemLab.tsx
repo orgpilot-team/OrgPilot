@@ -4,6 +4,7 @@ import { primitiveColors } from '../../shared/design-system/tokens/primitives'
 import type { ColorRole, HexColor, ThemeName } from '../../shared/design-system/tokens/theme-contract'
 import { colorVariableName } from '../../shared/design-system/theme/css-variables'
 import { useDidrahTheme } from '../../shared/design-system/theme/DidrahThemeProvider'
+import { AnalyticalSpecimens } from './AnalyticalSpecimens'
 import { ButtonFieldSpecimens, DataFeedbackSpecimens, OverlaySpecimens, SelectionSpecimens } from './AntSpecimens'
 import { DecisionCardSpecimen } from './DecisionCardSpecimen'
 import { KpiCardSpecimen } from './KpiCardSpecimen'
@@ -31,6 +32,7 @@ const sections = {
   insights: 'شاخص‌ها و بینش‌ها',
   'kpi-cards': 'کارت‌های شاخص عملکرد',
   charts: 'نمودارها',
+  'analytical-visualizations': 'نمایش‌های تحلیلی',
   workflow: 'گردش کار',
   validation: 'کنترل‌های اعتبارسنجی',
 } as const
@@ -247,6 +249,7 @@ export default function DesignSystemLab() {
             <CatalogSection id="insights" headingId="lab-pattern-heading"><InsightSpecimen /></CatalogSection>
             <CatalogSection id="kpi-cards"><KpiCardSpecimen /></CatalogSection>
             <CatalogSection id="charts" headingId="lab-visualization-heading"><ChartCatalogSpecimen /></CatalogSection>
+            <CatalogSection id="analytical-visualizations"><AnalyticalSpecimens /></CatalogSection>
             <CatalogSection id="workflow"><WorkflowCatalogSpecimen /></CatalogSection>
             <CatalogSection id="validation"><ReviewStateSpecimen /></CatalogSection>
           </main>

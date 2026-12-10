@@ -1,15 +1,6 @@
 import { Link } from 'react-router'
 import { PanelState } from '../../shared/design-system/patterns/PanelState'
 
-export function WorkflowPlaceholder() {
-  return (
-    <>
-      <h1>اتاق کنترل گردش کار</h1>
-      <p>این صفحه موقت است.</p>
-    </>
-  )
-}
-
 export function NotFoundPage() {
   return (
     <main style={{ padding: 'var(--didrah-space-panel)' }}>

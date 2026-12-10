@@ -1,0 +1,14 @@
+{
+  "WF1.1": ["stage.elapsed-median.WF1.1", "stage.sla", "K_SAL_PAYFAIL"],
+  "WF1.2": ["K_WH_PICK_MED", "K_WH_PICK_12H_PCT", "K_WH_BACKLOG", "stage.overdue"],
+  "WF1.3": ["K_SHP_HANDOVER_MED", "stage.sla", "stage.open", "stage.overdue"],
+  "WF1.4": ["stage.elapsed-median.WF1.4", "K_SHP_ONTIME", "stage.open", "stage.overdue"],
+  "WF1.5": ["stage.completed", "stage.unique-orders", "stage.elapsed-median"],
+  "WF2.1": ["stage.elapsed-median.WF2.1", "stage.sla", "stage.open", "stage.overdue"],
+  "WF2.2": ["stage.elapsed-median.WF2.2", "stage.sla", "stage.open", "stage.overdue"],
+  "WF2.3": ["stage.elapsed-median.WF2.3", "stage.sla", "stage.open", "stage.overdue"],
+  "WF3.1": ["stage.elapsed-median.WF3.1", "K_ENT_FC_SLA", "stage.open", "stage.overdue"],
+  "WF3.2": ["stage.elapsed-median.WF3.2", "stage.sla", "stage.open", "stage.overdue"],
+  "WF3.3": ["stage.elapsed-median.WF3.3", "stage.sla", "stage.open", "stage.overdue"],
+  "WF3.4": ["stage.elapsed-median.WF3.4", "stage.sla", "K_ENT_PIPELINE", "stage.overdue", "K_ENT_WINRATE_30D"]
+}

@@ -1,0 +1,108 @@
+.didrah-analytical-rows {
+  display: grid;
+  border-block-start: 1px solid var(--didrah-color-border-subtle);
+}
+
+.didrah-analytical-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.68fr);
+  align-items: center;
+  column-gap: var(--didrah-space-inset);
+  padding-block: var(--didrah-space-inset);
+  color: var(--didrah-color-text-primary);
+  text-align: start;
+}
+
+.didrah-analytical-row[data-visualization] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 0.82fr);
+}
+
+.didrah-analytical-row + .didrah-analytical-row {
+  border-block-start: 1px solid var(--didrah-color-border-subtle);
+}
+
+.didrah-analytical-definition h2,
+.didrah-analytical-definition h3,
+.didrah-analytical-definition h4 {
+  margin: 0;
+  font: var(--didrah-type-heading-3);
+}
+
+.didrah-analytical-definition p {
+  margin: 0.25rem 0 0;
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-secondary);
+}
+
+.didrah-analytical-context {
+  display: grid;
+  gap: 0.125rem;
+  margin: var(--didrah-space-compact) 0 0;
+  color: var(--didrah-color-text-muted);
+  font: var(--didrah-type-caption);
+}
+
+.didrah-analytical-context > div,
+.didrah-metric-reading,
+.didrah-metric-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 0.375rem;
+}
+
+.didrah-analytical-context dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.didrah-analytical-visualization {
+  display: grid;
+  align-content: center;
+  align-self: stretch;
+  min-inline-size: 0;
+  border-inline: 1px solid var(--didrah-color-border-subtle);
+  padding-inline: var(--didrah-space-inset);
+}
+
+.didrah-metric-value {
+  display: grid;
+  gap: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.didrah-metric-value p {
+  margin: 0;
+}
+
+.didrah-metric-reading strong {
+  font: var(--didrah-type-kpi);
+}
+
+.didrah-metric-unit,
+.didrah-metric-status,
+.didrah-metric-deviation {
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-secondary);
+}
+
+.didrah-metric-unavailable {
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-heading-3);
+}
+
+.didrah-metric-status strong {
+  font-weight: var(--didrah-weight-semibold);
+}
+
+.didrah-metric-status [data-severity="normal"] {
+  color: var(--didrah-color-status-success);
+}
+
+.didrah-metric-status [data-severity="warning"] {
+  color: var(--didrah-color-status-warning);
+}
+
+.didrah-metric-status [data-severity="critical"] {
+  color: var(--didrah-color-status-critical);
+}

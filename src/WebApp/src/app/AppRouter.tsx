@@ -1,7 +1,8 @@
+import { LogoutOutlined } from '@ant-design/icons'
 import { Button } from 'antd'
 import { useEffect, useState } from 'react'
 import type { ComponentType } from 'react'
-import { createBrowserRouter, isRouteErrorResponse, Outlet, useLoaderData, useNavigation, useRevalidator, useRouteError } from 'react-router'
+import { createBrowserRouter, isRouteErrorResponse, useLoaderData, useRevalidator, useRouteError } from 'react-router'
 import type { LoaderFunctionArgs, RouteObject } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { PanelState } from '../shared/design-system/patterns/PanelState'
@@ -49,17 +50,6 @@ function AppRouteErrorBoundary() {
   )
 }
 
-function RouteLayout() {
-  const navigation = useNavigation()
-
-  return (
-    <>
-      {navigation.state !== 'idle' ? <RouteLoading /> : null}
-      <Outlet />
-    </>
-  )
-}
-
 type ProductPage = {
   path: `/${string}`
   capability: PresentationCapability
@@ -85,7 +75,7 @@ const productPages: readonly ProductPage[] = [
   {
     path: '/workflow-control',
     capability: 'workflow-control',
-    load: async () => (await import('./pages/RouteStates')).WorkflowPlaceholder,
+    load: async () => (await import('../features/workflow-control/WorkflowControlPage')).WorkflowControlPage,
   },
 ]
 
@@ -159,14 +149,14 @@ function ProductShell() {
   const logout = (
     <form method="post" action={accountLogoutPath}>
       <input type="hidden" name="__RequestVerificationToken" value={antiforgeryToken} />
-      <Button htmlType="submit">خروج از حساب</Button>
+      <Button htmlType="submit" icon={<LogoutOutlined aria-hidden="true" />}>خروج از حساب</Button>
     </form>
   )
 
   return (
     <PresentationProvider value={{ managedScopeType: dashboard?.managedScopeType ?? null, pageAccess, capabilities,
       dashboardAccessKey: accessKey, dashboardScopeId: dashboard?.scopeId ?? null }}>
-      <ApplicationShell key={scopeKey} visiblePaths={visiblePaths} actions={logout} />
+      <ApplicationShell key={scopeKey} visiblePaths={visiblePaths} sidebarActions={logout} />
     </PresentationProvider>
   )
 }
@@ -218,7 +208,6 @@ routes.push({
 
 const router = createBrowserRouter([
   {
-    Component: RouteLayout,
     HydrateFallback: RouteLoading,
     ErrorBoundary: AppRouteErrorBoundary,
     children: routes,

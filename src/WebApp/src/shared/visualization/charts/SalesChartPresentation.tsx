@@ -2,8 +2,11 @@ import type { PropsWithChildren, ReactNode } from 'react'
 import { Panel, SectionHeader } from '../../design-system/patterns/Panel'
 import { PanelState } from '../../design-system/patterns/PanelState'
 import type { ChartFrameRate } from './chart-motion'
+import type { SalesChartValueAxis } from './chart-value-axis'
 import './sales-chart.css'
 import './luminous-chart.css'
+export { tooltipContent } from './chart-tooltip'
+export type { TooltipRow } from './chart-tooltip'
 
 /** Supply ordered observations with stable IDs. Decimal strings retain the supplied display precision. */
 export type TrendObservation = {
@@ -24,7 +27,8 @@ export type SalesChartAnimation = {
   replayKey?: number
 }
 
-export type SalesChartValueAxis = { min: number; max: number; interval: number }
+export { axisRange } from './chart-value-axis'
+export type { SalesChartValueAxis } from './chart-value-axis'
 
 export type SalesChartPresentation = {
   title: string
@@ -46,55 +50,6 @@ export function chartValue(value: string | null) {
   if (value === null || value.trim() === '') return null
   const numeric = Number(value)
   return Number.isFinite(numeric) ? numeric : null
-}
-
-export function axisRange(values: (number | null)[]): SalesChartValueAxis {
-  let low = 0
-  let high = 0
-  for (const value of values) {
-    if (value === null) continue
-    low = Math.min(low, value)
-    high = Math.max(high, value)
-  }
-  const gap = (high - low) / 4 || .25
-  const base = 10 ** Math.floor(Math.log10(gap))
-  const unit = [1, 2, 2.5, 5, 10].find((step) => step >= gap / base) ?? 10
-  const interval = unit * base
-  return {
-    min: Math.floor(low / interval) * interval || 0,
-    max: Math.ceil(high / interval) * interval || (low === 0 ? interval * 4 : 0),
-    interval,
-  }
-}
-
-export type TooltipRow = { label: string; value: string | null; missingLabel?: string; color?: string }
-
-export function tooltipContent(title: string, rows: TooltipRow[]) {
-  const content = document.createElement('div')
-  content.className = 'didrah-sales-chart-tooltip'
-  content.dir = 'rtl'
-  const heading = document.createElement('strong')
-  heading.textContent = title
-  content.append(heading)
-
-  for (const { label, value, missingLabel, color } of rows) {
-    const row = document.createElement('div')
-    const name = document.createElement('span')
-    const amount = document.createElement('bdi')
-    if (color) {
-      const key = document.createElement('i')
-      key.className = 'didrah-sales-chart-tooltip-key'
-      key.style.borderColor = color
-      key.setAttribute('aria-hidden', 'true')
-      name.append(key)
-    }
-    name.append(label)
-    amount.dir = value === null ? 'rtl' : 'ltr'
-    amount.textContent = value ?? missingLabel ?? missing
-    row.append(name, amount)
-    content.append(row)
-  }
-  return content
 }
 
 type SalesChartPanelProps = PropsWithChildren<

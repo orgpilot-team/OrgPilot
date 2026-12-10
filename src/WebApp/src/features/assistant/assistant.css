@@ -1,5 +1,11 @@
-.didrah-application-content:has(> .didrah-assistant) {
+.didrah-application-content:has(> .didrah-application-page-scroll > .didrah-assistant) {
+  overflow: visible;
+}
+
+.didrah-application-page-scroll:has(> .didrah-assistant) {
+  margin: 0;
   padding: 0;
+  overflow: visible;
 }
 
 .didrah-assistant {
@@ -9,7 +15,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--didrah-space-gap);
-  block-size: var(--application-panel-height);
+  block-size: 100%;
   grid-template-rows: minmax(0, 1fr);
 }
 
