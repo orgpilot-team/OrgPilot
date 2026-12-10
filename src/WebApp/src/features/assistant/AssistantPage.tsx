@@ -13,7 +13,7 @@ import { ConversationTranscript } from './ConversationTranscript'
 import type { ConversationMessage } from './ConversationTranscript'
 import type { MorningBriefReport } from './MorningBrief'
 import { assistantSession, questionHistory, reportVersions, reportVersion, submitQuestion, questionStatus, uploadDocument,
-  documentStatus, reviseDocument, adoptDocument, pending, pause } from './assistant-backend-api'
+  documentStatus, reviseDocument, adoptDocument, pollJob } from './assistant-backend-api'
 import type { AssistantSession } from './assistant-backend-api'
 import './assistant.css'
 
@@ -107,18 +107,16 @@ export function AssistantPage() {
     const active=entries.filter(item=>item.conversationId===conversation)
     setStatusFailures([])
     // Four bounded polling workers; stop on route change, access change or five-minute deadline.
+    const deadline = AbortSignal.timeout(300_000)
     let index=0
     async function worker(){
       while(index<active.length&&!controller.signal.aborted){
         const item=active[index++]
         try{
-          for(let attempt=0;attempt<155;attempt++){
-            const result=await questionStatus(session!,item,controller.signal)
-            if(controller.signal.aborted)return
-            setStatuses(current=>({...current,[item.jobId]:result}))
-            if(!pending(result.state))break
-            await pause(controller.signal)
-          }
+          const outcome = await pollJob(signal => questionStatus(session!, item, signal),
+            result => setStatuses(current => ({ ...current, [item.jobId]: result })), controller.signal, deadline)
+          if (outcome === 'expired' && !controller.signal.aborted)
+            setStatusFailures(current => [...current, item.jobId])
         }catch{if(!controller.signal.aborted)setStatusFailures(current=>[...current,item.jobId])}
       }
     }
@@ -130,15 +128,13 @@ export function AssistantPage() {
     setDocument(undefined);setAdopted(false)
     if(!session||!documentJob)return
     const controller=new AbortController()
-    void(async()=>{
-      for(let attempt=0;attempt<155;attempt++){
-        const result=await documentStatus(documentJob,controller.signal)
-        if(controller.signal.aborted)return
-        setDocument(result)
-        if(!pending(result.state))return
-        await pause(controller.signal)
-      }
-    })().catch(()=>{if(!controller.signal.aborted)setNotice('وضعیت تحلیل سند در دسترس نیست.')})
+    void pollJob(signal => documentStatus(documentJob, signal), setDocument, controller.signal)
+      .then(outcome => {
+        if (outcome === 'expired' && !controller.signal.aborted)
+          setNotice('مهلت پیگیری وضعیت سند پایان یافت؛ پردازش سرور ممکن است ادامه داشته باشد.')
+      }).catch(() => {
+        if (!controller.signal.aborted) setNotice('وضعیت تحلیل سند در دسترس نیست.')
+      })
     return ()=>controller.abort()
   },[session,documentJob])
 
@@ -223,7 +219,7 @@ export function AssistantPage() {
     messages.push({id:item.jobId,author:'manager',time:clock.format(new Date(item.createdAt)),blocks:[{kind:'paragraph',text:item.text}]})
     const state=statuses[item.jobId]
     messages.push({id:item.jobId+'/answer',author:'assistant',blocks:[{kind:'paragraph',
-      text:state?.answer?.answer_fa??(statusFailures.includes(item.jobId)?'پاسخ در دسترس نیست.':statusLabels[state?.state??'ready']??'وضعیت نامشخص')}],
+      text:state?.answer?.answer_fa??(statusFailures.includes(item.jobId)?'وضعیت پاسخ در دسترس نیست؛ برای پیگیری دوباره گفت‌وگو را باز کنید.':statusLabels[state?.state??'ready']??'وضعیت نامشخص')}],
       presentation:state?.answer?<AnswerDetail status={state}/>:undefined})
   }
   const processing=busy

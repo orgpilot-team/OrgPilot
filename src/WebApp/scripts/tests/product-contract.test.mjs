@@ -149,6 +149,7 @@ test('dashboard response readers bind every page to its selected scope, snapshot
     outcome: 'available', truncated: true, points: [point, next],
     nextBeforePeriod: next.period, nextAfterDimensionValue: 'b' }
   assert.deepEqual(readDashboardHistory(response, expected), response)
+  assert.equal(readDashboardHistory({ ...response, queryId: '' }, expected), null)
   for (const altered of [
     { ...response, snapshot: { ...snapshot, id: 'other' } },
     { ...response, scopeId: 'T1' },

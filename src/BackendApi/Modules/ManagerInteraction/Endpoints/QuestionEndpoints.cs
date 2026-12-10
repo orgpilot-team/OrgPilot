@@ -111,6 +111,16 @@ internal static class QuestionEndpoints
             {
                 job_id = document.JobId, receipt_ref = document.ReceiptRef,
                 validation_receipt_ref = document.ValidationReceiptRef, fragments = document.Fragments
+            } : null,
+            registered_metrics = input.RegisteredMetrics is { } catalog ? new
+            {
+                items = catalog.Items.Select(item => new
+                {
+                    measure = item.Measure,
+                    label = item.Label,
+                    unit = item.Unit
+                }).ToArray(),
+                truncated = catalog.Truncated
             } : null
         });
     }

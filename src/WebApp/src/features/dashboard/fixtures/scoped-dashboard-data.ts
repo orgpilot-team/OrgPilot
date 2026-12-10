@@ -121,7 +121,8 @@ export function readScopedDashboardFixture(scopeId: string, snapshot: Analytical
   const metrics = applicable.map((id): ScopedMetric => {
     const definition = reference.definitions[id]
     const observations = history.map((row) => ({ date: row.date, current: observation(row, id) }))
-    const warning = id === warningRevision.metricId && snapshot.revisionMorning >= warningRevision.effectiveMorning
+    const warning = id === warningRevision.metricId && snapshot.revisionMorning !== null &&
+      snapshot.revisionMorning >= warningRevision.effectiveMorning
       ? warningRevision.warning : definition.warn
     return {
       id, label: definition.name, name: definition.name,

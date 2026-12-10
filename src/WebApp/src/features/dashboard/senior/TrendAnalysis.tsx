@@ -34,6 +34,11 @@ function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
         <div><dt>منبع</dt><dd>{evidenceSource}</dd></div>
         <div><dt>{revisionMorning ? 'داده‌های ورودی تا پایان روز' : 'پایان دورهٔ مشاهده'}</dt><dd><time dateTime={dataCutoff}>{fullDate(dataCutoff)}</time></dd></div>
         <div><dt>نسخهٔ داده‌ها</dt><dd><bdi dir="ltr">{snapshotId}</bdi></dd></div>
+        {metric.evidence && <>
+          <div><dt>شناسهٔ دامنه</dt><dd><bdi dir="ltr">{metric.evidence.scopeId}</bdi></dd></div>
+          <div><dt>نسخهٔ تعریف شاخص</dt><dd><bdi dir="ltr">{metric.evidence.definitionId}</bdi></dd></div>
+          <div><dt>کوئری مرجع</dt><dd><bdi dir="ltr">{metric.evidence.sourceQueryId}</bdi></dd></div>
+        </>}
         {revisionMorning && <div><dt>صبح متناظر با نسخه</dt><dd><time dateTime={revisionMorning}>{fullDate(revisionMorning)}</time></dd></div>}
         {snapshot.restatementReason && <div><dt>علت اصلاح نسخه</dt><dd>{snapshot.restatementReason}</dd></div>}
         {rangeLabel && <div><dt>بازهٔ تحلیل</dt><dd>{rangeLabel}</dd></div>}
@@ -47,8 +52,10 @@ function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
             <tr>
               <th scope="col">تاریخ</th>
               <th scope="col">{currentLabel}</th>
+              {metric.evidence && <th scope="col">شناسهٔ شاهد</th>}
               {hasPrevious && <th scope="col">تاریخ دورهٔ قبل</th>}
               {hasPrevious && <th scope="col">{previousLabel}</th>}
+              {hasPrevious && metric.evidence && <th scope="col">شاهد دورهٔ قبل</th>}
             </tr>
           </thead>
           <tbody>
@@ -57,8 +64,10 @@ function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
                 <th scope="row"><time dateTime={row.date}>{fullDate(row.date)}</time></th>
                 <td>{row.current.status === 'available' ? <bdi dir="ltr">{amount(row.current.value)}</bdi>
                   : missingKpiLabel(row.current.status)}</td>
+                {metric.evidence && <td><bdi dir="ltr">{row.evidence?.pointId ?? '—'}</bdi></td>}
                 {hasPrevious && <td>{row.previousDate && fullDate(row.previousDate)}</td>}
                 {hasPrevious && <td>{row.previous !== null && <bdi dir="ltr">{amount(row.previous)}</bdi>}</td>}
+                {hasPrevious && metric.evidence && <td><bdi dir="ltr">{row.previousEvidence?.pointId ?? '—'}</bdi></td>}
               </tr>
             ))}
           </tbody>

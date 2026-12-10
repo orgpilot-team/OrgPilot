@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { productRequest, productUrl, ProductHttpError } from '../../src/shared/api/product-http.ts'
 import { validateOperationResponse } from '../../src/shared/api/contract-validation.ts'
+import { pollJob } from '../../src/features/assistant/assistant-backend-api.ts'
 
 test('product request pins transport to same origin and validates the operation', async t => {
   const signal = new AbortController().signal
@@ -30,4 +31,38 @@ test('new scoped endpoints reject missing envelope fields and expose authorizati
     assert.equal(validateOperationResponse(operation,200,{}),false)
     assert.equal(validateOperationResponse(operation,403,undefined),true)
   }
+})
+
+test('terminal jobs stop polling without a second HTTP call', async () => {
+  const seen = []
+  let calls = 0
+  const outcome = await pollJob(async () => { calls++; return { state: 'succeeded' } },
+    value => seen.push(value.state), new AbortController().signal)
+  assert.equal(outcome, 'settled')
+  assert.equal(calls, 1)
+  assert.deepEqual(seen, ['succeeded'])
+})
+
+test('a polling deadline aborts an in-flight read without cancelling the durable job', async () => {
+  const deadline = new AbortController()
+  let updates = 0
+  const outcome = await pollJob(signal => {
+    assert.equal(signal.aborted, false)
+    return new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      deadline.abort()
+    })
+  }, () => { updates++ }, new AbortController().signal, deadline.signal)
+  assert.equal(outcome, 'expired')
+  assert.equal(updates, 0)
+})
+
+test('navigation cancellation never publishes a late result', async () => {
+  const navigation = new AbortController()
+  let updates = 0
+  await assert.rejects(pollJob(async () => {
+    navigation.abort()
+    return { state: 'succeeded' }
+  }, () => { updates++ }, navigation.signal), { name: 'AbortError' })
+  assert.equal(updates, 0)
 })

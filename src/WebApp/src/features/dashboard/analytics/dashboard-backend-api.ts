@@ -129,7 +129,8 @@ function seriesFor(rows: readonly HistoryRow[], range: number, comparable: boole
     [...current,...previous].every(row => row.current.status === 'available')
   return { range, hasPrevious,
     rows: current.map((row,i) => ({...row, previousDate: hasPrevious ? previous[i].date : null,
-      previous: hasPrevious ? previous[i].current.value : null })),
+      previous: hasPrevious ? previous[i].current.value : null,
+      ...(hasPrevious && previous[i].evidence ? { previousEvidence: previous[i].evidence } : {}) })),
     coverageNotice: range === 0 && bounded ? 'تاریخچهٔ قابل دریافت به ۳۶۶ روز محدود شده است'
       : current.some(row => row.current.status !== 'available') || range > current.length
         ? 'در بخشی از بازه دادهٔ معتبر در دسترس نیست' : null,
@@ -143,7 +144,7 @@ function metric(batch: DashboardScopeMetric, pin: Pin): ScopedMetric {
   const from=historyStart<shift(cutoff,1-maxDays)?shift(cutoff,1-maxDays):historyStart
   assert(batch.from===from && batch.historyPages.length<=12 &&
     (item.historyStart===null)===(batch.historyPages.length===0))
-  const values=new Map<string,DashboardMetricPoint>()
+  const values = new Map<string, { point: DashboardMetricPoint; readQueryId: string }>()
   let beforePeriod:string|undefined
   for(const [index,raw] of batch.historyPages.entries()){
     const page=readDashboardHistory(raw,{...pin,from,through:cutoff,measure:item.kpiId,
@@ -152,17 +153,18 @@ function metric(batch: DashboardScopeMetric, pin: Pin): ScopedMetric {
     for(const point of page.points){
       assert(point.definitionId===item.definitionId && point.unit===item.unit &&
         point.sourceQueryId===item.sourceQueryId && !values.has(point.period))
-      values.set(point.period,point)
+      values.set(point.period, { point, readQueryId: page.queryId })
     }
     beforePeriod=page.nextBeforePeriod??undefined
   }
   assert(values.size<=maxDays)
   const rows: HistoryRow[] = []
   for (let date=from;date<=cutoff;date=shift(date,1)) {
-    const point = values.get(date)
-    const current: KpiResult = point ? {status:'available',value:point.value} :
+    const observation = values.get(date)
+    const current: KpiResult = observation ? {status:'available',value:observation.point.value} :
       date === cutoff && item.referenceStatus === 'no_population' ? {status:'not-computable',value:null} : unavailable
-    rows.push({date,current,previous:null,previousDate:null})
+    rows.push({date,current,previous:null,previousDate:null,
+      ...(observation ? { evidence: { pointId: observation.point.id, readQueryId: observation.readQueryId } } : {})})
   }
   const reference = rows.at(-1)!.current
   assert((item.referenceStatus === 'available') === (reference.status === 'available'))
@@ -182,7 +184,9 @@ function metric(batch: DashboardScopeMetric, pin: Pin): ScopedMetric {
   }
   assert(seen.size===batch.comparisons.length)
   return { id:item.kpiId,label:item.label,name:item.label,unit:item.unit === '%' ? 'درصد' : item.unit,
-    reference,series,window:item.window as ScopedMetric['window'],evaluation:evaluation(item) }
+    reference,series,window:item.window as ScopedMetric['window'],evaluation:evaluation(item),
+    evidence: { snapshotId: pin.snapshot.id, scopeId: pin.scopeId, definitionId: item.definitionId,
+      sourceQueryId: item.sourceQueryId } }
 }
 
 async function dataFor(catalog: DashboardCatalogResponse, fence: Fence,

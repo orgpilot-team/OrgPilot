@@ -233,6 +233,22 @@ with sync_playwright() as playwright:
                     "Dashboard reads exact session scope and snapshot")
             require(len(body["items"]) > 0, "Pinned dashboard catalog contains real metrics")
             expect(actual.locator(selector)).to_be_visible()
+            # A visible shell alone is not proof of data rendering. Verify actual
+            # pinned server evidence in the default trend selection for each role.
+            metric = body["items"][0]
+            definition = metric["definition"]
+            if selector == ".senior-dashboard":
+                actual.get_by_role("button", name="جزئیات و شواهد", exact=True).click()
+            else:
+                actual.get_by_text("جدول داده‌های روند", exact=True).click()
+            expect(actual.get_by_text(definition["sourceQueryId"], exact=True).first).to_be_visible()
+            expect(actual.get_by_text(definition["definitionId"], exact=True).first).to_be_visible()
+            if metric["historyPages"]:
+                reference_point = next((point for page in metric["historyPages"] for point in page["points"]
+                                        if point["period"] == body["cutoff"]), None)
+                if reference_point is not None:
+                    expect(actual.get_by_text(reference_point["id"], exact=True).first).to_be_visible()
+            require(True, "Dashboard renders scoped source and definition identifiers in the actual evidence view")
             actual.close()
         require(unit.request.get(origin + "/api/account/dashboard/scope?scopeId=ORG").status == 403,
                 "Unit cannot switch the dashboard to organization scope")

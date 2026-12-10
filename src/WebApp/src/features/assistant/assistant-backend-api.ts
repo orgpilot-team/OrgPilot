@@ -14,6 +14,7 @@ function assert(value: unknown): asserts value {
 export async function assistantSession(key: string, signal: AbortSignal): Promise<AssistantSession> {
   const account = await fetchAccountSession(signal)
   if (account.kind === 'unauthenticated') throw new ProductHttpError(401)
+  if (account.kind === 'unavailable' || account.kind === 'invalid') throw new ProductHttpError(503)
   if (account.kind !== 'authenticated' || dashboardAccessKey(account.session) !== key ||
     !account.session.managerId || !account.session.dashboard || !account.session.capabilities.includes('assistant'))
     throw new ProductHttpError(403)
@@ -90,11 +91,33 @@ export async function adoptDocument(s: AssistantSession, jobId: string, draftId:
     {body:{expectedCardVersion:version},token:s.antiforgeryToken})
 }
 export const pending = (state: string) => state==='ready'||state==='leased'
-export async function pause(signal: AbortSignal) {
+async function pause(signal: AbortSignal) {
   signal.throwIfAborted()
   await new Promise<void>((resolve,reject)=>{
     const stop=()=>{clearTimeout(timer);reject(signal.reason)}
     const timer=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve()},2000)
     signal.addEventListener('abort',stop,{once:true})
   })
+}
+
+// A wall-clock deadline bounds the whole poll, including slow HTTP requests.
+// Ending observation does not cancel the durable Backend job.
+export async function pollJob<T extends { state: string }>(read: (signal: AbortSignal) => Promise<T>,
+  update: (result: T) => void, signal: AbortSignal, deadline = AbortSignal.timeout(300_000)):
+  Promise<'settled' | 'expired'> {
+  const combined = AbortSignal.any([signal, deadline])
+  try {
+    while (true) {
+      combined.throwIfAborted()
+      const result = await read(combined)
+      combined.throwIfAborted()
+      update(result)
+      if (!pending(result.state)) return 'settled'
+      await pause(combined)
+    }
+  } catch (error) {
+    signal.throwIfAborted()
+    if (deadline.aborted) return 'expired'
+    throw error
+  }
 }
