@@ -10,6 +10,7 @@
     <EmbeddedResource Include="../contracts/evidence-selection-v1.txt" LogicalName="evidence-selection-v1.txt" />
     <EmbeddedResource Include="../contracts/writer-v1.txt" LogicalName="writer-v1.txt" />
     <EmbeddedResource Include="../contracts/document-selection-v1.txt" LogicalName="document-selection-v1.txt" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />

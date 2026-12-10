@@ -139,6 +139,32 @@ internal sealed class AccessPolicy
         };
     }
 
+    // The organization-wide workflow grant covers aggregate stage evidence, not the
+    // individual metric/workload resources of the teams that own those stages.
+    internal IReadOnlySet<string> DescribeWorkflowAggregateScopes(AuthenticatedManager actor,
+        EvidenceProjection projection, string root)
+    {
+        if (Authorize(actor, projection, new(EvidenceResource.Workflow, EvidencePurpose.MonitorWorkflows, root)) is null ||
+            !OrganizationHierarchy.HasValidLevels(projection.Organization))
+            return new HashSet<string>(StringComparer.Ordinal);
+
+        var parents = projection.Organization.Units.Select(unit => (unit.Id, Parent: unit.ParentId))
+            .Concat(projection.Organization.Teams.Select(team => (team.Id, Parent: (string?)team.UnitId)))
+            .ToDictionary(item => item.Id, item => item.Parent, StringComparer.Ordinal);
+        bool DescendsFromRoot(string id)
+        {
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            string? cursor = id;
+            while (cursor is not null && parents.TryGetValue(cursor, out var parent) && visited.Add(cursor))
+            {
+                if (cursor == root) return parent is null;
+                cursor = parent;
+            }
+            return false;
+        }
+        return parents.Keys.Where(DescendsFromRoot).ToHashSet(StringComparer.Ordinal);
+    }
+
     internal EvidenceGrant? AuthorizeReport(AuthenticatedManager actor, EvidenceProjection projection, string scopeId)
     {
         return ResolveAssignment(actor, projection)?.ScopeId == scopeId

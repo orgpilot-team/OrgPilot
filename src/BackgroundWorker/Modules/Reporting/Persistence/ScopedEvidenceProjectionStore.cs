@@ -137,6 +137,45 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
         await transaction.CommitAsync(cancellationToken);
     }
 
+    public async Task SaveWorkflowControlAsync(ProjectionData projection, IReadOnlyDictionary<string, KpiDefinition> definitions,
+        IReadOnlyList<KpiRun> runs, IReadOnlyList<WorkflowStageRule> rules, OrganizationRevision organization,
+        CancellationToken cancellationToken)
+    {
+        if (rules.Count != 12) return;
+        var cohorts = await WorkflowControlCohortReader.ReadAsync(connectionString, projection, definitions, runs, cancellationToken);
+        if (WorkflowControlProjection.Build(projection, definitions, runs, rules, organization, cancellationToken, cohorts)
+            is not { } payload) return;
+        var json = payload.GetRawText();
+        if (System.Text.Encoding.UTF8.GetByteCount(json) > 2 * 1024 * 1024)
+            throw new InvalidDataException("Workflow Control Room exceeds its aggregate projection bound.");
+        var snapshot = projection.Snapshot.Id;
+        var hash = IntakeFingerprint.Of(payload);
+        var scope = payload.GetProperty("organizationScopeId").GetString()!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var insert = new NpgsqlCommand("""
+            INSERT INTO scoped_evidence.workflow_control_projections (snapshot_id, scope_id, payload, content_hash)
+            VALUES (@snapshot, @scope, @payload, @hash) ON CONFLICT DO NOTHING
+            """, connection, transaction);
+        insert.Parameters.AddWithValue("snapshot", snapshot);
+        insert.Parameters.AddWithValue("scope", scope);
+        insert.Parameters.AddWithValue("payload", NpgsqlDbType.Jsonb, json);
+        insert.Parameters.AddWithValue("hash", hash);
+        if (await insert.ExecuteNonQueryAsync(cancellationToken) == 0)
+        {
+            await using var existing = new NpgsqlCommand("""
+                SELECT content_hash FROM scoped_evidence.workflow_control_projections
+                WHERE snapshot_id=@snapshot AND scope_id=@scope
+                """, connection, transaction);
+            existing.Parameters.AddWithValue("snapshot", snapshot);
+            existing.Parameters.AddWithValue("scope", scope);
+            if (await existing.ExecuteScalarAsync(cancellationToken) is not string previous || previous != hash)
+                throw new InvalidDataException("Rebuilding Workflow Control Room produced different content.");
+        }
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     private async Task SavePopulationPeriodsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
         ProjectionData projection, IReadOnlyDictionary<string, KpiDefinition> definitions, IReadOnlyList<KpiRun> runs,
         HashSet<string> scopeIds, CancellationToken token)

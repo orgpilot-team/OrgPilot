@@ -859,4 +859,5 @@ export type WorkflowStateResponse = {
   readonly "queryId": string
   readonly "outcome": string
   readonly "stages": ReadonlyArray<WorkflowStageView>
+  readonly "controlRoom"?: null | Readonly<Record<string, unknown>>
 }

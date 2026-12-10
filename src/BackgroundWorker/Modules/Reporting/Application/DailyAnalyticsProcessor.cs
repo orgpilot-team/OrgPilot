@@ -101,6 +101,8 @@ public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpi
         var chartSets = reports.Select(report => ReportChartPolicy.Build(report, definitions, runs, chartPolicy)).ToArray();
         await store.SaveAsync(result, cancellationToken, chartSets);
         await evidence.SaveAsync(projection, definitions, runs, workflows, input.Organization.Revision, cancellationToken);
+        await evidence.SaveWorkflowControlAsync(projection, definitions, runs, input.Stages,
+            input.Organization.Revision, cancellationToken);
 
         return result;
     }

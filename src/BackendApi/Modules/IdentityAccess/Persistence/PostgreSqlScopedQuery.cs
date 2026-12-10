@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using OrgPilot.ChartPresentation.Contracts;
 using Npgsql;
 using NpgsqlTypes;
@@ -60,6 +61,36 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return rows;
     }
 
+    public async Task<IReadOnlyList<(DateOnly Date, string SnapshotId)>> ReadWorkflowDatesAsync(
+        DateOnly from, DateOnly through, CancellationToken token)
+    {
+        if (from > through || through.DayNumber - from.DayNumber > 30) return [];
+        // The existing resolver fails closed on an ambiguous or incomplete restatement chain.
+        // Only dates with a valid resolution can expose any revision; no raw business data is read.
+        await using var command = dataSource.CreateCommand("""
+            WITH dates AS MATERIALIZED (
+                SELECT DISTINCT cutoff FROM scoped_evidence.projections WHERE cutoff BETWEEN @from AND @through
+            ), resolved AS MATERIALIZED (
+                SELECT cutoff, scoped_evidence.resolve_dashboard_snapshot(cutoff) AS preferred FROM dates
+            )
+            SELECT p.cutoff,p.snapshot_id
+            FROM scoped_evidence.projections p JOIN resolved r ON r.cutoff=p.cutoff
+            WHERE r.preferred IS NOT NULL
+            ORDER BY p.cutoff DESC,(p.snapshot_id=r.preferred) DESC,p.snapshot_id
+            LIMIT 257
+            """);
+        command.Parameters.AddWithValue("from", from);
+        command.Parameters.AddWithValue("through", through);
+        var rows = new List<(DateOnly, string)>();
+        await using var reader = await command.ExecuteReaderAsync(token);
+        while (await reader.ReadAsync(token))
+        {
+            if (rows.Count == 256) throw new InvalidDataException("Workflow revision discovery exceeds its bound.");
+            rows.Add((reader.GetFieldValue<DateOnly>(0), reader.GetString(1)));
+        }
+        return rows;
+    }
+
     public async Task<DateOnly?> ReadCutoffAsync(string snapshotId, CancellationToken cancellationToken)
     {
         await using var command = dataSource.CreateCommand("""
@@ -89,6 +120,103 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
 
     public Task<IReadOnlyList<JsonElement>> ReadAsync(EvidenceGrant grant, CancellationToken cancellationToken) =>
         ReadCoreAsync(grant, null, null, cancellationToken);
+
+    public async Task<IReadOnlyList<JsonElement>> ReadWorkflowControlAsync(EvidenceGrant grant, bool identityOnly,
+        CancellationToken cancellationToken)
+    {
+        if (grant.Request.Resource != EvidenceResource.Workflow ||
+            grant.Request.Purpose != EvidencePurpose.MonitorWorkflows)
+            throw new UnauthorizedAccessException("Workflow Control Room requires a workflow grant.");
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: true, cancellationToken);
+        var sql = identityOnly ? """
+            SELECT jsonb_build_object('snapshot',payload->'snapshot','requiredScopes',(
+                SELECT COALESCE(jsonb_agg(DISTINCT scope ORDER BY scope),'[]'::jsonb) FROM (
+                    SELECT payload->>'organizationScopeId' AS scope
+                    UNION SELECT value->>'scopeId' FROM jsonb_each(payload->'populations')
+                    UNION SELECT jsonb_array_elements_text(w->'scopeIds')
+                        FROM jsonb_array_elements(payload->'workflows') w
+                    UNION SELECT w->'ownership'->>'scopeId' FROM jsonb_array_elements(payload->'workflows') w
+                    UNION SELECT s->'ownership'->>'scopeId' FROM jsonb_array_elements(payload->'workflows') w
+                        CROSS JOIN LATERAL jsonb_array_elements(w->'stages') s
+                    UNION SELECT jsonb_array_elements_text(s->'ownership'->'candidateScopeIds')
+                        FROM jsonb_array_elements(payload->'workflows') w
+                        CROSS JOIN LATERAL jsonb_array_elements(w->'stages') s
+                ) required WHERE scope IS NOT NULL))::text
+            FROM scoped_evidence.workflow_control LIMIT 2
+            """ : """
+            SELECT payload::text,scoped_evidence.read_workflow_signals(@snapshot,@scope,@manager)::text
+            FROM scoped_evidence.workflow_control LIMIT 2
+            """;
+        var rows = new List<JsonElement>();
+        await using (var command = new NpgsqlCommand(sql, connection, transaction))
+        {
+            if (!identityOnly)
+            {
+                command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+                command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+                command.Parameters.AddWithValue("manager", grant.ManagerId);
+            }
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                if (rows.Count != 0) throw new InvalidDataException("Workflow Control Room has duplicate projections.");
+                var json = reader.GetString(0);
+                if (System.Text.Encoding.UTF8.GetByteCount(json) > 2 * 1024 * 1024)
+                    throw new InvalidDataException("Workflow Control Room exceeded its read bound.");
+                using var document = JsonDocument.Parse(json);
+                rows.Add(identityOnly ? document.RootElement.Clone() :
+                    AddWorkflowSignals(document.RootElement, reader.IsDBNull(1) ? null : reader.GetString(1)));
+            }
+        }
+        await transaction.RollbackAsync(cancellationToken);
+        return rows;
+    }
+
+    private static JsonElement AddWorkflowSignals(JsonElement projection, string? context)
+    {
+        if (context is null) return projection;
+        using var document = JsonDocument.Parse(context);
+        var allowed = document.RootElement.EnumerateArray().ToArray();
+        var room = JsonNode.Parse(projection.GetRawText())!.AsObject();
+        var results = projection.GetProperty("results");
+        var populations = projection.GetProperty("populations");
+        foreach (var workflow in room["workflows"]!.AsArray())
+        {
+            var w = workflow!.AsObject();
+            w["signals"] = References([w["kpiResultId"]!.GetValue<string>()], partial: false);
+            foreach (var item in w["stages"]!.AsArray())
+            {
+                var stage = item!.AsObject();
+                // Legacy stage signals used different populations and bottleneck rules.
+                // Expose only direct registered-KPI signals; stage coverage stays partial.
+                var direct = stage["rows"]!.AsArray().Where(row => row!["relation"]!.GetValue<string>() == "direct")
+                    .Select(row => row!["resultId"]!.GetValue<string>()).ToArray();
+                stage["signals"] = References(direct, partial: true);
+            }
+        }
+        return JsonSerializer.SerializeToElement(room);
+
+        JsonNode References(IEnumerable<string> resultIds, bool partial)
+        {
+            var refs = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            foreach (var id in resultIds)
+            {
+                var result = results.GetProperty(id);
+                var scope = populations.GetProperty(result.GetProperty("populationId").GetString()!).GetProperty("scopeId").GetString();
+                var dimension = result.TryGetProperty("dimension", out var d) ? d.GetProperty("value").GetString() : null;
+                foreach (var signal in allowed.Where(s => s.GetProperty("kpi").GetString() == result.GetProperty("metricId").GetString() &&
+                    s.GetProperty("scope").GetString() == scope && s.GetProperty("dimension").GetString() == dimension))
+                    refs[signal.GetProperty("id").GetString()!] = signal.GetProperty("lifecycle").GetString()!;
+            }
+            return JsonSerializer.SerializeToNode(new
+            {
+                availability = partial ? "partial" : "available",
+                value = partial && refs.Count == 0 ? null : refs.Select(pair => new { id = pair.Key, lifecycle = pair.Value }).ToArray()
+            })!;
+        }
+    }
 
     public Task<IReadOnlyList<JsonElement>> ReadAdHocAsync(EvidenceGrant grant, AdHocEvidenceQuery statement,
         CancellationToken cancellationToken) => ReadCoreAsync(grant, statement, null, cancellationToken);

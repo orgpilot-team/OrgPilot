@@ -20,4 +20,4 @@ jobs:
           node-version: 22.20.0
       - run: dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -o artifacts/contract-api
       - run: node src/WebApp/scripts/account-contract.mjs artifacts/contract-api/OrgPilot.BackendApi.dll --check
-      - run: node --experimental-strip-types --test src/WebApp/scripts/tests/product-contract.test.mjs
+      - run: node --experimental-strip-types --test src/WebApp/scripts/tests/product-contract.test.mjs src/WebApp/scripts/tests/workflow-backend-api.test.mjs

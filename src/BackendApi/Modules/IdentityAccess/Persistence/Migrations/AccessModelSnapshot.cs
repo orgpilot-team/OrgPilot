@@ -6,5 +6,5 @@ namespace OrgPilot.BackendApi.Modules.IdentityAccess.Migrations;
 [DbContext(typeof(AccessDbContext))]
 internal sealed class AccessModelSnapshot : ModelSnapshot
 {
-    protected override void BuildModel(ModelBuilder modelBuilder) => AccessSchemaModel.BuildBaseline(modelBuilder);
+    protected override void BuildModel(ModelBuilder modelBuilder) => WorkflowControlProjectionSchema.BuildModel(modelBuilder);
 }

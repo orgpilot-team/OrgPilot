@@ -14,7 +14,8 @@ END $$;
 
 GRANT USAGE ON SCHEMA scoped_evidence TO orgpilot_scoped_evidence_reader;
 GRANT SELECT ON scoped_evidence.metrics, scoped_evidence.metric_history, scoped_evidence.sales_target, scoped_evidence.workload_totals,
-    scoped_evidence.workflows, scoped_evidence.workload
+    scoped_evidence.workflows, scoped_evidence.workload, scoped_evidence.workflow_control
     TO orgpilot_scoped_evidence_reader;
 GRANT EXECUTE ON FUNCTION scoped_evidence.has_grant(text, text, text, text) TO orgpilot_scoped_evidence_reader;
+GRANT EXECUTE ON FUNCTION scoped_evidence.read_workflow_signals(text,text,text) TO orgpilot_scoped_evidence_reader;
 GRANT orgpilot_scoped_evidence_reader TO orgpilot_api WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
