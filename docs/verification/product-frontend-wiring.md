@@ -1,0 +1,21 @@
+# Product frontend wiring — integration checkpoint
+
+Base: 1885a50a29308b19779717eb8ace5eeba283c4db (main, workflow integration accepted).
+
+Keep the existing feature structure and UI design system; replace development adapters with authenticated, contract-validated product reads. Backend owns KPI computations, scope and snapshot fences. Never synthesize missing observations or widen access. Group dashboard reads by scope, not individual KPI HTTP fan-out. Use the existing workflow adapter and preserve its accepted regressions.
+
+## Implementation submitted for CI
+
+- Shared product HTTP transport, anti-forgery and response validation.
+- Pinned scalar KPI catalog, batched dashboard histories/comparisons, historical date and scope selection, team-only workload, unit sales-target and real senior/unit/team adapters.
+- Assistant report/version reads, bounded durable job status polling, manager-owned persistent question history, admission fence, existing document/decision flow and validated chart renderer.
+- Initial setup inspection and confirmation, existing Home commands through product transport, management route and preview/confirm forms for organization, KPI, SQL and scoped preferences.
+- Contract artifacts and new restricted SQL functions, contract/transport tests and isolated browser acceptance additions.
+
+## Pending acceptance / known limits
+
+The changes are not verified before CI. Do not equate wiring the main routes with closing every item of Stage 7. Check generated OpenAPI equality and TypeScript build first; fix failures in the minimum number of follow-up commits. Real browser and acceptance fixtures must verify senior/unit/team KPI values against independent sources, historical revisions, access denials, empty and unavailable states, actual report and question/document lifecycle and configuration preview/confirmation. No paid model calls or production deployment.
+
+Some existing backend contracts do not expose all UI semantics: supporting populations, baselines, all threshold rules, freshness, non-scalar breakdowns, unbounded/custom historical periods, and shared additional-KPI visualization need further review. The scalar history read is bounded to 366 days and comparisons to 7/14/30 days. Missing values are not substituted. The assistant does not analyze a historical pin as if it were current; multi-turn context, rename/delete, complete report and document acceptance remain separate checks. Subsequent account provisioning and full visual acceptance of the setup/management forms remain open. No policy change for issue 28/30 and no change to the already accepted workflow data projection is included.
+
+Keep this checklist open until the actual CI evidence and each outstanding item are reviewed. Do not merge a failing or incomplete draft.

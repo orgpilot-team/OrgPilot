@@ -1,3 +1,4 @@
+import { Button } from 'antd'
 import { ApartmentOutlined } from '@ant-design/icons'
 import { Alert } from '../../../shared/design-system/patterns/Alert'
 import { OrganizationalExplorer } from '../OrganizationalExplorer'
@@ -39,7 +40,7 @@ export function SeniorDashboard({ result, referenceDates, selectedDate, onRefere
           <p>
             <ApartmentOutlined aria-hidden="true" /> کل سازمان
             {result.kind === 'available' && result.mocked && <><span aria-hidden="true">·</span><span>دادهٔ آزمایشی توسعه</span></>}
-            {data?.correction && <><span aria-hidden="true">·</span><span>دادهٔ اصلاح‌شده</span></>}
+            {(data?.correction || data?.restatementReason) && <><span aria-hidden="true">·</span><span>دادهٔ اصلاح‌شده</span></>}
           </p>
         </div>
         {selectedDate && referenceDates.length > 0 && (
@@ -49,7 +50,9 @@ export function SeniorDashboard({ result, referenceDates, selectedDate, onRefere
       {data && missingMetrics.length > 0 && <Alert type="warning" title={
         <>در تاریخ <time dateTime={data.referenceDate}>{fullDate(data.referenceDate)}</time>، دادهٔ منبع برای {missingMetrics.map(({ name }) => name).join('، ')} دریافت نشده است.</>
       } />}
-      {result.kind !== 'available' && <p role="status">{statusMessage[result.kind]}</p>}
+      {data?.restatementReason && <Alert type="info" title="نسخهٔ اصلاح‌شدهٔ تاریخ مرجع" description={data.restatementReason} />}
+      {result.kind !== 'available' && <p role="status">{statusMessage[result.kind]}
+        {(result.kind === 'error' || result.kind === 'unavailable') && <Button onClick={onRefresh}>تلاش دوباره</Button>}</p>}
       <PerformanceSummary financial={data?.financial} operational={data?.operational} />
       <TrendAnalysis snapshot={data} />
       <OrganizationalExplorer key={result.kind === 'forbidden' || result.kind === 'unauthenticated' ? result.kind : authorizationKey}

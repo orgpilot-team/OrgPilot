@@ -113,6 +113,7 @@ with sync_playwright() as playwright:
     admin = browser.new_context()
     senior = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
     unit = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
+    team = browser.new_context(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
     anonymous = browser.new_context()
     phase = "administrator login"
     try:
@@ -128,7 +129,8 @@ with sync_playwright() as playwright:
         phase = "real account provisioning"
         sessions = []
         for context, manager_id, username in ((senior, "M01", "workflow-senior"),
-                                               (unit, "M02", "workflow-unit")):
+                                               (unit, "M02", "workflow-unit"),
+                                               (team, "M07", "workflow-team")):
             password = secrets.token_hex(24)
             response = admin.request.post(origin + "/api/account/managers",
                 data={"username": username, "temporaryPassword": password, "managerId": manager_id},
@@ -138,7 +140,7 @@ with sync_playwright() as playwright:
             require(bound["managerId"] == manager_id and not bound["canManageAccounts"],
                     "Real identity binding is not administrator authority")
             sessions.append(bound)
-        senior_session, unit_session = sessions
+        senior_session, unit_session, team_session = sessions
         require("workflow-control" in senior_session["capabilities"] and
                 senior_session["dashboard"]["scopeId"] == "ORG" and
                 "workflow-control" not in unit_session["capabilities"] and
@@ -214,6 +216,42 @@ with sync_playwright() as playwright:
         expect(denied_page.get_by_text("دسترسی ممنوع", exact=True)).to_be_visible(timeout=45_000)
         expect(denied_page.locator("article[data-workflow]")).to_have_count(0)
         require(True, "Unit Manager sees no Workflow data on the actual product route")
+
+        phase = "real product dashboards"
+        for context, bound, selector in ((senior, senior_session, ".senior-dashboard"),
+                                          (unit, unit_session, ".unit-dashboard"),
+                                          (team, team_session, ".team-dashboard")):
+            dashboard = bound["dashboard"]
+            actual = context.new_page()
+            actual.set_default_timeout(120_000)
+            with actual.expect_response(lambda response: urlparse(response.url).path == "/api/account/dashboard/scope",
+                                        timeout=120_000) as scope_response:
+                actual.goto(origin + "/dashboard", wait_until="domcontentloaded")
+            require(scope_response.value.status == 200, "Real dashboard batch endpoint succeeds")
+            body = scope_response.value.json()
+            require(body["scopeId"] == dashboard["scopeId"] and body["snapshot"]["id"] == dashboard["snapshotId"],
+                    "Dashboard reads exact session scope and snapshot")
+            require(len(body["items"]) > 0, "Pinned dashboard catalog contains real metrics")
+            expect(actual.locator(selector)).to_be_visible()
+            actual.close()
+        require(unit.request.get(origin + "/api/account/dashboard/scope?scopeId=ORG").status == 403,
+                "Unit cannot switch the dashboard to organization scope")
+        require(team.request.get(origin + "/api/account/dashboard/workload?" + urlencode({
+            "scopeId": team_session["dashboard"]["scopeId"], "expectedSnapshotId": team_session["dashboard"]["snapshotId"]})).status == 200,
+                "Team reads authorized workload at its own pin")
+        require(senior.request.get(origin + "/api/account/dashboard/workload?" + urlencode({
+            "scopeId": team_session["dashboard"]["scopeId"]})).status == 403,
+                "Senior dashboard does not acquire team workload grant")
+        phase = "real assistant and management routes"
+        require(senior.request.get(origin + "/api/account/questions/history").status == 200,
+                "Bound manager can read durable question history")
+        actual = senior.new_page()
+        actual.set_default_timeout(60_000)
+        actual.goto(origin + "/assistant", wait_until="domcontentloaded")
+        expect(actual.locator(".didrah-assistant-body")).to_be_visible()
+        actual.goto(origin + "/management", wait_until="domcontentloaded")
+        expect(actual.get_by_role("heading", name="مرکز مدیریت", exact=True)).to_be_visible()
+        actual.close()
     except Exception as exc:
         # Even browser assertion diagnostics can contain URLs, cookies or data.
         # Only the fixed phase and exception category are allowed in CI logs.

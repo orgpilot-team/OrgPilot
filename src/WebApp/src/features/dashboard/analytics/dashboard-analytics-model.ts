@@ -9,7 +9,8 @@ export type ScopeEntry = {
 export type AnalyticalSnapshot = {
   referenceDate: string
   dataCutoff: string
-  revisionMorning: string
+  revisionMorning: string | null
+  restatementReason?: string | null
   snapshotId: string
 }
 

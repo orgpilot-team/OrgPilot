@@ -14,7 +14,8 @@ using OrgPilot.Foundation.Configuration;
 namespace OrgPilot.BackendApi.Modules.ManagerInteraction;
 
 internal sealed record ManagerQuestionRequest(string? QuestionId, string? ConversationId,
-    string? Text, string? ScopeId, string? Resource, string? Mode, string? Measure, ChartIntent? ChartIntent = null);
+    string? Text, string? ScopeId, string? Resource, string? Mode, string? Measure, ChartIntent? ChartIntent = null,
+    string? ExpectedSnapshotId = null);
 
 internal sealed record QuestionInput(string QuestionId, string Text, string Mode, string Resource,
     string ScopeId, string? Measure, string Cutoff, QuestionDocumentContext? Document = null,
@@ -48,6 +49,9 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         {
             throw new UnauthorizedAccessException("No current authorized evidence projection is available.");
         }
+
+        if (request.ExpectedSnapshotId is not null && request.ExpectedSnapshotId != projection.Snapshot.Id)
+            throw new QuestionSnapshotConflictException();
 
         var configurationVersion = actor.BusinessDay is { } day
             ? (await versions.ResolveAsync(day, cancellationToken)).Version
@@ -267,6 +271,34 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             return null;
         }
         return await store.AcceptAsync(fence, candidateRef, queryId, payload.GetRawText(), cancellationToken, charts);
+    }
+
+    internal async Task<QuestionHistoryPage> ReadHistoryAsync(DecisionActor actor, DateTimeOffset? beforeCreatedAt,
+        string? beforeJobId, int? requestedLimit, CancellationToken token)
+    {
+        var limit = requestedLimit ?? 20;
+        if (limit is < 1 or > 50 || (beforeCreatedAt is null) != (beforeJobId is null) ||
+            beforeJobId is not null && !DecisionFollowUpPolicy.HasText(beforeJobId, 200))
+            throw new ArgumentException("Invalid conversation history cursor.");
+
+        var saved = await store.ReadHistoryAsync(actor.Id, actor.OrganizationVersion, EvidenceProjectionVersion.Current,
+            beforeCreatedAt, beforeJobId, limit + 1, token);
+        var page = saved.Take(limit).ToArray();
+        var items = new List<QuestionHistoryItem>();
+        foreach (var row in page)
+        {
+            var ctx = row.Context;
+            if (ctx.ActorId != actor.Id || ctx.OrganizationVersion != actor.OrganizationVersion ||
+                ctx.PolicyVersion != EvidenceProjectionVersion.Current || ctx.QuestionRunId is not null ||
+                await ResolveAsync(ctx, token) is not { } allowed ||
+                policy.DescribeDashboardAccess(new(actor.Id), allowed.Projection)?.ScopeId != actor.ScopeId)
+                continue;
+            items.Add(new(row.JobId, ctx.SubjectRef!, ctx.ConversationRef!, ctx.QuestionText!, ctx.ScopeId,
+                ctx.SnapshotId!, row.CreatedAt));
+        }
+        var cursor = saved.Count > limit ? page[^1] : null;
+        return new(actor.Id, actor.OrganizationVersion, EvidenceProjectionVersion.Current, items,
+            cursor?.CreatedAt, cursor?.JobId);
     }
 
     internal async Task<QuestionStatusView?> ReadStatusAsync(DecisionActor actor, string jobId,

@@ -33,6 +33,88 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
         return new(projection.Snapshot, access.ScopeId, hierarchy);
     }
 
+    internal async Task<DashboardCatalogResponse?> ReadCatalogAsync(DecisionActor actor, EvidenceProjection projection,
+        string scopeId, CancellationToken token)
+    {
+        var request = new EvidenceRequest(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, scopeId);
+        if (Access(actor, projection) is null || !CurrentlyAuthorized(actor, projection, request) ||
+            policy.Authorize(new(actor.Id), projection, request) is not { } grant ||
+            await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
+            return null;
+        var items = await query.ReadDashboardCatalogAsync(grant, token);
+        if (items.Count > 256 || items.Select(item => item.KpiId).Distinct(StringComparer.Ordinal).Count() != items.Count)
+            throw new InvalidDataException("Dashboard catalog exceeds its bound or is ambiguous.");
+        return new(projection.Snapshot, scopeId, cutoff, items);
+    }
+
+    // Group retrieval by scope rather than one HTTP request per KPI. Paging
+    // limits payload size; every history and comparison retains its own evidence receipt.
+    internal async Task<DashboardScopeResponse?> ReadScopeAsync(DecisionActor actor, EvidenceProjection projection,
+        string scopeId, string? after, CancellationToken token)
+    {
+        const int pageSize = 8;
+        if (await ReadCatalogAsync(actor, projection, scopeId, token) is not { } catalog) return null;
+        if (after is not null && !catalog.Items.Any(item => item.KpiId == after))
+            throw new ArgumentException("Invalid scope catalog cursor.");
+        var selected = catalog.Items.Where(item => after is null ||
+            StringComparer.Ordinal.Compare(item.KpiId, after) > 0).Take(pageSize + 1).ToArray();
+        var result = new List<DashboardScopeMetric>();
+        foreach (var item in selected.Take(pageSize))
+        {
+            var cutoff = catalog.Cutoff;
+            var bound = cutoff.AddDays(-Math.Min(365, cutoff.DayNumber));
+            var from = item.HistoryStart is { } start && start >= bound ? start : item.HistoryStart is null ? cutoff : bound;
+            var history = new List<DashboardHistoryResponse>();
+            var comparisons = new List<DashboardPeriodComparison>();
+            if (item.HistoryStart is not null)
+            {
+                var selection = new RegisteredMetricSelection(scopeId, [item.KpiId], from, cutoff, null, null, 31)
+                    { DashboardRead = true };
+                for (var page = 0; ; page++)
+                {
+                    if (page >= 12) throw new InvalidDataException("Scope history exceeds its bounded scalar range.");
+                    if (await ReadHistoryAsync(actor, projection, selection, token) is not { } read) return null;
+                    history.Add(read);
+                    if (!read.Truncated) break;
+                    if (read.NextBeforePeriod is not { } cursor || selection.BeforePeriod is { } before && cursor >= before)
+                        throw new InvalidDataException("Scope history cursor did not advance.");
+                    selection = selection with { BeforePeriod = cursor };
+                }
+                var periods = history.SelectMany(page => page.Points).Select(point => point.Period).ToHashSet();
+                foreach (var days in new[] { 7, 14, 30 })
+                {
+                    if (cutoff.DayNumber < days * 2 - 1 ||
+                        Enumerable.Range(0, days * 2).Any(offset => !periods.Contains(cutoff.AddDays(-offset)))) continue;
+                    var comparison = new RegisteredMetricSelection(scopeId, [item.KpiId], cutoff.AddDays(1-days),
+                        cutoff, null, null, 31);
+                    if (await ReadComparisonAsync(actor, projection, comparison, token) is not { } compared) return null;
+                    comparisons.Add(compared);
+                }
+            }
+            result.Add(new(item, from, history, comparisons));
+        }
+        return new(catalog.Snapshot, scopeId, catalog.Cutoff, result,
+            selected.Length > pageSize ? selected[pageSize - 1].KpiId : null);
+    }
+
+    internal async Task<DashboardWorkloadResponse?> ReadWorkloadAsync(DecisionActor actor,
+        EvidenceProjection projection, string scopeId, CancellationToken token)
+    {
+        var request = new EvidenceRequest(EvidenceResource.Workload, EvidencePurpose.ManageWorkload, scopeId);
+        if (Access(actor, projection) is not { Role: ManagementRole.TeamSupervisor } ||
+            actor.ScopeId != scopeId || !CurrentlyAuthorized(actor, projection, request) ||
+            await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
+            return null;
+        var read = await evidence.ReadForActorAsync(new(actor.Id), projection.Snapshot, request, token);
+        if (read.Outcome == "refused_out_of_scope") return null;
+        var rows = read.Rows.Select(row => new DashboardWorkloadRow(row.GetProperty("member_id").GetString()!,
+            row.GetProperty("open_tasks").GetInt32())).OrderBy(row => row.MemberId, StringComparer.Ordinal).ToArray();
+        if (rows.Any(row => string.IsNullOrWhiteSpace(row.MemberId) || row.OpenTasks < 0) ||
+            rows.Select(row => row.MemberId).Distinct(StringComparer.Ordinal).Count() != rows.Length)
+            throw new InvalidDataException("Invalid workload projection.");
+        return new(projection.Snapshot, scopeId, cutoff, read.Outcome, rows);
+    }
+
     internal async Task<DashboardDatesResponse?> ReadDatesAsync(DecisionActor actor, EvidenceProjection current,
         DateOnly from, DateOnly through, CancellationToken token)
     {

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { amount } from '../analytics/dashboard-format'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
 import { PanelState } from '../../../shared/design-system/patterns/PanelState'
 import { KpiCard } from '../../../shared/design-system/patterns/kpi/KpiCard'
@@ -45,6 +46,13 @@ export function UnitDashboard({ scopeId, authorizationKey, beforeArrival, readUn
         </section>
       ) : <Panel><ScopedDashboardStatus kind={kind} onRetry={canRead ? refresh : undefined} /></Panel>}
 
+      {root?.salesTarget && <Panel density="compact">
+        <SectionHeader level={2} title="تحقق هدف فروش" />
+        {root.salesTarget.outcome === 'available' ? <dl>
+          <div><dt>درآمد خالص ماه</dt><dd>{amount(root.salesTarget.netRevenueMillionToman!)} میلیون تومان</dd></div>
+          <div><dt>تحقق هدف متناسب</dt><dd>{amount(root.salesTarget.proportionalTargetAttainmentPct!)}٪</dd></div>
+        </dl> : <PanelState kind="empty" title="هدف فروش در دسترس نیست" />}
+      </Panel>}
       <ScopedTrendAnalysis metrics={metrics} selection={trend} onSelectionChange={setTrend} headingLevel={2} />
       {scope && <div className="unit-dashboard-explorer" hidden={!root}>
         <OrganizationalExplorer scopes={root?.data.children} rootName={scope.name} title="کاوش واحدهای سازمانی"

@@ -14,6 +14,8 @@ internal interface IDashboardEvidencePort
     async Task<IReadOnlyList<(DateOnly Date, string SnapshotId)>> ReadWorkflowDatesAsync(
         DateOnly from, DateOnly through, CancellationToken token) =>
         (await ReadDashboardDatesAsync(from, through, token)).Select(row => (row.Date, row.SnapshotId)).ToArray();
+    Task<IReadOnlyList<DashboardCatalogEntry>> ReadDashboardCatalogAsync(EvidenceGrant grant, CancellationToken token) =>
+        Task.FromResult<IReadOnlyList<DashboardCatalogEntry>>([]);
     Task<string?> ReadPeriodAggregationAsync(EvidenceGrant grant, IReadOnlyList<string> queryIds,
         CancellationToken cancellationToken);
     Task<decimal?> ReadPeriodRevenueAsync(EvidenceGrant grant, RegisteredMetricSelection selection,

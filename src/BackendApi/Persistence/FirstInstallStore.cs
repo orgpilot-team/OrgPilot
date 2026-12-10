@@ -6,6 +6,8 @@ using OrgPilot.BackendApi.Modules.IdentityAccess;
 
 namespace OrgPilot.BackendApi.Persistence;
 
+internal sealed record FirstInstallAccess(string State, Guid? OperationId, string? OrganizationName,
+    string? ManagerName, string? Username);
 internal sealed record FirstInstallState(FirstInstallPlan Plan, Guid ProviderMarker, string? ProviderSubject,
     string? CandidateId, bool Completed);
 
@@ -138,6 +140,19 @@ internal sealed class FirstInstallStore(ConfigurationDbContext db, Configuration
 
         return true;
     }, cancellationToken);
+
+    // Resume only the same durable reservation; never expose provider identifiers or credentials.
+    internal Task<FirstInstallAccess?> ReadAvailablePlanAsync(VerifiedLogin administrator, CancellationToken token) =>
+        LockedAsync<FirstInstallAccess?>(async (connection, transaction) =>
+        {
+            var current = await ReadAsync(connection, transaction, token);
+            if (current is not null)
+                return !current.Completed && current.Plan.Issuer == administrator.Issuer &&
+                    current.Plan.AdministratorSubject == administrator.Subject
+                    ? new("resume", current.Plan.OperationId, current.Plan.OrganizationName,
+                        current.Plan.ManagerName, current.Plan.Username) : null;
+            return await IsEmptyAsync(connection, transaction, token) ? new("available", null, null, null, null) : null;
+        }, token);
 
     internal Task<FirstInstallState?> ReadAsync(CancellationToken cancellationToken) =>
         LockedAsync((connection, transaction) => ReadAsync(connection, transaction, cancellationToken),

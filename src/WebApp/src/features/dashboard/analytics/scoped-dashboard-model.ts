@@ -47,6 +47,8 @@ export type ScopedDashboardRootResult =
     correctionArrivalDate: string | null
     data: ScopedDashboardData
     workload?: TeamWorkload
+    mocked?: boolean
+    salesTarget?: import('../../../shared/api/account-contract').DashboardSalesTarget
   }
   | { kind: Exclude<ScopedReadFailure, 'inactive'> }
 

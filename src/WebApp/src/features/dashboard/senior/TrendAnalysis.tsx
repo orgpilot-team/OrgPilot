@@ -2,6 +2,7 @@ import { ExportOutlined, FileSearchOutlined, InfoCircleOutlined } from '@ant-des
 import { Button, Modal, Radio, Select, Switch } from 'antd'
 import { useReducedMotion } from 'motion/react'
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
 import { useDidrahTheme } from '../../../shared/design-system/theme/DidrahThemeProvider'
 import { lineChartColors } from '../../../shared/visualization/charts/line-chart-option'
@@ -31,9 +32,10 @@ function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
             ? <><bdi dir="ltr">{amount(reference.value)}</bdi> {unit}</> : missingKpiLabel(reference.status)}</dd>
         </div>
         <div><dt>منبع</dt><dd>{evidenceSource}</dd></div>
-        <div><dt>داده‌های ورودی تا پایان روز</dt><dd><time dateTime={dataCutoff}>{fullDate(dataCutoff)}</time></dd></div>
+        <div><dt>{revisionMorning ? 'داده‌های ورودی تا پایان روز' : 'پایان دورهٔ مشاهده'}</dt><dd><time dateTime={dataCutoff}>{fullDate(dataCutoff)}</time></dd></div>
         <div><dt>نسخهٔ داده‌ها</dt><dd><bdi dir="ltr">{snapshotId}</bdi></dd></div>
-        <div><dt>صبح متناظر با نسخه</dt><dd><time dateTime={revisionMorning}>{fullDate(revisionMorning)}</time></dd></div>
+        {revisionMorning && <div><dt>صبح متناظر با نسخه</dt><dd><time dateTime={revisionMorning}>{fullDate(revisionMorning)}</time></dd></div>}
+        {snapshot.restatementReason && <div><dt>علت اصلاح نسخه</dt><dd>{snapshot.restatementReason}</dd></div>}
         {rangeLabel && <div><dt>بازهٔ تحلیل</dt><dd>{rangeLabel}</dd></div>}
         {correction && <div><dt>تاریخ دریافت داده‌های دیررس</dt><dd><time dateTime={correction.arrivalDate}>{fullDate(correction.arrivalDate)}</time></dd></div>}
       </dl>
@@ -67,6 +69,7 @@ function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
 }
 
 export function TrendAnalysis({ snapshot }: { snapshot: SeniorDashboardData | undefined }) {
+  const navigate = useNavigate()
   const reducedMotion = useReducedMotion()
   const { theme } = useDidrahTheme()
   const legendColors = lineChartColors(theme)
@@ -146,7 +149,9 @@ export function TrendAnalysis({ snapshot }: { snapshot: SeniorDashboardData | un
         maskTransitionName={reducedMotion ? '' : undefined}
       >
         {assistant ? (
-          <p>ارسال شاخص «{metric.name}» به دستیار در حال حاضر در دسترس نیست.</p>
+          <Button type="primary" onClick={() => void navigate('/assistant?' + new URLSearchParams({
+            measure: metric.id, snapshot: snapshot.snapshotId, date: snapshot.referenceDate,
+          }))}>تحلیل شاخص «{metric.name}» با دستیار</Button>
         ) : <EvidenceTable metric={metric} rows={rows} hasPrevious={hasPrevious} snapshot={snapshot} rangeLabel={rangeLabel} />}
       </Modal>}
     </section>

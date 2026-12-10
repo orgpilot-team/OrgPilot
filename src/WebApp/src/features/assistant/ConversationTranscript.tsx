@@ -13,7 +13,8 @@ export type MessageBlock =
 
 export type ConversationMessage = Readonly<{
   id: string
-  time: string
+  time?: string
+  presentation?: ReactNode
   blocks: readonly MessageBlock[]
 } & ({ author: 'manager'; analysis?: never } | { author: 'assistant'; analysis?: AnalyticalAnswer })>
 
@@ -64,15 +65,16 @@ export function ConversationTranscript({ messages, decisionPreview }: Conversati
   return (
     <div className="didrah-assistant-transcript">
       <ol className="didrah-assistant-messages" role="list">
-        {messages.map(({ id, author, time, blocks, analysis }) => (
+        {messages.map(({ id, author, time, blocks, analysis, presentation }) => (
           <li key={id} className="didrah-assistant-message" data-author={author}>
             <div className="didrah-assistant-message-byline">
               <h2>{author === 'assistant' ? 'دستیار دیدراه' : 'مدیر'}</h2>
-              <time dateTime={time} dir="ltr">{time.replace(/[0-9]/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)])}</time>
+              {time && <time dateTime={time} dir="ltr">{time.replace(/[0-9]/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)])}</time>}
             </div>
             <div className="didrah-assistant-message-content">{blocks.map(renderBlock)}</div>
             {decisionPreview?.messageId === id && decisionPreview.controls}
             {analysis && <AnalyticalResponse answer={analysis} />}
+            {presentation}
             {author === 'assistant' && (
               <Button
                 type="text"
