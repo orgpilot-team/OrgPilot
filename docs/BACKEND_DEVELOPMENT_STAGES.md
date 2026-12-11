@@ -108,16 +108,18 @@ For the focused PostgreSQL/SQLite two-hour boundary regression, set the Worker `
 
 The product-day timing check uses [`deploy/compose.analytics-check.yaml`](../deploy/compose.analytics-check.yaml). Both PostgreSQL and the acceptance process share CPUs 0-3, with separate 2 GiB and 12 GiB limits and no additional swap, GPU, or internet access. It clones the development business schemas into a temporary PostgreSQL instance. Given a passing snapshot, `--check-performance SNAPSHOT_ID` ingests the latest drop, reloads historical batches, pins configuration, rebuilds and reloads the snapshot, builds its projection, and calculates every pinned KPI through the receipt-gated product path. It repeats that path twice, requires identical result hashes, and fails if either pass exceeds 300 seconds. Historical ingestion and parity certification are prerequisites rather than daily work; SQLite is excluded from this timing.
 
-To repeat the isolated timing check from the repository root after persisted acceptance succeeds (stop if any Docker command fails):
+To repeat the isolated timing check from the repository root after the Arka setup and persisted acceptance succeed, use the same Compose files and local override as `setup.py` when exporting the database and archive. Use the same generated credentials for the temporary database (stop if any Docker command fails).
 
 ```powershell
 $env:ANALYTICS_CHECK_EVIDENCE_DIR = (New-Item -ItemType Directory -Force test-results/stage2-timing).FullName
 $env:ANALYTICS_CHECK_DATA_DIR = (Resolve-Path docs/arka_dataset).Path
 $env:ANALYTICS_CHECK_ARCHIVE_DIR = (New-Item -ItemType Directory -Force (Join-Path $env:ANALYTICS_CHECK_EVIDENCE_DIR 'archive')).FullName
 $env:ANALYTICS_CHECK_SNAPSHOT_ID = $snapshotId # Snapshot ID from the successful acceptance run.
-docker compose cp background-worker:/archive/. $env:ANALYTICS_CHECK_ARCHIVE_DIR
-docker compose exec -T postgresql pg_dump -U orgpilot_admin -d orgpilot --no-comments --schema=configuration --schema=intake --schema=snapshots --schema=kpi --exclude-table-data=kpi.query_runs --exclude-table-data=kpi.query_points | Set-Content -Encoding utf8 (Join-Path $env:ANALYTICS_CHECK_EVIDENCE_DIR 'database.sql')
-$benchmarkCompose = @('--env-file', '.env', '-p', 'orgpilot-analytics-check', '-f', 'deploy/compose.analytics-check.yaml')
+$envFile = '.env.arka/compose.env'
+$sourceCompose = @('--env-file', $envFile)
+docker compose @sourceCompose cp backend-api:/archive/. $env:ANALYTICS_CHECK_ARCHIVE_DIR
+docker compose @sourceCompose exec -T postgresql pg_dump -U orgpilot_admin -d orgpilot --no-comments --schema=configuration --schema=intake --schema=snapshots --schema=kpi --exclude-table-data=kpi.query_runs --exclude-table-data=kpi.query_points | Set-Content -Encoding utf8 (Join-Path $env:ANALYTICS_CHECK_EVIDENCE_DIR 'database.sql')
+$benchmarkCompose = @('--env-file', $envFile, '-p', 'orgpilot-analytics-check', '-f', 'deploy/compose.analytics-check.yaml')
 docker compose @benchmarkCompose config --quiet
 docker compose @benchmarkCompose build acceptance
 docker compose @benchmarkCompose up -d --wait postgresql

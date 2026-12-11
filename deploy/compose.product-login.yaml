@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: orgpilot_identity
       POSTGRES_USER: orgpilot_identity
-      POSTGRES_PASSWORD: ${ORGPILOT_IDENTITY_DB_PASSWORD:?Set the password for the identity database}
+      POSTGRES_PASSWORD: ${ORGPILOT_IDENTITY_DB_PASSWORD:-}
     volumes:
       - identity-data:/var/lib/postgresql
     healthcheck:
@@ -15,20 +15,34 @@ services:
 
   identity-provider:
     image: quay.io/keycloak/keycloak:26.8.1
+    # Validate settings at startup so importing these services into an inactive
+    # Compose profile does not require credentials for unrelated workloads.
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        : "$${KC_DB_PASSWORD:?Set ORGPILOT_IDENTITY_DB_PASSWORD}"
+        : "$${ORGPILOT_OIDC_CLIENT_SECRET:?Set the confidential web client secret}"
+        : "$${ORGPILOT_OIDC_PROVISION_SECRET:?Set the provisioning client secret}"
+        : "$${ORGPILOT_FIRST_ADMIN_USERNAME:?Set the first OrgPilot administrator username}"
+        : "$${ORGPILOT_FIRST_ADMIN_EMAIL:?Set the first OrgPilot administrator email}"
+        : "$${ORGPILOT_FIRST_ADMIN_PASSWORD:?Set a temporary initial administrator password}"
+        exec /opt/keycloak/bin/kc.sh "$$@"
+      - keycloak
     command: ["start-dev", "--import-realm"]
     environment:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://identity-database/orgpilot_identity
       KC_DB_USERNAME: orgpilot_identity
-      KC_DB_PASSWORD: ${ORGPILOT_IDENTITY_DB_PASSWORD:?Set the password for the identity database}
+      KC_DB_PASSWORD: ${ORGPILOT_IDENTITY_DB_PASSWORD:-}
       KC_HOSTNAME: http://localhost:${ORGPILOT_IDENTITY_PORT:-8081}
       ORGPILOT_OIDC_CALLBACK_URL: ${ORGPILOT_API_ORIGIN:-http://localhost:5080}/signin-oidc
       ORGPILOT_OIDC_LOGOUT_CALLBACK_URL: ${ORGPILOT_API_ORIGIN:-http://localhost:5080}/signout-callback-oidc
-      ORGPILOT_OIDC_CLIENT_SECRET: ${ORGPILOT_OIDC_CLIENT_SECRET:?Set the confidential web client secret}
-      ORGPILOT_OIDC_PROVISION_SECRET: ${ORGPILOT_OIDC_PROVISION_SECRET:?Set the provisioning client secret}
-      ORGPILOT_FIRST_ADMIN_USERNAME: ${ORGPILOT_FIRST_ADMIN_USERNAME:?Set the first OrgPilot administrator username}
-      ORGPILOT_FIRST_ADMIN_EMAIL: ${ORGPILOT_FIRST_ADMIN_EMAIL:?Set the first OrgPilot administrator email}
-      ORGPILOT_FIRST_ADMIN_PASSWORD: ${ORGPILOT_FIRST_ADMIN_PASSWORD:?Set a temporary initial administrator password}
+      ORGPILOT_OIDC_CLIENT_SECRET: ${ORGPILOT_OIDC_CLIENT_SECRET:-}
+      ORGPILOT_OIDC_PROVISION_SECRET: ${ORGPILOT_OIDC_PROVISION_SECRET:-}
+      ORGPILOT_FIRST_ADMIN_USERNAME: ${ORGPILOT_FIRST_ADMIN_USERNAME:-}
+      ORGPILOT_FIRST_ADMIN_EMAIL: ${ORGPILOT_FIRST_ADMIN_EMAIL:-}
+      ORGPILOT_FIRST_ADMIN_PASSWORD: ${ORGPILOT_FIRST_ADMIN_PASSWORD:-}
     volumes:
       - ./keycloak/orgpilot-realm.json:/opt/keycloak/data/import/orgpilot-realm.json:ro
     ports:

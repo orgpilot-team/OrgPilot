@@ -158,9 +158,15 @@ With Python 3 and Docker Compose available, run this from the repository root.
 python deploy/dev-setup/setup.py
 ```
 
-The command configures the local `orgpilot` Compose project on the ports in `.env`, or `15081` for Web, `15080` for Backend, and `8081` for Keycloak when omitted. It switches the running services to dedicated Arka development volumes and retains the previous volumes. It imports the dataset managers into Keycloak, calculates reference evidence through the existing Worker acceptance command, and binds the accounts to the approved fixture organization. The dataset is mounted read-only. The first run may take several minutes.
+The command reads [shared setup settings](deploy/dev-setup/setup.json), imports the Arka managers into Keycloak, and calculates reference evidence from the read-only dataset. It uses dedicated Docker volumes for the two databases. The first run can take several minutes.
 
-Use the printed `/dashboard` URL and the generated credentials in `output/arka-dev-setup/accounts.json`. The account file is local and ignored by Git. Run the same command again to reuse the prepared evidence, or add `--reset-arka` to delete and recreate the four Arka development volumes. This setup is for local development and uses no paid model.
+After setup, use Docker Compose directly for everyday development.
+
+```powershell
+docker compose --env-file .env.arka/compose.env up -d
+```
+
+Compose automatically loads the Git-ignored `compose.override.yaml` at the repository root when present. Keep developer-specific port and debug settings there. The dashboard defaults to `http://localhost:15081/dashboard`. Local manager credentials are in the `users` list of `.env.arka/orgpilot-realm.json`. Git ignores this file and `.env.arka/compose.env`. For fresh fixture data, the setup command supports `--reset-arka` to recreate the four Arka development volumes. This development setup uses no paid model.
 
 ## مستندات و تحلیل معماری
 
