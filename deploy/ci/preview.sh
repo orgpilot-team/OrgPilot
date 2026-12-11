@@ -259,7 +259,7 @@ if [[ "$mode" == local-check ]]; then
   # Compile the isolated completion harness once. It has no provider connection.
   dotnet build src/SchedulerReplay/Acceptance/OrgPilot.Acceptance.csproj -c Release -o "$STATE/browser-acceptance"
   export BROWSER_ACCEPTANCE_DLL="$STATE/browser-acceptance/OrgPilot.Acceptance.dll"
-  export ConnectionStrings__AgentRuntime="Host=127.0.0.1;Database=orgpilot;Username=orgpilot_agent_runtime;Password=$ORGPILOT_AGENT_RUNTIME_PASSWORD;Timeout=5;GSS Encryption Mode=Disable"
+  export ConnectionStrings__AgentRuntime="Host=127.0.0.1;Database=orgpilot;Username=orgpilot_agent_login;Password=$ORGPILOT_AGENT_RUNTIME_PASSWORD;Timeout=5;GSS Encryption Mode=Disable"
   export ConnectionStrings__EvidenceFixture="Host=127.0.0.1;Database=orgpilot;Username=orgpilot_admin;Password=$ORGPILOT_POSTGRES_PASSWORD;Timeout=5;GSS Encryption Mode=Disable"
   NODE_EXTRA_CA_CERTS="$STATE/gateway/ca.crt" python deploy/ci/workflow-browser-check.py
   certutil -D -d "sql:$HOME/.pki/nssdb" -n orgpilot-ci-preview

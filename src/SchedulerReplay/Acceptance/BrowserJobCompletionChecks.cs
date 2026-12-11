@@ -26,7 +26,7 @@ internal static class BrowserJobCompletionChecks
             kind is not ("question" or "document") || !jobId.StartsWith("agent-", StringComparison.Ordinal))
             throw new InvalidOperationException("Only a disposable GitHub-hosted browser fixture is allowed.");
         foreach (var (value, role) in new[] { (apiConnection, "orgpilot_api"),
-            (runtimeConnection, "orgpilot_agent_runtime"), (fixtureConnection, "orgpilot_admin") })
+            (runtimeConnection, "orgpilot_agent_login"), (fixtureConnection, "orgpilot_admin") })
         {
             var connectionSettings = new NpgsqlConnectionStringBuilder(value);
             if (connectionSettings.Host != "127.0.0.1" || connectionSettings.Database != "orgpilot" || connectionSettings.Username != role)
@@ -34,7 +34,7 @@ internal static class BrowserJobCompletionChecks
         }
 
         await using var api = NpgsqlDataSource.Create(apiConnection);
-        await using var runtime = NpgsqlDataSource.Create(runtimeConnection);
+        await using var runtime = new NpgsqlConnection(runtimeConnection);
         await using var fixture = NpgsqlDataSource.Create(fixtureConnection);
         var type = kind == "question" ? "AnswerManagerQuestion" : "AnalyzeDocument";
         await using (var guard = fixture.CreateCommand("""
@@ -52,8 +52,25 @@ internal static class BrowserJobCompletionChecks
         }
 
         Console.WriteLine("PASS Browser fixture guard");
+        await runtime.OpenAsync();
+        await using (var role = new NpgsqlCommand("SET ROLE orgpilot_agent_runtime", runtime))
+        {
+            await role.ExecuteNonQueryAsync();
+        }
+
+        await using (var identity = new NpgsqlCommand("""
+            SELECT session_user = 'orgpilot_agent_login' AND current_user = 'orgpilot_agent_runtime'
+            """, runtime))
+        {
+            if (await identity.ExecuteScalarAsync() is not true)
+            {
+                throw new InvalidOperationException("Browser fixture did not assume the restricted Runtime role.");
+            }
+        }
+
+        Console.WriteLine("PASS Browser fixture uses its dedicated Runtime privilege role");
         AgentJobFence fence;
-        await using (var claim = runtime.CreateCommand(
+        await using (var claim = RuntimeCommand(
             "SELECT job_id,attempt_number,lease_token FROM agent_jobs.claim(ARRAY[@type])"))
         {
             claim.Parameters.AddWithValue("type", type);
@@ -122,7 +139,7 @@ internal static class BrowserJobCompletionChecks
                     new { role = "user", content = input } }
             });
             Guid call;
-            await using (var reserve = runtime.CreateCommand("""
+            await using (var reserve = RuntimeCommand("""
                 SELECT (agent_jobs.reserve_model_call(@job,@attempt,@token,'document-selection-v1',@hash,
                     'fixture','fixture-model',16384,512,0,0)->>'call_id')::uuid
                 """))
@@ -131,7 +148,7 @@ internal static class BrowserJobCompletionChecks
                 reserve.Parameters.AddWithValue("hash", ReportModelRequestBinding.Hash(request));
                 call = (Guid)(await reserve.ExecuteScalarAsync() ?? throw new InvalidDataException("Fixture call not reserved."));
             }
-            await using (var settle = runtime.CreateCommand("""
+            await using (var settle = RuntimeCommand("""
                 SELECT agent_jobs.settle_model_call(@job,@attempt,@token,@call,'succeeded',25,10,10,@completion,NULL,false)
                 """))
             {
@@ -155,12 +172,14 @@ internal static class BrowserJobCompletionChecks
 
         async Task<string> SaveCandidateAsync(string payload)
         {
-            await using var command = runtime.CreateCommand(
+            await using var command = RuntimeCommand(
                 "SELECT agent_jobs.save_candidate(@job,@attempt,@token,1,'generation',NULL,@payload)");
             Bind(command);
             command.Parameters.AddWithValue("payload", NpgsqlDbType.Jsonb, payload);
             return (string)(await command.ExecuteScalarAsync() ?? throw new InvalidDataException("Missing browser candidate."));
         }
+
+        NpgsqlCommand RuntimeCommand(string sql) => new(sql, runtime);
 
         void Bind(NpgsqlCommand command)
         {
