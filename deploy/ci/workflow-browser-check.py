@@ -648,14 +648,32 @@ with sync_playwright() as playwright:
         require(denied_sql.status == 403, "Unit Manager cannot use the senior SQL preview endpoint")
         assert_current_configuration("Diagnostic SQL preview does not change active configuration")
 
-        phase = "management personal priority"
+        phase = "management personal priority — fresh page and form"
+        # Separate independent configuration workflows from the preceding large
+        # diagnostic SQL result and verify that the real route can be reopened.
+        actual.reload(wait_until="domcontentloaded")
         expect(actual.get_by_role("heading", name="اولویت‌های شخصی و آستانه‌های مجاز", exact=True)).to_be_visible(timeout=120_000)
         priority = actual.locator("form").filter(has=actual.get_by_role("button", name="پیش‌نمایش اولویت", exact=True))
         ordered = ["K_ORG_ONTIME", "K_ORG_ORDERS"]
-        priority.locator('[name="ids"]').fill("، ".join(ordered))
+        priority_input = priority.get_by_role("textbox", name="شناسه شاخص‌ها به ترتیب اولویت", exact=True)
+        expect(priority_input).to_be_editable(timeout=20_000)
+        require(True, "Personal priority form is editable after reopening management")
+        phase = "management personal priority — input"
+        priority_input.fill("، ".join(ordered), timeout=20_000)
+        expect(priority_input).to_have_value("، ".join(ordered))
+        require(priority.evaluate("(form) => form.checkValidity()"),
+                "Personal priority form has valid native input")
+        phase = "management personal priority — submit"
+        priority_submit = priority.get_by_role("button", name="پیش‌نمایش اولویت", exact=True)
+        expect(priority_submit).to_be_enabled(timeout=20_000)
+        priority_submit.scroll_into_view_if_needed(timeout=20_000)
+        priority_submit.click(trial=True, timeout=20_000)
+        require(True, "Personal priority submit control is actionable")
         with actual.expect_response(lambda r: urlparse(r.url).path.endswith("/configuration/priority/preview")
                                     and r.request.method == "POST", timeout=60_000) as proposed_priority:
-            priority.get_by_role("button", name="پیش‌نمایش اولویت", exact=True).click()
+            priority_submit.click(timeout=20_000)
+            phase = "management personal priority — HTTP response"
+            require(True, "Personal priority submit control clicked")
         require(proposed_priority.value.status == 200,
                 "Real priority preview HTTP status: " + str(proposed_priority.value.status) + " (expected 200)")
         priority_candidate = proposed_priority.value.json()
@@ -678,13 +696,18 @@ with sync_playwright() as playwright:
         expect(actual.get_by_role("button", name="تأیید همین پیش‌نمایش", exact=True)).to_have_count(0)
         assert_current_configuration("Confirmed personal priority does not activate on the same business day")
 
-        phase = "management threshold revision"
+        phase = "management threshold revision — catalog"
         expect(actual.get_by_role("heading", name="اولویت‌های شخصی و آستانه‌های مجاز", exact=True)).to_be_visible(timeout=120_000)
         selector = actual.get_by_role("combobox", name="شاخص برای تنظیم آستانه", exact=True)
-        selector.click()
+        expect(selector).to_be_enabled()
+        selector.scroll_into_view_if_needed(timeout=20_000)
+        selector.click(timeout=20_000)
+        phase = "management threshold revision — select KPI"
         # ORG is the first visible scope and its scalar KPI catalog is ordered by KPI ID.
         actual.locator(".ant-select-dropdown:visible .ant-select-item-option-content").get_by_text(
-            "ORG · تحویل به‌موقع", exact=True).click()
+            "ORG · تحویل به‌موقع", exact=True).click(timeout=20_000)
+        require(True, "Threshold selector chooses the certified organization KPI")
+        phase = "management threshold revision — preview and confirmation"
         threshold = actual.locator("form").filter(has=actual.get_by_role("button", name="پیش‌نمایش آستانه", exact=True))
         expect(threshold.locator('[name="target"]')).to_have_value(re.compile(r"95(?:\.0+)?"))
         expect(threshold.locator('[name="warn"]')).to_have_value(re.compile(r"90(?:\.0+)?"))
