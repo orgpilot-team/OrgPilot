@@ -92,6 +92,18 @@ internal static class WorkflowBrowserFixtureChecks
             senior.Id, "browser-acceptance:document-kpi", JsonSerializer.Serialize(new KpiChange(metric.KpiId, metric.Id,
                 documentKpiReceipt ?? throw new InvalidDataException("Missing independent document KPI certification."))));
         var metricApproved = metricProposal with { Id = ConfigurationFingerprint.Of(metricProposal) };
+        // A genuine additional KPI pinned only in the latest fixture. Register
+        // through the production registry and retain the actual validation proof.
+        var nativeRegistry = new PostgreSqlManagedKpiRegistry(apiConnection, new PostgreSqlKpiCatalog(apiConnection));
+        var nativeDraft = new ManagedKpiDraft("P_BROWSER_REFERENCE_SESSIONS", "ORG", "Browser sessions reference", "count",
+            "SELECT date AS d, SUM(sessions) AS value FROM web_sessions GROUP BY date", 1, 20m, 18m, 15m, 2, 0);
+        var native = await nativeRegistry.PreviewAsync(nativeDraft, senior.Id, null, null, default);
+        await nativeRegistry.RegisterAsync(native, default);
+        var nativeProposal = new ConfigurationCandidate("", CandidateKind.KpiDefinition, nativeDraft.KpiId, 75, 76,
+            senior.Id, ProductManagedKpiChange.Prefix + "browser-fixture", JsonSerializer.Serialize(
+                new ProductManagedKpiChange(nativeDraft.KpiId, native.Definition.Id, native.Proof, nativeDraft,
+                    null, null, null, null, approved.Id, EvidenceProjectionVersion.Current)));
+        var nativeApproved = nativeProposal with { Id = ConfigurationFingerprint.Of(nativeProposal) };
         var options = new DbContextOptionsBuilder<ConfigurationDbContext>();
         ConfigurationDbContext.Configure(options, apiConnection);
         await using (var db = new ConfigurationDbContext(options.Options))
@@ -101,6 +113,8 @@ internal static class WorkflowBrowserFixtureChecks
             await store.SaveApprovalAsync(new(approved.Id, senior.Id, 75, "isolated-browser-acceptance"), default);
             Require(await store.SaveCandidateAsync(metricApproved, default) == metricApproved.Id, "Certified decision KPI candidate is stored");
             await store.SaveApprovalAsync(new(metricApproved.Id, senior.Id, 75, "isolated-browser-acceptance"), default);
+            Require(await store.SaveCandidateAsync(nativeApproved, default) == nativeApproved.Id, "Native fixture candidate preserves registry identity");
+            await store.SaveApprovalAsync(new(nativeApproved.Id, senior.Id, 75, "isolated-browser-acceptance"), default);
             Require((await new ConfigurationVersionReader(db).ReadCurrentOrganizationAsync(92, default))?.Id == approved.Id,
                 "Current organization uses the same canonical approved revision");
         }
@@ -181,7 +195,7 @@ internal static class WorkflowBrowserFixtureChecks
         // test configuration. Do not project the earlier certification-only
         // baseline snapshot, which would create an ambiguous latest cutoff.
         var latest = await processor.PrepareAsync(dataDirectory, 91, lastDay,
-            ConfigurationVersionReader.References(ConfigurationVersionReader.Select(91, [approved, metricApproved])));
+            ConfigurationVersionReader.References(ConfigurationVersionReader.Select(91, [approved, metricApproved, nativeApproved])));
         var latestRuns = await processor.CalculateAsync(latest.Projection);
         var latestAnalytics = await analytics.BuildAsync(latest.Projection, latestRuns, null, [], default);
         // Controlled publication in the isolated acceptance fixture, with the

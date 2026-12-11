@@ -67,7 +67,7 @@ function TaskRow({ decision, task, submit, busy }: {
           <form onSubmit={record}>
             <fieldset disabled={busy}>
               <legend>ثبت اجرا</legend>
-              <label>زمان اجرای واقعی <input name="executedAt" type="datetime-local" required /></label>
+              <label>زمان اجرای واقعی <input name="executedAt" type="datetime-local" step={1} required /></label>
               <label>مرجع مدرک <input name="evidenceReference" maxLength={500} /></label>
               <Button htmlType="submit" type="primary">ثبت اجرا</Button>
             </fieldset>
