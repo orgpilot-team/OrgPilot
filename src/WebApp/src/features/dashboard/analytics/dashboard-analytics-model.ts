@@ -9,7 +9,8 @@ export type ScopeEntry = {
 export type AnalyticalSnapshot = {
   referenceDate: string
   dataCutoff: string
-  revisionMorning: string
+  revisionMorning: string | null
+  restatementReason?: string | null
   snapshotId: string
 }
 
@@ -21,11 +22,21 @@ export type KpiResult =
   | { status: 'available'; value: string }
   | { status: MissingKpiStatus; value: null }
 
+export type DashboardPointEvidence = Readonly<{ pointId: string; readQueryId: string }>
+export type DashboardMetricEvidence = Readonly<{
+  snapshotId: string
+  scopeId: string
+  definitionId: string
+  sourceQueryId: string
+}>
+
 export type HistoryRow = {
   date: string
   previousDate: string | null
   current: KpiResult
   previous: string | null
+  evidence?: DashboardPointEvidence
+  previousEvidence?: DashboardPointEvidence
 }
 
 export type TrendSeries = {
@@ -43,4 +54,5 @@ export type TrendMetric = {
   unit: string
   reference: KpiResult
   series: readonly TrendSeries[]
+  evidence?: DashboardMetricEvidence
 }

@@ -30,6 +30,10 @@ with sync_playwright() as playwright:
             "/api/account/reports/version?versionRef=report-version/absent",
             "/api/account/dashboard/dates?from=2026-11-01&through=2026-11-30",
             "/api/account/dashboard/hierarchy",
+            "/api/account/dashboard/catalog?scopeId=ORG",
+            "/api/account/dashboard/scope?scopeId=ORG",
+            "/api/account/dashboard/workload?scopeId=ORG",
+            "/api/account/questions/history",
             "/api/account/dashboard/history?scopeId=ORG&measure=KPI&from=2026-11-29&through=2026-11-30",
             "/api/account/dashboard/comparison?scopeId=ORG&measure=KPI&from=2026-11-30&through=2026-11-30",
             "/api/account/dashboard/sales-target?scopeId=U_SAL",
@@ -66,6 +70,13 @@ with sync_playwright() as playwright:
             require(denied_response.status == 403,
                     f"Unbound account administrator cannot read manager product data: {route} "
                     f"(expected 403, received {denied_response.status})")
+        phase = "first-install route without analytical permissions"
+        setup = context.request.get(origin + "/api/account/first-install")
+        require(setup.status == 200 and setup.json()["state"] == "available",
+                "An eligible administrator may inspect initial setup without a snapshot")
+        page.goto(origin + "/setup", wait_until="domcontentloaded")
+        page.get_by_role("heading", name="راه‌اندازی اولیهٔ سازمان").wait_for(state="visible")
+        require(True, "Actual setup route renders before any analytical projection")
         question = {"questionId": "preview-denied-question", "conversationId": "preview-denied-session",
                     "text": "شاخص را نمایش بده", "scopeId": "ORG", "resource": "metrics",
                     "mode": "registered", "measure": "KPI"}

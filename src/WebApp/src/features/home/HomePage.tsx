@@ -1,5 +1,6 @@
 import { Button, Card, Space, Tag } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import type { FormEvent } from 'react'
 import { PanelState } from '../../shared/design-system/patterns/PanelState'
 import { usePresentationContext } from '../../shared/session/PresentationContext'
@@ -66,7 +67,7 @@ function TaskRow({ decision, task, submit, busy }: {
           <form onSubmit={record}>
             <fieldset disabled={busy}>
               <legend>ثبت اجرا</legend>
-              <label>زمان اجرای واقعی <input name="executedAt" type="datetime-local" required /></label>
+              <label>زمان اجرای واقعی <input name="executedAt" type="datetime-local" step={1} required /></label>
               <label>مرجع مدرک <input name="evidenceReference" maxLength={500} /></label>
               <Button htmlType="submit" type="primary">ثبت اجرا</Button>
             </fieldset>
@@ -85,10 +86,16 @@ export function HomePage() {
   const [busy, setBusy] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [draft, setDraft] = useState(false)
+  const commandLifetime = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    commandLifetime.current = controller
+    return () => { controller.abort(); commandLifetime.current = null }
+  }, [dashboardAccessKey])
   useEffect(() => {
     const controller = new AbortController()
     readWorklist(controller.signal)
-      .then(value => { setResult({ key: dashboardAccessKey, value }); setLoadError(undefined) })
+      .then(value => { if (!controller.signal.aborted) { setResult({ key: dashboardAccessKey, value }); setLoadError(undefined) } })
       .catch(() => { if (!controller.signal.aborted) setLoadError(dashboardAccessKey) })
     return () => controller.abort()
   }, [dashboardAccessKey, refresh])
@@ -96,11 +103,13 @@ export function HomePage() {
   const payload = result?.key === dashboardAccessKey ? result.value : undefined
 
   async function submit(path: string, data: unknown) {
-    if (!payload || busy) return
+    if (!payload || busy || !commandLifetime.current) return
+    const signal = commandLifetime.current.signal
     setBusy(true)
     setWriteError(false)
     try {
-      await writeDecision(payload.antiforgeryToken, path, data)
+      await writeDecision(payload.antiforgeryToken, path, data, signal)
+      signal.throwIfAborted()
       setDraft(false)
       setRefresh(count => count + 1)
     } catch {
@@ -113,6 +122,7 @@ export function HomePage() {
   return (
     <section className="decision-worklist" aria-label="کارتابل پیگیری">
       <h1>کارتابل پیگیری</h1>
+      <Link to="/assistant?view=morning-brief">مشاهدهٔ گزارش صبحگاهی و دستیار</Link>
       {loadError === dashboardAccessKey && (
         <>
           <PanelState kind="error" title="کارتابل در دسترس نیست" />

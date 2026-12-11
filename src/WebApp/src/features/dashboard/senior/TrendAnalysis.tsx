@@ -2,6 +2,7 @@ import { ExportOutlined, FileSearchOutlined, InfoCircleOutlined } from '@ant-des
 import { Button, Modal, Radio, Select, Switch } from 'antd'
 import { useReducedMotion } from 'motion/react'
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
 import { useDidrahTheme } from '../../../shared/design-system/theme/DidrahThemeProvider'
 import { lineChartColors } from '../../../shared/visualization/charts/line-chart-option'
@@ -31,9 +32,15 @@ function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
             ? <><bdi dir="ltr">{amount(reference.value)}</bdi> {unit}</> : missingKpiLabel(reference.status)}</dd>
         </div>
         <div><dt>منبع</dt><dd>{evidenceSource}</dd></div>
-        <div><dt>داده‌های ورودی تا پایان روز</dt><dd><time dateTime={dataCutoff}>{fullDate(dataCutoff)}</time></dd></div>
+        <div><dt>{revisionMorning ? 'داده‌های ورودی تا پایان روز' : 'پایان دورهٔ مشاهده'}</dt><dd><time dateTime={dataCutoff}>{fullDate(dataCutoff)}</time></dd></div>
         <div><dt>نسخهٔ داده‌ها</dt><dd><bdi dir="ltr">{snapshotId}</bdi></dd></div>
-        <div><dt>صبح متناظر با نسخه</dt><dd><time dateTime={revisionMorning}>{fullDate(revisionMorning)}</time></dd></div>
+        {metric.evidence && <>
+          <div><dt>شناسهٔ دامنه</dt><dd><bdi dir="ltr">{metric.evidence.scopeId}</bdi></dd></div>
+          <div><dt>نسخهٔ تعریف شاخص</dt><dd><bdi dir="ltr">{metric.evidence.definitionId}</bdi></dd></div>
+          <div><dt>کوئری مرجع</dt><dd><bdi dir="ltr">{metric.evidence.sourceQueryId}</bdi></dd></div>
+        </>}
+        {revisionMorning && <div><dt>صبح متناظر با نسخه</dt><dd><time dateTime={revisionMorning}>{fullDate(revisionMorning)}</time></dd></div>}
+        {snapshot.restatementReason && <div><dt>علت اصلاح نسخه</dt><dd>{snapshot.restatementReason}</dd></div>}
         {rangeLabel && <div><dt>بازهٔ تحلیل</dt><dd>{rangeLabel}</dd></div>}
         {correction && <div><dt>تاریخ دریافت داده‌های دیررس</dt><dd><time dateTime={correction.arrivalDate}>{fullDate(correction.arrivalDate)}</time></dd></div>}
       </dl>
@@ -45,8 +52,10 @@ function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
             <tr>
               <th scope="col">تاریخ</th>
               <th scope="col">{currentLabel}</th>
+              {metric.evidence && <th scope="col">شناسهٔ شاهد</th>}
               {hasPrevious && <th scope="col">تاریخ دورهٔ قبل</th>}
               {hasPrevious && <th scope="col">{previousLabel}</th>}
+              {hasPrevious && metric.evidence && <th scope="col">شاهد دورهٔ قبل</th>}
             </tr>
           </thead>
           <tbody>
@@ -55,8 +64,10 @@ function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
                 <th scope="row"><time dateTime={row.date}>{fullDate(row.date)}</time></th>
                 <td>{row.current.status === 'available' ? <bdi dir="ltr">{amount(row.current.value)}</bdi>
                   : missingKpiLabel(row.current.status)}</td>
+                {metric.evidence && <td><bdi dir="ltr">{row.evidence?.pointId ?? '—'}</bdi></td>}
                 {hasPrevious && <td>{row.previousDate && fullDate(row.previousDate)}</td>}
                 {hasPrevious && <td>{row.previous !== null && <bdi dir="ltr">{amount(row.previous)}</bdi>}</td>}
+                {hasPrevious && metric.evidence && <td><bdi dir="ltr">{row.previousEvidence?.pointId ?? '—'}</bdi></td>}
               </tr>
             ))}
           </tbody>
@@ -67,6 +78,7 @@ function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
 }
 
 export function TrendAnalysis({ snapshot }: { snapshot: SeniorDashboardData | undefined }) {
+  const navigate = useNavigate()
   const reducedMotion = useReducedMotion()
   const { theme } = useDidrahTheme()
   const legendColors = lineChartColors(theme)
@@ -146,7 +158,9 @@ export function TrendAnalysis({ snapshot }: { snapshot: SeniorDashboardData | un
         maskTransitionName={reducedMotion ? '' : undefined}
       >
         {assistant ? (
-          <p>ارسال شاخص «{metric.name}» به دستیار در حال حاضر در دسترس نیست.</p>
+          <Button type="primary" onClick={() => void navigate('/assistant?' + new URLSearchParams({
+            measure: metric.id, snapshot: snapshot.snapshotId, date: snapshot.referenceDate,
+          }))}>تحلیل شاخص «{metric.name}» با دستیار</Button>
         ) : <EvidenceTable metric={metric} rows={rows} hasPrevious={hasPrevious} snapshot={snapshot} rangeLabel={rangeLabel} />}
       </Modal>}
     </section>

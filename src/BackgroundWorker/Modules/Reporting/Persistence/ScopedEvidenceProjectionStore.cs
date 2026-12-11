@@ -5,6 +5,7 @@ using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Reporting;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
+using OrgPilot.BackgroundWorker.Modules.Signals;
 using OrgPilot.BackgroundWorker.Modules.Workflows;
 using OrgPilot.Foundation.Configuration;
 
@@ -91,6 +92,7 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
             await SaveMetricHistoryAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
             await SaveExactRevenueAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
             await SavePopulationPeriodsAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
+            await SaveDashboardSupportAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return;
         }
@@ -134,6 +136,7 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
         await SaveMetricHistoryAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
         await SaveExactRevenueAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
         await SavePopulationPeriodsAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
+        await SaveDashboardSupportAsync(connection, transaction, projection, definitions, runs, scopeIds, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -175,6 +178,63 @@ internal sealed class ScopedEvidenceProjectionStore(string connectionString) : I
         }
         await transaction.CommitAsync(cancellationToken);
         return true;
+    }
+
+    private static async Task SaveDashboardSupportAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        ProjectionData projection, IReadOnlyDictionary<string, KpiDefinition> definitions, IReadOnlyList<KpiRun> runs,
+        HashSet<string> scopeIds, CancellationToken token)
+    {
+        foreach (var run in runs.OrderBy(r => r.KpiId, StringComparer.Ordinal))
+        {
+            var definition = definitions[run.KpiId];
+            if (definition.Dimension is not null || !scopeIds.Contains(definition.EntityId) ||
+                run.SnapshotId != projection.Snapshot.Id || run.ProjectionHash != projection.Hash ||
+                run.DefinitionId != definition.Id || run.ResultHash != IntakeFingerprint.Of(run.Points))
+                continue;
+            var (baseline, status) = SignalEngine.DashboardAssessment(definition, run, projection);
+            long? numerator = null, population = null;
+            // Do not infer counts from rounded averages. Reproduce the pinned daily KPI.
+            var sql = run.KpiId switch
+            {
+                "K_ORG_ONTIME" => "SELECT count(*) FILTER(WHERE delivered_at<=promised_by),count(*),round(100.0*avg((delivered_at<=promised_by)::integer),1) FROM order_fact WHERE date(delivered_at)=@cutoff",
+                "K_ORG_CSAT" => "SELECT NULL::bigint,count(*),round(avg(score),2) FROM csat WHERE date(answered_at)=@cutoff",
+                _ => null
+            };
+            if (sql is not null && BaselineKpiSql.IsKnown(definition) &&
+                BaselineKpiSql.Definitions.TryGetValue(definition.KpiId, out var original) &&
+                definition.PostgreSql == original.PostgreSql &&
+                CompleteSince(projection.Snapshot, definition.Dependencies.ToArray(), projection.Snapshot.Cutoff))
+            {
+                await using var zone = new NpgsqlCommand("SET LOCAL TIME ZONE 'Asia/Tehran'", connection, transaction);
+                await zone.ExecuteNonQueryAsync(token);
+                await using var read = new NpgsqlCommand(PostgreSqlProjection.Bind(sql), connection, transaction) { CommandTimeout = 30 };
+                read.Parameters.AddWithValue("cutoff", projection.Snapshot.Cutoff);
+                read.Parameters.AddWithValue("data", NpgsqlDbType.Jsonb, projection.InputFor(definition.Dependencies));
+                await using var reader = await read.ExecuteReaderAsync(token);
+                if (await reader.ReadAsync(token))
+                {
+                    var point = run.Points.SingleOrDefault(p => p.Date == projection.Snapshot.Cutoff && p.Dimension is null);
+                    var reproduced = reader.IsDBNull(2) ? (decimal?)null : reader.GetDecimal(2);
+                    var count = reader.GetInt64(1);
+                    if (point is { Status: "available", Value: not null } && point.Value == reproduced ||
+                        count == 0 && reproduced is null && (point is null || point.Status == "no_population"))
+                    {
+                        numerator = reader.IsDBNull(0) ? null : reader.GetInt64(0);
+                        population = count;
+                    }
+                }
+            }
+            await using var command = new NpgsqlCommand(
+                "SELECT kpi.record_dashboard_support(@query,@hash,@baseline,@status,@numerator,@population)", connection, transaction);
+            command.Parameters.AddWithValue("query", run.QueryId);
+            command.Parameters.AddWithValue("hash", run.ResultHash);
+            command.Parameters.AddWithValue("baseline", NpgsqlDbType.Numeric, (object?)baseline ?? DBNull.Value);
+            command.Parameters.AddWithValue("status", NpgsqlDbType.Text, (object?)status ?? DBNull.Value);
+            command.Parameters.AddWithValue("numerator", NpgsqlDbType.Bigint, (object?)numerator ?? DBNull.Value);
+            command.Parameters.AddWithValue("population", NpgsqlDbType.Bigint, (object?)population ?? DBNull.Value);
+            if (await command.ExecuteScalarAsync(token) is not true)
+                throw new InvalidDataException("Dashboard support differs from its immutable KPI query.");
+        }
     }
 
     private async Task SavePopulationPeriodsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,

@@ -14,7 +14,8 @@ using OrgPilot.Foundation.Configuration;
 namespace OrgPilot.BackendApi.Modules.ManagerInteraction;
 
 internal sealed record ManagerQuestionRequest(string? QuestionId, string? ConversationId,
-    string? Text, string? ScopeId, string? Resource, string? Mode, string? Measure, ChartIntent? ChartIntent = null);
+    string? Text, string? ScopeId, string? Resource, string? Mode, string? Measure, ChartIntent? ChartIntent = null,
+    string? ExpectedSnapshotId = null, string? ExpectedHistoricalSnapshotId = null);
 
 internal sealed record QuestionInput(string QuestionId, string Text, string Mode, string Resource,
     string ScopeId, string? Measure, string Cutoff, QuestionDocumentContext? Document = null,
@@ -49,19 +50,50 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             throw new UnauthorizedAccessException("No current authorized evidence projection is available.");
         }
 
+        if (request.ExpectedSnapshotId is not null && request.ExpectedSnapshotId != projection.Snapshot.Id)
+            throw new QuestionSnapshotConflictException();
+
+        string? authorityOrganizationVersion = null;
+        // A historical product request must name both the current authority fence and
+        // the preferred immutable dashboard revision; never fall back to current data.
+        if (request.ExpectedHistoricalSnapshotId is { } historicalId)
+        {
+            if (request.ExpectedSnapshotId is null || request.Resource != "metrics" ||
+                !DecisionFollowUpPolicy.HasText(historicalId, 200) ||
+                await query.ReadCutoffAsync(projection.Snapshot.Id, cancellationToken) is not { } currentCutoff ||
+                await query.ReadCutoffAsync(historicalId, cancellationToken) is not { } cutoff || cutoff > currentCutoff ||
+                await query.ReadProjectionAtCutoffAsync(cutoff, cancellationToken) is not { } historical ||
+                historical.Snapshot.Id != historicalId)
+                throw new QuestionSnapshotConflictException();
+            var manager = new AuthenticatedManager(actor.Id);
+            var resource = Request("metrics", request.ScopeId ?? actor.ScopeId, request.Measure);
+            if (historical.Snapshot.PolicyVersion != projection.Snapshot.PolicyVersion ||
+                policy.DescribeDashboardAccess(manager, projection) is not { } currentAccess ||
+                policy.DescribeDashboardAccess(manager, historical) is not { } historicalAccess ||
+                historicalAccess.ScopeId != currentAccess.ScopeId ||
+                historicalAccess.Role != currentAccess.Role ||
+                resource is null || policy.Authorize(manager, projection, resource) is null ||
+                policy.Authorize(manager, historical, resource) is null)
+                throw new UnauthorizedAccessException();
+            if (historical.Snapshot.OrganizationVersion != projection.Snapshot.OrganizationVersion)
+                authorityOrganizationVersion = projection.Snapshot.OrganizationVersion;
+            projection = historical;
+        }
+
         var configurationVersion = actor.BusinessDay is { } day
             ? (await versions.ResolveAsync(day, cancellationToken)).Version
             : ConfigurationFingerprint.Of(new[] { actor.OrganizationVersion });
         // Operational deadline only. Business evidence remains pinned to the snapshot.
         return await AdmitAsync(new(actor.Id), projection, request, null, configurationVersion,
-            time.GetUtcNow().AddMinutes(5), cancellationToken);
+            time.GetUtcNow().AddMinutes(5), cancellationToken, authorityOrganizationVersion: authorityOrganizationVersion);
     }
 
     // Trusted replay callers can supply the actual run, pinned projection and day deadline.
-    // Product HTTP requests cannot choose these references.
+    // Product HTTP requests cannot choose replay run references or deadlines.
     internal async Task<string> AdmitAsync(AuthenticatedManager actor, EvidenceProjection projection,
         ManagerQuestionRequest request, string? runId, string configurationVersion, DateTimeOffset deadline,
-        CancellationToken cancellationToken, string? replayDocumentJobId = null)
+        CancellationToken cancellationToken, string? replayDocumentJobId = null,
+        string? authorityOrganizationVersion = null)
     {
         if (!IsId(request.QuestionId) || !IsId(request.ConversationId) ||
             !DecisionFollowUpPolicy.HasText(request.Text, 4000) || request.Text!.Contains('\0') ||
@@ -141,11 +173,14 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         IReadOnlyList<string> evidenceRefs = document is null ? [] : [document.JobId];
         IReadOnlyList<AgentJobDependency> dependencies = document is null ? [] :
             [new(document.JobId, AgentDependencyKind.RequiresSuccess)];
-        var fingerprint = Fingerprint(actor.Id, snapshot, scope, resource, purpose, runId, mode);
+        if (authorityOrganizationVersion is not null &&
+            (runId is not null || resource != "metrics" || mode is not ("registered" or "adhoc")))
+            throw new UnauthorizedAccessException();
+        var fingerprint = Fingerprint(actor.Id, snapshot, scope, resource, purpose, runId, mode, authorityOrganizationVersion);
         var context = new TrustedAgentJobContext(actor.Id, resource, purpose, scope, fingerprint,
             snapshot.Id, snapshot.OrganizationVersion, snapshot.PolicyVersion, configurationVersion,
             ContractVersion, PromptVersion, evidenceRefs, request.QuestionId, request.ConversationId, request.Text,
-            mode, measure, runId, intent, chartPolicy);
+            mode, measure, runId, intent, chartPolicy, authorityOrganizationVersion);
         var inputRef = "question/" + ConfigurationFingerprint.Of(context);
         var committed = await gateway.CommitAsync([new(JobType, request.QuestionId!, runId, inputRef,
             context, deadline, dependencies)], cancellationToken);
@@ -267,6 +302,34 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             return null;
         }
         return await store.AcceptAsync(fence, candidateRef, queryId, payload.GetRawText(), cancellationToken, charts);
+    }
+
+    internal async Task<QuestionHistoryPage> ReadHistoryAsync(DecisionActor actor, DateTimeOffset? beforeCreatedAt,
+        string? beforeJobId, int? requestedLimit, CancellationToken token)
+    {
+        var limit = requestedLimit ?? 20;
+        if (limit is < 1 or > 50 || (beforeCreatedAt is null) != (beforeJobId is null) ||
+            beforeJobId is not null && !DecisionFollowUpPolicy.HasText(beforeJobId, 200))
+            throw new ArgumentException("Invalid conversation history cursor.");
+
+        var saved = await store.ReadHistoryAsync(actor.Id, actor.OrganizationVersion, EvidenceProjectionVersion.Current,
+            beforeCreatedAt, beforeJobId, limit + 1, token);
+        var page = saved.Take(limit).ToArray();
+        var items = new List<QuestionHistoryItem>();
+        foreach (var row in page)
+        {
+            var ctx = row.Context;
+            if (ctx.ActorId != actor.Id || (ctx.QuestionAuthorityOrganizationVersion ?? ctx.OrganizationVersion) != actor.OrganizationVersion ||
+                ctx.PolicyVersion != EvidenceProjectionVersion.Current || ctx.QuestionRunId is not null ||
+                await ResolveAsync(ctx, token) is not { } allowed ||
+                policy.DescribeDashboardAccess(new(actor.Id), allowed.Projection)?.ScopeId != actor.ScopeId)
+                continue;
+            items.Add(new(row.JobId, ctx.SubjectRef!, ctx.ConversationRef!, ctx.QuestionText!, ctx.ScopeId,
+                ctx.SnapshotId!, row.CreatedAt, ctx.Resource));
+        }
+        var cursor = saved.Count > limit ? page[^1] : null;
+        return new(actor.Id, actor.OrganizationVersion, EvidenceProjectionVersion.Current, items,
+            cursor?.CreatedAt, cursor?.JobId);
     }
 
     internal async Task<QuestionStatusView?> ReadStatusAsync(DecisionActor actor, string jobId,
@@ -443,17 +506,29 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             Request(ctx.Resource, ctx.ScopeId, ctx.QuestionMeasure) is not { } request ||
             ctx.Purpose != Purpose(request.Resource) ||
             ctx.ScopeFingerprint != Fingerprint(ctx.ActorId, projection.Snapshot, ctx.ScopeId,
-                ctx.Resource, ctx.Purpose, ctx.QuestionRunId, ctx.QuestionMode))
+                ctx.Resource, ctx.Purpose, ctx.QuestionRunId, ctx.QuestionMode, ctx.QuestionAuthorityOrganizationVersion))
         {
             return null;
         }
 
         var actor = new AuthenticatedManager(ctx.ActorId);
         if (policy.DescribeDashboardAccess(actor, projection) is not { } access ||
-            ctx.QuestionRunId is null && !await IsCurrentProductOrganizationAsync(ctx.OrganizationVersion, cancellationToken))
+            ctx.QuestionRunId is null && !await IsCurrentProductOrganizationAsync(
+                ctx.QuestionAuthorityOrganizationVersion ?? ctx.OrganizationVersion, cancellationToken))
         {
             return null;
         }
+
+        if (ctx.QuestionAuthorityOrganizationVersion is { } authority &&
+            (ctx.QuestionRunId is not null || ctx.Resource != "metrics" ||
+                ctx.QuestionMode is not ("registered" or "adhoc") ||
+                await query.ReadLatestProjectionAsync(cancellationToken) is not { } current ||
+                current.Snapshot.OrganizationVersion != authority ||
+                current.Snapshot.PolicyVersion != ctx.PolicyVersion ||
+                policy.DescribeDashboardAccess(actor, current) is not { } currentAccess ||
+                currentAccess.ScopeId != access.ScopeId || currentAccess.Role != access.Role ||
+                policy.Authorize(actor, current, request) is null))
+            return null;
 
         var grant = policy.Authorize(actor, projection, request);
         var authorized = ctx.QuestionMode switch
@@ -580,9 +655,14 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
     }
 
     private static string Fingerprint(string actor, EvidenceSnapshot snapshot, string scope, string resource,
-        string purpose, string? runId, string mode) => ConfigurationFingerprint.Of(new
+        string purpose, string? runId, string mode, string? authorityOrganizationVersion = null)
+    {
+        var baseline = ConfigurationFingerprint.Of(new
         {
             actor, scope, resource, purpose, snapshot.OrganizationVersion, snapshot.PolicyVersion, runId,
             Access = mode.StartsWith("refused", StringComparison.Ordinal) ? mode : "authorized"
         });
+        return authorityOrganizationVersion is null ? baseline :
+            ConfigurationFingerprint.Of(new { baseline, authorityOrganizationVersion });
+    }
 }

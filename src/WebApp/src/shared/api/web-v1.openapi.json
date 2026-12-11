@@ -368,6 +368,71 @@
         }
       }
     },
+    "/api/account/questions/history": {
+      "get": {
+        "tags": [
+          "QuestionEndpoints"
+        ],
+        "operationId": "GetManagerQuestionHistory",
+        "parameters": [
+          {
+            "name": "beforeCreatedAt",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "beforeJobId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionHistoryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCommandError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/api/account/questions/{jobId}": {
       "get": {
         "tags": [
@@ -876,6 +941,227 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DashboardHierarchyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/dashboard/catalog": {
+      "get": {
+        "tags": [
+          "ProductDashboardEndpoints"
+        ],
+        "operationId": "GetDashboardCatalog",
+        "parameters": [
+          {
+            "name": "scopeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expectedSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dataThrough",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "expectedHistoricalSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardCatalogResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/dashboard/scope": {
+      "get": {
+        "tags": [
+          "ProductDashboardEndpoints"
+        ],
+        "operationId": "GetDashboardScope",
+        "parameters": [
+          {
+            "name": "scopeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expectedSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dataThrough",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "expectedHistoricalSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardScopeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/dashboard/workload": {
+      "get": {
+        "tags": [
+          "ProductDashboardEndpoints"
+        ],
+        "operationId": "GetDashboardWorkload",
+        "parameters": [
+          {
+            "name": "scopeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expectedSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dataThrough",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "expectedHistoricalSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardWorkloadResponse"
                 }
               }
             }
@@ -2840,6 +3126,138 @@
           }
         }
       },
+      "DashboardCatalogEntry": {
+        "required": [
+          "kpiId",
+          "definitionId",
+          "label",
+          "unit",
+          "direction",
+          "rule",
+          "window",
+          "target",
+          "warn",
+          "crit",
+          "historyStart",
+          "referenceStatus",
+          "thresholdStatus",
+          "sourceQueryId"
+        ],
+        "type": "object",
+        "properties": {
+          "kpiId": {
+            "type": "string"
+          },
+          "definitionId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "direction": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "window": {
+            "type": "string"
+          },
+          "target": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "crit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "historyStart": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "referenceStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "thresholdStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceQueryId": {
+            "type": "string"
+          },
+          "baseline": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "numerator": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "population": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DashboardCatalogResponse": {
+        "required": [
+          "snapshot",
+          "scopeId",
+          "cutoff",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "$ref": "#/components/schemas/EvidenceSnapshot"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCatalogEntry"
+            }
+          }
+        }
+      },
       "DashboardDateEntry": {
         "required": [
           "dataThrough",
@@ -3291,6 +3709,70 @@
           }
         }
       },
+      "DashboardScopeMetric": {
+        "required": [
+          "definition",
+          "from",
+          "historyPages",
+          "comparisons"
+        ],
+        "type": "object",
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/DashboardCatalogEntry"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "historyPages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardHistoryResponse"
+            }
+          },
+          "comparisons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardPeriodComparison"
+            }
+          }
+        }
+      },
+      "DashboardScopeResponse": {
+        "required": [
+          "snapshot",
+          "scopeId",
+          "cutoff",
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "$ref": "#/components/schemas/EvidenceSnapshot"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardScopeMetric"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "DashboardSessionResponse": {
         "required": [
           "role",
@@ -3338,6 +3820,57 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "DashboardWorkloadResponse": {
+        "required": [
+          "snapshot",
+          "scopeId",
+          "cutoff",
+          "outcome",
+          "rows"
+        ],
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "$ref": "#/components/schemas/EvidenceSnapshot"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardWorkloadRow"
+            }
+          }
+        }
+      },
+      "DashboardWorkloadRow": {
+        "required": [
+          "memberId",
+          "openTasks"
+        ],
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string"
+          },
+          "openTasks": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -4668,6 +5201,18 @@
                 "$ref": "#/components/schemas/ChartIntent"
               }
             ]
+          },
+          "expectedSnapshotId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedHistoricalSnapshotId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -5563,6 +6108,87 @@
         "properties": {
           "jobId": {
             "type": "string"
+          }
+        }
+      },
+      "QuestionHistoryItem": {
+        "required": [
+          "jobId",
+          "questionId",
+          "conversationId",
+          "text",
+          "scopeId",
+          "snapshotId",
+          "createdAt",
+          "resource"
+        ],
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "questionId": {
+            "type": "string"
+          },
+          "conversationId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "snapshotId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resource": {
+            "type": "string"
+          }
+        }
+      },
+      "QuestionHistoryPage": {
+        "required": [
+          "managerId",
+          "organizationVersion",
+          "policyVersion",
+          "items",
+          "nextBeforeCreatedAt",
+          "nextBeforeJobId"
+        ],
+        "type": "object",
+        "properties": {
+          "managerId": {
+            "type": "string"
+          },
+          "organizationVersion": {
+            "type": "string"
+          },
+          "policyVersion": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionHistoryItem"
+            }
+          },
+          "nextBeforeCreatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "nextBeforeJobId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

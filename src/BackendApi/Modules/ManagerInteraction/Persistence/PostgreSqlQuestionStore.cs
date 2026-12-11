@@ -50,6 +50,31 @@ internal sealed class PostgreSqlQuestionStore(NpgsqlDataSource source) : IQuesti
         return await ReadAcceptanceAsync(command, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<StoredQuestionHistory>> ReadHistoryAsync(string actorId, string organizationVersion,
+        string policyVersion, DateTimeOffset? beforeCreatedAt, string? beforeJobId, int limit, CancellationToken token)
+    {
+        await using var command = source.CreateCommand("""
+            SELECT job_id,created_at,trusted_context::text
+            FROM agent_jobs.read_product_question_history(@actor,@organization,@policy,@before_at,@before_job,@limit)
+            """);
+        command.Parameters.AddWithValue("actor", actorId);
+        command.Parameters.AddWithValue("organization", organizationVersion);
+        command.Parameters.AddWithValue("policy", policyVersion);
+        command.Parameters.AddWithValue("before_at", NpgsqlDbType.TimestampTz, (object?)beforeCreatedAt?.ToUniversalTime() ?? DBNull.Value);
+        command.Parameters.AddWithValue("before_job", NpgsqlDbType.Text, (object?)beforeJobId ?? DBNull.Value);
+        command.Parameters.AddWithValue("limit", limit);
+        var rows = new List<StoredQuestionHistory>();
+        await using var reader = await command.ExecuteReaderAsync(token);
+        while (await reader.ReadAsync(token))
+        {
+            var context = JsonSerializer.Deserialize<TrustedAgentJobContext>(reader.GetString(2),
+                new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower })
+                ?? throw new InvalidDataException("A saved question is missing its trusted context.");
+            rows.Add(new(reader.GetString(0), reader.GetFieldValue<DateTimeOffset>(1), context));
+        }
+        return rows;
+    }
+
     public async Task<StoredQuestionStatus?> ReadStatusAsync(string jobId, string actorId,
         string organizationVersion, string policyVersion, CancellationToken cancellationToken)
     {

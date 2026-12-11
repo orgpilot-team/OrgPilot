@@ -1,3 +1,5 @@
+import { productRequest, productUrl } from '../../shared/api/product-http'
+
 export type MetricCriterion = {
   kpiId: string
   entityId: string
@@ -60,19 +62,17 @@ export type Worklist = {
   }
 }
 
-const path = '/api/account/decisions'
-
 export async function readWorklist(signal: AbortSignal): Promise<Worklist> {
-  const response = await fetch(path, { cache: 'no-store', signal })
-  if (!response.ok) throw new Error('worklist-unavailable')
-  return response.json()
+  const value = await productRequest<Worklist>('GetDecisionWorklist', productUrl('decisions'), signal)
+  if (!value.antiforgeryToken) throw new Error('Missing worklist token')
+  return value
 }
 
-export async function writeDecision(token: string, relativePath: string, data: unknown) {
-  const response = await fetch(path + relativePath, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-OrgPilot-Antiforgery': token },
-    body: JSON.stringify(data),
-  })
-  if (!response.ok) throw new Error(String(response.status))
+export async function writeDecision(token: string, relativePath: string, data: unknown, signal: AbortSignal) {
+  const operation = relativePath === '' ? 'ProposeDecision' : relativePath === '/from-report' ? 'AdoptReportDecision'
+    : relativePath === '/signals/close' ? 'CloseSignal' : relativePath === '/signals/refer' ? 'ReferSignal'
+      : /^\/[^/]+\/review$/.test(relativePath) ? 'ReviewDecision'
+        : /^\/[^/]+\/tasks\/[^/]+$/.test(relativePath) ? 'UpdateDecisionTask' : null
+  if (!operation) throw new Error('Unknown worklist operation')
+  await productRequest<void>(operation, '/api/account/decisions' + relativePath, signal, { body: data, token })
 }

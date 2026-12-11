@@ -23,6 +23,21 @@ const navigationItems = [
     icon: <NavigationIcon path="M4.5 2.5h4.4a2 2 0 0 1 2 2v4.4a2 2 0 0 1-2 2H4.5a2 2 0 0 1-2-2V4.5a2 2 0 0 1 2-2Zm10.6 0h4.4a2 2 0 0 1 2 2v4.4a2 2 0 0 1-2 2h-4.4a2 2 0 0 1-2-2V4.5a2 2 0 0 1 2-2ZM4.5 13.1h4.4a2 2 0 0 1 2 2v4.4a2 2 0 0 1-2 2H4.5a2 2 0 0 1-2-2v-4.4a2 2 0 0 1 2-2Zm10.6 0h4.4a2 2 0 0 1 2 2v4.4a2 2 0 0 1-2 2h-4.4a2 2 0 0 1-2-2v-4.4a2 2 0 0 1 2-2Z" />,
   },
   {
+    id: '/management',
+    label: 'مرکز مدیریت',
+    icon: <NavigationIcon path="M4 5h16M4 12h16M4 19h16M9 3v4M15 10v4M9 17v4" />,
+  },
+  {
+    id: '/setup',
+    label: 'راه‌اندازی اولیه',
+    icon: <NavigationIcon path="M12 3v18M3 12h18" />,
+  },
+  {
+    id: '/accounts',
+    label: 'ایجاد حساب مدیران',
+    icon: <NavigationIcon path="M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4 21v-2a7 7 0 0 1 7-7h2M18 14v7M14.5 17.5h7" />,
+  },
+  {
     id: '/workflow-control',
     label: 'اتاق کنترل گردش کار',
     icon: <NavigationIcon path="M9 2.5h6v6H9zM2.5 15.5h6v6h-6zM15.5 15.5h6v6h-6zM12 8.5v3.5M5.5 15.5V12h13v3.5" />,

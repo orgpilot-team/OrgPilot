@@ -763,6 +763,35 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return result;
     }
 
+    public async Task<IReadOnlyList<DashboardCatalogEntry>> ReadDashboardCatalogAsync(EvidenceGrant grant,
+        CancellationToken token)
+    {
+        if (grant.Request.Resource != EvidenceResource.Metrics ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance)
+            throw new UnauthorizedAccessException("Dashboard catalog requires a metrics grant.");
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var tx = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, tx, grant, useReaderRole: false, token);
+        var items = new List<DashboardCatalogEntry>();
+        await using (var command = new NpgsqlCommand("""
+            SELECT * FROM kpi.read_scoped_dashboard_catalog(@snapshot,@scope)
+            """, connection, tx))
+        {
+            command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+            command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+            await using var reader = await command.ExecuteReaderAsync(token);
+            string? Optional(int i) => reader.IsDBNull(i) ? null : reader.GetString(i);
+            while (await reader.ReadAsync(token))
+                items.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                    reader.GetString(3), reader.GetInt32(4), reader.GetString(5), reader.GetString(6),
+                    Optional(7), Optional(8), Optional(9),
+                    reader.IsDBNull(10) ? null : reader.GetFieldValue<DateOnly>(10),
+                    Optional(11), Optional(12), reader.GetString(13), Optional(14), Optional(15), Optional(16)));
+        }
+        await tx.RollbackAsync(token);
+        return items;
+    }
+
     public async Task<IReadOnlyList<NativeCatalogEntry>> ReadNativeCatalogAsync(EvidenceGrant grant,
         string? after, int limit, CancellationToken token)
     {

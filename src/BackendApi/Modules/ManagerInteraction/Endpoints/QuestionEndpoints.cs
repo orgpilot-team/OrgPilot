@@ -15,6 +15,8 @@ internal static class QuestionEndpoints
         group.MapPost("/", SubmitAsync).WithName("SubmitManagerQuestion")
             .Produces<QuestionAdmissionView>(202).Produces<ProductCommandError>(400).Produces(401)
             .Produces(403).Produces<ProductCommandError>(409);
+        group.MapGet("/history", HistoryAsync).WithName("GetManagerQuestionHistory")
+            .Produces<QuestionHistoryPage>().Produces<ProductCommandError>(400).Produces(401).Produces(403);
         group.MapGet("/{jobId}", StatusAsync).WithName("GetManagerQuestionStatus")
             .Produces<QuestionStatusView>().Produces(401).Produces(403).Produces(404);
     }
@@ -43,6 +45,10 @@ internal static class QuestionEndpoints
             var jobId = await questions.SubmitAsync(actor, request, cancellationToken);
             return Results.Accepted(value: new QuestionAdmissionView(jobId));
         }
+        catch (QuestionSnapshotConflictException)
+        {
+            return Results.Conflict(new ProductCommandError("projection_changed"));
+        }
         catch (UnauthorizedAccessException)
         {
             return Results.StatusCode(403);
@@ -56,6 +62,16 @@ internal static class QuestionEndpoints
         {
             return Results.Conflict(new ProductCommandError("question_conflict"));
         }
+    }
+
+    private static async Task<IResult> HistoryAsync(DateTimeOffset? beforeCreatedAt, string? beforeJobId, int? limit,
+        HttpContext http, DecisionFollowUpService actors, InteractiveQuestionService questions, CancellationToken token)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (await actors.ResolveActorAsync(ProductLogin.ReadLogin(http.User), token) is not { } actor)
+            return Results.StatusCode(403);
+        try { return Results.Ok(await questions.ReadHistoryAsync(actor, beforeCreatedAt, beforeJobId, limit, token)); }
+        catch (ArgumentException) { return Results.BadRequest(new ProductCommandError("invalid_history_cursor")); }
     }
 
     private static async Task<IResult> StatusAsync(string jobId, HttpContext http, DecisionFollowUpService actors,
@@ -95,6 +111,16 @@ internal static class QuestionEndpoints
             {
                 job_id = document.JobId, receipt_ref = document.ReceiptRef,
                 validation_receipt_ref = document.ValidationReceiptRef, fragments = document.Fragments
+            } : null,
+            registered_metrics = input.RegisteredMetrics is { } catalog ? new
+            {
+                items = catalog.Items.Select(item => new
+                {
+                    measure = item.Measure,
+                    label = item.Label,
+                    unit = item.Unit
+                }).ToArray(),
+                truncated = catalog.Truncated
             } : null
         });
     }

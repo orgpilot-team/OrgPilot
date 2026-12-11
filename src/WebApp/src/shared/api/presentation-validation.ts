@@ -31,7 +31,11 @@ function lineageMatches(lineage: ChartLineage, chart: ChartSpec): boolean {
     lineage.sourceVersion === chart.sourceVersion && lineage.measureRef === chart.measureRef
 }
 function nonzero(value: string): boolean { return /[1-9]/.test(value) }
-function chartMatches(chart: ChartSpec, context: PresentationExpectation): boolean {
+type ChartExpectation = Omit<PresentationExpectation, 'managerId' | 'contentType'> & {
+  contentType: PresentationExpectation['contentType'] | 'dashboard'
+}
+
+export function chartMatches(chart: ChartSpec, context: ChartExpectation): boolean {
   if (chart.sourceKind !== context.contentType || chart.sourceId !== context.contentId ||
     chart.sourceVersion !== context.contentVersion || chart.scopeRef !== context.scopeRef ||
     chart.snapshotId !== context.snapshotId || !text(chart.chartId) || !text(chart.measureRef) ||

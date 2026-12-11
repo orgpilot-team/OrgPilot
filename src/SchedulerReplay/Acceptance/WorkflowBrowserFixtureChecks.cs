@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
+using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Reporting;
@@ -59,6 +60,7 @@ internal static class WorkflowBrowserFixtureChecks
         var baseline = await processor.PrepareAsync(dataDirectory, 91, lastDay,
             ConfigurationVersionReader.References(ConfigurationVersionReader.Select(91, [])));
         var baselineDefinitions = baseline.Baseline.ToDictionary(d => d.KpiId, StringComparer.Ordinal);
+        string? documentKpiReceipt = null;
         // Certify using the original SQLite dictionary, not the browser payload.
         await using (var view = await archive.OpenVerifiedAsync(baseline.Projection.Snapshot.Versions.Sources!.ReferenceViews))
         using (var reader = new StreamReader(view))
@@ -72,6 +74,7 @@ internal static class WorkflowBrowserFixtureChecks
                 var receipt = ParityCheck.Compare(baseline.Projection, definition, expected, actual);
                 Require(receipt.Passed, "Independent KPI eligibility: " + definition.KpiId);
                 await ParityCheck.PersistAsync(parityConnection, receipt);
+                if (definition.KpiId == "K_ORG_ONTIME") documentKpiReceipt = receipt.Id;
             }
         }
 
@@ -84,6 +87,23 @@ internal static class WorkflowBrowserFixtureChecks
         var proposed = new ConfigurationCandidate("", CandidateKind.Organization, "ORG", 75, 76,
             senior.Id, "browser-acceptance:organization", JsonSerializer.Serialize(organization));
         var approved = proposed with { Id = ConfigurationFingerprint.Of(proposed) };
+        var metric = baselineDefinitions["K_ORG_ONTIME"];
+        var metricProposal = new ConfigurationCandidate("", CandidateKind.KpiDefinition, metric.KpiId, 75, 76,
+            senior.Id, "browser-acceptance:document-kpi", JsonSerializer.Serialize(new KpiChange(metric.KpiId, metric.Id,
+                documentKpiReceipt ?? throw new InvalidDataException("Missing independent document KPI certification."))));
+        var metricApproved = metricProposal with { Id = ConfigurationFingerprint.Of(metricProposal) };
+        // A genuine additional KPI pinned only in the latest fixture. Register
+        // through the production registry and retain the actual validation proof.
+        var nativeRegistry = new PostgreSqlManagedKpiRegistry(apiConnection, new PostgreSqlKpiCatalog(apiConnection));
+        var nativeDraft = new ManagedKpiDraft("P_BROWSER_REFERENCE_SESSIONS", "ORG", "Browser sessions reference", "count",
+            "SELECT date AS d, SUM(sessions) AS value FROM web_sessions GROUP BY date", 1, 20m, 18m, 15m, 2, 0);
+        var native = await nativeRegistry.PreviewAsync(nativeDraft, senior.Id, null, null, default);
+        await nativeRegistry.RegisterAsync(native, default);
+        var nativeProposal = new ConfigurationCandidate("", CandidateKind.KpiDefinition, nativeDraft.KpiId, 75, 76,
+            senior.Id, ProductManagedKpiChange.Prefix + "browser-fixture", JsonSerializer.Serialize(
+                new ProductManagedKpiChange(nativeDraft.KpiId, native.Definition.Id, native.Proof, nativeDraft,
+                    null, null, null, null, approved.Id, EvidenceProjectionVersion.Current)));
+        var nativeApproved = nativeProposal with { Id = ConfigurationFingerprint.Of(nativeProposal) };
         var options = new DbContextOptionsBuilder<ConfigurationDbContext>();
         ConfigurationDbContext.Configure(options, apiConnection);
         await using (var db = new ConfigurationDbContext(options.Options))
@@ -91,6 +111,10 @@ internal static class WorkflowBrowserFixtureChecks
             var store = new ConfigurationStore(db);
             Require(await store.SaveCandidateAsync(approved, default) == approved.Id, "Canonical test configuration is stored");
             await store.SaveApprovalAsync(new(approved.Id, senior.Id, 75, "isolated-browser-acceptance"), default);
+            Require(await store.SaveCandidateAsync(metricApproved, default) == metricApproved.Id, "Certified decision KPI candidate is stored");
+            await store.SaveApprovalAsync(new(metricApproved.Id, senior.Id, 75, "isolated-browser-acceptance"), default);
+            Require(await store.SaveCandidateAsync(nativeApproved, default) == nativeApproved.Id, "Native fixture candidate preserves registry identity");
+            await store.SaveApprovalAsync(new(nativeApproved.Id, senior.Id, 75, "isolated-browser-acceptance"), default);
             Require((await new ConfigurationVersionReader(db).ReadCurrentOrganizationAsync(92, default))?.Id == approved.Id,
                 "Current organization uses the same canonical approved revision");
         }
@@ -171,9 +195,53 @@ internal static class WorkflowBrowserFixtureChecks
         // test configuration. Do not project the earlier certification-only
         // baseline snapshot, which would create an ambiguous latest cutoff.
         var latest = await processor.PrepareAsync(dataDirectory, 91, lastDay,
-            ConfigurationVersionReader.References(ConfigurationVersionReader.Select(91, [approved])));
+            ConfigurationVersionReader.References(ConfigurationVersionReader.Select(91, [approved, metricApproved, nativeApproved])));
         var latestRuns = await processor.CalculateAsync(latest.Projection);
-        await analytics.BuildAsync(latest.Projection, latestRuns, null, [], default);
+        var latestAnalytics = await analytics.BuildAsync(latest.Projection, latestRuns, null, [], default);
+        // Controlled publication in the isolated acceptance fixture, with the
+        // real formal schema, authorized Worker numbers and publication service.
+        // This is not a production report or a fabricated model response.
+        const string latestRun = "workflow-browser-acceptance-latest";
+        await using (var seed = fixture.CreateCommand("""
+            INSERT INTO run_control.runs(id,replay_id,drop_day,plan,due_at,state,trace_parent)
+            VALUES(@run,@replay,90,jsonb_build_object('Cutoff',@cutoff::date),
+                clock_timestamp()+interval '10 minutes','succeeded','fixture');
+            INSERT INTO run_control.jobs(run_id,stage,sequence,state,result)
+            VALUES(@run,'report-evidence',3,'succeeded',@analytics);
+            """))
+        {
+            seed.Parameters.AddWithValue("run", latestRun);
+            seed.Parameters.AddWithValue("replay", replay);
+            seed.Parameters.AddWithValue("cutoff", lastDay);
+            seed.Parameters.AddWithValue("analytics", latestAnalytics.Id);
+            await seed.ExecuteNonQueryAsync();
+        }
+        var scheduled = (await new PostgreSqlScheduledReportStore(api).ReadReportsAsync(latestRun, default))
+            .Single(r => r.ActorId == senior.Id);
+        var reportEvidence = new ReportEvidenceService(new ManagerIdentityResolver([]), new AccessPolicy(),
+            gateway, new AuditService(new PostgreSqlAuditStore(api)));
+        var proven = (await reportEvidence.ReadForActorAsync(new(senior.Id), scheduled.Snapshot,
+            scheduled.ScopeId, scheduled.Id, null, default)).Evidence
+            ?? throw new InvalidDataException("Browser report evidence unavailable.");
+        var selectedNumber = proven.Numbers.FirstOrDefault(n => n.Measure == "K_ORG_ORDERS" && n.Period == lastDay)
+            ?? throw new InvalidDataException("Browser report lacks the independently checked order count.");
+        var payload = JsonSerializer.Serialize(new
+        {
+            report_day = scheduled.ReportDay, manager_id = scheduled.ActorId,
+            items = Array.Empty<object>(),
+            numbers = new[] { new
+            {
+                kpi_id = selectedNumber.Measure, entity_id = selectedNumber.ScopeId,
+                dim = selectedNumber.DimensionValue ?? "", kpi_date = selectedNumber.Period,
+                value = selectedNumber.Value, query_id = selectedNumber.SourceQueryId
+            } },
+            data_issues = Array.Empty<object>(), text_fa = "گزارش آزمون یکپارچه بر پایه دادهٔ معتبر"
+        });
+        var published = await new ReportPublisher(new PostgreSqlReportPublicationStore(api),
+            new SubmissionSchemas(dataDirectory), reportEvidence).PublishAsync(latestRun, scheduled, payload,
+                ActivityTraceId.CreateRandom().ToHexString(), [selectedNumber], default);
+        Require(published.VersionRef == "report-version/" + scheduled.Id,
+            "Browser fixture publishes an immutable authorized report through the actual publisher");
         Require((await gateway.ReadLatestProjectionAsync(default))?.Snapshot.Id == latest.Projection.Snapshot.Id,
             "Unique latest real Workflow snapshot matches the approved test organization");
         Require(priorHash == await ScopedHashAsync(originalId), "Latest and restated processing leave the original legacy manifest unchanged");

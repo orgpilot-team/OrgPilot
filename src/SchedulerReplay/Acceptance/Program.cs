@@ -40,6 +40,24 @@ if (args is ["--check-workflow-browser-fixture", "--isolated-empty-database"])
     return 0;
 }
 
+if (args is ["--complete-browser-job", "--isolated-https-fixture", var jobKind, var jobId])
+{
+    try
+    {
+        await BrowserJobCompletionChecks.RunAsync(jobKind, jobId, Required("ConnectionStrings__Product"),
+            Required("ConnectionStrings__AgentRuntime"), Required("ConnectionStrings__EvidenceFixture"),
+            Required("Archive__RootPath"), Required("DATA_DIR"), Required("OUTPUT_DIR"));
+        return 0;
+    }
+    catch (Exception exception)
+    {
+        // Never emit provider requests, evidence, credentials or raw DB exceptions.
+        Console.Error.WriteLine("FAIL Browser fixture " + exception.GetType().Name +
+            (exception is Npgsql.PostgresException pg ? " SQLSTATE " + pg.SqlState : ""));
+        return 1;
+    }
+}
+
 if (args is ["--check-restatement-rebuild"])
 {
     await RestatementRebuildChecks.RunAsync(Required("DATA_DIR"), Required("Archive__RootPath"),

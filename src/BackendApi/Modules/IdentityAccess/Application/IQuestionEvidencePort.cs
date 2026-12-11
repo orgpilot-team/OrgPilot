@@ -8,6 +8,7 @@ internal interface IQuestionEvidencePort : INativeKpiCatalogPort
 {
     Task<EvidenceProjection?> ReadLatestProjectionAsync(CancellationToken cancellationToken);
     Task<EvidenceProjection?> ReadProjectionAsync(string snapshotId, CancellationToken cancellationToken);
+    Task<EvidenceProjection?> ReadProjectionAtCutoffAsync(DateOnly cutoff, CancellationToken cancellationToken);
     Task<DateOnly?> ReadCutoffAsync(string snapshotId, CancellationToken cancellationToken);
     Task<ScopedReportDefinition?> ReadReportDefinitionAsync(EvidenceGrant grant, string queryId,
         CancellationToken cancellationToken);

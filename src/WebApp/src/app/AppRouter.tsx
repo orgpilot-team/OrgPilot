@@ -6,6 +6,8 @@ import { createBrowserRouter, isRouteErrorResponse, useLoaderData, useRevalidato
 import type { LoaderFunctionArgs, RouteObject } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { PanelState } from '../shared/design-system/patterns/PanelState'
+import { productRequest, productUrl } from '../shared/api/product-http'
+import { readFirstInstallAccess } from '../features/setup/first-install-api'
 import { accountLoginPath, accountLogoutPath, dashboardAccessKey, fetchAccountSession } from '../shared/session/account-session'
 import type { AccountSessionResult } from '../shared/session/account-session'
 import { PresentationProvider, usePresentationContext } from '../shared/session/PresentationContext'
@@ -73,14 +75,38 @@ const productPages: readonly ProductPage[] = [
     load: async () => (await import('../features/dashboard/DashboardPage')).DashboardPage,
   },
   {
+    path: '/management',
+    capability: 'management',
+    load: async () => (await import('../features/management/ManagementPage')).ManagementPage,
+  },
+  {
+    path: '/setup',
+    capability: 'setup',
+    load: async () => (await import('../features/setup/SetupPage')).SetupPage,
+  },
+  {
+    path: '/accounts',
+    capability: 'accounts',
+    load: async () => (await import('../features/setup/AccountProvisioningPage')).AccountProvisioningPage,
+  },
+  {
     path: '/workflow-control',
     capability: 'workflow-control',
     load: async () => (await import('../features/workflow-control/WorkflowControlPage')).WorkflowControlPage,
   },
 ]
 
-function loadProductSession({ request }: LoaderFunctionArgs) {
-  return fetchAccountSession(request.signal)
+type ProductSessionResult = AccountSessionResult & { configurationAccess?: boolean; setupAccess?: boolean }
+async function loadProductSession({ request }: LoaderFunctionArgs): Promise<ProductSessionResult> {
+  const result = await fetchAccountSession(request.signal)
+  if (result.kind !== 'authenticated') return result
+  const [configurationAccess, setupAccess] = await Promise.all([
+    result.session.managerId ? productRequest<void>('GetConfigurationAccess', productUrl('configuration-access'),
+      request.signal).then(() => true, () => false) : false,
+    result.session.canManageAccounts ? readFirstInstallAccess(request.signal).then(value => value !== null, () => false) : false,
+  ])
+  request.signal.throwIfAborted()
+  return { ...result, configurationAccess, setupAccess }
 }
 
 function MissingDashboardContext() {
@@ -88,7 +114,7 @@ function MissingDashboardContext() {
 }
 
 function ProductShell() {
-  const result = useLoaderData<AccountSessionResult>()
+  const result = useLoaderData<ProductSessionResult>()
   const { revalidate, state } = useRevalidator()
   const [hasAuthenticated, setHasAuthenticated] = useState(false)
   const authenticated = result.kind === 'authenticated'
@@ -139,7 +165,10 @@ function ProductShell() {
   }
 
   const { managerId, canManageAccounts, antiforgeryToken, dashboard, pageAccess } = result.session
-  const allowedPages = productPages.filter(({ capability }) => result.session.capabilities.includes(capability))
+  const allowedPages = productPages.filter(({ capability }) => capability === 'accounts' ? canManageAccounts && result.setupAccess !== true
+    : capability === 'setup' ? result.setupAccess === true
+    : capability === 'management' ? result.configurationAccess === true || Boolean(managerId && dashboard && pageAccess === 'authorized')
+      : result.session.capabilities.includes(capability))
   const capabilities = allowedPages.map(({ capability }) => capability)
   const visiblePaths = allowedPages.map(({ path }) => path)
   const accessKey = dashboardAccessKey(result.session)
@@ -168,6 +197,8 @@ function createProductRoute({ path, capability, load }: ProductPage): RouteObjec
 
     function ProtectedPage() {
       const { capabilities, managedScopeType, pageAccess } = usePresentationContext()
+      if (capability === 'management' || capability === 'setup' || capability === 'accounts')
+        return capabilities.includes(capability) ? <Page /> : <ForbiddenState />
       if (pageAccess === 'unavailable') {
         return <PanelState kind="warning" title="اطلاعات دسترسی در دسترس نیست"
           description="در حال حاضر دسترسی به صفحات قابل بررسی نیست." />

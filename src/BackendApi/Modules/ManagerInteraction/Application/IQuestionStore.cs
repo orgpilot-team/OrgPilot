@@ -21,6 +21,9 @@ internal interface IQuestionStore
         CancellationToken cancellationToken);
     Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef, Guid? queryId,
         string answerJson, CancellationToken cancellationToken, ChartBundle? chartBundle = null);
+    Task<IReadOnlyList<StoredQuestionHistory>> ReadHistoryAsync(string actorId, string organizationVersion,
+        string policyVersion, DateTimeOffset? beforeCreatedAt, string? beforeJobId, int limit, CancellationToken token) =>
+        Task.FromResult<IReadOnlyList<StoredQuestionHistory>>([]);
     Task<StoredQuestionStatus?> ReadStatusAsync(string jobId, string actorId, string organizationVersion,
         string policyVersion, CancellationToken cancellationToken);
 }

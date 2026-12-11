@@ -1,0 +1,5 @@
+.management-page{display:grid;gap:var(--didrah-space-panel);padding:var(--didrah-space-panel)}
+.management-form fieldset,.management-row{display:flex;flex-wrap:wrap;gap:var(--didrah-space-compact);align-items:end;border:0;padding:0;margin-block:var(--didrah-space-compact)}
+.management-form label,.management-row label{display:grid;gap:4px;min-inline-size:12rem;max-inline-size:100%}
+.management-page pre{white-space:pre-wrap;overflow-wrap:anywhere;max-block-size:24rem;overflow:auto;direction:ltr}
+.management-page section{margin-block:var(--didrah-space-compact)}

@@ -147,6 +147,10 @@ internal static class SchemaAdoptionUpgradeChecks
                 AND to_regclass('kpi.period_revenue') IS NOT NULL
                 AND to_regclass('kpi.period_population') IS NOT NULL
                 AND to_regclass('kpi.long_period_population') IS NOT NULL
+                AND to_regclass('kpi.dashboard_support') IS NOT NULL
+                AND NOT has_table_privilege('orgpilot_api','kpi.dashboard_support','SELECT')
+                AND NOT has_table_privilege('orgpilot_api','kpi.dashboard_support','INSERT')
+                AND NOT has_table_privilege('orgpilot_agent_runtime','kpi.dashboard_support','SELECT')
                 AND NOT has_table_privilege('orgpilot_api','kpi.period_revenue','INSERT')
                 AND NOT has_table_privilege('orgpilot_agent_runtime','agent_jobs.question_answers','SELECT')
             """, db);

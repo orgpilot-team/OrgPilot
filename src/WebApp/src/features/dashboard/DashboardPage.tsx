@@ -1,6 +1,7 @@
 import { useLocation } from 'react-router'
 import { PanelState } from '../../shared/design-system/patterns/PanelState'
 import { usePresentationContext } from '../../shared/session/PresentationContext'
+import { fetchBackendDashboardRoot, fetchBackendDashboardScope, fetchBackendSeniorDashboard } from './analytics/dashboard-backend-api'
 import { fetchScopedDashboard, fetchScopedDashboardRoot } from './analytics/scoped-dashboard-api'
 import { OrganizationDashboard } from './senior/OrganizationDashboard'
 import { fetchSeniorDashboardMock } from './senior/senior-dashboard-api'
@@ -20,15 +21,15 @@ export function DashboardPage() {
     case 'organization':
       return <OrganizationDashboard key={JSON.stringify([dashboardAccessKey, beforeArrival])}
         authorizationKey={dashboardAccessKey} beforeArrival={beforeArrival}
-        readRoot={mockAnalytics ? fetchSeniorDashboardMock : undefined} readScope={mockAnalytics ? fetchScopedDashboard : undefined} />
+        readRoot={mockAnalytics ? fetchSeniorDashboardMock : fetchBackendSeniorDashboard} readScope={mockAnalytics ? fetchScopedDashboard : fetchBackendDashboardScope} />
     case 'unit':
       return <UnitDashboard key={JSON.stringify([dashboardAccessKey, dashboardScopeId, beforeArrival])}
         scopeId={dashboardScopeId} authorizationKey={dashboardAccessKey} beforeArrival={beforeArrival}
-        readUnit={mockAnalytics ? fetchScopedDashboardRoot : undefined} readScope={mockAnalytics ? fetchScopedDashboard : undefined} />
+        readUnit={mockAnalytics ? fetchScopedDashboardRoot : fetchBackendDashboardRoot} readScope={mockAnalytics ? fetchScopedDashboard : fetchBackendDashboardScope} />
     case 'team':
       return <TeamDashboard key={JSON.stringify([dashboardAccessKey, dashboardScopeId, beforeArrival])}
         scopeId={dashboardScopeId} authorizationKey={dashboardAccessKey} beforeArrival={beforeArrival}
-        readRoot={mockAnalytics ? fetchScopedDashboardRoot : undefined} />
+        readRoot={mockAnalytics ? fetchScopedDashboardRoot : fetchBackendDashboardRoot} />
     default:
       return <PanelState kind="warning" title="داشبورد در دسترس نیست" />
   }

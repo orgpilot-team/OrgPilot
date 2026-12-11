@@ -64,3 +64,8 @@ The final closure scope is [fixed here](stage-7-command-checkpoint.md#consolidat
 ### Final acceptance — 2026-12-09
 
 Stage 7 Backend technical scope is complete at verified implementation `84bb2afd31b7ac311534d830a7ed0ab30465589e`. The final [Web API contract](https://github.com/orgpilot-team/OrgPilot/actions/runs/48384759738) and [Product integration](https://github.com/orgpilot-team/OrgPilot/actions/runs/48384759487) workflows passed all four jobs. The 42-operation web-v1 artifact and its generated consumer remain the authoritative handoff; final consumer checks passed 15/15 and the populated migration upgrade preserved historical answers and reports. The [final closure evidence](stage-7-command-checkpoint.md#final-stage-78-closure--2026-12-09) supersedes pending verification statements. The Frontend track and the later integrated Stage 8 evaluation remain separate; no UI completion or merge is implied.
+
+
+## Consumer integration follow-up — 2026-12-11
+
+The model-independent product integration at `de66b248cb2aa63d3a9c71b5239cf299fa255299` on [PR #53](https://github.com/orgpilot-team/OrgPilot/pull/53) consumed the current generated web contract and passed both contract checks (28/28 tests per run) and both product integration workflows. The authoritative operation set is the generated `web-v1.openapi.json` in the tested head, not the historical Stage 7 operation count. Refer to the [integrated verification](product-frontend-wiring.md#final-integrated-technical-acceptance--2026-12-11) for scope, evidence and limits and the [Frontend roadmap](../FRONTEND_DEVELOPMENT_STAGES.md#integrated-product-checkpoint--2026-12-11) for current delivery. No new approval, production grant or Stage 8 closure is inferred.
