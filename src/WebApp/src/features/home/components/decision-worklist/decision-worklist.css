@@ -1,0 +1,187 @@
+.hm-decisions {
+  min-inline-size: 0;
+}
+
+.hm-decisions .didrah-section-header h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--didrah-space-compact);
+  font: var(--didrah-type-heading-3);
+  font-weight: var(--didrah-weight-semibold);
+  line-height: 1.28;
+}
+
+.hm-decisions .didrah-section-header .anticon,
+.hm-decisions__summary .anticon,
+.hm-decisions__status[data-status='Pending'] .anticon {
+  color: var(--didrah-color-brand-indigo);
+}
+
+.hm-decisions__summary,
+.hm-decisions__list {
+  display: grid;
+  margin: 0;
+}
+
+.hm-decisions__summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--didrah-space-gap);
+}
+
+.hm-decisions__summary > div,
+.hm-decisions__item {
+  padding: var(--didrah-space-compact) var(--didrah-space-gap);
+  border: 1px solid var(--didrah-color-border-subtle);
+  border-radius: var(--didrah-radius-control);
+  background: color-mix(in srgb, var(--didrah-color-surface-overlay) 72%, var(--didrah-color-surface-raised));
+}
+
+.hm-decisions__summary > div {
+  display: grid;
+  gap: calc(var(--didrah-space-compact) / 2);
+}
+
+.hm-decisions :is(dd, h3) {
+  margin: 0;
+  color: var(--didrah-color-text-primary);
+}
+
+.hm-decisions__summary dt {
+  display: flex;
+  align-items: center;
+  gap: var(--didrah-space-compact);
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-label);
+}
+
+.hm-decisions__summary .anticon {
+  font-size: 1rem;
+}
+
+.hm-decisions__summary dd {
+  font: var(--didrah-type-kpi);
+  font-size: 1.55rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.04;
+}
+
+.hm-decisions__list {
+  gap: var(--didrah-space-compact);
+  padding: 0;
+  list-style: none;
+}
+
+.hm-decisions__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--didrah-space-gap);
+}
+
+.hm-decisions__item-copy {
+  display: grid;
+  gap: calc(var(--didrah-space-compact) / 2);
+}
+
+.hm-decisions__item-heading,
+.hm-decisions__item-meta,
+.hm-decisions__item-meta > div,
+.hm-decisions__status,
+.hm-decision-drawer__history li > div,
+.hm-decision-drawer__assistant {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--didrah-space-compact) / 2) var(--didrah-space-compact);
+}
+
+.hm-decisions__item-heading,
+.hm-decisions__item-meta {
+  column-gap: var(--didrah-space-gap);
+}
+
+.hm-decisions__item-heading h3 {
+  font: var(--didrah-type-control);
+}
+
+.hm-decisions__item-meta,
+.hm-decisions__status {
+  margin: 0;
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-caption);
+}
+
+.hm-decisions__status {
+  display: inline-flex;
+  column-gap: calc(var(--didrah-space-compact) / 2);
+}
+
+.hm-decisions__status[data-status='RevisionRequested'] .anticon {
+  color: var(--didrah-color-status-warning);
+}
+
+.hm-decisions__status[data-status='Confirmed'] .anticon {
+  color: var(--didrah-color-status-success);
+}
+
+.hm-decisions__status[data-status='Rejected'] .anticon {
+  color: var(--didrah-color-status-critical);
+}
+
+.hm-decision-drawer .ant-drawer-title {
+  font: var(--didrah-type-heading-3);
+  font-weight: var(--didrah-weight-semibold);
+}
+
+.hm-decision-drawer .ant-collapse {
+  border-color: var(--didrah-color-border-subtle);
+  background: var(--didrah-color-surface-raised);
+}
+
+.hm-decision-drawer .ant-collapse-header {
+  font: var(--didrah-type-control);
+}
+
+.hm-decision-drawer .ant-collapse-header:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: -2px;
+}
+
+.hm-decision-drawer__fields,
+.hm-decision-drawer__history {
+  display: grid;
+  gap: var(--didrah-space-compact);
+  margin: 0;
+  color: var(--didrah-color-text-primary);
+  font: var(--didrah-type-secondary);
+}
+
+.hm-decision-drawer__fields > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, 27%) minmax(0, 1fr);
+  gap: var(--didrah-space-gap);
+  align-items: baseline;
+}
+
+.hm-decision-drawer__fields dt,
+.hm-decision-drawer__history :is(time, span, p),
+.hm-decision-drawer__assistant {
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-label);
+}
+
+.hm-decision-drawer__fields dd,
+.hm-decision-drawer__history p {
+  margin: 0;
+}
+
+.hm-decision-drawer__history {
+  padding: 0;
+  list-style: none;
+}
+
+.hm-decision-drawer__history li + li {
+  padding-block-start: var(--didrah-space-compact);
+  border-block-start: 1px solid var(--didrah-color-border-subtle);
+}
