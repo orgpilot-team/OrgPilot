@@ -391,7 +391,6 @@ with sync_playwright() as playwright:
             "text": "تعداد سفارش‌ها در تاریخ انتخاب‌شده چقدر است؟", "scopeId": "ORG",
             "resource": "metrics", "mode": "registered", "measure": "K_ORG_ORDERS",
             "expectedSnapshotId": latest_id, "expectedHistoricalSnapshotId": corrected_id}
-        header = {"X-OrgPilot-Antiforgery": senior_session["antiforgeryToken"]}
         actual.get_by_role("textbox", name="متن پیام", exact=True).fill(question["text"])
         with actual.expect_response(lambda r: urlparse(r.url).path.rstrip("/") == "/api/account/questions"
                                     and r.request.method == "POST", timeout=60_000) as sent:
@@ -451,13 +450,23 @@ with sync_playwright() as playwright:
         expect(actual.get_by_text("فرمت سند پشتیبانی نمی‌شود؛ فایل Markdown یا CSV انتخاب کنید.", exact=True)).to_be_visible()
         require(actual.get_by_role("button", name="حذف پیوست unsupported.txt", exact=True).count() == 0,
                 "Unsupported document does not become an attachment")
+        # Navigation and session restoration may have issued a new antiforgery
+        # cookie. Bind the direct API probe to the current authenticated session.
+        current_session = session(senior)
+        require(current_session["managerId"] == senior_session["managerId"]
+                and current_session["antiforgeryToken"],
+                "Unsupported-format probe uses the current authenticated manager session")
+        header = {"X-OrgPilot-Antiforgery": current_session["antiforgeryToken"]}
         rejected = senior.request.post(origin + "/api/account/documents", multipart={
             "requestId": secrets.token_hex(16), "reportId": report["reportId"],
             "text": "Unsupported file check",
             "file": {"name": "unsupported.txt", "mimeType": "text/plain", "buffer": b"Unsupported extension."}},
             headers=header)
-        require(rejected.status == 422 and rejected.json()["parseStatus"] == "unsupported_format"
-                and rejected.json()["jobId"] is None, "Server rejects unsupported format without admitting a job")
+        require(rejected.status == 422,
+                "Unsupported document HTTP status: " + str(rejected.status) + " (expected 422)")
+        rejection = rejected.json()
+        require(rejection["parseStatus"] == "unsupported_format" and rejection["jobId"] is None,
+                "Server rejects unsupported format without admitting a job")
         picker.set_input_files({
             "name":"acceptance-note.md","mimeType":"text/markdown","buffer":b"# Verify discrepancy with delivery evidence.\n\nReview the quality of the source."})
         expect(actual.get_by_role("button", name="حذف پیوست acceptance-note.md", exact=True)).to_be_visible()
