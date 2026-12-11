@@ -150,6 +150,18 @@ From the repository root, run `docker compose up -d --build --wait web-app` and 
 
 The Web Application serves browser routes and proxies same-origin `/api/` requests and the exact OIDC callback paths to the Backend API. Product login is optional in local development. The default stack can serve and verify the bundle before a login provider is configured. [Deployment boundaries](docs/Analytics/docs/06-deployment-and-operations.md#network-and-security-boundaries) · [Prototype login](docs/verification/prototype-login.md#web-application-in-compose)
 
+### Local Arka dashboard setup
+
+With Python 3 and Docker Compose available, run this from the repository root.
+
+```powershell
+python deploy/dev-setup/setup.py
+```
+
+The command configures the local `orgpilot` Compose project on the ports in `.env`, or `15081` for Web, `15080` for Backend, and `8081` for Keycloak when omitted. It switches the running services to dedicated Arka development volumes and retains the previous volumes. It imports the dataset managers into Keycloak, calculates reference evidence through the existing Worker acceptance command, and binds the accounts to the approved fixture organization. The dataset is mounted read-only. The first run may take several minutes.
+
+Use the printed `/dashboard` URL and the generated credentials in `output/arka-dev-setup/accounts.json`. The account file is local and ignored by Git. Run the same command again to reuse the prepared evidence, or add `--reset-arka` to delete and recreate the four Arka development volumes. This setup is for local development and uses no paid model.
+
 ## مستندات و تحلیل معماری
 
 منابع فعال معماری در `docs/Analytics/` قرار دارند:
