@@ -690,21 +690,51 @@ with sync_playwright() as playwright:
                             and cp["lineage"]["queryId"] == p["sourceQueryId"]
                             for cp, p in zip(chart["series"][0]["points"], points)),
                     "Chart preserves every verified observation and evidence lineage")
+            # Distinguish real renderer initialization, geometry, pointer
+            # activation, keyboard activation and evidence rows in CI.
             section = page.locator('section[aria-label="Browser sessions reference"]').filter(
                 has=page.get_by_role("heading", level=4, name="Browser sessions reference", exact=True))
-            expect(section.get_by_role("img", name=chart["titleFa"], exact=True)).to_be_visible()
-            section.get_by_text("داده‌ها و شواهد نمودار", exact=True).click()
-            table = section.get_by_role("table")
-            for point in points:
-                row = table.get_by_role("row").filter(has_text=point["period"])
-                expect(row.get_by_text(point["value"], exact=True)).to_be_visible()
+            rendered = section.locator("section.didrah-product-chart")
+            expect(rendered).to_have_count(1, timeout=30_000)
+            canvas = rendered.get_by_role("img", name=chart["titleFa"], exact=True)
+            expect(canvas).to_be_visible(timeout=30_000)
+            expect(canvas.locator("canvas").first).to_be_visible(timeout=30_000)
+            require(True, "Shared chart renderer initialized an actual visible canvas")
+            details = rendered.locator("details.didrah-product-chart-evidence")
+            summary = details.locator("summary")
+            expect(summary).to_be_visible(timeout=20_000)
+            summary.scroll_into_view_if_needed(timeout=20_000)
+            chart_box, summary_box = canvas.bounding_box(), summary.bounding_box()
+            require(chart_box is not None and summary_box is not None
+                    and chart_box["y"] + chart_box["height"] <= summary_box["y"] + 1,
+                    "Chart canvas ends before the evidence disclosure; no overlap")
+            summary.click(trial=True, timeout=15_000)
+            require(True, "Evidence disclosure is reachable by a real pointer")
+            summary.click(timeout=15_000)
+            table = details.get_by_role("table")
+            expect(table).to_be_visible(timeout=20_000)
+            require(True, "Pointer activation opens the actual chart evidence table")
+            summary.focus()
+            expect(summary).to_be_focused()
+            summary.press("Enter", timeout=15_000)
+            expect(table).not_to_be_visible()
+            summary.press("Enter", timeout=15_000)
+            expect(table).to_be_visible()
+            require(True, "Keyboard activation closes and reopens the chart evidence table")
+            expect(table.get_by_role("row")).to_have_count(len(points) + 1)
+            for point, chart_point in zip(points, chart["series"][0]["points"]):
+                row = table.get_by_role("row").filter(has=page.get_by_role(
+                    "rowheader", name=point["period"], exact=True))
+                # Match the exact chart wire representation. Its numeric
+                # equivalence to the independently reconstructed value was
+                # established above, without rounding away discrepancies.
+                expect(row.locator("td > bdi")).to_have_text(chart_point["value"])
                 expect(row.get_by_text(point["sourceQueryId"], exact=True)).to_be_visible()
             require(True, "Actual chart and its accessible evidence table render all independently verified values")
             page.close()
 
         with browser_case("native chart and historical isolation", failures, contexts):
             phase = "native KPI chart and historical exclusion"
-            check_native_chart("line")
             extra = origin + "/api/account/dashboard/additional-kpis?"
             historical = senior.request.get(extra + urlencode({"scopeId":"ORG","from":"2026-09-01",
                 "through":"2026-09-26","dataThrough":"2026-09-26","expectedSnapshotId":latest_id,
@@ -714,6 +744,7 @@ with sync_playwright() as playwright:
             denied = unit.request.get(extra + urlencode({"scopeId":"ORG","from":"2026-10-01",
                 "through":"2026-10-20","expectedSnapshotId":latest_id}))
             require(denied.status == 403, "Native KPI chart cannot widen the unit scope")
+            check_native_chart("line")
 
         with browser_case("dashboard scope navigation", failures, contexts):
             phase = "authorized dashboard branch transition"

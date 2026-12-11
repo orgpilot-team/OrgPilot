@@ -4,6 +4,7 @@ import type { BarSeriesOption, LineSeriesOption, PieSeriesOption } from 'echarts
 import type { ChartSpec, ChartUnavailable } from '../../api/account-contract'
 import { ChartHost } from './ChartHost'
 import type { ChartOption } from './echarts-runtime'
+import './product-charts.css'
 
 use([PieChart])
 const number = (value:string|null) => value===null ? null : Number(value)
@@ -23,13 +24,13 @@ function ProductChart({chart}:{chart:ChartSpec}) {
       xAxis:{type:'category' as const,data:chart.categories.map(c=>c.labelFa),axisLabel:{hideOverlap:true}},
       yAxis:{type:'value' as const,name:chart.unit}}),series,
   }
-  return <section className="didrah-assistant-analysis-chart" aria-label={chart.titleFa}>
+  return <section className="didrah-assistant-analysis-chart didrah-product-chart" aria-label={chart.titleFa}>
     <h3>{chart.titleFa}</h3>
-    <div style={{height:260}}><ChartHost name={chart.titleFa} option={option}/></div>
-    <details><summary>داده‌ها و شواهد نمودار</summary>
+    <ChartHost name={chart.titleFa} option={option}/>
+    <details className="didrah-product-chart-evidence didrah-scrollbar"><summary>داده‌ها و شواهد نمودار</summary>
       <table><caption>{chart.titleFa} · {chart.unit}</caption>
-        <thead><tr><th>دسته</th>{chart.series.map(s=><th key={s.id}>{s.labelFa}</th>)}</tr></thead>
-        <tbody>{chart.categories.map((c,i)=><tr key={c.id}><th>{c.labelFa}</th>
+        <thead><tr><th scope="col">دسته</th>{chart.series.map(s=><th scope="col" key={s.id}>{s.labelFa}</th>)}</tr></thead>
+        <tbody>{chart.categories.map((c,i)=><tr key={c.id}><th scope="row">{c.labelFa}</th>
           {chart.series.map(s=><td key={s.id}><bdi>{s.points[i].value??'ثبت نشده'}</bdi>
             <small> · <bdi>{s.points[i].lineage.queryId}</bdi></small></td>)}</tr>)}</tbody>
       </table>

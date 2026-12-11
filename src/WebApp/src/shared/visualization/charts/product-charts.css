@@ -1,0 +1,21 @@
+/* Use the shared ChartHost height contract. A fixed outer wrapper would
+   leave the default 20rem canvas overflowing into the evidence disclosure. */
+.didrah-product-chart {
+  --didrah-chart-height: 260px;
+  min-inline-size: 0;
+  isolation: isolate;
+}
+
+.didrah-product-chart-evidence {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.didrah-product-chart-evidence summary {
+  cursor: pointer;
+}
+
+.didrah-product-chart-evidence summary:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: -2px;
+}
