@@ -162,9 +162,15 @@ Review navigation and route history, Persian RTL, Dastkhat, both themes, saved t
 4. **Workflow Control Room.** Accepted MVP aggregate composition is connected to the authorized Backend read. All twelve stage tabs and both historical revisions pass integrated browser acceptance. Record-level inspection is Post-MVP. [Workflow scope](#workflow-control-room-wc-03) · [Shared requirements](WORKFLOW_CONTROL_ROOM.md)
 5. **First-install organization setup.** The authenticated form and confirmation/recovery client are implemented; separate HTTP bootstrap acceptance and account provisioning in the real browser pass. Complete empty-install browser and manual visual coverage remain open. [First-install delivery](#first-install-organization-setup)
 
-**Home.** The feature owns the authorized decision worklist, assigned tasks, explicit review/scheduling and recorded progress/execution. Tested M01/M02 handoff, denial to M07/non-assignees, second-precision actual execution and persisted measurement anchor pass. Broader Home content and manual visual review remain separate. [Home ownership](Analytics/docs/09-web-application-components.md#home) · [Integration evidence](verification/product-frontend-wiring.md#final-integrated-technical-acceptance--2026-12-11)
+**Home.** See the [Home integration checkpoint](#home-integration-checkpoint) for the approved Senior Home presentation and the temporary authenticated worklist.
 
 Extend the approved panels, navigation, form controls, KPI and insight patterns, tables, and feedback only where the product pages need them.
+
+#### Home integration checkpoint
+
+The project lead gave visual approval to the Senior Manager Home in `bbe252fc` (HM-S01 through HM-S05). It contains the Organizational Health Map, Priorities & Signals, Decision Worklist, Action Tracking, and Decision Impact. These sections still use test data. Their Backend integration is pending. Unit Home and Team Home remain placeholders in the source tree. [Senior Home composition](../src/WebApp/src/features/home/senior/OrganizationHome.tsx)
+
+HM-INT-02 temporarily keeps the authenticated operational worklist at `/` for authorized managers. The PR #53 acceptance record covers the M01 and M02 decision handoff, denial for the unassigned M07 account and for execution by non-assignees, second-precision execution, and the persisted measurement anchor. The combined branch still requires HM-INT-03 acceptance. The [Home feature boundaries](Analytics/docs/09-web-application-components.md#home) define the final ownership and the open decision about action execution reporting. [PR #53 integration evidence](verification/product-frontend-wiring.md#final-integrated-technical-acceptance--2026-12-11)
 
 ### Conversational Assistant CA-01
 
@@ -551,7 +557,7 @@ The following matrix reconciles the historical plan and presentation approvals a
 | Stage | Current status and remaining gate |
 |---|---|
 | 1 — Foundation | Delivered and merged in PR #11; historical approved baseline preserved. |
-| 2 — Shell and product pages | Existing presentation approvals retain their original scope. Assistant, dashboards, Workflow, Home worklist, Management Center and setup/account routes are implemented. New Home, management, setup and additional KPI visual approval remains open. |
+| 2 — Shell and product pages | Existing presentation approvals retain their original scope. Assistant, dashboards, Workflow, Home worklist, Management Center and setup/account routes are implemented. Senior Home has [fixture-scope visual approval](#home-integration-checkpoint). Integrated Home, management, setup, and additional KPI visual approval remains open. |
 | 3 — Workflow technology/delivery | Accepted aggregate MVP composition and authenticated 12-stage/history integration. Record-level drill-down stays Post-MVP; any renderer change remains subject to review. |
 | 4 — Final frontend validation | Open: product visual review in Light/Dark, Persian RTL, supported desktop viewport matrix and outstanding performance/interaction checks. |
 | 5 — Backend integration | Tested authenticated model-independent scope passes; no claim of exhaustive UI or arbitrary hierarchy/range support. |

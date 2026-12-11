@@ -1,6 +1,43 @@
+.didrah-application-content:has(> .didrah-application-page-scroll > .didrah-home) {
+  --application-content-padding-start: 14px;
+
+  container-type: inline-size;
+  background-color: var(--application-panel-surface);
+}
+
+.didrah-application-page-scroll:has(> .didrah-home) {
+  padding-inline: 0;
+}
+
+.didrah-home {
+  --home-section-inset: 35px;
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--didrah-space-panel);
+  /* Measure from the content panel, outside the scroll gutter. */
+  inline-size: calc(100cqi - 2 * var(--home-section-inset));
+  margin-inline-start: var(--home-section-inset);
+}
+
+.didrah-home__visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .decision-worklist {
   display: grid;
   gap: var(--didrah-space-panel);
+}
+
+.decision-worklist > h1 {
+  margin-block: 0.67em;
+  font: var(--didrah-type-heading-1);
 }
 
 .decision-worklist .ant-card {

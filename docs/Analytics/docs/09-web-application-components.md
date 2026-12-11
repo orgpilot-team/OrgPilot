@@ -76,9 +76,13 @@ The table lists the approved C4 Level 3 components. Home is an approved frontend
 
 ### Home
 
-Home is an independent feature (AS-D13). Home owns daily priorities, signals, pending actions, operational follow-ups, and decision status summaries from authorized data. Related features can link to these summaries. [Feature delivery scope](../../FRONTEND_DEVELOPMENT_STAGES.md#product-breakdown-within-stage-2)
+Home is an independent feature (AS-D13). Home presents daily priorities, signals, pending actions, operational follow-ups, and decision status summaries from authorized data. Related features can link to these summaries. [Feature delivery scope](../../FRONTEND_DEVELOPMENT_STAGES.md#product-breakdown-within-stage-2)
 
-The decision worklist shows Senior Managers authorized cross-unit and organization-wide decisions, their linked tasks, responsible assignees, due times, prerequisites, progress, overdue work, history, and effect results when available. Senior Managers, Unit Managers, and Team Supervisors also see their own assigned tasks and can report progress or execution when authorized. Home uses Backend-supplied scope and state for these views. [Decision and follow-up policy](../adrs/0010-require-human-decision-control.md#decision-authority-and-execution-follow-up)
+The decision worklist shows Senior Managers authorized cross-unit and organization-wide decisions, their linked tasks, responsible assignees, due times, prerequisites, progress, overdue work, history, and effect results when available. Senior Managers, Unit Managers, and Team Supervisors can see their own authorized assignments. The Backend supplies the scope, state, and command permissions. [Decision and follow-up policy](../adrs/0010-require-human-decision-control.md#decision-authority-and-execution-follow-up)
+
+At the HM-INT-02 checkpoint, Home temporarily renders the authenticated operational worklist at `/`. This keeps decision commands and authorized task execution reporting available. The approved Senior Home composition remains in the source tree and uses test data. [Home integration checkpoint](../../FRONTEND_DEVELOPMENT_STAGES.md#home-integration-checkpoint)
+
+In the final product experience, Home provides monitoring, overview, and read-only decision presentation. Assistant owns decision creation, review, confirmation, rejection, and revision. Where managers report action execution remains open. That transition is outside HM-INT-02.
 
 <a id="conversational-assistant-ui"></a>
 

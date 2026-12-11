@@ -1,4 +1,4 @@
-import { productRequest, productUrl } from '../../shared/api/product-http'
+import { productRequest, productUrl } from '../../../../shared/api/product-http'
 
 export type MetricCriterion = {
   kpiId: string
