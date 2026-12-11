@@ -63,7 +63,7 @@ workspace "OrgPilot Proposed Architecture" "Proposed C4 model for the OrgPilot m
                 dashboardUi = component "Role-Based Dashboard UI" "Selects one of three compositions by trusted Backend presentation classification. Shows authorized KPI results, including applicable additional KPIs, and renders compatible ChartSpec records." "React feature UI" "Web" {
                     url "{workspace}/documentation/OrgPilot#role-based-dashboard-ui"
                 }
-                managementCenterUi = component "Management Center UI" "Planned Organization Management and KPI Management for authorized Senior Managers. Supports structured manual proposals, applicable previews, explicit confirmation, and activation status." "React feature UI" "Web,ExecutiveOnly" {
+                managementCenterUi = component "Management Center UI" "Organization Management and KPI Management for authorized Senior Managers. Supports structured manual proposals, applicable previews, explicit confirmation, and activation status." "React feature UI" "Web,ExecutiveOnly" {
                     url "{workspace}/documentation/OrgPilot#management-center-ui"
                 }
                 workflowUi = component "Workflow Control Room UI" "Feature UI that presents Backend-supplied WF1-WF3 state, dependencies, stage SLA, bottlenecks, escalation information, and dedicated Workflow KPIs. Can use React Flow or custom 2D presentation. Senior Manager only." "React feature UI" "Web,ExecutiveOnly" {
