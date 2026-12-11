@@ -1,6 +1,6 @@
-import { OrganizationHome } from './senior/OrganizationHome'
+import { OperationalDecisionWorklist } from './components/decision-worklist/OperationalDecisionWorklist'
 import './home.css'
 
 export function HomePage() {
-  return <OrganizationHome />
+  return <OperationalDecisionWorklist />
 }

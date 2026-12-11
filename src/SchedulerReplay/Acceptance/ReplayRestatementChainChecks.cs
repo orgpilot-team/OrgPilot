@@ -6,12 +6,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
+using OrgPilot.BackendApi.Modules.ManagerInteraction;
 using OrgPilot.BackendApi.Modules.PublicationDelivery;
 using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Reporting;
 using OrgPilot.BackgroundWorker.Modules.RunOrchestration;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
+using OrgPilot.BackgroundWorker.Modules.Workflows;
 using OrgPilot.BackgroundWorker.Persistence;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;
@@ -48,12 +50,14 @@ internal static class ReplayRestatementChainChecks
         // populated reference cutoff, using the independent SQLite oracle.
         ParityReceipt? thresholdReceipt = null;
         var pending = await CertifyAsync(original.Projection, original.Baseline, allowEmpty: true);
+        PreparedKpiDay? workflowReference = null;
         if (pending.Count > 0)
         {
             Console.WriteLine($"Certifying {pending.Count} initially unpopulated KPI definitions on the reference cutoff");
             var reference = await processor.PrepareAsync(dataDirectory, 91, new DateOnly(2026, 10, 20),
                 ConfigurationVersionReader.References(ConfigurationVersionReader.Select(91, [])));
             await CertifyAsync(reference.Projection, pending, allowEmpty: false);
+            workflowReference = reference;
         }
         Require(true, "Every pinned KPI definition is eligible through independent PostgreSQL/SQLite parity");
 
@@ -236,6 +240,85 @@ internal static class ReplayRestatementChainChecks
         var originalProjection = await gateway.ReadProjectionAsync(originalSnapshot.Id, default)
             ?? throw new InvalidDataException("Original scoped projection missing.");
         var senior = originalProjection.Organization.Managers.Single(m => m.ScopeId == "ORG");
+        var workflowRequest = new EvidenceRequest(EvidenceResource.Workflow, EvidencePurpose.MonitorWorkflows, "ORG");
+        var workflowPolicy = new AccessPolicy();
+        var workflowGrant = workflowPolicy.Authorize(new(senior.Id), originalProjection, workflowRequest)
+            ?? throw new InvalidDataException("Original senior workflow grant missing.");
+        var ordinaryScopes = workflowPolicy.DescribeDashboardAccess(new(senior.Id), originalProjection)!.VisibleScopes
+            .Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+        var workflowScopes = workflowPolicy.DescribeWorkflowAggregateScopes(new(senior.Id), originalProjection, "ORG");
+        Require(originalProjection.Organization.Teams.Any(team => !ordinaryScopes.Contains(team.Id) &&
+            workflowScopes.Contains(team.Id) && workflowPolicy.Authorize(new(senior.Id), originalProjection,
+                new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, team.Id)) is null),
+            "Workflow aggregate scope includes team-owned stages without expanding ordinary metric permission");
+        Require(originalProjection.Organization.Managers.Where(m => m.ScopeId != "ORG").All(m =>
+            workflowPolicy.DescribeWorkflowAggregateScopes(new(m.Id), originalProjection, "ORG").Count == 0),
+            "Workflow aggregate scope cannot be acquired by subordinate managers");
+        var originalControl = (await gateway.ReadWorkflowControlAsync(workflowGrant, false, default)).Single();
+        Require(originalControl.GetProperty("snapshot").GetProperty("id").GetString() == originalSnapshot.Id &&
+            originalControl.GetProperty("workflows").EnumerateArray().Sum(w => w.GetProperty("stages").GetArrayLength()) == 12 &&
+            originalControl.GetProperty("workflows").EnumerateArray().SelectMany(w => w.GetProperty("stages").EnumerateArray())
+                .All(stage => stage.GetProperty("recordSelections").GetArrayLength() == 0),
+            "Actual Worker Control Room projection is pinned and aggregate-only across all 12 stages");
+        Require(originalControl.GetProperty("workflows").EnumerateArray().All(w =>
+                w.GetProperty("signals").GetProperty("availability").GetString() == "available" &&
+                w.GetProperty("signals").GetProperty("value").ValueKind == JsonValueKind.Array &&
+                w.GetProperty("stages").EnumerateArray().All(s =>
+                    s.GetProperty("signals").GetProperty("availability").GetString() == "partial")),
+            "Only authorized registered KPI signal references are supplied; legacy stage context stays partial");
+        var correctedProjection = await gateway.ReadProjectionAsync(expectedCorrection.Snapshot.Id, default)
+            ?? throw new InvalidDataException("Restated scoped projection missing.");
+        var correctedGrant = workflowPolicy.Authorize(new(senior.Id), correctedProjection, workflowRequest)
+            ?? throw new InvalidDataException("Restated senior workflow grant missing.");
+        var correctedControl = (await gateway.ReadWorkflowControlAsync(correctedGrant, false, default)).Single();
+        Require(correctedControl.GetProperty("snapshot").GetProperty("revision").GetString() == "restated" &&
+            correctedControl.GetProperty("snapshot").GetProperty("observationDate").GetString() ==
+                originalControl.GetProperty("snapshot").GetProperty("observationDate").GetString() &&
+            correctedControl.GetProperty("snapshot").GetProperty("id").GetString() != originalSnapshot.Id,
+            "Original and corrected Control Room observations retain distinct immutable identities");
+        var revisions = await gateway.ReadWorkflowDatesAsync(cutoff, cutoff, default);
+        Require(revisions.Count == 2 && revisions[0].SnapshotId == expectedCorrection.Snapshot.Id &&
+            revisions[1].SnapshotId == originalSnapshot.Id,
+            "Workflow revision discovery returns the latest correction followed by the original on the same business day");
+        var productDashboard = new ProductDashboardService(workflowPolicy, gateway, evidence,
+            new ScopedEvidenceService(new ManagerIdentityResolver([]), workflowPolicy, gateway,
+                new AuditService(new PostgreSqlAuditStore(api))));
+        var seniorActor = new DecisionActor(senior.Id, "ORG", correctedProjection.Organization,
+            correctedProjection.Snapshot.OrganizationVersion, 2, cutoff.AddDays(1), DateTimeOffset.UtcNow);
+        var originalRoom = await productDashboard.ReadWorkflowsAsync(seniorActor, originalProjection,
+            "ORG", default, correctedProjection.Snapshot.Id);
+        var correctedRoom = await productDashboard.ReadWorkflowsAsync(seniorActor, correctedProjection,
+            "ORG", default, correctedProjection.Snapshot.Id);
+        Require(originalRoom?.ControlRoom is { } originalPayload && correctedRoom?.ControlRoom is { } correctedPayload &&
+            originalPayload.GetProperty("selection").GetProperty("snapshot").GetProperty("id").GetString() == originalSnapshot.Id &&
+            correctedPayload.GetProperty("selection").GetProperty("snapshot").GetProperty("id").GetString() == expectedCorrection.Snapshot.Id &&
+            originalPayload.GetProperty("availableSnapshots").EnumerateArray().Any(pin =>
+                pin.GetProperty("id").GetString() == expectedCorrection.Snapshot.Id) &&
+            correctedPayload.GetProperty("availableSnapshots").EnumerateArray().Any(pin =>
+                pin.GetProperty("id").GetString() == originalSnapshot.Id),
+            "Product workflow API serves either authorized revision with the same independently validated date list");
+        if (OpenApiWireChecks.Enabled)
+            Require(OpenApiWireChecks.Matches("WorkflowStateResponse", originalRoom),
+                "Actual aggregate Control Room API response conforms to the web contract");
+        Require(originalProjection.Organization.Managers.Where(m => m.ScopeId != "ORG").All(m =>
+                workflowPolicy.Authorize(new(m.Id), originalProjection, workflowRequest) is null),
+            "Non-senior managers cannot receive the aggregate workflow grant");
+        await using (var connection = await api.OpenConnectionAsync())
+        await using (var tx = await connection.BeginTransactionAsync())
+        {
+            await using (var role = new NpgsqlCommand("SET LOCAL ROLE orgpilot_scoped_evidence_reader", connection, tx))
+                await role.ExecuteNonQueryAsync();
+            await using var denied = new NpgsqlCommand("SELECT count(*) FROM scoped_evidence.workflow_control", connection, tx);
+            Require(Convert.ToInt64(await denied.ExecuteScalarAsync()) == 0,
+                "Workflow Control Room database view refuses reads without a transaction-bound grant");
+            await using var deniedSignals = new NpgsqlCommand(
+                "SELECT scoped_evidence.read_workflow_signals(@snapshot,'ORG',@manager)", connection, tx);
+            deniedSignals.Parameters.AddWithValue("snapshot", originalSnapshot.Id);
+            deniedSignals.Parameters.AddWithValue("manager", senior.Id);
+            Require(await deniedSignals.ExecuteScalarAsync() is null or DBNull,
+                "Workflow signal context refuses unbound recipient reads");
+            await tx.RollbackAsync();
+        }
         var request = new EvidenceRequest(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, "ORG");
         var grant = new AccessPolicy().Authorize(new(senior.Id), originalProjection, request)
             ?? throw new InvalidDataException("Original senior metric grant missing.");
@@ -395,6 +478,45 @@ internal static class ReplayRestatementChainChecks
                     "Product report derives its audience and values from enabled registrations, without inventing absent workflow stages");
             }
             finally { minimal.Delete(true); }
+        }
+
+        // Test every acceptance pin against the independent final-screen reference.
+        // All exports are aggregate-only and written to a disposable CI directory.
+        if (Environment.GetEnvironmentVariable("WORKFLOW_CONTROL_ACCEPTANCE_OUTPUT") is { Length: > 0 } workflowOutput)
+        {
+            workflowReference ??= await processor.PrepareAsync(dataDirectory, 91, new DateOnly(2026, 10, 20),
+                ConfigurationVersionReader.References(ConfigurationVersionReader.Select(91, [])));
+            var directory = Path.GetDirectoryName(workflowOutput)!;
+            var original66 = await processor.PrepareAsync(dataDirectory, 67, new DateOnly(2026, 9, 26),
+                ConfigurationVersionReader.References(ConfigurationVersionReader.Select(67, [])));
+            var history66 = await batches.ReadManyAsync(original66.Projection.Snapshot.BatchIds.ToArray());
+            var late67 = await processor.IngestAsync(dataDirectory, 67, new DateOnly(2026, 9, 27));
+            var restated66 = await processor.RestateAsync(original66.Projection.Snapshot.Id,
+                history66.Append(late67).ToArray(), default);
+            var original70 = await processor.PrepareAsync(dataDirectory, 71, new DateOnly(2026, 9, 30),
+                ConfigurationVersionReader.References(ConfigurationVersionReader.Select(71, [])));
+            var registry = scope.ServiceProvider.GetRequiredService<IKpiRegistry>();
+            foreach (var (pin, name) in new[]
+            {
+                (workflowReference.Projection, "worker.json"),
+                (original70.Projection, "day70.json"),
+                (original66.Projection, "day66-original.json"),
+                (restated66, "day66-restated.json")
+            })
+            {
+                var pinned = await registry.ReadManyAsync(pin.Snapshot.Versions.KpiVersions!
+                    .Select(version => version.DefinitionId).ToArray(), default);
+                var definitions = pinned.ToDictionary(definition => definition.KpiId, StringComparer.Ordinal);
+                var referenceRuns = await processor.CalculateAsync(pin);
+                var workflowInputs = await scope.ServiceProvider.GetRequiredService<PinnedWorkflowInputsReader>()
+                    .ReadAsync(pin.Snapshot, definitions, default);
+                var cohorts = await WorkflowControlCohortReader.ReadAsync(workerConnection, pin, definitions, referenceRuns, default);
+                var control = WorkflowControlProjection.Build(pin, definitions, referenceRuns,
+                    workflowInputs.Stages, workflowInputs.Organization.Revision, default, cohorts)
+                    ?? throw new InvalidDataException("Reference pin has no Control Room projection: " + name);
+                await File.WriteAllTextAsync(Path.Combine(directory, name), control.GetRawText());
+                Console.WriteLine("PASS real Worker Control Room projection exported: " + name);
+            }
         }
 
         async Task<IReadOnlyList<KpiDefinition>> CertifyAsync(ProjectionData projection,

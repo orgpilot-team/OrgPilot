@@ -35,6 +35,21 @@ public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpi
         return await BuildCoreAsync(projection, runs, predecessorId, [], true, cancellationToken);
     }
 
+    /// <summary>Reconstructs only the aggregate Workflow projection for an existing scoped snapshot.</summary>
+    /// <remarks>No report, signal, snapshot, replay receipt, or publication state is rebuilt or promoted.
+    /// The existing scoped projection foreign key and immutable content hash remain mandatory.</remarks>
+    public async Task<bool> RebuildWorkflowControlAsync(string snapshotId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(snapshotId);
+        var projection = await kpiProcessor.ReloadAsync(snapshotId, cancellationToken);
+        var runs = await registry.ReadRunsAsync(snapshotId, cancellationToken);
+        var definitions = await ReadPinnedDefinitionsAsync(projection,
+            runs.ToDictionary(run => run.KpiId, StringComparer.Ordinal), cancellationToken);
+        var input = await inputReader.ReadAsync(projection.Snapshot, definitions, cancellationToken);
+        return await evidence.SaveWorkflowControlAsync(projection, definitions, runs, input.Stages,
+            input.Organization.Revision, cancellationToken);
+    }
+
     /// <summary>Builds daily analytics from KPI results already calculated for the pinned snapshot.</summary>
     /// <exception cref="InvalidDataException">The KPI inputs or preceding result do not match the snapshot.</exception>
     public Task<DailyAnalyticsResult> BuildAsync(
@@ -101,6 +116,8 @@ public sealed class DailyAnalyticsProcessor(DailyKpiProcessor kpiProcessor, IKpi
         var chartSets = reports.Select(report => ReportChartPolicy.Build(report, definitions, runs, chartPolicy)).ToArray();
         await store.SaveAsync(result, cancellationToken, chartSets);
         await evidence.SaveAsync(projection, definitions, runs, workflows, input.Organization.Revision, cancellationToken);
+        await evidence.SaveWorkflowControlAsync(projection, definitions, runs, input.Stages,
+            input.Organization.Revision, cancellationToken);
 
         return result;
     }

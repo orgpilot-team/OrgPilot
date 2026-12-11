@@ -117,6 +117,33 @@ export type ChartUnavailable = {
   readonly "messageFa": string
 }
 
+export type DashboardCatalogEntry = {
+  readonly "kpiId": string
+  readonly "definitionId": string
+  readonly "label": string
+  readonly "unit": string
+  readonly "direction": number | string
+  readonly "rule": string
+  readonly "window": string
+  readonly "target": null | string
+  readonly "warn": null | string
+  readonly "crit": null | string
+  readonly "historyStart": null | string
+  readonly "referenceStatus": null | string
+  readonly "thresholdStatus": null | string
+  readonly "sourceQueryId": string
+  readonly "baseline"?: null | string
+  readonly "numerator"?: null | string
+  readonly "population"?: null | string
+}
+
+export type DashboardCatalogResponse = {
+  readonly "snapshot": EvidenceSnapshot
+  readonly "scopeId": string
+  readonly "cutoff": string
+  readonly "items": ReadonlyArray<DashboardCatalogEntry>
+}
+
 export type DashboardDateEntry = {
   readonly "dataThrough": string
   readonly "snapshot": EvidenceSnapshot
@@ -218,6 +245,21 @@ export type DashboardScope = {
   readonly "parentId": null | string
 }
 
+export type DashboardScopeMetric = {
+  readonly "definition": DashboardCatalogEntry
+  readonly "from": string
+  readonly "historyPages": ReadonlyArray<DashboardHistoryResponse>
+  readonly "comparisons": ReadonlyArray<DashboardPeriodComparison>
+}
+
+export type DashboardScopeResponse = {
+  readonly "snapshot": EvidenceSnapshot
+  readonly "scopeId": string
+  readonly "cutoff": string
+  readonly "items": ReadonlyArray<DashboardScopeMetric>
+  readonly "nextCursor": null | string
+}
+
 export type DashboardSessionResponse = {
   readonly "role": string
   readonly "managedScopeType": string
@@ -228,6 +270,19 @@ export type DashboardSessionResponse = {
   readonly "visibleScopes": ReadonlyArray<DashboardScope>
   readonly "managedLevelId"?: null | string
   readonly "presentationClassification"?: null | string
+}
+
+export type DashboardWorkloadResponse = {
+  readonly "snapshot": EvidenceSnapshot
+  readonly "scopeId": string
+  readonly "cutoff": string
+  readonly "outcome": string
+  readonly "rows": ReadonlyArray<DashboardWorkloadRow>
+}
+
+export type DashboardWorkloadRow = {
+  readonly "memberId": string
+  readonly "openTasks": number | string
 }
 
 export type DecisionComparisonPlan = {
@@ -512,6 +567,8 @@ export type ManagerQuestionRequest = {
   readonly "mode": null | string
   readonly "measure": null | string
   readonly "chartIntent"?: null | ChartIntent
+  readonly "expectedSnapshotId"?: null | string
+  readonly "expectedHistoricalSnapshotId"?: null | string
 }
 
 export type NativeCatalogEntry = {
@@ -719,6 +776,26 @@ export type QuestionAdmissionView = {
   readonly "jobId": string
 }
 
+export type QuestionHistoryItem = {
+  readonly "jobId": string
+  readonly "questionId": string
+  readonly "conversationId": string
+  readonly "text": string
+  readonly "scopeId": string
+  readonly "snapshotId": string
+  readonly "createdAt": string
+  readonly "resource": string
+}
+
+export type QuestionHistoryPage = {
+  readonly "managerId": string
+  readonly "organizationVersion": string
+  readonly "policyVersion": string
+  readonly "items": ReadonlyArray<QuestionHistoryItem>
+  readonly "nextBeforeCreatedAt": null | string
+  readonly "nextBeforeJobId": null | string
+}
+
 export type QuestionStatusView = {
   readonly "state": string
   readonly "resultRef": null | string
@@ -859,4 +936,5 @@ export type WorkflowStateResponse = {
   readonly "queryId": string
   readonly "outcome": string
   readonly "stages": ReadonlyArray<WorkflowStageView>
+  readonly "controlRoom"?: null | Readonly<Record<string, unknown>>
 }

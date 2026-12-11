@@ -9,6 +9,13 @@ internal interface IDashboardEvidencePort
     Task<DateOnly?> ReadCutoffAsync(string snapshotId, CancellationToken cancellationToken);
     Task<IReadOnlyList<(DateOnly Date, string SnapshotId, string? CorrectionReason)>> ReadDashboardDatesAsync(
         DateOnly from, DateOnly through, CancellationToken token);
+    // Only the preferred revision is needed by existing dashboard consumers.
+    // The Control Room additionally exposes the validated chain for a historical date.
+    async Task<IReadOnlyList<(DateOnly Date, string SnapshotId)>> ReadWorkflowDatesAsync(
+        DateOnly from, DateOnly through, CancellationToken token) =>
+        (await ReadDashboardDatesAsync(from, through, token)).Select(row => (row.Date, row.SnapshotId)).ToArray();
+    Task<IReadOnlyList<DashboardCatalogEntry>> ReadDashboardCatalogAsync(EvidenceGrant grant, CancellationToken token) =>
+        Task.FromResult<IReadOnlyList<DashboardCatalogEntry>>([]);
     Task<string?> ReadPeriodAggregationAsync(EvidenceGrant grant, IReadOnlyList<string> queryIds,
         CancellationToken cancellationToken);
     Task<decimal?> ReadPeriodRevenueAsync(EvidenceGrant grant, RegisteredMetricSelection selection,

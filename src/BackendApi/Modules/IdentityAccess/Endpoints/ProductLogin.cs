@@ -176,6 +176,7 @@ internal static class ProductLogin
         // Replay and product first-install must not mutate the same installation concurrently.
         if (string.IsNullOrWhiteSpace(app.Configuration["Replay:ControlKey"]))
         {
+            accounts.MapGet("/first-install", ReadFirstInstallAccessAsync).RequireAuthorization(AccountAdmin);
             accounts.MapPost("/first-install", ConfirmFirstInstallAsync).RequireAuthorization(AccountAdmin);
             accounts.MapGet("/configuration-access", async (HttpContext context,
                 CurrentConfigurationAuthorization authorization, IConfiguration configuration, TimeProvider time,
@@ -272,6 +273,16 @@ internal static class ProductLogin
         string? ManagedLevelId = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         string? PresentationClassification = null);
+
+    private static async Task<IResult> ReadFirstInstallAccessAsync(HttpContext http,
+        FirstInstallAuthorization authorization, FirstInstallStore store, CancellationToken token)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (ReadLogin(http.User) is not { } administrator || !await authorization.IsEligibleAsync(administrator, token))
+            return Results.StatusCode(403);
+        var access = await store.ReadAvailablePlanAsync(administrator, token);
+        return access is null ? Results.StatusCode(403) : Results.Ok(access);
+    }
 
     private static async Task<IResult> ConfirmFirstInstallAsync(ConfirmFirstInstallRequest request,
         HttpContext context, IAntiforgery antiforgery, FirstInstallApplication application,

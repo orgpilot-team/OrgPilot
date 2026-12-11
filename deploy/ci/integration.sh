@@ -47,6 +47,7 @@ product exec -T postgresql psql -U orgpilot_admin -d orgpilot -v ON_ERROR_STOP=1
 acceptance --check-agent-job-gateway --isolated-empty-database
 acceptance --check-manager-identity
 acceptance --check-command-authorization
+acceptance --check-daily-analytics-rules
 acceptance --check-account-provisioning
 
 # Stage 6 deterministic component gates. No model endpoint or credentials are required.
@@ -112,8 +113,19 @@ for part in calendar config org drops output_contract; do
 done
 find "$restatement_dir" -type d -exec chmod 755 {} +
 find "$restatement_dir" -type f -exec chmod 644 {} +
+workflow_output="${RUNNER_TEMP}/orgpilot-workflow-parity"
+install -d -m 777 "$workflow_output"
 product run --rm --no-deps -v "$restatement_dir:/restatement-data:ro" \
+  -v "$workflow_output:/workflow-parity" \
+  -e WORKFLOW_CONTROL_ACCEPTANCE_OUTPUT=/workflow-parity/worker.json \
   -e DATA_DIR=/restatement-data analytics-acceptance --check-restatement-rebuild
+parity_failed=0
+for pin in worker day70 day66-original day66-restated; do
+  if ! node --experimental-strip-types src/WebApp/scripts/check-workflow-backend-parity.mjs "$workflow_output/$pin.json"; then
+    parity_failed=1
+  fi
+done
+[[ "$parity_failed" == 0 ]]
 product stop backend-api
 dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$STATE/host-api"
 dotnet "$STATE/host-api/OrgPilot.BackendApi.dll" > "$STATE/host-api.log" 2>&1 &

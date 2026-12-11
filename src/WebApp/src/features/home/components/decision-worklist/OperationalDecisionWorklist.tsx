@@ -1,5 +1,6 @@
 import { Button, Card, Space, Tag } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import type { FormEvent } from 'react'
 import { PanelState } from '../../../../shared/design-system/patterns/PanelState'
 import { usePresentationContext } from '../../../../shared/session/PresentationContext'
@@ -7,6 +8,7 @@ import { DecisionDraftForm, DecisionReviewForm, ReportProposalForm } from './Dec
 import type { SubmitDecision } from './DecisionForms'
 import { readWorklist, writeDecision } from './decision-worklist'
 import type { Decision, Task, Worklist } from './decision-worklist'
+
 const states: Record<string, string> = {
   Pending: 'در انتظار بررسی', Confirmed: 'تأییدشده', RevisionRequested: 'نیازمند اصلاح',
   Rejected: 'ردشده', Scheduled: 'زمان‌بندی‌شده', InProgress: 'در حال انجام', Executed: 'اجراشده',
@@ -64,7 +66,7 @@ function TaskRow({ decision, task, submit, busy }: {
           <form onSubmit={record}>
             <fieldset disabled={busy}>
               <legend>ثبت اجرا</legend>
-              <label>زمان اجرای واقعی <input name="executedAt" type="datetime-local" required /></label>
+              <label>زمان اجرای واقعی <input name="executedAt" type="datetime-local" step={1} required /></label>
               <label>مرجع مدرک <input name="evidenceReference" maxLength={500} /></label>
               <Button htmlType="submit" type="primary">ثبت اجرا</Button>
             </fieldset>
@@ -75,7 +77,7 @@ function TaskRow({ decision, task, submit, busy }: {
   )
 }
 
-export function DecisionWorklist() {
+export function OperationalDecisionWorklist() {
   const { dashboardAccessKey } = usePresentationContext()
   const [result, setResult] = useState<{ key: string | null; value: Worklist }>()
   const [loadError, setLoadError] = useState<string | null>()
@@ -83,10 +85,16 @@ export function DecisionWorklist() {
   const [busy, setBusy] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [draft, setDraft] = useState(false)
+  const commandLifetime = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    commandLifetime.current = controller
+    return () => { controller.abort(); commandLifetime.current = null }
+  }, [dashboardAccessKey])
   useEffect(() => {
     const controller = new AbortController()
     readWorklist(controller.signal)
-      .then(value => { setResult({ key: dashboardAccessKey, value }); setLoadError(undefined) })
+      .then(value => { if (!controller.signal.aborted) { setResult({ key: dashboardAccessKey, value }); setLoadError(undefined) } })
       .catch(() => { if (!controller.signal.aborted) setLoadError(dashboardAccessKey) })
     return () => controller.abort()
   }, [dashboardAccessKey, refresh])
@@ -94,23 +102,26 @@ export function DecisionWorklist() {
   const payload = result?.key === dashboardAccessKey ? result.value : undefined
 
   async function submit(path: string, data: unknown) {
-    if (!payload || busy) return
+    if (!payload || busy || !commandLifetime.current) return
+    const signal = commandLifetime.current.signal
     setBusy(true)
     setWriteError(false)
     try {
-      await writeDecision(payload.antiforgeryToken, path, data)
+      await writeDecision(payload.antiforgeryToken, path, data, signal)
+      signal.throwIfAborted()
       setDraft(false)
       setRefresh(count => count + 1)
     } catch {
-      setWriteError(true)
+      if (!signal.aborted) setWriteError(true)
     } finally {
-      setBusy(false)
+      if (!signal.aborted) setBusy(false)
     }
   }
 
   return (
     <section className="decision-worklist" aria-label="کارتابل پیگیری">
-      <h2>کارتابل پیگیری</h2>
+      <h1>کارتابل پیگیری</h1>
+      <Link to="/assistant?view=morning-brief">مشاهدهٔ گزارش صبحگاهی و دستیار</Link>
       {loadError === dashboardAccessKey && (
         <>
           <PanelState kind="error" title="کارتابل در دسترس نیست" />

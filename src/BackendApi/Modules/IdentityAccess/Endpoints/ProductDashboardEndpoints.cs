@@ -20,6 +20,13 @@ internal static class ProductDashboardEndpoints
             .Produces<DashboardError>(409);
         group.MapGet("/hierarchy", HierarchyAsync).WithName(HierarchyOperation)
             .Produces<DashboardHierarchyResponse>().Produces(401).Produces(403).Produces<DashboardError>(409);
+        group.MapGet("/catalog", CatalogAsync).WithName("GetDashboardCatalog")
+            .Produces<DashboardCatalogResponse>().Produces(401).Produces(403).Produces<DashboardError>(409);
+        group.MapGet("/scope", ScopeAsync).WithName("GetDashboardScope")
+            .Produces<DashboardScopeResponse>().Produces<DashboardError>(400).Produces(401).Produces(403)
+            .Produces<DashboardError>(409);
+        group.MapGet("/workload", WorkloadAsync).WithName("GetDashboardWorkload")
+            .Produces<DashboardWorkloadResponse>().Produces(401).Produces(403).Produces<DashboardError>(409);
         group.MapGet("/history", HistoryAsync).WithName(HistoryOperation)
             .Produces<DashboardHistoryResponse>().Produces<DashboardError>(400).Produces(401).Produces(403)
             .Produces<DashboardError>(409);
@@ -65,6 +72,42 @@ internal static class ProductDashboardEndpoints
             return error;
         }
         var response = dashboard.ReadHierarchy(actor!, projection!);
+        return response is null ? Results.StatusCode(403) : Results.Ok(response);
+    }
+
+    private static async Task<IResult> CatalogAsync(string scopeId, string? expectedSnapshotId, DateOnly? dataThrough,
+        string? expectedHistoricalSnapshotId, HttpContext http, DecisionFollowUpService actors,
+        IDashboardEvidencePort query, ProductDashboardService dashboard, CancellationToken token)
+    {
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
+        if (error is not null) return error;
+        var response = await dashboard.ReadCatalogAsync(actor!, projection!, scopeId, token);
+        return response is null ? Results.StatusCode(403) : Results.Ok(response);
+    }
+
+    private static async Task<IResult> ScopeAsync(string scopeId, string? after, string? expectedSnapshotId,
+        DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http, DecisionFollowUpService actors,
+        IDashboardEvidencePort query, ProductDashboardService dashboard, CancellationToken token)
+    {
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
+        if (error is not null) return error;
+        if (after is not null && (expectedSnapshotId is null || dataThrough is not null && expectedHistoricalSnapshotId is null))
+            return Results.BadRequest(new DashboardError("scope_cursor_requires_snapshot"));
+        try
+        {
+            var response = await dashboard.ReadScopeAsync(actor!, projection!, scopeId, after, token);
+            return response is null ? Results.StatusCode(403) : Results.Ok(response);
+        }
+        catch (ArgumentException) { return Results.BadRequest(new DashboardError("invalid_scope_cursor")); }
+    }
+
+    private static async Task<IResult> WorkloadAsync(string scopeId, string? expectedSnapshotId, DateOnly? dataThrough,
+        string? expectedHistoricalSnapshotId, HttpContext http, DecisionFollowUpService actors,
+        IDashboardEvidencePort query, ProductDashboardService dashboard, CancellationToken token)
+    {
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
+        if (error is not null) return error;
+        var response = await dashboard.ReadWorkloadAsync(actor!, projection!, scopeId, token);
         return response is null ? Results.StatusCode(403) : Results.Ok(response);
     }
 
@@ -164,18 +207,20 @@ internal static class ProductDashboardEndpoints
         DecisionFollowUpService actors, IDashboardEvidencePort query, ProductDashboardService dashboard,
         CancellationToken token)
     {
-        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId,
+            http, actors, query, token, allowWorkflowRevision: true);
         if (error is not null)
         {
             return error;
         }
-        var response = await dashboard.ReadWorkflowsAsync(actor!, projection!, scopeId, token);
+        var response = await dashboard.ReadWorkflowsAsync(actor!, projection!, scopeId, token,
+            expectedSnapshotId ?? (dataThrough is null ? projection!.Snapshot.Id : null));
         return response is null ? Results.StatusCode(403) : Results.Ok(response);
     }
 
     private static async Task<(DecisionActor? Actor, EvidenceProjection? Projection, IResult? Error)> ResolveAsync(
         string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http, DecisionFollowUpService actors, IDashboardEvidencePort query,
-        CancellationToken token)
+        CancellationToken token, bool allowWorkflowRevision = false)
     {
         http.Response.Headers.CacheControl = "no-store";
         if (await actors.ResolveActorAsync(ProductLogin.ReadLogin(http.User), token) is not { } actor)
@@ -192,11 +237,23 @@ internal static class ProductDashboardEndpoints
         if (dataThrough is { } date)
         {
             var currentCutoff = await query.ReadCutoffAsync(projection.Snapshot.Id, token);
-            if (currentCutoff is null || date > currentCutoff.Value ||
-                await query.ReadProjectionAtCutoffAsync(date, token) is not { } historical)
-            {
+            if (currentCutoff is null || date > currentCutoff.Value)
                 return (null, null, Results.Conflict(new DashboardError("historical_projection_unavailable")));
+            EvidenceProjection? historical;
+            if (allowWorkflowRevision && expectedHistoricalSnapshotId is not null)
+            {
+                // A supplied revision must belong to the independently validated chain for this date.
+                // The service still applies both current and pinned organization authority.
+                var revisions = await query.ReadWorkflowDatesAsync(date, date, token);
+                historical = revisions.Any(row => row.SnapshotId == expectedHistoricalSnapshotId)
+                    ? await query.ReadProjectionAsync(expectedHistoricalSnapshotId, token) : null;
             }
+            else
+            {
+                historical = await query.ReadProjectionAtCutoffAsync(date, token);
+            }
+            if (historical is null)
+                return (null, null, Results.Conflict(new DashboardError("historical_projection_unavailable")));
             projection = historical;
         }
         if (expectedHistoricalSnapshotId is not null && projection.Snapshot.Id != expectedHistoricalSnapshotId)

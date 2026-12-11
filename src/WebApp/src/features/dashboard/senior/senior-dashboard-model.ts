@@ -1,4 +1,5 @@
 import type { AnalyticalSnapshot, KpiResult, ScopeEntry, TrendMetric } from '../analytics/dashboard-analytics-model'
+import type { AdditionalDashboardData } from '../analytics/scoped-dashboard-model'
 
 export type FinancialPerformanceData = {
   revenue: KpiResult
@@ -37,6 +38,7 @@ export type TrendData = {
 }
 
 export type SeniorDashboardData = AnalyticalSnapshot & {
+  additional?: AdditionalDashboardData
   correction: { arrivalDate: string; summary: string; metricIds: readonly string[] } | null
   financial: FinancialPerformanceData
   operational: OperationalPerformanceData

@@ -50,6 +50,26 @@ public sealed class SnapshotKpiDbContext(DbContextOptions<SnapshotKpiDbContext> 
             entity.HasOne<StoredKpiRun>().WithOne().HasForeignKey<StoredLongPeriodPopulationRow>(row => row.QueryId)
                 .OnDelete(DeleteBehavior.NoAction).HasConstraintName("long_period_population_query_id_fkey");
         });
+        model.Entity<StoredDashboardSupportRow>(entity =>
+        {
+            entity.ToTable("dashboard_support", "kpi", table =>
+            {
+                table.HasCheckConstraint("dashboard_support_status_check", "status IN ('normal','warning','critical')");
+                table.HasCheckConstraint("dashboard_support_numerator_check", "numerator>=0");
+                table.HasCheckConstraint("dashboard_support_population_check", "population>=0");
+                table.HasCheckConstraint("dashboard_support_check", "numerator IS NULL OR (population IS NOT NULL AND numerator<=population)");
+            });
+            entity.HasKey(row => row.QueryId).HasName("dashboard_support_pkey");
+            entity.Property(row => row.QueryId).HasColumnName("query_id")
+                .HasColumnType("character varying(64)").HasMaxLength(64).ValueGeneratedNever();
+            entity.Property(row => row.ResultHash).HasColumnName("result_hash").HasColumnType("text").IsRequired();
+            entity.Property(row => row.Baseline).HasColumnName("baseline").HasColumnType("numeric");
+            entity.Property(row => row.Status).HasColumnName("status").HasColumnType("text");
+            entity.Property(row => row.Numerator).HasColumnName("numerator").HasColumnType("bigint");
+            entity.Property(row => row.Population).HasColumnName("population").HasColumnType("bigint");
+            entity.HasOne<StoredKpiRun>().WithOne().HasForeignKey<StoredDashboardSupportRow>(row => row.QueryId)
+                .OnDelete(DeleteBehavior.NoAction).HasConstraintName("dashboard_support_query_id_fkey");
+        });
         model.HasDefaultSchema("intake");
         model.Entity<StoredBatch>(e =>
         {

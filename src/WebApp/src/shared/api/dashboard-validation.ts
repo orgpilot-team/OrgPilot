@@ -74,7 +74,7 @@ export function readDashboardDates(value: unknown, expected: DashboardExpectatio
 export function readDashboardHistory(value: unknown, expected: HistoryExpectation): DashboardHistoryResponse | null {
   if (!validateComponent('DashboardHistoryResponse', value)) return null
   const result = value as DashboardHistoryResponse
-  if (!pinned(result, expected) || !rangeMatches(result, expected) || result.through > result.cutoff ||
+  if (!pinned(result, expected) || !rangeMatches(result, expected) || !text(result.queryId) || result.through > result.cutoff ||
       !Number.isInteger(expected.limit) || expected.limit < 1 || expected.limit > 31 ||
       result.points.length > expected.limit || !allowedOutcome(result.outcome) ||
       (result.outcome === 'available') !== (result.points.length > 0)) return null

@@ -190,6 +190,22 @@ internal static class DailyAnalyticsRuleChecks
         check("WF2 late first response records bottleneck", observations[3].WithinSla == 0 && observations[3].Slow);
         check("WF3 14-day abandoned lead leaves backlog", observations[4].Abandoned == 1 && observations[4].Backlog == 0 &&
             !observations[4].HasOverdue);
+        var control = WorkflowControlObservations.Rebuild(snapshot with { Facts = facts, Issues = [] }, stages);
+        check("Control Room includes equality without asserting payment stock completeness",
+            control[0].WithinSla == 1 && control[0].Slow == false && control[0].HasOverdue is null);
+        check("Control Room promise is inclusive", control[1].WithinSla == 1 && control[1].Eligible == 1);
+        check("Control Room follow-up is optional and counts verified distinct orders",
+            control[2].Completed == 1 && control[2].Daily.GetValueOrDefault("unique-orders") == 1 &&
+            control[2].Bottleneck == "not-applicable");
+        check("Control Room completed slow response detects a bottleneck",
+            control[3].Slow == true && control[3].WithinSla == 0 && control[3].Bottleneck == "detected");
+        check("Control Room abandoned lead is not active stock",
+            control[4].Closing.GetValueOrDefault("abandoned") == 1 && control[4].Open == 0 &&
+            control[4].HasOverdue == false);
+        var controlMissing = WorkflowControlObservations.Rebuild(snapshot with { Facts = facts }, stages);
+        check("Control Room missing source preserves unknown bottleneck",
+            controlMissing[3].CurrentSourceGap && controlMissing[3].Slow is null &&
+            controlMissing[3].HasOverdue is null && controlMissing[3].Bottleneck == "unknown");
         var incomplete = WorkflowReconstruction.Rebuild(snapshot with
         {
             Facts = facts

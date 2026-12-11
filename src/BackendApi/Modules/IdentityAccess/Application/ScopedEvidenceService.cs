@@ -17,6 +17,8 @@ internal interface IScopedQueryPort
     Task<EvidenceProjection?> ReadProjectionAsync(string snapshotId, CancellationToken cancellationToken);
     Task<IReadOnlyList<JsonElement>> ReadAsync(EvidenceGrant grant, CancellationToken cancellationToken);
     Task RecordAsync(EvidenceReadReceipt receipt, CancellationToken cancellationToken);
+    Task<IReadOnlyList<JsonElement>> ReadWorkflowControlAsync(EvidenceGrant grant, bool identityOnly,
+        CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<JsonElement>>([]);
     Task<IReadOnlyList<JsonElement>> ReadDecisionEffectsAsync(EvidenceGrant grant, string? replayRunId,
         CancellationToken cancellationToken) => throw new NotSupportedException("Decision effect reads require the scoped PostgreSQL port.");
 }
@@ -30,7 +32,8 @@ internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities,
             cancellationToken);
 
     internal async Task<EvidenceRead> ReadForActorAsync(AuthenticatedManager? actor, EvidenceSnapshot snapshot,
-        EvidenceRequest request, CancellationToken cancellationToken, AgentJobFence? fence = null, string? replayRunId = null)
+        EvidenceRequest request, CancellationToken cancellationToken, AgentJobFence? fence = null, string? replayRunId = null,
+        bool workflowControl = false, bool identityOnly = false)
     {
         using var audit = new Activity("evidence.read-receipt").SetIdFormat(ActivityIdFormat.W3C).Start();
         var id = Guid.NewGuid();
@@ -56,7 +59,9 @@ internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities,
                 {
                     rows = request.Resource == EvidenceResource.DecisionEffects
                         ? await ReadDecisionEffectsAsync(actor, projection, request, replayRunId, cancellationToken)
-                        : await query.ReadAsync(grant, cancellationToken);
+                        : workflowControl && request.Resource == EvidenceResource.Workflow
+                            ? await query.ReadWorkflowControlAsync(grant, identityOnly, cancellationToken)
+                            : await query.ReadAsync(grant, cancellationToken);
                     outcome = rows.Count == 0 ? "data_unavailable" : "available";
                 }
             }
@@ -65,7 +70,7 @@ internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities,
         var recordedRequest = request with
         {
             ScopeId = recordedScopeId,
-            Measure = rows.Count > 0 ? request.Measure : null
+            Measure = rows.Count > 0 ? workflowControl ? identityOnly ? "workflow-control-identity-v1" : "workflow-control-v1" : request.Measure : null
         };
         var hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows)));
         await query.RecordAsync(new(id, actor?.Id ?? "", snapshot, recordedRequest, outcome, hash,

@@ -37,6 +37,16 @@ internal sealed class PostgreSqlDocumentStore(NpgsqlDataSource source)
             ? JsonSerializer.Deserialize<DocumentReceipt>(payload) : null;
     }
 
+    internal async Task<DateTimeOffset?> ReadProductAdmissionTimeAsync(AgentJobFence fence, CancellationToken token)
+    {
+        await using var command = source.CreateCommand(
+            "SELECT agent_jobs.read_product_document_admitted_at(@job,@attempt,@token)");
+        Bind(command, fence);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        return await reader.ReadAsync(token) && !reader.IsDBNull(0)
+            ? reader.GetFieldValue<DateTimeOffset>(0) : null;
+    }
+
     internal async Task<StoredDocumentCandidate?> ReadCandidateAsync(AgentJobFence fence, string candidateRef,
         CancellationToken token)
     {

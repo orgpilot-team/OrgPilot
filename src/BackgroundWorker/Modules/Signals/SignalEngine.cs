@@ -275,30 +275,53 @@ public static class SignalEngine
         decimal value,
         IReadOnlySet<DateOnly> holidays)
     {
-        var comparable = Enumerable
-            .Range(1, 4)
-            .Select(week => day.AddDays(-7 * week))
-            .Where(date => !holidays.Contains(date))
-            .Select(date => points.GetValueOrDefault((date, dimension)))
-            .Where(point => point is { Status: "available", Value: not null })
-            .Select(point => point!.Value!.Value)
-            .ToList();
-
-        if (comparable.Count == 0)
-        {
-            return null;
-        }
-
-        var baseline = WorkflowReconstruction.Median(comparable);
+        var (baseline, population) = WeekdayBaseline(points, day, dimension, holidays);
+        if (baseline is null) return null;
         if (baseline == 0)
         {
             return null;
         }
 
-        var deviation = 100 * definition.Direction * (baseline - value) / Math.Abs(baseline);
+        var deviation = 100 * definition.Direction * (baseline.Value - value) / Math.Abs(baseline.Value);
         var limit = decimal.Parse(definition.Rule["dow_baseline:".Length..], CultureInfo.InvariantCulture);
 
-        return new(deviation > limit ? SignalSeverity.Warning : null, deviation, comparable.Count);
+        return new(deviation > limit ? SignalSeverity.Warning : null, deviation, population);
+    }
+
+    private static (decimal? Baseline, int Population) WeekdayBaseline(
+        IReadOnlyDictionary<(DateOnly Date, string? Dimension), KpiPoint> points, DateOnly day,
+        string? dimension, IReadOnlySet<DateOnly> holidays)
+    {
+        var comparable = Enumerable.Range(1, 4)
+            .Where(week => day.DayNumber >= 7 * week)
+            .Select(week => day.AddDays(-7 * week))
+            .Where(date => !holidays.Contains(date))
+            .Select(date => points.GetValueOrDefault((date, dimension)))
+            .Where(point => point is { Status: "available", Value: not null })
+            .Select(point => point!.Value!.Value).ToList();
+        return (comparable.Count == 0 ? null : WorkflowReconstruction.Median(comparable), comparable.Count);
+    }
+
+    // Same pinned calendar and signal rules as the report; no browser-side calculation.
+    internal static (decimal? Baseline, string? Status) DashboardAssessment(KpiDefinition definition,
+        KpiRun run, ProjectionData projection)
+    {
+        if (definition.Rule == "info" || !projection.MonthStarts.TryGetValue(projection.Snapshot.Cutoff, out var monthDay))
+            return (null, null);
+        var day = projection.Snapshot.Cutoff;
+        var points = run.Points.ToDictionary(p => (p.Date, p.Dimension));
+        var baselineRule = UsesWeekdayBaseline(definition);
+        var baseline = baselineRule ? WeekdayBaseline(points, day, null, projection.OfficialHolidays).Baseline : null;
+        if (!points.TryGetValue((day, null), out var point) || point.Value is not { } value ||
+            point.Status != "available" || (baselineRule && projection.OfficialHolidays.Contains(day)) ||
+            (definition.Rule == "threshold_from_day8" && monthDay < 8))
+            return (baseline, null);
+        var measured = baselineRule ? MeasureWeekdayDeviation(definition, points, day, null, value, projection.OfficialHolidays)
+            : MeasureThresholdDeviation(definition, value);
+        return (baseline, measured is null ? null : measured.Value.Severity switch
+        {
+            SignalSeverity.Warning => "warning", SignalSeverity.Critical => "critical", _ => "normal"
+        });
     }
 
     private static KpiMeasurement MeasureThresholdDeviation(KpiDefinition definition, decimal value)

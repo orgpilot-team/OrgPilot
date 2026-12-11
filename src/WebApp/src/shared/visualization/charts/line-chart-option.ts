@@ -1,5 +1,5 @@
 import { CustomChart } from 'echarts/charts'
-import type { BarSeriesOption, CustomSeriesOption, LineSeriesOption } from 'echarts/charts'
+import type { BarSeriesOption, CustomSeriesOption, LineSeriesOption, PieSeriesOption } from 'echarts/charts'
 import { use } from 'echarts/core'
 import type { ThemeName } from '../../design-system/tokens/theme-contract'
 import { chartThemes, luminousChartAxisLabel } from './chart-theme'
@@ -287,7 +287,7 @@ export function lineChartColors(theme: ThemeName) {
   return theme === 'dark' ? darkLineColors : { current: primary, previous: comparison }
 }
 
-function isPeriodLine(series: LineSeriesOption | CustomSeriesOption | BarSeriesOption | undefined): series is PeriodLine {
+function isPeriodLine(series: LineSeriesOption | CustomSeriesOption | BarSeriesOption | PieSeriesOption | undefined): series is PeriodLine {
   return series?.type === 'line' && (series.id === 'current' || series.id === 'previous')
     && (series.xAxisIndex ?? 0) === 0 && (series.yAxisIndex ?? 0) === 0
     && Array.isArray(series.data)

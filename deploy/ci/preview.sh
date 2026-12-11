@@ -173,6 +173,11 @@ export ProductLogin__ClientSecret="$ORGPILOT_OIDC_CLIENT_SECRET"
 export ProductLogin__ProvisioningClientId=orgpilot-provision
 export ProductLogin__ProvisioningClientSecret="$ORGPILOT_OIDC_PROVISION_SECRET"
 export Replay__ControlKey=
+# Only the disposable populated browser acceptance uses this trusted test clock.
+# Keep the external protected preview configuration unchanged.
+if [[ "$mode" == local-check ]]; then
+  export DecisionFollowUp__FirstBusinessDay="$(TZ=Asia/Tehran date -d '91 days ago' +%F)"
+fi
 # Product report/question handlers resolve formal schema services through DI.
 # Supply only the canonical output contracts, not the evaluation dataset.
 git sparse-checkout add docs/arka_dataset/output_contract
@@ -234,11 +239,35 @@ if [[ "$mode" == local-check ]]; then
   # Playwright APIRequestContext uses the Node driver, not Chromium's NSS store.
   # Trust only this disposable CA in addition to the driver's default roots.
   NODE_EXTRA_CA_CERTS="$STATE/gateway/ca.crt" python deploy/ci/preview-browser-check.py
+
+  # Only after the empty-installation checks, prepare real Worker evidence in
+  # this disposable, non-tunnel job. Do not mount any writable reference inputs.
+  product exec -T postgresql psql -U orgpilot_admin -d orgpilot -v ON_ERROR_STOP=1 < deploy/postgresql/scoped-evidence-reader.sql
+  git sparse-checkout add docs/arka_dataset/calendar docs/arka_dataset/config docs/arka_dataset/org docs/arka_dataset/drops
+  workflow_data="$RUNNER_TEMP/orgpilot-workflow-browser-data"
+  install -d -m 755 "$workflow_data"
+  for part in calendar config org drops output_contract; do
+    cp -R "docs/arka_dataset/$part" "$workflow_data/"
+  done
+  find "$workflow_data" -type d -exec chmod 755 {} +
+  find "$workflow_data" -type f -exec chmod 644 {} +
+  product build analytics-acceptance
+  product run --rm --no-deps -v "$workflow_data:/workflow-data:ro" \
+    -e DATA_DIR=/workflow-data \
+    -e "ConnectionStrings__EvidenceFixture=Host=postgresql;Database=orgpilot;Username=orgpilot_admin;Password=$ORGPILOT_POSTGRES_PASSWORD;Timeout=5;GSS Encryption Mode=Disable" \
+    analytics-acceptance --check-workflow-browser-fixture --isolated-empty-database
+  # Compile the isolated completion harness once. It has no provider connection.
+  dotnet build src/SchedulerReplay/Acceptance/OrgPilot.Acceptance.csproj -c Release -o "$STATE/browser-acceptance"
+  export BROWSER_ACCEPTANCE_DLL="$STATE/browser-acceptance/OrgPilot.Acceptance.dll"
+  export ConnectionStrings__AgentRuntime="Host=127.0.0.1;Database=orgpilot;Username=orgpilot_agent_login;Password=$ORGPILOT_AGENT_RUNTIME_PASSWORD;Timeout=5;GSS Encryption Mode=Disable"
+  export ConnectionStrings__EvidenceFixture="Host=127.0.0.1;Database=orgpilot;Username=orgpilot_admin;Password=$ORGPILOT_POSTGRES_PASSWORD;Timeout=5;GSS Encryption Mode=Disable"
+  NODE_EXTRA_CA_CERTS="$STATE/gateway/ca.crt" python deploy/ci/workflow-browser-check.py
   certutil -D -d "sql:$HOME/.pki/nssdb" -n orgpilot-ci-preview
   {
     echo '## Local HTTPS preview validation'
     echo '- Gateway allowlist, trusted TLS, Keycloak discovery and exact callback checked.'
     echo '- Real Chromium administrator login, first password change, session and antiforgery checked.'
+    echo '- Real Worker evidence, targeted historical aggregate rebuild, real Senior/Unit accounts, all 12 stage tabs and original/restated selection checked.'
     echo '- No Cloudflare tunnel opened. The external protected preview remains an opt-in check.'
   } >> "$GITHUB_STEP_SUMMARY"
   exit 0

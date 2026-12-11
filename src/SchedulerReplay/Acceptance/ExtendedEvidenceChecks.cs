@@ -1872,6 +1872,7 @@ internal static class ExtendedEvidenceChecks
             var originalProductDocument = await CompleteProductDocumentAsync("verify-discrepancy", 1);
             var originalProductStatus = await productDocuments.StatusAsync(productActor, productAdmission.JobId!, default);
             Check(originalProductStatus is { State: "succeeded", Result.Draft: not null } &&
+                originalProductStatus.Result.Draft.Deadline >= productToday.AddDays(2) &&
                 originalProductStatus.ValidationReceiptRef == originalProductDocument.ValidationReceiptRef &&
                 await productDocuments.StatusAsync(productTeam, productAdmission.JobId!, default) is null,
                 "The product document accepts a scoped draft without granting access to another manager");

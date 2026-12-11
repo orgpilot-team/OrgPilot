@@ -6,5 +6,5 @@ namespace OrgPilot.BackgroundWorker.Persistence.Migrations;
 [DbContext(typeof(SnapshotKpiDbContext))]
 internal sealed class SnapshotKpiDbContextModelSnapshot : ModelSnapshot
 {
-    protected override void BuildModel(ModelBuilder modelBuilder) => DashboardThirtyDayPeriods.BuildModel(modelBuilder);
+    protected override void BuildModel(ModelBuilder modelBuilder) => DashboardSupportSchemaModel.BuildModel(modelBuilder);
 }

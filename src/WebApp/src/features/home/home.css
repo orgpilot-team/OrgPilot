@@ -35,7 +35,7 @@
   gap: var(--didrah-space-panel);
 }
 
-.decision-worklist > h2 {
+.decision-worklist > h1 {
   margin-block: 0.67em;
   font: var(--didrah-type-heading-1);
 }
