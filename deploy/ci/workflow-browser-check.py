@@ -8,7 +8,9 @@ import re
 import secrets
 import subprocess
 import importlib.util
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from uuid import uuid4
 from pathlib import Path
 from urllib.parse import urlparse, urlencode
 
@@ -518,6 +520,88 @@ with sync_playwright() as playwright:
         actual.goto(origin + "/", wait_until="domcontentloaded")
         expect(actual.get_by_role("heading", name="کارتابل پیگیری", exact=True)).to_be_visible()
         expect(actual.get_by_text(draft["action"], exact=True).first).to_be_visible(timeout=60_000)
+        phase = "decision review and assigned execution"
+        decision_id = draft["id"]
+        decision_url = origin + "/api/account/decisions/" + decision_id
+        require(not any(d["id"] == decision_id for d in unit.request.get(
+            origin + "/api/account/decisions").json()["worklist"]["decisions"]),
+            "Unassigned Unit Manager cannot see the pending senior decision")
+        plan = actual.locator("form").filter(has=actual.get_by_role(
+            "button", name="تأیید و زمان‌بندی", exact=True))
+        plan.locator('input[name$="action"]').fill("Acceptance: verify source quality")
+        plan.locator('select[name$="scope"]').select_option("U_SAL")
+        plan.locator('select[name$="owner"]').select_option("M02")
+        due = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+        plan.locator('input[name$="due"]').fill(due)
+        with actual.expect_response(lambda r: urlparse(r.url).path.endswith(
+                "/decisions/" + decision_id + "/review") and r.request.method == "POST",
+                timeout=60_000) as reviewed:
+            plan.get_by_role("button", name="تأیید و زمان‌بندی", exact=True).click()
+        require(reviewed.value.status == 204, "Senior explicitly confirms and schedules the decision in the UI")
+        confirmed_worklist = senior.request.get(origin + "/api/account/decisions")
+        require(confirmed_worklist.status == 200, "Senior reads confirmed worklist")
+        confirmed_card = next(d for d in confirmed_worklist.json()["worklist"]["decisions"]
+                              if d["id"] == decision_id)
+        require(confirmed_card["status"] == "Confirmed" and confirmed_card["approverId"] == "M01"
+                and confirmed_card["measurementStartsAt"] is None and len(confirmed_card["tasks"]) == 1,
+                "Confirmation creates one scheduled task but does not execute or start measurement")
+        task = confirmed_card["tasks"][0]
+        require(task["status"] == "Scheduled" and task["assigneeId"] == "M02"
+                and task["scopeId"] == "U_SAL" and not task["canUpdate"] and not task["history"],
+                "Senior sees the assigned task but cannot execute it on behalf of the unit")
+        task_url = decision_url + "/tasks/" + task["id"]
+        unauthorized = senior.request.post(task_url,
+            data={"commandId": str(uuid4()), "status": 1, "executedAt": None, "evidenceReference": None},
+            headers={"X-OrgPilot-Antiforgery": confirmed_worklist.json()["antiforgeryToken"]})
+        require(unauthorized.status == 403, "Backend denies execution by a non-assignee")
+        unit_page = unit.new_page()
+        unit_page.set_default_timeout(60_000)
+        unit_page.goto(origin + "/", wait_until="domcontentloaded")
+        expect(unit_page.get_by_text(task["action"], exact=True)).to_be_visible()
+        unit_worklist = unit.request.get(origin + "/api/account/decisions")
+        require(unit_worklist.status == 200, "Assigned manager reads task worklist")
+        unit_card = next(d for d in unit_worklist.json()["worklist"]["decisions"] if d["id"] == decision_id)
+        require(unit_card["action"] is None and unit_card["criterion"] is None
+                and not unit_card["canReview"] and len(unit_card["tasks"]) == 1
+                and unit_card["tasks"][0]["id"] == task["id"] and unit_card["tasks"][0]["canUpdate"],
+                "Unit receives only its assigned task, not the senior decision evidence or review authority")
+        team_worklist = team.request.get(origin + "/api/account/decisions")
+        require(team_worklist.status == 200 and not any(
+            d["id"] == decision_id for d in team_worklist.json()["worklist"]["decisions"]),
+            "Unassigned team cannot read the decision or task")
+        with unit_page.expect_response(lambda r: r.url == task_url and r.request.method == "POST",
+                                       timeout=60_000) as started:
+            unit_page.get_by_role("button", name="ثبت شروع کار", exact=True).click()
+        require(started.value.status == 204, "Assigned Unit Manager records task start in the UI")
+        running = unit.request.get(origin + "/api/account/decisions")
+        require(running.status == 200, "Assigned manager reloads persisted task state")
+        running_card = next(d for d in running.json()["worklist"]["decisions"] if d["id"] == decision_id)
+        running_task = running_card["tasks"][0]
+        require(running_task["status"] == "InProgress" and len(running_task["history"]) == 1
+                and running_task["history"][0]["actorId"] == "M02",
+                "Task start is durable and attributed to the actual assigned manager")
+        # Use the persisted server timestamp for the explicit execution receipt.
+        # The browser's minute-resolution date input is not a suitable oracle
+        # for a same-minute confirmation and execution.
+        execution = running_task["history"][0]["recordedAt"]
+        recorded = unit.request.post(task_url,
+            data={"commandId": str(uuid4()), "status": 2, "executedAt": execution,
+                  "evidenceReference": "browser-acceptance-manual-receipt"},
+            headers={"X-OrgPilot-Antiforgery": running.json()["antiforgeryToken"]})
+        require(recorded.status == 204, "Assigned manager explicitly records execution through the actual API")
+        unit_page.reload(wait_until="domcontentloaded")
+        expect(unit_page.get_by_text("اجراشده", exact=True)).to_be_visible()
+        final_worklist = senior.request.get(origin + "/api/account/decisions")
+        require(final_worklist.status == 200, "Senior reads the updated execution receipt")
+        final_card = next(d for d in final_worklist.json()["worklist"]["decisions"] if d["id"] == decision_id)
+        final_task = final_card["tasks"][0]
+        require(final_task["status"] == "Executed" and len(final_task["history"]) == 2
+                and final_task["history"][-1]["actorId"] == "M02"
+                and final_task["history"][-1]["update"]["evidenceReference"] == "browser-acceptance-manual-receipt"
+                and final_card["measurementStartsAt"] == final_task["history"][-1]["update"]["executedAt"]
+                and final_card["measurementStartsAt"] is not None,
+                "Senior follow-up records execution lineage and anchors measurement to actual execution")
+        unit_page.close()
         actual.goto(origin + "/management", wait_until="domcontentloaded")
         expect(actual.get_by_role("heading", name="مرکز مدیریت", exact=True)).to_be_visible()
         phase = "management preview and confirmation"
