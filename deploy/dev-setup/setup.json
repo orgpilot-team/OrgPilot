@@ -1,0 +1,47 @@
+{
+  "project": "orgpilot",
+  "runtime_environment": {
+    "COMPOSE_PROFILES": "product-login",
+    "ORGPILOT_PRODUCT_LOGIN_ENABLED": "true",
+    "ORGPILOT_REALM_FILE": "./.env.arka/orgpilot-realm.json",
+    "ORGPILOT_POSTGRES_VOLUME": "orgpilot-arka-dev-postgres",
+    "ORGPILOT_ARCHIVE_VOLUME": "orgpilot-arka-dev-archive",
+    "ORGPILOT_SUBMISSION_VOLUME": "orgpilot-arka-dev-submission",
+    "ORGPILOT_IDENTITY_VOLUME": "orgpilot-arka-dev-keycloak",
+    "ORGPILOT_REPLAY_CONTROL_KEY": "",
+    "ORGPILOT_REPLAY_COMMAND_PROFILE": "",
+    "ORGPILOT_ENABLE_REPORT_PUBLICATION": "false",
+    "ORGPILOT_ENABLE_REPORT_MODEL": "false"
+  },
+  "default_ports": {
+    "ORGPILOT_API_PORT": "15080",
+    "ORGPILOT_WEB_PORT": "15081",
+    "ORGPILOT_IDENTITY_PORT": "8081",
+    "ORGPILOT_POSTGRES_PORT": "5432"
+  },
+  "managers_csv": "docs/arka_dataset/org/managers.csv",
+  "keycloak": {
+    "realm_template": "deploy/keycloak/orgpilot-realm.json",
+    "realm_name": "orgpilot",
+    "web_client_id": "orgpilot-web",
+    "sign_in_callback": "/signin-oidc",
+    "sign_out_callback": "/signout-callback-oidc",
+    "administrator_username": "arka-account-admin",
+    "administrator_email": "arka-account-admin@example.invalid",
+    "manager_first_name": "Arka",
+    "manager_email_domain": "example.invalid",
+    "legacy_project": "orgpilot-dev-identity"
+  },
+  "databases": {
+    "product": { "service": "postgresql", "user": "orgpilot_admin", "name": "orgpilot" },
+    "identity": { "service": "identity-database", "user": "orgpilot_identity", "name": "orgpilot_identity" }
+  },
+  "evidence": {
+    "business_day_offset": 91,
+    "business_timezone_offset_minutes": 210,
+    "reader_grants_sql": "deploy/postgresql/scoped-evidence-reader.sql",
+    "service": "analytics-acceptance",
+    "compose_override": "deploy/dev-setup/compose.yaml",
+    "command": ["--check-workflow-browser-fixture", "--isolated-empty-database"]
+  }
+}

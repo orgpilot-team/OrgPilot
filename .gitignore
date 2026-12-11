@@ -10,6 +10,8 @@
 .env
 .env.*
 !.env.example
+/compose.override.yaml
+/compose.override.yml
 
 # .NET build outputs
 bin/

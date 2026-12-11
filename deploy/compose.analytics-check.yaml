@@ -1,5 +1,6 @@
 # Isolated daily KPI timing check. Restore a development database dump into this
 # PostgreSQL instance first. Both processes share CPUs 0-3 and at most 14 GiB RAM.
+# For the local Arka run, pass .env.arka/compose.env with --env-file.
 services:
   postgresql:
     image: postgres:18
@@ -9,10 +10,10 @@ services:
     environment:
       POSTGRES_DB: orgpilot
       POSTGRES_USER: orgpilot_admin
-      POSTGRES_PASSWORD: ${ORGPILOT_POSTGRES_PASSWORD:?Set database credentials in .env}
-      ORGPILOT_MIGRATOR_PASSWORD: ${ORGPILOT_MIGRATOR_PASSWORD:?Set migration credentials in .env}
-      ORGPILOT_API_PASSWORD: ${ORGPILOT_API_PASSWORD:?Set API credentials in .env}
-      ORGPILOT_WORKER_PASSWORD: ${ORGPILOT_WORKER_PASSWORD:?Set Worker credentials in .env}
+      POSTGRES_PASSWORD: ${ORGPILOT_POSTGRES_PASSWORD:?Supply database credentials with --env-file}
+      ORGPILOT_MIGRATOR_PASSWORD: ${ORGPILOT_MIGRATOR_PASSWORD:?Supply migration credentials with --env-file}
+      ORGPILOT_API_PASSWORD: ${ORGPILOT_API_PASSWORD:?Supply API credentials with --env-file}
+      ORGPILOT_WORKER_PASSWORD: ${ORGPILOT_WORKER_PASSWORD:?Supply Worker credentials with --env-file}
     volumes:
       - ./postgresql/10-roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
       - ${ANALYTICS_CHECK_EVIDENCE_DIR:?Set an evidence directory}/database.sql:/seed/database.sql:ro
