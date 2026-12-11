@@ -604,6 +604,123 @@ with sync_playwright() as playwright:
         unit_page.close()
         actual.goto(origin + "/management", wait_until="domcontentloaded")
         expect(actual.get_by_role("heading", name="مرکز مدیریت", exact=True)).to_be_visible()
+        phase = "management live SQL preview"
+        expect(actual.get_by_role("heading", name="مدیریت شاخص‌ها", exact=True)).to_be_visible(timeout=120_000)
+        configuration_url = origin + "/api/account/configuration/"
+        active_url = configuration_url + "management/kpis?mode=active"
+        active = senior.request.get(active_url)
+        require(active.status == 200, "Senior reads the active registered KPI catalog")
+        base_catalog = active.json()
+        base_metric = next(item for item in base_catalog["items"] if item["kpiId"] == "K_ORG_ONTIME")
+        require(base_metric["status"] == "registered" and base_metric["entityId"] == "ORG"
+                and Decimal(base_metric["target"]) == 95 and Decimal(base_metric["warn"]) == 90
+                and Decimal(base_metric["crit"]) == 85,
+                "Active certified delivery KPI matches reference thresholds")
+        expected_effective_day = base_catalog["businessDay"] + 1
+
+        def assert_current_configuration(label):
+            current = senior.request.get(active_url)
+            require(current.status == 200 and current.json()["configurationVersion"] == base_catalog["configurationVersion"]
+                    and current.json()["businessDay"] == base_catalog["businessDay"]
+                    and current.json()["items"] == base_catalog["items"], label)
+
+        sql = actual.locator("form").filter(has=actual.get_by_role("button", name="اجرای پیش‌نمایش محدود", exact=True))
+        order_sql = "SELECT CAST(created_at AS date) AS d, COUNT(*) AS value FROM orders GROUP BY CAST(created_at AS date)"
+        for field, value in {"scope":"ORG","sql":order_sql,"from":"2026-10-20","through":"2026-10-20"}.items():
+            sql.locator(f'[name="{field}"]').fill(value)
+        with actual.expect_response(lambda r: urlparse(r.url).path.endswith("/management/kpi/sql-preview")
+                                    and r.request.method == "POST", timeout=60_000) as previewed_sql:
+            sql.get_by_role("button", name="اجرای پیش‌نمایش محدود", exact=True).click()
+        require(previewed_sql.value.status == 200,
+                "Real SQL preview HTTP status: " + str(previewed_sql.value.status) + " (expected 200)")
+        sql_result = previewed_sql.value.json()
+        require(sql_result["snapshotId"] == latest_id and sql_result["scopeId"] == "ORG"
+                and sql_result["from"] == "2026-10-20" and sql_result["through"] == "2026-10-20"
+                and sql_result["outcome"] == "available" and len(sql_result["points"]) == 1
+                and sql_result["points"][0]["period"] == "2026-10-20"
+                and Decimal(sql_result["points"][0]["value"]) == Decimal(latest_values["K_ORG_ORDERS"]),
+                "Live scoped SQL value matches the independent SQLite order count and exact snapshot")
+        expect(actual.locator("pre").filter(has_text=sql_result["resultHash"])).to_be_visible()
+        unit_token = session(unit)["antiforgeryToken"]
+        denied_sql = unit.request.post(configuration_url + "management/kpi/sql-preview",
+            data=previewed_sql.value.request.post_data_json,
+            headers={"X-OrgPilot-Antiforgery": unit_token})
+        require(denied_sql.status == 403, "Unit Manager cannot use the senior SQL preview endpoint")
+        assert_current_configuration("Diagnostic SQL preview does not change active configuration")
+
+        phase = "management personal priority"
+        expect(actual.get_by_role("heading", name="اولویت‌های شخصی و آستانه‌های مجاز", exact=True)).to_be_visible(timeout=120_000)
+        priority = actual.locator("form").filter(has=actual.get_by_role("button", name="پیش‌نمایش اولویت", exact=True))
+        ordered = ["K_ORG_ONTIME", "K_ORG_ORDERS"]
+        priority.locator('[name="ids"]').fill("، ".join(ordered))
+        with actual.expect_response(lambda r: urlparse(r.url).path.endswith("/configuration/priority/preview")
+                                    and r.request.method == "POST", timeout=60_000) as proposed_priority:
+            priority.get_by_role("button", name="پیش‌نمایش اولویت", exact=True).click()
+        require(proposed_priority.value.status == 200,
+                "Real priority preview HTTP status: " + str(proposed_priority.value.status) + " (expected 200)")
+        priority_candidate = proposed_priority.value.json()
+        require(priority_candidate["orderedKpiIds"] == ordered
+                and priority_candidate["organizationVersion"] == base_catalog["organizationVersion"]
+                and priority_candidate["effectiveDay"] == expected_effective_day,
+                "Personal priority preserves explicit ordering and next-day effectiveness")
+        expect(actual.get_by_text(priority_candidate["candidateId"], exact=False).first).to_be_visible()
+        assert_current_configuration("Priority preview does not activate the proposal")
+        foreign_priority = unit.request.post(configuration_url + "priority/confirm",
+            data={"candidateId":priority_candidate["candidateId"],"confirmed":True},
+            headers={"X-OrgPilot-Antiforgery":session(unit)["antiforgeryToken"]})
+        require(foreign_priority.status == 403, "Another manager cannot confirm the personal priority proposal")
+        with actual.expect_response(lambda r: urlparse(r.url).path.endswith("/configuration/priority/confirm")
+                                    and r.request.method == "POST", timeout=60_000) as confirmed_priority:
+            actual.get_by_role("button", name="تأیید همین پیش‌نمایش", exact=True).click()
+        require(confirmed_priority.value.status == 204 and confirmed_priority.value.request.post_data_json ==
+                {"candidateId":priority_candidate["candidateId"],"confirmed":True},
+                "Owner explicitly confirms the exact personal priority candidate")
+        expect(actual.get_by_role("button", name="تأیید همین پیش‌نمایش", exact=True)).to_have_count(0)
+        assert_current_configuration("Confirmed personal priority does not activate on the same business day")
+
+        phase = "management threshold revision"
+        expect(actual.get_by_role("heading", name="اولویت‌های شخصی و آستانه‌های مجاز", exact=True)).to_be_visible(timeout=120_000)
+        selector = actual.get_by_role("combobox", name="شاخص برای تنظیم آستانه", exact=True)
+        selector.click()
+        # ORG is the first visible scope and its scalar KPI catalog is ordered by KPI ID.
+        actual.locator(".ant-select-dropdown:visible .ant-select-item-option-content").get_by_text(
+            "ORG · تحویل به‌موقع", exact=True).click()
+        threshold = actual.locator("form").filter(has=actual.get_by_role("button", name="پیش‌نمایش آستانه", exact=True))
+        expect(threshold.locator('[name="target"]')).to_have_value(re.compile(r"95(?:\.0+)?"))
+        expect(threshold.locator('[name="warn"]')).to_have_value(re.compile(r"90(?:\.0+)?"))
+        threshold.locator('[name="target"]').fill("97")
+        threshold.locator('[name="warn"]').fill("92")
+        with actual.expect_response(lambda r: urlparse(r.url).path.endswith("/configuration/threshold/preview")
+                                    and r.request.method == "POST", timeout=60_000) as proposed_threshold:
+            threshold.get_by_role("button", name="پیش‌نمایش آستانه", exact=True).click()
+        require(proposed_threshold.value.status == 200,
+                "Real threshold preview HTTP status: " + str(proposed_threshold.value.status) + " (expected 200)")
+        threshold_candidate = proposed_threshold.value.json()
+        require(threshold_candidate["kpiId"] == "K_ORG_ONTIME" and threshold_candidate["entityId"] == "ORG"
+                and threshold_candidate["currentDefinitionId"] == base_metric["definitionId"]
+                and threshold_candidate["definitionId"] != base_metric["definitionId"]
+                and threshold_candidate["organizationVersion"] == base_catalog["organizationVersion"]
+                and threshold_candidate["effectiveDay"] == expected_effective_day
+                and Decimal(threshold_candidate["previousTarget"]) == 95
+                and Decimal(threshold_candidate["previousWarn"]) == 90
+                and Decimal(threshold_candidate["target"]) == 97 and Decimal(threshold_candidate["warn"]) == 92
+                and Decimal(threshold_candidate["crit"]) == 85,
+                "Threshold candidate preserves the exact certified base and unchanged critical threshold")
+        expect(actual.get_by_text(threshold_candidate["candidateId"], exact=False).first).to_be_visible()
+        assert_current_configuration("Threshold preview leaves the active KPI definition unchanged")
+        denied_threshold = unit.request.post(configuration_url + "threshold/confirm",
+            data={"candidateId":threshold_candidate["candidateId"],"confirmed":True},
+            headers={"X-OrgPilot-Antiforgery":session(unit)["antiforgeryToken"]})
+        require(denied_threshold.status == 403, "Unit Manager cannot confirm the senior threshold candidate")
+        with actual.expect_response(lambda r: urlparse(r.url).path.endswith("/configuration/threshold/confirm")
+                                    and r.request.method == "POST", timeout=60_000) as confirmed_threshold:
+            actual.get_by_role("button", name="تأیید همین پیش‌نمایش", exact=True).click()
+        require(confirmed_threshold.value.status == 204 and confirmed_threshold.value.request.post_data_json ==
+                {"candidateId":threshold_candidate["candidateId"],"confirmed":True},
+                "Senior explicitly confirms the exact threshold candidate")
+        expect(actual.get_by_role("button", name="تأیید همین پیش‌نمایش", exact=True)).to_have_count(0)
+        assert_current_configuration("Confirmed threshold revision preserves the active definition until the next business day")
+
         phase = "management preview and confirmation"
         expect(actual.get_by_role("heading", name="مدیریت شاخص‌ها", exact=True)).to_be_visible(timeout=120_000)
         native = actual.locator("form").filter(has=actual.get_by_role("button", name="پیش‌نمایش تعریف شاخص", exact=True))
