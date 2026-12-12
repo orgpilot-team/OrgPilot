@@ -106,7 +106,13 @@ The Backend architecture defines separate question-answering and document parsin
 
 Production integration of combined requests requires a joint Frontend and Backend architecture review. Frontend mock UX may proceed while the production API contract remains open.
 
-Q09 already has a trusted replay route that binds one previously parsed document to the manager, run, snapshot, and question. Its reference file has relative week labels without date boundaries or a sales definition. The least expansive product option for review is a reference to one previously uploaded, successfully parsed document, followed by authorization when resolving the reference. Review how to correlate that reference with question admission and failure recovery before changing the product contract. This option leaves the broader multi-attachment and combined-response decisions open.
+Q09 already has a trusted replay route that binds one previously parsed document to the manager, run, snapshot, and question. Its reference file has relative week labels without date boundaries or a sales definition.
+
+**Approved product scope, 2026-12-12.** The product follow-up is limited to one previously uploaded and validated document referenced by the question. Design and verify the shared reference contract, authorization at resolution and delivery, admission correlation, and recovery before implementation. The exact product contract, implementation, and broader multi-attachment and combined-response semantics remain open.
+
+### Assistant calendar-week target comparison
+
+The product week and matching target interval are approved under [ADR-0023](../adrs/0023-adhoc-text-to-sql-contract.md#product-current-week-target-comparison-amendment-approved-2026-12-12). Delivery remains open. Verify the trusted product date and applicable valid data cutoff, the registered period calculation and target, and result/query lineage. Distinguish missing target from missing or incomplete observations, genuine question ambiguity, denied access, and execution failure. The product default defines the business week for this request. Other publication and calendar decisions retain their existing scope.
 
 <a id="issue-v3-13"></a>
 
