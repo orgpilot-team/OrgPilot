@@ -13,11 +13,16 @@ internal sealed record DecisionReviewRequest(DecisionReviewCommand? Review, Deci
 internal sealed record AdoptReportDecisionRequest(string? SourceRef, string[]? AffectedScopes);
 
 internal sealed record ReportProposalView(string SourceRef, string Action, string[] RequiredScopes,
-    DateOnly Deadline, DecisionSuccessCriterion Criterion);
+    DateOnly Deadline, DecisionSuccessCriterion Criterion, string ReportId, string? ReportVersionRef, Guid DecisionId)
+{
+    internal static ReportProposalView FromProposal(ReportDecisionProposal proposal) =>
+        new(proposal.SourceRef, proposal.Action, proposal.RequiredScopes, proposal.Deadline, proposal.Criterion,
+            proposal.ReportId, proposal.ReportVersionRef, proposal.DecisionId);
+}
 
 internal sealed record DecisionWorkItem(Guid Id, string? Action, int? CardVersion, string? CardHash,
     string Status, string[]? AffectedScopes, DecisionSuccessCriterion? Criterion, DateOnly? Deadline,
-    string? ApproverId, string? Feedback, bool CanReview, bool CanRevise, DateTimeOffset? MeasurementStartsAt,
+    string? ApproverId, string? Feedback, bool IsAuthor, bool CanReview, bool CanRevise, DateTimeOffset? MeasurementStartsAt,
     IReadOnlyList<DecisionTaskView> Tasks, DecisionEffectView? Effect = null);
 
 internal sealed record DecisionEffectView(DateOnly EvaluatedThrough, string Status);
@@ -77,9 +82,9 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
             .Select(item => item with { Effect = outcomes.GetValueOrDefault(item.Id) }).ToArray();
         var existing = rows.Select(row => row.Id).ToHashSet();
         var proposals = actor.BusinessDay is > 0
-            ? (await reportProposals.ReadAsync(actor, cancellationToken)).Where(item => !existing.Contains(item.DecisionId))
-                .Select(item => new ReportProposalView(item.SourceRef, item.Action, item.RequiredScopes, item.Deadline,
-                    item.Criterion)).ToArray()
+            ? (await reportProposals.ReadAsync(actor, cancellationToken, includePublication: true))
+                .Where(item => !existing.Contains(item.DecisionId))
+                .Select(ReportProposalView.FromProposal).ToArray()
             : [];
         return new(rows, visible, organization.Managers.Where(manager => visible.Contains(manager.ScopeId)).ToArray(),
             actor.BusinessDay is > 0, proposals);
@@ -318,7 +323,7 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
             full ? review.Card.CardVersion : null, full ? review.Card.CardHash : null, review.Status.ToString(),
             full ? decision.AffectedScopes.ToArray() : null, full ? review.Card.Criterion : null,
             full ? review.Card.Deadline : null, seesFull ? review.Receipt?.ActorId : null,
-            full ? review.Receipt?.Command.EditRequest : null, mayReview && review.Status == DecisionReviewStatus.Pending,
+            full ? review.Receipt?.Command.EditRequest : null, author, mayReview && review.Status == DecisionReviewStatus.Pending,
             author && review.Status == DecisionReviewStatus.RevisionRequested,
             seesFull ? decision.MeasurementStartsAt : null, tasks);
     }

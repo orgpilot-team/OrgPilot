@@ -138,8 +138,8 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
         try
         {
             var published = await publisher.ReadAsync(runId, report.Id, delivery.Token)
-                ?? await publisher.PublishAsync(runId, report, brief, job.TraceId, projection.Evidence.Numbers,
-                    delivery.Token);
+                ?? await publisher.PublishAsync(runId, report, brief.Payload, job.TraceId, projection.Evidence.Numbers,
+                    delivery.Token, selectedOptions: brief.SelectedOptions);
             _ = await exporter.ExportBriefAsync("canonical-report/" + report.Id, report.ReportDay, report.ActorId,
                 published.Payload, published.TraceId, projection.Evidence.Numbers, delivery.Token);
             return time.GetUtcNow() <= report.Deadline;
@@ -168,8 +168,8 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
         if (projection is null || !await VerifyNumbersAsync(report,projection,token)) return false;
         // A rebuilt report has fresh validated deterministic evidence. An earlier narrative
         // is not automatically transferred, and the original formal export is never overwritten.
-        var payload = FormalReportRenderer.Render(projection,null);
-        await publisher.PublishAsync(runId,report,payload,job.TraceId,projection.Evidence.Numbers,token,historical.PreviousRef);
+        var brief = FormalReportRenderer.Render(projection,null);
+        await publisher.PublishAsync(runId,report,brief.Payload,job.TraceId,projection.Evidence.Numbers,token,historical.PreviousRef);
         return time.GetUtcNow() <= report.Deadline;
     }
 

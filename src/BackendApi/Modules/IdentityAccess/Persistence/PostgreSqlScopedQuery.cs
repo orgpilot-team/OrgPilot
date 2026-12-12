@@ -385,7 +385,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
         StoredPublishedReport? result = null;
         await using (var command = new NpgsqlCommand("""
-            SELECT * FROM report_analysis.read_scoped_published_version(@version)
+            SELECT * FROM report_analysis.read_scoped_published_version_with_proposal_sources(@version)
             """, connection, transaction))
         {
             command.Parameters.AddWithValue("version", versionRef);
@@ -393,7 +393,8 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             if (await reader.ReadAsync(cancellationToken))
             {
                 result = new(reader.GetString(0), reader.GetString(1),
-                    reader.IsDBNull(2) ? null : reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3));
+                    reader.IsDBNull(2) ? null : reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4));
                 if (await reader.ReadAsync(cancellationToken))
                 {
                     result = null;

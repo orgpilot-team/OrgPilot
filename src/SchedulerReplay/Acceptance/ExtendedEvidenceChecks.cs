@@ -2004,6 +2004,8 @@ internal static class ExtendedEvidenceChecks
         await CheckReplayCommandAsync(apiConnection, fixture, gateway, archive, sourceReference, fixtureId, Check);
         await ReplayDecisionIntegrationChecks.RunAsync(apiConnection, workerConnection, api, fixture,
             snapshot, reports, archive, sourceReference, productOrganization, Check);
+        await CheckReportAdoptionAsync(apiConnection, api, fixture, productStore, productVersions, identities,
+            productActor, productSettings, reportId, Check);
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
 
         void Check(bool success, string name)
@@ -2016,6 +2018,52 @@ internal static class ExtendedEvidenceChecks
             passed++;
             Console.WriteLine($"PASS {name}");
         }
+    }
+
+    private static async Task CheckReportAdoptionAsync(string connection, NpgsqlDataSource api,
+        NpgsqlDataSource fixture, ConfigurationStore configurationStore, ConfigurationVersionReader versions,
+        IManagerIdentityResolver identities, DecisionActor actor, IConfiguration settings, string reportId,
+        Action<bool, string> check)
+    {
+        // Reuse the authorized KPI fixture. Supply a synthetic accepted proposal at the proposal read port.
+        const string kpiId = "KPI";
+        const string definitionId = "fixture-def";
+        var businessDay = actor.BusinessDay!.Value;
+        var change = new KpiChange(kpiId, definitionId, "fixture-def-receipt");
+        var candidate = new ConfigurationCandidate("", CandidateKind.KpiDefinition, kpiId, businessDay - 1,
+            businessDay, actor.Id, "acceptance:report-adoption:" + reportId, JsonSerializer.Serialize(change));
+        candidate = candidate with { Id = ConfigurationFingerprint.Of(candidate) };
+        await configurationStore.SaveCandidateAsync(candidate, default);
+        await configurationStore.SaveApprovalAsync(new(candidate.Id, actor.Id, businessDay - 1,
+            "synthetic-report-adoption"), default);
+
+        var metric = new DecisionMetricCriterion(kpiId, actor.ScopeId, 20m, DecisionMetricComparison.AtLeast,
+            definitionId);
+        var proposal = new ReportDecisionProposal(reportId + "/block/option", reportId, "synthetic-proposal-receipt",
+            "Review shift coverage", [actor.ScopeId], actor.Today.AddDays(2), new(metric, 3, metric with { Value = 15m }));
+        var service = new DecisionFollowUpService(new PostgreSqlDecisionFollowUpStore(api), identities,
+            versions, new PostgreSqlKpiCatalog(connection), settings, TimeProvider.System, new ReportAdoptionProposal(proposal));
+        var projected = (await service.ReadAsync(actor, default)).Proposals.Single();
+        var request = new AdoptReportDecisionRequest(projected.SourceRef, [actor.ScopeId]);
+        await service.AdoptProposalAsync(actor, request, default);
+        await service.AdoptProposalAsync(actor, request, default);
+        var worklist = await service.ReadAsync(actor, default);
+        await using var history = fixture.CreateCommand("""
+            SELECT count(*) FROM decision_follow_up.history WHERE decision_id = @id
+            """);
+        history.Parameters.AddWithValue("id", projected.DecisionId);
+        check(projected.ReportId == reportId && projected.ReportVersionRef is null &&
+            projected.DecisionId == proposal.DecisionId &&
+            worklist.Decisions.SingleOrDefault(item => item.Id == projected.DecisionId) is { IsAuthor: true } &&
+            worklist.Proposals.Count == 0 && (long?)await history.ExecuteScalarAsync() == 1,
+            "Report adoption persists the projected ID, preserves authorship and records only one revision on retry");
+    }
+
+    private sealed class ReportAdoptionProposal(ReportDecisionProposal proposal) : IReportDecisionProposals
+    {
+        public Task<IReadOnlyList<ReportDecisionProposal>> ReadAsync(DecisionActor actor,
+            CancellationToken cancellationToken, bool includePublication = false) =>
+            Task.FromResult<IReadOnlyList<ReportDecisionProposal>>([proposal]);
     }
 
     private static async Task CheckReplayCommandAsync(string apiConnection, NpgsqlDataSource fixture,
@@ -2138,6 +2186,7 @@ internal static class ExtendedEvidenceChecks
             EvidenceId = evidenceId,
             Scope = scope,
             Items = new[] { new { Id = "fixture-item", Status = "new", EpisodeIds = new[] { "fixture-episode" } } },
+            OpenItems = Array.Empty<object>(),
             DataIssues = new[]
             {
                 new { Source = "fixture-source", Type = "late_arrival", DropDay = 1,
@@ -2157,7 +2206,13 @@ internal static class ExtendedEvidenceChecks
             Id = evidenceId,
             SnapshotId = snapshot.Id,
             Scope = scope,
-            Versions = new { Organization = snapshot.OrganizationVersion, Configuration = fixtureConfiguration },
+            Versions = new
+            {
+                Organization = snapshot.OrganizationVersion,
+                Configuration = fixtureConfiguration,
+                KpiVersions = new[] { new { DefinitionId = "fixture-def", KpiId = "KPI" } }
+            },
+            FollowUps = Array.Empty<object>(),
             QueryIds = new[] { "query-org", "query-team", "query-channel" },
             WorkflowObservationIds = new[] { "fixture-observation" },
             Signals = new[]

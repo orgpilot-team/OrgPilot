@@ -112,6 +112,8 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Related ADRs:** ADR-0010, ADR-0011, ADR-0015, ADR-0017.
 - **Open issues:** None.
 
+The decision worklist uses the authenticated manager and current authorized scope to identify authorship. Approval and task assignment grant separate access. An eligible report proposal uses the same Backend decision identity for the read response and adoption. The worklist supplies `ReportVersionRef` when the manager can read the exact published version and its stored analysis block, option, and accepted receipt match the proposal. Unselected proposals and legacy publications without provenance have a null version reference. Eligible proposals remain available for adoption. The worklist keeps the validation receipts private.
+
 <a id="run-coordinator"></a>
 
 ### Run Coordinator
@@ -222,7 +224,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Responsibilities:** Publish a new version, unlock the next job, audit, and forward valid reports for export.
 - **Inputs:** Validated report package, enriched or deterministic fallback, with a successful validation receipt.
 - **Outputs:** Published version and publication receipt.
-- **Owned state:** Published report versions in PostgreSQL.
+- **Owned state:** Published report versions in PostgreSQL. A new original version can include private provenance in `report_analysis.published_versions.proposal_sources`.
 - **Dependencies:** PostgreSQL, Audit Service, and Submission Exporter.
 - **Security boundary:** Only validated content can publish.
 - **Forbidden responsibilities:** Generate content, hide source gaps, or mutate old versions.
@@ -231,6 +233,8 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Observability:** Record version, hash, status, receipt, and trace ID.
 - **Related ADRs:** ADR-0003, ADR-0004, ADR-0009, ADR-0011.
 - **Open issues:** Reconciliation cadence remains open.
+
+The renderer passes the selected analysis block and option for each decision card to Publisher. Publisher verifies that the selected option belongs to an accepted writer insight for the same report. It saves the exact block, option, and accepted proposal receipt with the new version. The block and option identify the canonical proposal source. The formal brief, its hash, and its publication receipt retain their existing format. A retry returns the stored version. A restatement has its own version and does not inherit the proposal provenance.
 
 <a id="submission-exporter"></a>
 

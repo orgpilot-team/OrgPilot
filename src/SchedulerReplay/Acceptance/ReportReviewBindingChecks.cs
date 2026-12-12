@@ -105,14 +105,14 @@ internal static class ReportReviewBindingChecks
                 "suggested_question_fa":null,"cause_refs":[],"decision_option_refs":[]}],
                 "followup_narratives":[],"health_summary_fa":null}
             """;
-        using var rendered = JsonDocument.Parse(FormalReportRenderer.Render(prepared, good));
+        using var rendered = JsonDocument.Parse(FormalReportRenderer.Render(prepared, good).Payload);
         Check(FormalBriefNumbers.Matches(rendered.RootElement, evidence.Numbers) &&
             rendered.RootElement.GetProperty("text_fa").GetString()!.Contains("۱۲٫۷۵", StringComparison.Ordinal) &&
             rendered.RootElement.GetProperty("text_fa").GetString()!.Contains("خلاصهٔ تأییدشده", StringComparison.Ordinal),
             "Accepted Writer text substitutes only the verified exact number");
 
         var invalid = good.Replace("number-a", "unknown-number", StringComparison.Ordinal);
-        using var fallback = JsonDocument.Parse(FormalReportRenderer.Render(prepared, invalid));
+        using var fallback = JsonDocument.Parse(FormalReportRenderer.Render(prepared, invalid).Payload);
         var item = fallback.RootElement.GetProperty("items")[0];
         Check(FormalBriefNumbers.Matches(fallback.RootElement, evidence.Numbers) &&
             item.GetProperty("item_id").GetString() == "i" && item.GetProperty("value").GetDecimal() == 12.75m &&

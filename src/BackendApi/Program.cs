@@ -133,7 +133,8 @@ builder.Services.AddScoped(services => new PostgreSqlDocumentStore(
 builder.Services.AddScoped<DocumentProcessingRunner>();
 builder.Services.AddScoped<IReportDecisionProposals>(services => new ReportDecisionProposals(
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs"),
-    services.GetRequiredService<ReportEvidenceService>()));
+    services.GetRequiredService<ReportEvidenceService>(), services.GetRequiredService<IPublishedReportReadPort>(),
+    services.GetRequiredService<ReportPresentationService>()));
 builder.Services.AddScoped(services =>
     new PostgreSqlScopedQuery(services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
 builder.Services.AddScoped<IScopedQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());

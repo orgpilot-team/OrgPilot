@@ -7,4 +7,4 @@ internal sealed record ScopedPublishedReportVersion(string VersionRef, string Re
     DateTimeOffset PublishedAt);
 
 internal sealed record StoredPublishedReport(string PayloadJson, string ContentHash,
-    string? ChartBundleJson, string? ChartBundleHash);
+    string? ChartBundleJson, string? ChartBundleHash, string? ProposalSourcesJson = null);

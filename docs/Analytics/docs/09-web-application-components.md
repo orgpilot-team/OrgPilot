@@ -82,13 +82,15 @@ The decision worklist shows Senior Managers authorized cross-unit and organizati
 
 At the HM-INT-02 checkpoint, Home temporarily renders the authenticated operational worklist at `/`. This keeps decision commands and authorized task execution reporting available. The approved Senior Home composition remains in the source tree and uses test data. [Home integration checkpoint](../../FRONTEND_DEVELOPMENT_STAGES.md#home-integration-checkpoint)
 
-In the final product experience, Home provides monitoring, overview, and read-only decision presentation. Assistant owns decision creation, review, confirmation, rejection, and revision. Where managers report action execution remains open. That transition is outside HM-INT-02.
+In the approved product experience, Home is read-only. Keep the five approved Senior Home sections, including the decision worklist and action tracking. My Decisions (تصمیم‌های من) belongs to Home and shows the authorized decisions that the Backend identifies as authored by the signed-in manager. Home will provide links to open the applicable operation in Assistant.
 
 <a id="conversational-assistant-ui"></a>
 
 ### Conversational Assistant UI
 
 Display briefs, bounded answers, and associated authorized charts. Collect scoped questions and uploads. Handle decision proposals, review and confirmation, and detailed decision-effect evaluation. Apply [SQL visibility](04-security-and-trust.md#sql-visibility) to analytical answers. Submit explicit, confirmed manager actions for `CloseSignal`, `ReferSignal`, `SetManagerPriority`, `ChangeKpiTarget`, and `ChangeKpiThreshold`. Display persisted job and review states or an explicit error. Use server-issued identifiers and idempotency data for repeated commands. Target and Warn changes and personal report Priority changes are required Assistant operations. The Backend applies [configuration authority](../adrs/0030-configure-organization-kpis-and-management-access.md#centralized-management-and-scoped-operational-configuration) and owns evidence access, job execution, validation, and publication. [Runtime flows](05-runtime-flows.md) · [Backend API](10-backend-api-components.md)
+
+Assistant owns decision creation, review, approval, rejection, revision, execution planning, and action execution reporting. Keep decision and action worklists in Home. Associate a report proposal with a published report only when the Backend supplies the exact publication identity. [Backend decision read contract](10-backend-api-components.md#decision-and-follow-up)
 
 Load the Assistant as one feature in the existing Shell. The feature owns Hybrid Entry, Morning Brief, the transcript, analytical response composition, and the presentation state for history, drafts, attachments, and decision review. Use native React state and typed presentation models. Keep static fixtures in the feature and separate from renderers. Use them only for local presentation previews. The integrated feature consumes the authenticated Backend contract and persisted content; mock data is not production evidence. Keep job, API, and session simulations out of the Assistant. [Assistant entry](../../../src/WebApp/src/features/assistant/AssistantPage.tsx) · [Backend integration and trust](#backend-integration-and-trust)
 

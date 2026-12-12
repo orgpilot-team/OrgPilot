@@ -96,6 +96,32 @@ test('published report metadata binds the exact authorized immutable presentatio
   assert.equal(readReportVersion({ version, presentation: envelope }, context).presentation.charts.length, 1)
   assert.equal(readReportVersion({ version: { ...version, organizationVersion: 'old' }, presentation: envelope }, context), null)
 })
+test('decision worklist requires authorship and a nullable publication reference', () => {
+  const id = '00000000-0000-0000-0000-000000000001'
+  const decision = { id, action: null, cardVersion: null, cardHash: null, status: 'Confirmed',
+    affectedScopes: null, criterion: null, deadline: null, approverId: null, feedback: null,
+    isAuthor: false, canReview: false, canRevise: false, measurementStartsAt: null, tasks: [] }
+  const metric = { kpiId: 'KPI', entityId: 'ORG', value: 10, comparison: 0 }
+  const proposal = { sourceRef: 'block/option', action: 'Review shift coverage', requiredScopes: ['ORG'],
+    deadline: '2026-12-14', criterion: { target: metric, guardrail: metric, measurementDays: 3 },
+    reportId: 'report-1', reportVersionRef: null, decisionId: id }
+  const response = { antiforgeryToken: 'test', worklist: { decisions: [decision], proposals: [proposal],
+    visibleScopes: ['ORG'], assignableManagers: [], canPropose: true } }
+  const valid = value => validateOperationResponse('GetDecisionWorklist', 200, value)
+  assert.equal(valid(response), true)
+  for (const [collection, field, wrongType] of [
+    ['decisions', 'isAuthor', 'false'],
+    ['proposals', 'reportId', null],
+    ['proposals', 'reportVersionRef', 1],
+    ['proposals', 'decisionId', 'not-a-uuid'],
+  ]) {
+    const altered = structuredClone(response)
+    altered.worklist[collection][0][field] = wrongType
+    assert.equal(valid(altered), false, field)
+    delete altered.worklist[collection][0][field]
+    assert.equal(valid(altered), false, field)
+  }
+})
 test('question status accepts null pending content and binds accepted content to the job', () => {
   const context = { jobId: 'job-1', questionId: 'Q1', managerId: 'M1', scopeRef: 'ORG', snapshotId: 'snapshot-1' }
   const pending = { state: 'ready', resultRef: null, validationReceiptRef: null, failureCode: null, answer: null }

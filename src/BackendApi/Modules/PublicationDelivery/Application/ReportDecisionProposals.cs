@@ -6,16 +6,19 @@ using OrgPilot.BackendApi.Modules.ManagerInteraction;
 
 namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
-internal sealed class ReportDecisionProposals(NpgsqlDataSource source, ReportEvidenceService reportEvidence)
+internal sealed class ReportDecisionProposals(NpgsqlDataSource source, ReportEvidenceService reportEvidence,
+    IPublishedReportReadPort publications, ReportPresentationService presentation)
     : IReportDecisionProposals
 {
     private sealed record AcceptedOptions(string BlockId, string ReportId, EvidenceSnapshot Snapshot,
         string ScopeFingerprint, string Receipt, JsonElement Options);
 
     public async Task<IReadOnlyList<ReportDecisionProposal>> ReadAsync(DecisionActor actor,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool includePublication = false)
     {
         var accepted = await ReadAcceptedAsync(actor, cancellationToken);
+        var current = includePublication && accepted.Count > 0
+            ? await publications.ReadLatestProjectionAsync(cancellationToken) : null;
         var proposals = new List<ReportDecisionProposal>();
         foreach (var report in accepted.GroupBy(block => (block.ReportId, block.Snapshot)))
         {
@@ -37,12 +40,18 @@ internal sealed class ReportDecisionProposals(NpgsqlDataSource source, ReportEvi
             var definitions = versions.EnumerateArray().ToDictionary(version => Text(version, "KpiId")!,
                 version => Text(version, "DefinitionId")!, StringComparer.Ordinal);
             var numbers = ReportMetricProjection.Build(read).ToDictionary(number => number.Id, StringComparer.Ordinal);
+            var publication = current is null ? null : await presentation.ReadProposalSourcesAsync(actor, current,
+                report.Key.ReportId, report.Key.Snapshot, cancellationToken);
             foreach (var block in report.Where(block => block.ScopeFingerprint == fingerprint))
             {
                 proposals.AddRange(block.Options.EnumerateArray()
                     .Select(option => Project(option, block.BlockId, block.ReportId, block.Receipt,
                         actor.Today, canonical.VisibleScopeIds, numbers, definitions))
-                    .OfType<ReportDecisionProposal>());
+                    .OfType<ReportDecisionProposal>()
+                    .Select(proposal => publication is { } version && version.Sources.Any(source =>
+                        source.BlockId == block.BlockId && source.SourceRef == proposal.SourceRef &&
+                        source.Receipt == proposal.ValidationReceiptRef)
+                        ? proposal with { ReportVersionRef = version.VersionRef } : proposal));
             }
         }
 
@@ -72,7 +81,7 @@ internal sealed class ReportDecisionProposals(NpgsqlDataSource source, ReportEvi
             return null;
         }
 
-        return new(blockId + "/" + Text(option, "option_id"), reportId, receipt,
+        return new(ReportDecisionProposal.BuildSourceRef(blockId, Text(option, "option_id")!), reportId, receipt,
             ReportLocalRules.RenderNumbers(text, key => numbers[key].Value.ToString(CultureInfo.InvariantCulture)),
             new[] { owner, target.EntityId, guardrail.EntityId }.Distinct(StringComparer.Ordinal).ToArray(),
             deadline, new(target, success.GetProperty("measurement_window_days").GetInt32(), guardrail));

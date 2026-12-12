@@ -4271,6 +4271,7 @@
           "deadline",
           "approverId",
           "feedback",
+          "isAuthor",
           "canReview",
           "canRevise",
           "measurementStartsAt",
@@ -4343,6 +4344,9 @@
               "null",
               "string"
             ]
+          },
+          "isAuthor": {
+            "type": "boolean"
           },
           "canReview": {
             "type": "boolean"
@@ -6290,7 +6294,10 @@
           "action",
           "requiredScopes",
           "deadline",
-          "criterion"
+          "criterion",
+          "reportId",
+          "reportVersionRef",
+          "decisionId"
         ],
         "type": "object",
         "properties": {
@@ -6312,6 +6319,19 @@
           },
           "criterion": {
             "$ref": "#/components/schemas/DecisionSuccessCriterion"
+          },
+          "reportId": {
+            "type": "string"
+          },
+          "reportVersionRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decisionId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

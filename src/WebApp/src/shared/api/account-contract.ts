@@ -386,6 +386,7 @@ export type DecisionWorkItem = {
   readonly "deadline": null | string
   readonly "approverId": null | string
   readonly "feedback": null | string
+  readonly "isAuthor": boolean
   readonly "canReview": boolean
   readonly "canRevise": boolean
   readonly "measurementStartsAt": null | string
@@ -819,6 +820,9 @@ export type ReportProposalView = {
   readonly "requiredScopes": ReadonlyArray<string>
   readonly "deadline": string
   readonly "criterion": DecisionSuccessCriterion
+  readonly "reportId": string
+  readonly "reportVersionRef": null | string
+  readonly "decisionId": string
 }
 
 export type ReportVersionPage = {
