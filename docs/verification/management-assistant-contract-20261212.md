@@ -2,7 +2,7 @@
 
 ## Baseline and authority
 
-GitHub comparison confirmed `main` at `6b878f88` and `docs/assistant-contract-alignment` two commits ahead. The working branch starts at `a03b612c` and preserves `edc7d057` and `a03b612c`. The local development branch includes independent work.
+GitHub comparison confirmed `main` at `6b878f88` and `docs/assistant-contract-alignment` two commits ahead. The working branch starts at `a03b612c` and preserves `edc7d057` and `a03b612c`. The prior local development patch `bdb3c83` is already represented on `main`. At the project lead's request on 2026-12-13, the still-local commit `df53014` was imported as `1d4258a` with its original provenance. It updates `.env.example`, the README, the default Compose Agent Runtime setup and the optional PostgreSQL ERD as a separate change.
 
 Reviewed the DIDRAH brief in the local text transcription, the TA clarification transcript, the Arka dataset guide and scenario inputs, KPI Dictionary, monthly targets, reference SQL, source calendar, access matrix, data drops and manifests by contract, uploaded meeting minutes and external sales CSV, decision history and official QA and brief schemas. The hidden evaluation dataset, answer key and full reference question set are unavailable. The matrix records static coverage and existing evidence. It does not certify model accuracy.
 
@@ -66,5 +66,6 @@ The project lead approved the Saturday-to-valid-cutoff product comparison and li
 | Scoped evidence and question integration | 252 extended checks passed against the isolated database. The question context contained the authorized observed dimension and replay reference date. Scoped SQL, negative access and stale-fence checks, exact values, query lineage, document binding, conversation recovery, and report restatement passed. |
 | Focused acceptance checks | Migration reconciliation (51), formal QA (20), export (9), document parser (6), authorization (41) and decision effects (10) passed. Chart presentation, report writing and the Agent Job gateway checks passed. |
 | Architecture and protected references | Structurizr validation and local documentation link checks passed. No dataset, formal schema, DSL or generated workspace artifact was changed. |
+| Imported local development setup | Compose configuration validation passed for the base project and the CI overlay. Without a model key the Agent Runtime remains idle. A synthetic key selected only the private Backend origin in the rendered configuration. No model request was made. All four imported file contents match `df53014` and the ERD parses. |
 
 The checks used an isolated database and simulated model output. Full reference accuracy, hidden inputs, dual replay, evaluation cost and timing, product weekly results and product single-document questions remain unverified. The local extended suite used its in-process Backend path; the existing Product integration workflow exercises the private HTTP path as well.
