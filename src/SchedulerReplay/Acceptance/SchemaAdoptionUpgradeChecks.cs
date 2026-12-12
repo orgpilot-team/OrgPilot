@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -121,7 +122,7 @@ internal static class SchemaAdoptionUpgradeChecks
         // targets. Continue from that populated pre-presentation schema in the
         // same isolated database, using the normal host migration order.
         await SeedPresentationUpgradeAsync(db);
-        var oldPresentation = await ReadPresentationFixtureAsync(db);
+        using var beforePresentation = await ReadPresentationFixtureAsync(db);
         foreach (var target in Targets)
         {
             var context = byName[target.Context];
@@ -133,9 +134,20 @@ internal static class SchemaAdoptionUpgradeChecks
             }
         }
 
-        if (beforeRows != await ReadFixtureAsync(db) || oldPresentation != await ReadPresentationFixtureAsync(db))
+        using var afterPresentation = await ReadPresentationFixtureAsync(db);
+        if (!JsonElement.DeepEquals(beforePresentation.RootElement, afterPresentation.RootElement))
         {
             throw new InvalidDataException("Presentation upgrade changed persisted historical data.");
+        }
+
+        await using var provenance = new NpgsqlCommand("""
+            SELECT proposal_sources IS NULL
+            FROM report_analysis.published_versions
+            WHERE version_ref = 'report-version/schema-upgrade-report'
+            """, db);
+        if (await provenance.ExecuteScalarAsync() is not true)
+        {
+            throw new InvalidDataException("Presentation upgrade added proposal sources to a historical report.");
         }
 
         await using var check = new NpgsqlCommand("""
@@ -160,9 +172,11 @@ internal static class SchemaAdoptionUpgradeChecks
         }
 
         Console.WriteLine("PASS populated pre-presentation database upgraded to all current migrations");
-        Console.WriteLine("PASS existing run, job, model call, accepted answer and published report are unchanged");
+        Console.WriteLine("PASS historical execution, answer and report data are preserved");
+        Console.WriteLine("PASS historical published report retains null proposal sources");
         Console.WriteLine("PASS historical chart fields remain null; new period tables and restricted grants are present");
-        Console.WriteLine("Passed: 6, Failed: 0, Skipped: 0");
+        var schemaChecks = await RelationalSchemaChecks.RunAsync(connection, contexts);
+        Console.WriteLine($"Passed: {7 + schemaChecks}, Failed: 0, Skipped: 0");
     }
 
     private static async Task SeedPresentationUpgradeAsync(NpgsqlConnection db)
@@ -191,18 +205,36 @@ internal static class SchemaAdoptionUpgradeChecks
         await command.ExecuteNonQueryAsync();
     }
 
-    private static async Task<string> ReadPresentationFixtureAsync(NpgsqlConnection db)
+    private static async Task<JsonDocument> ReadPresentationFixtureAsync(NpgsqlConnection db)
     {
+        // Compare the historical data required after the upgrade. The current schema can add other fields.
         await using var command = new NpgsqlCommand("""
             SELECT jsonb_build_array(
-                (SELECT to_jsonb(c) FROM agent_jobs.candidates c WHERE candidate_ref='schema-upgrade-candidate'),
-                to_jsonb(q)-'chart_bundle_json'-'chart_bundle_hash',
-                to_jsonb(p)-'chart_bundle_json'-'chart_bundle_hash')::text
-            FROM agent_jobs.question_answers q CROSS JOIN report_analysis.published_versions p
-            WHERE q.job_id='schema-upgrade-job' AND p.version_ref='report-version/schema-upgrade-report'
+                jsonb_build_array(r.id, r.replay_id, r.drop_day, r.plan, r.state),
+                jsonb_build_array(j.job_id, j.job_type, j.logical_key, j.input_context_ref,
+                    j.trusted_context, j.deadline_at, j.attempt_number),
+                jsonb_build_array(a.attempt_number, a.lease_token, a.ended_at, a.outcome),
+                jsonb_build_array(m.step_key, m.ordinal, m.request_hash, m.provider, m.model,
+                    m.state, m.charged_usd, m.input_tokens, m.output_tokens, m.completion),
+                jsonb_build_array(c.candidate_ref, c.candidate_kind, c.revision, c.input_context_ref,
+                    c.payload, c.payload_hash),
+                jsonb_build_array(q.receipt_ref, q.payload, q.accepted_at),
+                jsonb_build_array(p.version_ref, p.report_id, p.report_day, p.manager_id, p.scope_id,
+                    p.snapshot_id, p.organization_version, p.policy_version, p.configuration_version,
+                    p.version_kind, p.validation_receipt_ref, p.payload_json, p.content_hash, p.trace_id))::text
+            FROM run_control.runs r
+            JOIN agent_jobs.jobs j ON j.run_id = r.id
+            JOIN agent_jobs.attempts a ON a.job_id = j.job_id AND a.attempt_number = j.attempt_number
+            JOIN agent_jobs.model_calls m ON m.run_id = r.id AND m.job_id = j.job_id AND m.attempt_number = a.attempt_number
+            JOIN agent_jobs.question_answers q ON q.job_id = j.job_id AND q.attempt_number = a.attempt_number
+            JOIN agent_jobs.candidates c ON c.candidate_ref = q.candidate_ref
+                AND c.job_id = q.job_id AND c.attempt_number = q.attempt_number
+            JOIN report_analysis.published_versions p ON p.run_id = r.id AND p.replay_id = r.replay_id
+            WHERE r.id = 'schema-upgrade-run' AND j.job_id = 'schema-upgrade-job'
+                AND p.version_ref = 'report-version/schema-upgrade-report'
             """, db);
-        return (string?)await command.ExecuteScalarAsync()
-            ?? throw new InvalidDataException("Historical presentation upgrade fixture is missing.");
+        return JsonDocument.Parse((string?)await command.ExecuteScalarAsync()
+            ?? throw new InvalidDataException("Historical presentation upgrade fixture is missing."));
     }
 
     private static async Task VerifyHistoryAsync(DbContext context, string target)
