@@ -33,6 +33,46 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
         return new(projection.Snapshot, access.ScopeId, hierarchy);
     }
 
+    internal async Task<HomeHealthResponse?> ReadHomeHealthAsync(DecisionActor actor, EvidenceProjection projection,
+        CancellationToken token)
+    {
+        if (Access(actor, projection) is not { OrganizationHierarchy: { } hierarchy } access)
+        {
+            return null;
+        }
+
+        var cutoff = await query.ReadCutoffAsync(projection.Snapshot.Id, token);
+        var nodes = new List<HomeHealthNode>(hierarchy.Nodes.Count);
+        foreach (var node in hierarchy.Nodes)
+        {
+            var request = new EvidenceRequest(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, node.Id);
+            var health = HomeHealthEvidence.Unavailable;
+            if (cutoff is not null && CurrentlyAuthorized(actor, projection, request) &&
+                policy.Authorize(new(actor.Id), projection, request) is { } grant)
+            {
+                var items = await ReadCatalogEntriesAsync(grant, token);
+                health = HomeHealthEvidence.FromCatalog(items);
+            }
+            nodes.Add(new(node.Id, node.ParentId, null, health));
+        }
+        return new(projection.Snapshot, access.ScopeId, cutoff, nodes);
+    }
+
+    internal async Task<HomeSignalsResponse?> ReadHomeSignalsAsync(DecisionActor actor, EvidenceProjection projection,
+        int limit, CancellationToken token)
+    {
+        var manager = new AuthenticatedManager(actor.Id);
+        if (Access(actor, projection) is not { } access ||
+            policy.AuthorizeReport(manager, projection, access.ScopeId) is not { } grant)
+        {
+            return null;
+        }
+        var scopes = access.VisibleScopes.Select(scope => scope.Id).ToHashSet(StringComparer.Ordinal);
+        var cutoff = await query.ReadCutoffAsync(projection.Snapshot.Id, token);
+        var source = await query.ReadHomeSignalSourceAsync(grant, token);
+        return HomeSignalProjection.Project(projection.Snapshot, access.ScopeId, actor.Id, scopes, cutoff, source, limit);
+    }
+
     internal async Task<DashboardCatalogResponse?> ReadCatalogAsync(DecisionActor actor, EvidenceProjection projection,
         string scopeId, CancellationToken token)
     {
@@ -41,10 +81,19 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
             policy.Authorize(new(actor.Id), projection, request) is not { } grant ||
             await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
             return null;
+        var items = await ReadCatalogEntriesAsync(grant, token);
+        return new(projection.Snapshot, scopeId, cutoff, items);
+    }
+
+    private async Task<IReadOnlyList<DashboardCatalogEntry>> ReadCatalogEntriesAsync(EvidenceGrant grant,
+        CancellationToken token)
+    {
         var items = await query.ReadDashboardCatalogAsync(grant, token);
         if (items.Count > 256 || items.Select(item => item.KpiId).Distinct(StringComparer.Ordinal).Count() != items.Count)
+        {
             throw new InvalidDataException("Dashboard catalog exceeds its bound or is ambiguous.");
-        return new(projection.Snapshot, scopeId, cutoff, items);
+        }
+        return items;
     }
 
     // Group retrieval by scope rather than one HTTP request per KPI. Paging

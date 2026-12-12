@@ -168,7 +168,46 @@ internal static class ManagerIdentityChecks
             { Snapshot = snapshot with { PolicyVersion = "unknown" } }) is null &&
             policy.DescribeDashboardAccess(new("missing-manager"), projection) is null,
             "An inactive manager or unknown policy produces no dashboard context");
+
+        var catalogRow = new DashboardCatalogEntry("kpi-normal", "def-original", "Label", "unit", -1, "threshold",
+            "day", "10", "20", "30", null, "available", "normal", "query-normal");
+        var health = HomeHealthEvidence.FromCatalog([
+            catalogRow,
+            catalogRow with { KpiId = "kpi-warning", DefinitionId = "def-revised", ThresholdStatus = "warning" },
+            catalogRow with { KpiId = "kpi-critical", Direction = 1, ThresholdStatus = "critical" },
+            catalogRow with { KpiId = "kpi-info", Rule = "info" },
+            catalogRow with { KpiId = "kpi-missing", ReferenceStatus = "missing" },
+            catalogRow with { KpiId = "kpi-inactive", ThresholdStatus = null }
+        ]);
+        Check(health is { HealthyKpiCount: 1, WarningKpiCount: 1, CriticalKpiCount: 1, EvaluableKpiCount: 3,
+            CatalogKpiCount: 6, ApplicableKpiCount: null, Score: 50m, Classification: "warning" },
+            "Home health weights mixed classifications and keeps warning and critical counts separate.");
+        Check(HomeHealthEvidence.FromCatalog([]) is
+            { Availability: "unavailable", Score: null, Classification: "unavailable", EvaluableKpiCount: 0 },
+            "An empty verified catalog cannot produce an organizational health score.");
+        Check(HomeHealthEvidence.FromCatalog([catalogRow with { Rule = "info" }]) is
+            { Availability: "unavailable", Score: null, Classification: "unavailable", EvaluableKpiCount: 0, CatalogKpiCount: 1 },
+            "An informational catalog entry contributes to coverage only.");
+        CheckScore(0, 0, 1, 0m, "critical");
+        CheckScore(0, 1, 0, 50m, "warning");
+        CheckScore(4, 0, 1, 80m, "healthy");
+        CheckScore(1, 0, 0, 100m, "healthy");
+        CheckScore(4999, 1, 5000, 49.995m, "critical");
+        CheckScore(7999, 1, 2000, 79.995m, "warning");
         Console.WriteLine($"Passed: {passes}, Failed: 0, Skipped: 0");
+
+        void CheckScore(int healthy, int warning, int critical, decimal score, string classification)
+        {
+            var catalog = Enumerable.Range(0, healthy + warning + critical).Select(index => catalogRow with
+            {
+                KpiId = $"kpi-{index}",
+                ThresholdStatus = index < healthy ? "normal" : index < healthy + warning ? "warning" : "critical"
+            }).ToArray();
+            var evidence = HomeHealthEvidence.FromCatalog(catalog);
+            Check(evidence.Score == score && evidence.Classification == classification &&
+                evidence.WarningKpiCount == warning && evidence.CriticalKpiCount == critical,
+                $"Home health classifies the exact score {score} as {classification}.");
+        }
 
         void Check(bool condition, string name)
         {

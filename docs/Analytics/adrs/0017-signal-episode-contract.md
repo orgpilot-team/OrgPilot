@@ -49,6 +49,10 @@ Signal Engine component already exists; these contracts make its output precise 
 - No re-creation of `new` for unchanged conditions
 - Data quality issues separated from business signals
 
+## Home recipient projection
+
+Home uses the saved ranked recipient feed before the published brief item limit. The read keeps recipient lifecycle, severity, priority, and grouping distinct. It applies the existing recipient grant and scope checks. It excludes fully suppressed items, preserves supported group membership, and returns authorized totals before its own result limit. [Home monitoring contracts](../docs/10-backend-api-components.md#home-monitoring-reads)
+
 ## Source
 
 Addresses Gap 6 from architectural review: "قرارداد دقیق Signal Episode"

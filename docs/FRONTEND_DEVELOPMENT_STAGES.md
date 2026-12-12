@@ -180,6 +180,8 @@ HM-INT-05.2 verification on 2026-12-12 used the repository Docker build stages. 
 
 HM-INT-05.2-R01 verification used the repository Docker SDK and an isolated PostgreSQL fixture. The evidence suite passed 274 assertions. It exercised rendering, publication, persistence, and the actual proposal read. Two accepted blocks contained identical options. Only the selected block received the exact published version reference. The suite also verified legacy reads, authorization, restatement isolation, publication retries, adoption, and the formal brief schema. The report Writer checks, 25 decision and wire assertions, the OpenAPI drift check, and 29 Web contract tests passed.
 
+HM-INT-06.2 supplies the Backend read contracts for the five approved Senior Home sections. HM-INT-06.3 owns the approved health score and its overall classification. Senior Home integration remains pending. Keep the authenticated operational worklist available until Assistant supports the same operations. Assistant work remains in [Issue #57](https://github.com/orgpilot-team/OrgPilot/issues/57). [Home Backend contracts](Analytics/docs/10-backend-api-components.md#home-monitoring-reads) · [Verification and field mappings](verification/home-backend-contracts-20261212.md)
+
 ### Conversational Assistant CA-01
 
 **CA-01 — Requirements and UX Decisions is complete.** The project lead approved CA-D01 through CA-D09. The approvals define product behavior and the initial presentation scope. [Assistant architecture](Analytics/docs/09-web-application-components.md#conversational-assistant-ui) · [Assistant UX](Analytics/docs/18-ux-and-design-system.md#conversational-assistant-design)

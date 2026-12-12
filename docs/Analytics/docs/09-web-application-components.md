@@ -84,6 +84,8 @@ At the HM-INT-02 checkpoint, Home temporarily renders the authenticated operatio
 
 In the approved product experience, Home is read-only. Keep the five approved Senior Home sections, including the decision worklist and action tracking. My Decisions (تصمیم‌های من) belongs to Home and shows the authorized decisions that the Backend identifies as authored by the signed-in manager. Home will provide links to open the applicable operation in Assistant.
 
+Use `isAuthor` for My Decisions across review and execution states. Use authorized decision and task projections for each role. Display withheld content as withheld and keep missing evidence separate from empty results. Keep the shown signal rows and total lifecycle counts separate when the feed is bounded. Use `homeImpact` for measurement state and the Impact detail read for a selected version. Render a trend only with returned dated observations. When the Backend supplies only aggregates, use the approved aggregate comparison. Do not combine data from different Snapshots. The Senior Home read integration, Unit Home, and Team Home remain pending. [Home monitoring contracts](10-backend-api-components.md#home-monitoring-reads)
+
 <a id="conversational-assistant-ui"></a>
 
 ### Conversational Assistant UI

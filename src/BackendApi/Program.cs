@@ -121,6 +121,7 @@ builder.Services.AddKeyedSingleton("scoped-evidence", (_, _) => NpgsqlDataSource
 builder.Services.AddScoped(services => new PostgreSqlDecisionFollowUpStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
 builder.Services.AddScoped<DecisionFollowUpService>();
+builder.Services.AddScoped<DecisionImpactService>();
 builder.Services.AddScoped(services => new PostgreSqlSignalDispositionStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
 builder.Services.AddScoped<SignalDispositionService>();

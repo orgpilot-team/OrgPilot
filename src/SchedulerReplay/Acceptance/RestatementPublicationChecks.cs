@@ -104,6 +104,21 @@ internal static class RestatementPublicationChecks
                 after.Single(proposal => proposal.SourceRef == otherRef).ReportVersionRef is null &&
                 after.All(proposal => proposal.DecisionId == before.Single(prior => prior.SourceRef == proposal.SourceRef).DecisionId),
                 "The real proposal read binds only the selected option to the exact published version and preserves both adoption IDs.");
+            var selectedProposal = after.Single(proposal => proposal.SourceRef == selectedRef);
+            var otherProposal = after.Single(proposal => proposal.SourceRef == otherRef);
+            var selectedSource = await proposals.ReadDecisionSourceAsync(actor, selectedProposal.DecisionId,
+                selectedProposal.ValidationReceiptRef, default);
+            var otherSource = await proposals.ReadDecisionSourceAsync(actor, otherProposal.DecisionId,
+                otherProposal.ValidationReceiptRef, default);
+            check(selectedSource is { Availability: "available", Type: "report" } &&
+                selectedSource.Reference == selectedRef && selectedSource.SelectedOptionId == option &&
+                selectedSource.ReportVersionRef == published.VersionRef &&
+                otherSource is { Availability: "available", ReportVersionRef: null } && otherSource.Reference == otherRef &&
+                (await proposals.ReadDecisionSourceAsync(actor, otherProposal.DecisionId,
+                    selectedProposal.ValidationReceiptRef, default)).Availability == "unavailable" &&
+                (await proposals.ReadDecisionSourceAsync(otherActor, selectedProposal.DecisionId,
+                    selectedProposal.ValidationReceiptRef, default)).Availability is "unavailable" or "withheld",
+                "Decision source reads use the exact adopted option and receipt and withhold provenance from other managers.");
             check((await proposals.ReadAsync(otherActor, default, includePublication: true)).Count == 0 &&
                 await reports.ReadProposalSourcesAsync(otherActor, currentProjection, originalReport, snapshot, default) is null,
                 "Other managers cannot read the proposal or the publication provenance.");

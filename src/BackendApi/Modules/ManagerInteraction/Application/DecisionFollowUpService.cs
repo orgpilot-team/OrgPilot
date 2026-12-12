@@ -23,13 +23,20 @@ internal sealed record ReportProposalView(string SourceRef, string Action, strin
 internal sealed record DecisionWorkItem(Guid Id, string? Action, int? CardVersion, string? CardHash,
     string Status, string[]? AffectedScopes, DecisionSuccessCriterion? Criterion, DateOnly? Deadline,
     string? ApproverId, string? Feedback, bool IsAuthor, bool CanReview, bool CanRevise, DateTimeOffset? MeasurementStartsAt,
-    IReadOnlyList<DecisionTaskView> Tasks, DecisionEffectView? Effect = null);
+    IReadOnlyList<DecisionTaskView> Tasks, DecisionEffectView? Effect = null, DecisionImpactListState? HomeImpact = null,
+    string? AuthorId = null, string? SourceType = null);
 
 internal sealed record DecisionEffectView(DateOnly EvaluatedThrough, string Status);
 
 internal sealed record DecisionTaskView(Guid Id, string Action, string ScopeId, string AssigneeId, DateTimeOffset DueAt,
     Guid? PrerequisiteId, bool WaitingForPrerequisite, bool Overdue, string Status, bool CanUpdate,
-    IReadOnlyList<DecisionTaskEvent> History);
+    IReadOnlyList<DecisionTaskEvent> History, string PrerequisiteVisibility, DecisionTaskPrerequisite? Prerequisite,
+    DecisionTaskParent ParentDecision, DateTimeOffset? ExecutedAt, string? ExecutionEvidenceRef);
+
+internal sealed record DecisionTaskPrerequisite(Guid Id, string Action, string ScopeId, string AssigneeId,
+    DateTimeOffset DueAt, string Status);
+
+internal sealed record DecisionTaskParent(Guid Id, string ContentAvailability, string? Action, string? ApproverId);
 
 internal sealed record DecisionWorklist(IReadOnlyList<DecisionWorkItem> Decisions, IReadOnlyList<string> VisibleScopes,
     IReadOnlyList<OrganizationManager> AssignableManagers, bool CanPropose, IReadOnlyList<ReportProposalView> Proposals);
@@ -63,7 +70,8 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
             : null;
     }
 
-    internal async Task<DecisionWorklist> ReadAsync(DecisionActor actor, CancellationToken cancellationToken)
+    internal async Task<DecisionWorklist> ReadAsync(DecisionActor actor, CancellationToken cancellationToken,
+        DecisionImpactService? impact = null, EvidenceProjection? projection = null)
     {
         var organization = actor.Organization;
         var visible = organization.Units.Select(unit => unit.Id).Concat(organization.Teams.Select(team => team.Id))
@@ -78,8 +86,11 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
                 return (item.Decision.Review.Card.ScopeId, anchor.History[^1].Update.CommandId.ToString());
             });
         var outcomes = await store.ReadEffectsAsync(keys, actor.Today.AddDays(-1), cancellationToken);
+        var home = impact is null ? null : await impact.ReadSummariesAsync(actor, projection,
+            projected.Where(item => item.View is not null).Select(item => item.Decision), cancellationToken);
         var rows = projected.Select(item => item.View).OfType<DecisionWorkItem>()
-            .Select(item => item with { Effect = outcomes.GetValueOrDefault(item.Id) }).ToArray();
+            .Select(item => item with { Effect = outcomes.GetValueOrDefault(item.Id),
+                HomeImpact = home?.GetValueOrDefault(item.Id) }).ToArray();
         var existing = rows.Select(row => row.Id).ToHashSet();
         var proposals = actor.BusinessDay is > 0
             ? (await reportProposals.ReadAsync(actor, cancellationToken, includePublication: true))
@@ -88,6 +99,40 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
             : [];
         return new(rows, visible, organization.Managers.Where(manager => visible.Contains(manager.ScopeId)).ToArray(),
             actor.BusinessDay is > 0, proposals);
+    }
+
+    internal async Task<DecisionDetailsResponse?> ReadDetailsAsync(DecisionActor actor, Guid id,
+        Func<DecisionActor, Guid, string, CancellationToken, Task<DecisionSourceDetails>> readDocumentSource,
+        CancellationToken token)
+    {
+        if (await store.ReadDecisionAsync(id, token) is not { } decision || Project(actor, decision) is not { } item)
+        {
+            return null;
+        }
+        if (item.CardHash is null)
+        {
+            return new(item, "withheld", null, null, null, DecisionSourceDetails.Empty("withheld"),
+                "partial", item.Tasks.Count, "withheld", []);
+        }
+
+        const int historyLimit = 100;
+        var revisions = await store.ReadTransitionsAsync(id, decision.Review, historyLimit + 1, token);
+        var history = revisions.Take(historyLimit).Where(revision => Project(actor, revision.State)?.CardHash is not null)
+            .Select(revision => new DecisionHistoryEntry(revision.Revision, revision.State.Review.Card.CardVersion,
+                revision.State.Review.Status.ToString(), revision.State.Review.Receipt?.Command.Action.ToString(),
+                revision.ActorId, revision.RecordedAt, revision.State.Review.Receipt?.Command.EditRequest))
+            .ToArray();
+        var receipt = decision.Review.Card.ValidationReceiptRef;
+        var source = item.SourceType == "manual"
+            ? DecisionSourceDetails.Empty("available", "manual")
+            : !item.IsAuthor ? DecisionSourceDetails.Empty("withheld")
+            : receipt.EndsWith("/validation", StringComparison.Ordinal)
+                ? await readDocumentSource(actor, id, receipt, token)
+                : await reportProposals.ReadDecisionSourceAsync(actor, id, receipt, token);
+        return new(item, "available", item.AuthorId, null,
+            history.SingleOrDefault(entry => entry.Revision == 1)?.RecordedAt, source,
+            CanReadAllTasks(actor, decision) ? "complete" : "partial", item.Tasks.Count,
+            revisions.Count == 0 ? "unavailable" : history.Length < revisions.Count ? "partial" : "complete", history);
     }
 
     internal async Task AdoptProposalAsync(DecisionActor actor, AdoptReportDecisionRequest request,
@@ -292,39 +337,85 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
         DecisionFollowUpPolicy.ResolveAuthority(actor.Organization, decision.AffectedScopes) is { } authority &&
         authority.Id == decision.Review.Card.ScopeId && authority.ManagerId == actor.Id;
 
+    internal static bool CanReadAllTasks(DecisionActor actor, DecisionFollowUp decision) =>
+        MayReview(actor, decision) || decision.Review.Status == DecisionReviewStatus.Confirmed &&
+        DecisionFollowUpPolicy.ResolveAuthority(actor.Organization, decision.AffectedScopes)?.ManagerId == actor.Id;
+
+    private static string? ReadSourceType(DecisionActor actor, DecisionFollowUp decision, bool isAuthor)
+    {
+        var card = decision.Review.Card;
+        if (card.ValidationReceiptRef == $"manual-validation/{card.CardHash}")
+        {
+            return "manual";
+        }
+        if (!isAuthor || actor.OrganizationVersion != decision.OrganizationVersion)
+        {
+            return null;
+        }
+
+        // Product adoption stores only validated document or report receipts. Detail reads verify the exact source.
+        var parts = card.ValidationReceiptRef.Split('/', 2);
+        const string prefix = "agent-";
+        if (parts is not [var jobId, var receipt] || !jobId.StartsWith(prefix, StringComparison.Ordinal) ||
+            jobId.Length != prefix.Length + 64 || jobId.AsSpan(prefix.Length).ContainsAnyExcept("0123456789abcdef"))
+        {
+            return null;
+        }
+        return receipt switch
+        {
+            "validation" => "document",
+            "validation/1" => "report",
+            _ => null
+        };
+    }
+
     internal static DecisionWorkItem? Project(DecisionActor actor, DecisionFollowUp decision)
     {
         var organization = actor.Organization;
         var review = decision.Review;
         var mayReview = MayReview(actor, decision);
-        var seesFull = mayReview || review.Status == DecisionReviewStatus.Confirmed &&
-            DecisionFollowUpPolicy.ResolveAuthority(organization, decision.AffectedScopes)?.ManagerId == actor.Id;
+        var seesFull = CanReadAllTasks(actor, decision);
         var author = decision.AuthorId == actor.Id &&
             decision.AffectedScopes.Any(scope => DecisionFollowUpPolicy.Covers(organization, actor.ScopeId, scope));
-        var tasks = decision.Tasks.Where(task => seesFull ||
-                DecisionFollowUpPolicy.MayExecute(organization, task.Plan, actor.Id))
+        var full = seesFull || author;
+        var id = Guid.Parse(review.Card.DecisionId);
+        var approver = seesFull ? review.Receipt?.ActorId : null;
+        var parent = new DecisionTaskParent(id, full ? "available" : "withheld",
+            full ? review.Card.ActionDraft : null, approver);
+        var byId = decision.Tasks.ToDictionary(task => task.Plan.Id);
+        var tasks = decision.Tasks.Where(task => CanSeeTask(task))
             .Select(task =>
             {
                 var plan = task.Plan;
-                var waiting = plan.PrerequisiteId is { } prior && !decision.Tasks.Any(item =>
-                    item.Plan.Id == prior && item.Status == FollowUpTaskStatus.Executed);
+                var prior = plan.PrerequisiteId is { } prerequisiteId ? byId.GetValueOrDefault(prerequisiteId) : null;
+                var waiting = plan.PrerequisiteId is not null && prior?.Status != FollowUpTaskStatus.Executed;
+                var prerequisite = prior is not null && CanSeeTask(prior)
+                    ? new DecisionTaskPrerequisite(prior.Plan.Id, prior.Plan.Action, prior.Plan.ScopeId,
+                        prior.Plan.AssigneeId, prior.Plan.DueAt, prior.Status.ToString())
+                    : null;
+                var visibility = plan.PrerequisiteId is null ? "none" : prerequisite is null ? "withheld" : "visible";
+                var execution = task.Status == FollowUpTaskStatus.Executed ? task.History[^1].Update : null;
                 return new DecisionTaskView(plan.Id, plan.Action, plan.ScopeId, plan.AssigneeId, plan.DueAt,
-                    seesFull ? plan.PrerequisiteId : null, waiting,
+                    prerequisite?.Id, waiting,
                     task.Status != FollowUpTaskStatus.Executed && actor.Now > plan.DueAt,
-                    task.Status.ToString(), DecisionFollowUpPolicy.MayExecute(organization, plan, actor.Id), task.History);
+                    task.Status.ToString(), DecisionFollowUpPolicy.MayExecute(organization, plan, actor.Id), task.History,
+                    visibility, prerequisite, parent, execution?.ExecutedAt, execution?.EvidenceReference);
             }).ToArray();
         if (!seesFull && !author && tasks.Length == 0)
         {
             return null;
         }
 
-        var full = seesFull || author;
-        return new(Guid.Parse(review.Card.DecisionId), full ? review.Card.ActionDraft : null,
+        return new(id, full ? review.Card.ActionDraft : null,
             full ? review.Card.CardVersion : null, full ? review.Card.CardHash : null, review.Status.ToString(),
             full ? decision.AffectedScopes.ToArray() : null, full ? review.Card.Criterion : null,
-            full ? review.Card.Deadline : null, seesFull ? review.Receipt?.ActorId : null,
+            full ? review.Card.Deadline : null, approver,
             full ? review.Receipt?.Command.EditRequest : null, author, mayReview && review.Status == DecisionReviewStatus.Pending,
             author && review.Status == DecisionReviewStatus.RevisionRequested,
-            seesFull ? decision.MeasurementStartsAt : null, tasks);
+            seesFull ? decision.MeasurementStartsAt : null, tasks, AuthorId: full ? decision.AuthorId : null,
+            SourceType: full ? ReadSourceType(actor, decision, author) : null);
+
+        bool CanSeeTask(DecisionTaskState task) =>
+            seesFull || DecisionFollowUpPolicy.MayExecute(organization, task.Plan, actor.Id);
     }
 }

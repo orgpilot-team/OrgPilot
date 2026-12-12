@@ -209,6 +209,25 @@ internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, Ar
         await decisions.ProposeAsync(actor, draft with { ExpectedCardVersion = expectedCardVersion }, token, receipt);
     }
 
+    internal async Task<DecisionSourceDetails> ReadDecisionSourceAsync(DecisionActor actor, Guid decisionId,
+        string receipt, CancellationToken token)
+    {
+        const string suffix = "/validation";
+        if (!receipt.EndsWith(suffix, StringComparison.Ordinal) ||
+            await ReadProductStatusAsync(actor, receipt[..^suffix.Length], token) is not { State: "succeeded" } saved ||
+            saved.ValidationReceiptRef != receipt || saved.Result is not { Draft.Id: var draftId } result ||
+            draftId != decisionId || result.DocumentRef != saved.Receipt.ReceiptRef)
+        {
+            return DecisionSourceDetails.Empty("unavailable");
+        }
+        return DecisionSourceDetails.Empty("available", "document") with
+        {
+            Reference = result.DocumentRef,
+            DocumentRef = result.DocumentRef,
+            DocumentFragments = result.Fragments
+        };
+    }
+
     private async Task<(DocumentReceipt Receipt, IReadOnlyList<DocumentMetric> Metrics, DateOnly BusinessDate)?> PrepareAsync(
         AgentJobFence fence, CancellationToken token)
     {

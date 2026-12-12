@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using OrgPilot.ChartPresentation.Contracts;
 using Npgsql;
 using NpgsqlTypes;
+using OrgPilot.BackendApi.Modules.ManagerInteraction;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;
 
@@ -791,6 +792,124 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         }
         await tx.RollbackAsync(token);
         return items;
+    }
+
+    public async Task<HomeSignalSource?> ReadHomeSignalSourceAsync(EvidenceGrant grant, CancellationToken token)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var transaction = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, token);
+        await using var command = new NpgsqlCommand("""
+            SELECT cutoff,candidate::text,evidence::text
+            FROM report_evidence.read_scoped_home_signals(@snapshot)
+            """, connection, transaction);
+        command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        return await reader.ReadAsync(token)
+            ? new(reader.GetFieldValue<DateOnly>(0), JsonSerializer.Deserialize<JsonElement>(reader.GetString(1)),
+                JsonSerializer.Deserialize<JsonElement>(reader.GetString(2)))
+            : null;
+    }
+
+    internal async Task<IReadOnlyList<StoredHomeAssessment>> ReadHomeAssessmentsAsync(EvidenceGrant grant,
+        HomeAssessmentKey key, CancellationToken token)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var transaction = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, token);
+        await using var command = new NpgsqlCommand("""
+            SELECT assessment_id,snapshot_id,evaluated_through,status,recorded_at,assessment::text
+            FROM decision_follow_up.read_scoped_home_impact(@snapshot,@scope,@decision,@execution,@anchor,
+                @recorded,@duration,@through)
+            ORDER BY evaluated_through DESC,recorded_at DESC,assessment_id
+            """, connection, transaction);
+        command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+        command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+        command.Parameters.AddWithValue("decision", key.DecisionId);
+        command.Parameters.AddWithValue("execution", key.ExecutionRef);
+        command.Parameters.AddWithValue("anchor", key.Anchor);
+        command.Parameters.AddWithValue("recorded", key.RecordedOn);
+        command.Parameters.AddWithValue("duration", key.Duration);
+        command.Parameters.AddWithValue("through", key.Through);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var rows = new List<StoredHomeAssessment>();
+        while (await reader.ReadAsync(token))
+        {
+            rows.Add(new(reader.GetString(0), grant.Snapshot with { Id = reader.GetString(1) },
+                reader.GetFieldValue<DateOnly>(2), reader.GetString(3), reader.GetFieldValue<DateTimeOffset>(4),
+                JsonSerializer.Deserialize<StoredHomeAssessmentData>(reader.GetString(5)) ??
+                    throw new InvalidDataException("A stored decision assessment is empty.")));
+        }
+        return rows;
+    }
+
+    internal async Task<IReadOnlyDictionary<Guid, StoredHomeAssessmentSummary>> ReadHomeImpactSummariesAsync(
+        EvidenceGrant grant, HomeAssessmentKey[] keys, CancellationToken token)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var transaction = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, token);
+        await using var command = new NpgsqlCommand("""
+            SELECT k.id,a.assessment_id,a.snapshot_id,a.evaluated_through,a.status,a.recorded_at,
+                t."TargetQueryId",t."Baseline",t."Observed",t."TargetMet"
+            FROM unnest(@ids,@executions,@anchors,@recorded,@durations,@through)
+                k(id,execution,anchor,recorded,duration,through)
+            CROSS JOIN LATERAL (
+                SELECT assessment_id,snapshot_id,evaluated_through,status,recorded_at,assessment
+                FROM decision_follow_up.read_scoped_home_impact(@snapshot,@scope,k.id,k.execution,k.anchor,
+                    k.recorded,k.duration,k.through)
+                ORDER BY evaluated_through DESC,recorded_at DESC,assessment_id LIMIT 1
+            ) a
+            CROSS JOIN LATERAL jsonb_to_record(a.assessment) AS t(
+                "TargetQueryId" text,"Baseline" numeric,"Observed" numeric,"TargetMet" boolean)
+            """, connection, transaction);
+        command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+        command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+        command.Parameters.AddWithValue("ids", keys.Select(key => key.DecisionId).ToArray());
+        command.Parameters.AddWithValue("executions", keys.Select(key => key.ExecutionRef).ToArray());
+        command.Parameters.AddWithValue("anchors", keys.Select(key => key.Anchor).ToArray());
+        command.Parameters.AddWithValue("recorded", keys.Select(key => key.RecordedOn).ToArray());
+        command.Parameters.AddWithValue("durations", keys.Select(key => key.Duration).ToArray());
+        command.Parameters.AddWithValue("through", keys.Select(key => key.Through).ToArray());
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var results = new Dictionary<Guid, StoredHomeAssessmentSummary>();
+        while (await reader.ReadAsync(token))
+        {
+            var assessment = new DecisionAssessmentSummary(reader.GetString(1), grant.Snapshot with { Id = reader.GetString(2) },
+                reader.GetFieldValue<DateOnly>(3), reader.GetFieldValue<DateTimeOffset>(5), reader.GetString(4));
+            results.Add(reader.GetGuid(0), new(assessment, reader.IsDBNull(6) ? null : reader.GetString(6),
+                reader.IsDBNull(7) ? null : reader.GetDecimal(7), reader.IsDBNull(8) ? null : reader.GetDecimal(8),
+                reader.IsDBNull(9) ? null : reader.GetBoolean(9)));
+        }
+        return results;
+    }
+
+    internal async Task<IReadOnlyDictionary<string, ScopedReportDefinition>> ReadVerifiedImpactDefinitionsAsync(
+        EvidenceGrant grant, string[] queryIds, CancellationToken token)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var transaction = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, token);
+        await using var command = new NpgsqlCommand("""
+            SELECT q.id,d.definition_id,d.kpi_id,d.scope_id,d.name_fa,d.unit,d.direction,d.rule,
+                d.target,d.warn,d.crit,d.display_precision,d.dependencies
+            FROM unnest(@queries) q(id)
+            CROSS JOIN LATERAL kpi.read_scoped_report_definition(q.id) d
+            WHERE d.scope_id=@scope AND kpi.has_scoped_report_query_check(q.id)
+            """, connection, transaction);
+        command.Parameters.AddWithValue("queries", queryIds);
+        command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var definitions = new Dictionary<string, ScopedReportDefinition>(StringComparer.Ordinal);
+        while (await reader.ReadAsync(token))
+        {
+            definitions.Add(reader.GetString(0), new(reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                reader.GetString(4), reader.GetString(5), reader.GetInt32(6), reader.GetString(7),
+                reader.IsDBNull(8) ? null : reader.GetDecimal(8), reader.IsDBNull(9) ? null : reader.GetDecimal(9),
+                reader.IsDBNull(10) ? null : reader.GetDecimal(10), reader.IsDBNull(11) ? null : reader.GetInt32(11),
+                reader.GetFieldValue<string[]>(12)));
+        }
+        return definitions;
     }
 
     public async Task<IReadOnlyList<NativeCatalogEntry>> ReadNativeCatalogAsync(EvidenceGrant grant,

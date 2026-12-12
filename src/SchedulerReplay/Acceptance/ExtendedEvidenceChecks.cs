@@ -25,7 +25,7 @@ namespace OrgPilot.Acceptance;
 internal static class ExtendedEvidenceChecks
 {
     internal static async Task RunAsync(string apiConnection, string fixtureConnection, string archiveRoot,
-        string dataDirectory, string workerConnection, string? backendBaseUrl = null)
+        string dataDirectory, string workerConnection, string? backendBaseUrl = null, bool homeOnly = false)
     {
         await using var api = NpgsqlDataSource.Create(apiConnection);
         await using var fixture = NpgsqlDataSource.Create(fixtureConnection);
@@ -477,6 +477,35 @@ internal static class ExtendedEvidenceChecks
             "Registered history and initial input share the stable source-based metric ID");
         var productDashboard = new ProductDashboardService(new AccessPolicy(), gateway, reports,
             new ScopedEvidenceService(identities, new AccessPolicy(), gateway, auditTrail));
+        var homeHealth = await productDashboard.ReadHomeHealthAsync(productActor, projection, default);
+        Check(homeHealth is not null && homeHealth.Snapshot == projection.Snapshot &&
+            homeHealth.Nodes.Select(node => node.Id).Order(StringComparer.Ordinal).SequenceEqual(
+                new AccessPolicy().DescribeDashboardAccess(new(productActor.Id), projection)!.VisibleScopes
+                    .Select(scope => scope.Id).Order(StringComparer.Ordinal)) &&
+            homeHealth.Nodes.All(node => node.Id != "T1" && node.DisplayName is null && node.Evidence.ApplicableKpiCount is null) &&
+            homeHealth.Nodes.Single(node => node.Id == "ORG").Evidence is
+                { Score: 50m, Classification: "warning", EvaluableKpiCount: 1, WarningKpiCount: 1, CriticalKpiCount: 0 } &&
+            homeHealth.Nodes.Where(node => node.Id != "ORG").All(node => node.Evidence.Score is null) &&
+            await productDashboard.ReadHomeHealthAsync(productActor with { ScopeId = "T1" }, projection, default) is null,
+            "Home health uses the pinned catalog and both hierarchy grants without exposing team analytics to Senior.");
+        var homeSignals = await productDashboard.ReadHomeSignalsAsync(productActor, projection, 1, default);
+        Check(homeSignals is { Availability: "available", Coverage: "complete", Counts: { Total: 1, New: 1 },
+                Items: [{ Id: "fixture-item", Rank: 1, PriorityPosition: 1, Reading: "17", Unit: "count",
+                    RecipientId: "M1", OwnerId: "M1", Members: [{ DefinitionId: "fixture-def" }] }] } &&
+            await productDashboard.ReadHomeSignalsAsync(productTeam, projection, 1, default) is
+                { Availability: "unavailable", Counts: null, Items.Count: 0 },
+            "The signal feed requires its recipient grant and preserves verified query and definition identity.");
+        if (OpenApiWireChecks.Enabled)
+        {
+            Check(OpenApiWireChecks.Matches("HomeHealthResponse", homeHealth), "Home health matches the generated wire contract.");
+            Check(OpenApiWireChecks.Matches("HomeSignalsResponse", homeSignals), "Home signals match the generated wire contract.");
+        }
+        if (homeOnly)
+        {
+            await HomeImpactChecks.RunAsync(api, fixture, gateway, productActor, productTeam, projection, Check);
+            Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
+            return;
+        }
         Check(productDashboard.ReadHierarchy(productActor with { OrganizationVersion = "new-organization" }, projection)
                 is { Hierarchy.ManagedLevelId: "organization" },
             "Historical hierarchy retains an unchanged current assignment across organization revisions.");
@@ -1909,6 +1938,19 @@ internal static class ExtendedEvidenceChecks
                 preserved?.ValidationReceiptRef == originalProductDocument.ValidationReceiptRef &&
                 preserved?.Result?.Draft?.Action == originalDraft.Action,
                 "Revised model selection changes only the new review draft; original accepted result is preserved");
+            var originalSource = await productDocuments.ReadDecisionSourceAsync(productActor, originalDraft.Id,
+                originalProductDocument.ValidationReceiptRef!, default);
+            var revisedSource = await productDocuments.ReadDecisionSourceAsync(productActor, originalDraft.Id,
+                revisedProductDocument.ValidationReceiptRef!, default);
+            Check(originalSource is { Availability: "available", Type: "document", DocumentFragments: [{ Ordinal: 1 }] } &&
+                originalSource.DocumentRef == originalProductStatus!.Result!.DocumentRef &&
+                revisedSource is { Availability: "available", Type: "document", DocumentFragments: [{ Ordinal: 2 }] } &&
+                revisedSource.DocumentRef == revisedStatus!.Result!.DocumentRef &&
+                (await productDocuments.ReadDecisionSourceAsync(productActor, Guid.NewGuid(),
+                    revisedProductDocument.ValidationReceiptRef!, default)).Availability == "unavailable" &&
+                (await productDocuments.ReadDecisionSourceAsync(productTeam, originalDraft.Id,
+                    revisedProductDocument.ValidationReceiptRef!, default)).Availability == "unavailable",
+                "Document decision reads bind the exact revision and draft and reject another manager.");
 
             async Task ClaimAsync(string type, string expectedJob)
             {
@@ -2185,6 +2227,7 @@ internal static class ExtendedEvidenceChecks
             Id = reportId,
             EvidenceId = evidenceId,
             Scope = scope,
+            DataThrough = new DateOnly(2026, 11, 30),
             Items = new[] { new { Id = "fixture-item", Status = "new", EpisodeIds = new[] { "fixture-episode" } } },
             OpenItems = Array.Empty<object>(),
             DataIssues = new[]
@@ -2214,6 +2257,12 @@ internal static class ExtendedEvidenceChecks
             },
             FollowUps = Array.Empty<object>(),
             QueryIds = new[] { "query-org", "query-team", "query-channel" },
+            RecipientContext = new
+            {
+                ManagementLevel = "organization",
+                PriorityKpiIds = new[] { "KPI" },
+                Signals = new[] { new { EpisodeId = "fixture-episode", OpenedDay = 1, NarrativeEligible = true, EscalationRef = (string?)null } }
+            },
             WorkflowObservationIds = new[] { "fixture-observation" },
             Signals = new[]
             {

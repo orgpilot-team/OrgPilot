@@ -97,6 +97,28 @@ internal static class DecisionReviewChecks
                 { IsAuthor: false, Action: null, AffectedScopes: null, Tasks.Count: 1 } &&
             DecisionFollowUpService.Project(executive with { Id = "unit-manager", ScopeId = "unit-a" }, decision) is null,
             "Senior worklist exposes the chain while other managers receive only authorized assignments");
+        var dependent = executive with { Id = "other-manager", ScopeId = "unit-b" };
+        var dependentView = DecisionFollowUpService.Project(dependent, decision);
+        var waitingView = DecisionFollowUpService.Project(dependent, decision with
+        {
+            Tasks = [plan[0] with { History = [] }, plan[1]]
+        });
+        Check(DecisionFollowUpService.Project(supervisor, decision)?.Tasks.Single() is
+            { PrerequisiteVisibility: "none", ExecutedAt: not null, ExecutionEvidenceRef: "roster", Overdue: false,
+                ParentDecision: { ContentAvailability: "withheld", Action: null, ApproverId: null } } &&
+            dependentView?.Tasks.Single() is { PrerequisiteVisibility: "withheld", PrerequisiteId: null,
+                Prerequisite: null, WaitingForPrerequisite: false, Overdue: true } &&
+            waitingView?.Tasks.Single() is { PrerequisiteVisibility: "withheld", WaitingForPrerequisite: true, Overdue: true },
+            "Task execution evidence and overdue state are independent of absent and withheld prerequisites");
+        var sameAssignee = decision with
+        {
+            Tasks = [plan[0], plan[1] with { Plan = apply with { ScopeId = "team-a", AssigneeId = "supervisor" } }]
+        };
+        Check(DecisionFollowUpService.Project(supervisor, sameAssignee)?.Tasks.Single(task => task.Id == apply.Id) is
+                { PrerequisiteVisibility: "visible", Prerequisite: { Status: "Executed" }, WaitingForPrerequisite: false } &&
+            DecisionFollowUpService.Project(executive, decision)?.Tasks.Single(task => task.Id == apply.Id) is
+                { PrerequisiteVisibility: "visible", ParentDecision.ContentAvailability: "available" },
+            "Prerequisite detail requires the existing right to see that task");
 
         var unitManager = executive with { Id = "unit-manager", ScopeId = "unit-a" };
         var managerPending = decision with
@@ -123,6 +145,16 @@ internal static class DecisionReviewChecks
             { Organization = changedOrganization, OrganizationVersion = "org-v2" }, revised) is null &&
             DecisionFollowUpService.Project(executive with { OrganizationVersion = "org-v2" }, revised) is null,
             "A lost scope or organization revision cannot expand decision visibility");
+
+        using var options = JsonDocument.Parse("""
+            [{"option_id":"one","action_fa":"Same action"},{"option_id":"two","action_fa":"Same action"}]
+            """);
+        var sourceId = ReportDecisionProposal.AdoptionId("block/two", "exact-receipt");
+        Check(ReportDecisionProposals.FindAdoptedOption(options.RootElement, "block", "exact-receipt", sourceId)
+                ?.GetProperty("option_id").GetString() == "two" &&
+            ReportDecisionProposals.FindAdoptedOption(options.RootElement, "other-block", "exact-receipt", sourceId) is null &&
+            ReportDecisionProposals.FindAdoptedOption(options.RootElement, "block", "other-receipt", sourceId) is null,
+            "The exact receipt and deterministic adoption ID identify the option even when action text matches");
 
         var close = new SignalDispositionCommand(Guid.NewGuid(), SignalDispositionAction.Close, null);
         var refer = new SignalDispositionCommand(Guid.NewGuid(), SignalDispositionAction.Refer, "supervisor");
