@@ -1,3 +1,5 @@
+using OrgPilot.Foundation.Archive;
+
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
 // Scoped dashboard reads; the adapter remains responsible for the transaction-bound grant.
@@ -16,6 +18,9 @@ internal interface IDashboardEvidencePort
         (await ReadDashboardDatesAsync(from, through, token)).Select(row => (row.Date, row.SnapshotId)).ToArray();
     Task<IReadOnlyList<DashboardCatalogEntry>> ReadDashboardCatalogAsync(EvidenceGrant grant, CancellationToken token) =>
         Task.FromResult<IReadOnlyList<DashboardCatalogEntry>>([]);
+    Task<HomeHealthCounts> ReadHomeHealthCountsAsync(EvidenceGrant grant, CancellationToken token);
+    Task<(ArchiveReference? Units, ArchiveReference? Teams)> ReadHomeHealthLabelSourcesAsync(EvidenceGrant rootGrant,
+        CancellationToken token);
     Task<HomeSignalSource?> ReadHomeSignalSourceAsync(EvidenceGrant grant, CancellationToken token);
     Task<string?> ReadPeriodAggregationAsync(EvidenceGrant grant, IReadOnlyList<string> queryIds,
         CancellationToken cancellationToken);

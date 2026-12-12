@@ -282,7 +282,7 @@ internal static class ReplayRestatementChainChecks
             "Workflow revision discovery returns the latest correction followed by the original on the same business day");
         var productDashboard = new ProductDashboardService(workflowPolicy, gateway, evidence,
             new ScopedEvidenceService(new ManagerIdentityResolver([]), workflowPolicy, gateway,
-                new AuditService(new PostgreSqlAuditStore(api))));
+                new AuditService(new PostgreSqlAuditStore(api))), archive);
         var seniorActor = new DecisionActor(senior.Id, "ORG", correctedProjection.Organization,
             correctedProjection.Snapshot.OrganizationVersion, 2, cutoff.AddDays(1), DateTimeOffset.UtcNow);
         var originalRoom = await productDashboard.ReadWorkflowsAsync(seniorActor, originalProjection,

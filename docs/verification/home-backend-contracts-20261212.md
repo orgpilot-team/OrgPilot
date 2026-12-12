@@ -113,3 +113,9 @@ Senior Home integration must map the five response projections into the approved
 | Web contracts | OpenAPI and TypeScript generation, contract drift, 29 Node contract tests, and TypeScript compilation passed. |
 
 HM-INT-06.3 adds no migration. Before Frontend integration, use the standard migration pipeline if the target database still needs the three HM-INT-06.2 read functions. Build the Backend and WebApp with the updated contracts. Live authenticated role checks remain part of Frontend integration.
+
+## HM-INT-06.4-R01 verification
+
+The cached Docker SDK built the Backend API, Background Worker, and Acceptance harness with zero warnings and zero errors. Fresh Backend, Worker, and report-analysis migrations passed on isolated PostgreSQL 18. The manager identity checks passed 30 assertions. The daily analytics rule checks passed 40 assertions. The Home evidence checks passed 86 assertions. These checks verified the effective hierarchy before and after the reference Marketplace revision, the Home health boundaries for all three roles, isolation between `home-health` grants and detailed KPI reads, and the Signal policy correction. The Marketplace team is part of the effective organization of the current Snapshot. The Home read uses the recorded hierarchy and makes no change to it. OpenAPI and TypeScript contract drift checks passed. [Home health checks](../../src/SchedulerReplay/Acceptance/HomeHealthChecks.cs)
+
+The project lead confirmed that the development migration services applied `20261212130000_ScopedHomeHealth` and `20261212131000_HomeSignalAccessPolicy`. The Backend API was healthy after the rebuild and restart. The authenticated Senior Home displayed the expected hierarchy and two escalated signals from stored Backend evidence. Live team-level BI denial remains an acceptance check. [Project lead's Senior Home review](../FRONTEND_DEVELOPMENT_STAGES.md#home-integration-checkpoint)

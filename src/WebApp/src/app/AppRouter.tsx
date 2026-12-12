@@ -184,7 +184,7 @@ function ProductShell() {
 
   return (
     <PresentationProvider value={{ managedScopeType: dashboard?.managedScopeType ?? null, pageAccess, capabilities,
-      dashboardAccessKey: accessKey, dashboardScopeId: dashboard?.scopeId ?? null }}>
+      dashboardAccessKey: accessKey, dashboardScopeId: dashboard?.scopeId ?? null, accountSession: { managerId, dashboard } }}>
       <ApplicationShell key={scopeKey} visiblePaths={visiblePaths} sidebarActions={logout} />
     </PresentationProvider>
   )

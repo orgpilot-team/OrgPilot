@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
 using OrgPilot.BackendApi.Modules.ManagerInteraction;
+using OrgPilot.Foundation.Archive;
+using OrgPilot.Foundation.Replay;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
@@ -22,7 +24,7 @@ internal sealed record WorkflowStateResponse(EvidenceSnapshot Snapshot, string S
     JsonElement? ControlRoom = null);
 
 internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvidencePort query,
-    ReportEvidenceService reports, ScopedEvidenceService evidence)
+    ReportEvidenceService reports, ScopedEvidenceService evidence, IProtectedFileArchive archive)
 {
     internal DashboardHierarchyResponse? ReadHierarchy(DecisionActor actor, EvidenceProjection projection)
     {
@@ -36,26 +38,26 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
     internal async Task<HomeHealthResponse?> ReadHomeHealthAsync(DecisionActor actor, EvidenceProjection projection,
         CancellationToken token)
     {
-        if (Access(actor, projection) is not { OrganizationHierarchy: { } hierarchy } access)
+        var grants = policy.AuthorizeHomeHealth(new(actor.Id), CurrentAuthority(actor, projection), projection,
+            actor.ScopeId);
+        if (grants.Count == 0)
         {
             return null;
         }
 
         var cutoff = await query.ReadCutoffAsync(projection.Snapshot.Id, token);
-        var nodes = new List<HomeHealthNode>(hierarchy.Nodes.Count);
-        foreach (var node in hierarchy.Nodes)
+        var (units, teams) = await query.ReadHomeHealthLabelSourcesAsync(grants[0].Grant, token);
+        var ids = grants.Select(item => item.Node.Id).ToHashSet(StringComparer.Ordinal);
+        var labels = await OrganizationSourceFiles.ReadLabelsAsync(archive, units, teams, ids, token,
+            allowMissingFiles: true);
+        var nodes = new List<HomeHealthNode>(grants.Count);
+        foreach (var (node, grant) in grants)
         {
-            var request = new EvidenceRequest(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, node.Id);
-            var health = HomeHealthEvidence.Unavailable;
-            if (cutoff is not null && CurrentlyAuthorized(actor, projection, request) &&
-                policy.Authorize(new(actor.Id), projection, request) is { } grant)
-            {
-                var items = await ReadCatalogEntriesAsync(grant, token);
-                health = HomeHealthEvidence.FromCatalog(items);
-            }
-            nodes.Add(new(node.Id, node.ParentId, null, health));
+            var health = cutoff is null ? HomeHealthEvidence.Unavailable :
+                HomeHealthEvidence.FromCounts(await query.ReadHomeHealthCountsAsync(grant, token));
+            nodes.Add(new(node.Id, node.ParentId, labels.GetValueOrDefault(node.Id), health));
         }
-        return new(projection.Snapshot, access.ScopeId, cutoff, nodes);
+        return new(projection.Snapshot, actor.ScopeId, cutoff, nodes);
     }
 
     internal async Task<HomeSignalsResponse?> ReadHomeSignalsAsync(DecisionActor actor, EvidenceProjection projection,

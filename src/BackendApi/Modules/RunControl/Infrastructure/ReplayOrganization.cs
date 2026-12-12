@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using Microsoft.VisualBasic.FileIO;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;
@@ -20,10 +19,10 @@ internal sealed class ReplayOrganization(IProtectedFileArchive archive)
                 ?? throw new InvalidDataException("The active organization revision is missing.");
         }
 
-        var units = await ReadAsync(sources.Units, 4, cancellationToken);
-        var teams = await ReadAsync(sources.Teams, 6, cancellationToken);
-        var managers = await ReadAsync(sources.Managers, 6, cancellationToken);
-        var staff = await ReadAsync(sources.Staff, 5, cancellationToken);
+        var units = await OrganizationSourceFiles.ReadRowsAsync(archive, sources.Units, 4, cancellationToken);
+        var teams = await OrganizationSourceFiles.ReadRowsAsync(archive, sources.Teams, 6, cancellationToken);
+        var managers = await OrganizationSourceFiles.ReadRowsAsync(archive, sources.Managers, 6, cancellationToken);
+        var staff = await OrganizationSourceFiles.ReadRowsAsync(archive, sources.Staff, 5, cancellationToken);
         return new(units.Select(row => new OrganizationUnit(row[0], row[2] == "" ? null : row[2], row[3])).ToArray(),
             teams.Where(row => IsEffective(row[4], cutoffDay))
                 .Select(row => new OrganizationTeam(row[0], row[2], row[3])).ToArray(),
@@ -37,8 +36,7 @@ internal sealed class ReplayOrganization(IProtectedFileArchive archive)
         SnapshotInputReferences sources, OrganizationRevision organization, CancellationToken token)
     {
         var active = organization.Units.Select(x => x.Id).Concat(organization.Teams.Select(x => x.Id)).ToHashSet();
-        var rows = (await ReadAsync(sources.Units, 4, token)).Concat(await ReadAsync(sources.Teams, 6, token));
-        return rows.Where(row => active.Contains(row[0])).ToDictionary(row => row[0], row => row[1]);
+        return await OrganizationSourceFiles.ReadLabelsAsync(archive, sources.Units, sources.Teams, active, token);
     }
 
     public static bool Covers(OrganizationRevision organization, string scope, string resource)
@@ -69,29 +67,4 @@ internal sealed class ReplayOrganization(IProtectedFileArchive archive)
     private static bool IsEffective(int day, string through) =>
         day <= int.Parse(through, CultureInfo.InvariantCulture);
 
-    private async Task<List<string[]>> ReadAsync(ArchiveReference reference, int width,
-        CancellationToken cancellationToken)
-    {
-        await using var stream = await archive.OpenVerifiedAsync(reference, cancellationToken);
-        using var csv = new TextFieldParser(stream);
-        csv.SetDelimiters(",");
-        if (csv.ReadFields()?.Length != width)
-        {
-            throw new InvalidDataException("Invalid pinned replay organization header.");
-        }
-
-        var rows = new List<string[]>();
-        while (!csv.EndOfData)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (csv.ReadFields() is not { } row || row.Length != width)
-            {
-                throw new InvalidDataException("Invalid pinned replay organization row.");
-            }
-
-            rows.Add(row);
-        }
-
-        return rows;
-    }
 }

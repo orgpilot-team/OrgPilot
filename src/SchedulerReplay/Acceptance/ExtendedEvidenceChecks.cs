@@ -476,18 +476,16 @@ internal static class ExtendedEvidenceChecks
         Check(metricHistory.Rows[0].Metric.Id == metrics.Single(metric => metric.QueryId == "query-org").Id,
             "Registered history and initial input share the stable source-based metric ID");
         var productDashboard = new ProductDashboardService(new AccessPolicy(), gateway, reports,
-            new ScopedEvidenceService(identities, new AccessPolicy(), gateway, auditTrail));
+            new ScopedEvidenceService(identities, new AccessPolicy(), gateway, auditTrail), archive);
         var homeHealth = await productDashboard.ReadHomeHealthAsync(productActor, projection, default);
         Check(homeHealth is not null && homeHealth.Snapshot == projection.Snapshot &&
-            homeHealth.Nodes.Select(node => node.Id).Order(StringComparer.Ordinal).SequenceEqual(
-                new AccessPolicy().DescribeDashboardAccess(new(productActor.Id), projection)!.VisibleScopes
-                    .Select(scope => scope.Id).Order(StringComparer.Ordinal)) &&
-            homeHealth.Nodes.All(node => node.Id != "T1" && node.DisplayName is null && node.Evidence.ApplicableKpiCount is null) &&
+            homeHealth.Nodes.Select(node => (node.Id, node.ParentId)).SequenceEqual([("ORG", null), ("U1", "ORG"), ("T1", "U1")]) &&
+            homeHealth.Nodes.All(node => node.DisplayName is null && node.Evidence.ApplicableKpiCount is null) &&
             homeHealth.Nodes.Single(node => node.Id == "ORG").Evidence is
                 { Score: 50m, Classification: "warning", EvaluableKpiCount: 1, WarningKpiCount: 1, CriticalKpiCount: 0 } &&
             homeHealth.Nodes.Where(node => node.Id != "ORG").All(node => node.Evidence.Score is null) &&
             await productDashboard.ReadHomeHealthAsync(productActor with { ScopeId = "T1" }, projection, default) is null,
-            "Home health uses the pinned catalog and both hierarchy grants without exposing team analytics to Senior.");
+            "Senior Home health includes the pinned team even when the team has no health evidence.");
         var homeSignals = await productDashboard.ReadHomeSignalsAsync(productActor, projection, 1, default);
         Check(homeSignals is { Availability: "available", Coverage: "complete", Counts: { Total: 1, New: 1 },
                 Items: [{ Id: "fixture-item", Rank: 1, PriorityPosition: 1, Reading: "17", Unit: "count",
@@ -502,6 +500,7 @@ internal static class ExtendedEvidenceChecks
         }
         if (homeOnly)
         {
+            await HomeHealthChecks.RunAsync(api, fixture, archive, dataDirectory, productDashboard, productActor, Check);
             await HomeImpactChecks.RunAsync(api, fixture, gateway, productActor, productTeam, projection, Check);
             Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
             return;
@@ -2314,7 +2313,7 @@ internal static class ExtendedEvidenceChecks
                    (@snapshot, 'T1', DATE '2026-11-30', 'KPI', 'channel', 'team-channel', 33, 'query-team');
             INSERT INTO report_evidence.daily_results
                 ("Id", "SnapshotId", "PolicyVersion", "ReportDay", "Cutoff", "ContentHash", "TraceId")
-            VALUES (@snapshot, @snapshot, @policy, 1, DATE '2026-11-30', 'fixture', repeat('1', 32));
+            VALUES (@snapshot, @snapshot, 'fixture-analytics-fingerprint', 1, DATE '2026-11-30', 'fixture', repeat('1', 32));
             INSERT INTO signals.episodes
                 ("ResultId", "EpisodeId", "Key", "OwnerId", "ScopeId", "OpenedDay", "FirstValue", "LastValue",
                  "Severity", "WarningDays", "EscalationHistory", "LastObservedDay")

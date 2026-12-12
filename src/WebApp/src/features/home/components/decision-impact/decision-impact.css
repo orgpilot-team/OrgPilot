@@ -31,7 +31,7 @@
 }
 
 .hm-impact__summary [data-outcome='too_early'] .anticon,
-.hm-impact__outcome[data-outcome='too_early'] .anticon {
+.hm-impact__outcome:is([data-outcome='too_early'], [data-outcome='awaiting_execution'], [data-outcome='awaiting_measurement']) .anticon {
   color: var(--didrah-color-status-information);
 }
 
@@ -180,6 +180,7 @@
   font-size: 1.25rem;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
+  overflow-wrap: anywhere;
 }
 
 .hm-impact-stats--drawer .hm-impact-stats__number {
@@ -247,6 +248,11 @@
 
 .hm-impact-drawer__event {
   gap: calc(var(--didrah-space-compact) / 2);
+}
+
+.hm-impact-drawer__fields dd,
+.hm-impact-drawer__event {
+  overflow-wrap: anywhere;
 }
 
 .hm-impact-chart {

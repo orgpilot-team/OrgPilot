@@ -794,6 +794,59 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return items;
     }
 
+    public async Task<HomeHealthCounts> ReadHomeHealthCountsAsync(EvidenceGrant grant, CancellationToken token)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var transaction = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, token);
+        await using var command = new NpgsqlCommand("""
+            SELECT * FROM kpi.read_scoped_home_health(@snapshot, @scope)
+            """, connection, transaction);
+        command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+        command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token))
+        {
+            throw new UnauthorizedAccessException("Home health counts require a scoped health grant.");
+        }
+
+        var counts = new HomeHealthCounts(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2),
+            reader.GetInt32(3), reader.GetInt32(4));
+        if (counts.Catalog > MaximumRows || counts.Catalog != counts.DistinctKpis)
+        {
+            throw new InvalidDataException("Home health catalog exceeds its bound or is ambiguous.");
+        }
+
+        return counts;
+    }
+
+    public async Task<(ArchiveReference? Units, ArchiveReference? Teams)> ReadHomeHealthLabelSourcesAsync(
+        EvidenceGrant rootGrant, CancellationToken token)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var transaction = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, transaction, rootGrant, useReaderRole: false, token);
+        await using var command = new NpgsqlCommand("""
+            SELECT source_name, sha256, object_size FROM snapshots.read_home_health_label_sources(@snapshot, @scope)
+            """, connection, transaction);
+        command.Parameters.AddWithValue("snapshot", rootGrant.Snapshot.Id);
+        command.Parameters.AddWithValue("scope", rootGrant.Request.ScopeId);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        ArchiveReference? units = null;
+        ArchiveReference? teams = null;
+        while (await reader.ReadAsync(token))
+        {
+            var reference = new ArchiveReference(reader.GetString(1), reader.GetInt64(2));
+            switch (reader.GetString(0))
+            {
+                case "Units": units = reference; break;
+                case "Teams": teams = reference; break;
+            }
+        }
+
+        return (units, teams);
+    }
+
     public async Task<HomeSignalSource?> ReadHomeSignalSourceAsync(EvidenceGrant grant, CancellationToken token)
     {
         await using var connection = await dataSource.OpenConnectionAsync(token);
@@ -1161,6 +1214,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             EvidenceResource.ReportPackage => "report-package",
             EvidenceResource.DecisionEffects => "decision-effects",
             EvidenceResource.ArchiveReference => "archive-reference",
+            EvidenceResource.HomeHealth => "home-health",
             _ => "unknown"
         });
         command.Parameters.AddWithValue("purpose", request.Purpose switch

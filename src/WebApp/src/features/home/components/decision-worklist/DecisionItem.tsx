@@ -11,34 +11,54 @@ export const decisionStatus = {
 
 export type DecisionStatus = keyof typeof decisionStatus
 
-export type DecisionWorklistEntry = {
+export const decisionUnavailable = 'در دسترس نیست'
+export const decisionWithheld = 'دسترسی محدود است'
+
+export type DecisionListEntry = {
   id: string
   title: string
   status: DecisionStatus
-  scope: string
-  proposer: string
-  source: string
-  deadline: string
+  scope: string | null
+  proposer: string | null
+  source: string | null
+  deadline: string | null
+  isAuthor?: boolean
+  withheld?: boolean
+}
+
+export type DecisionWorklistEntry = DecisionListEntry & {
   createdOn?: string
-  problem: string
-  selectedOption: string
-  rationale: string
-  impact: { estimate: string; cost: string; risks: string; confidence: string }
+  problem: string | null
+  selectedOption: string | null
+  rationale: string | null
+  impact: { estimate: string | null; cost: string | null; risks: string | null; confidence: string | number | null }
   execution: {
-    owner: string
-    targetKpi: string
-    targetCondition: string
-    guardrail: string
-    measurementPeriod: string
-    plan: string
+    owner: string | null
+    targetKpi: string | null
+    targetCondition: string | null
+    guardrail: string | null
+    measurementPeriod: string | null
+    plan: string | null
+    planCoverage?: string
+    visibleTaskCount?: number | string
+    tasks?: readonly { id: string; action: string; scope: string; assignee: string; deadline: string }[]
   }
-  evidence: { kpis: readonly string[]; signals: readonly string[]; supporting: string; reference: string }
-  history: readonly { date: string; event: string; version?: number; status?: DecisionStatus; detail?: string }[]
+  evidence: {
+    kpis: readonly string[]; signals: readonly string[]; supporting: string | null; reference: string | null
+    reportVersionRef?: string | null; reportId?: string | null; documentRef?: string | null
+    fragments?: readonly string[]; availability?: string
+  }
+  historyCoverage?: string
+  history: readonly {
+    id?: string; date: string; event: string | null; version?: number | string; status?: DecisionStatus
+    detail?: string; actor?: string
+  }[]
 }
 
 const dateFormat = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeZone: 'UTC' })
 
-export function DecisionDate({ date }: { date: string }) {
+export function DecisionDate({ date }: { date: string | null }) {
+  if (!date) return decisionUnavailable
   return <time dateTime={date}>{dateFormat.format(new Date(date))}</time>
 }
 
@@ -48,10 +68,11 @@ export function DecisionStatusLabel({ status }: { status: DecisionStatus }) {
 }
 
 export function DecisionItem({ decision, onDetails }: {
-  decision: DecisionWorklistEntry
+  decision: DecisionListEntry
   onDetails: (trigger: HTMLElement) => void
 }) {
   const titleId = useId()
+  const missing = decision.withheld ? decisionWithheld : decisionUnavailable
 
   return (
     <li className="hm-decisions__item" data-status={decision.status}>
@@ -61,10 +82,10 @@ export function DecisionItem({ decision, onDetails }: {
           <DecisionStatusLabel status={decision.status} />
         </div>
         <dl className="hm-decisions__item-meta">
-          <div><dt>دامنه</dt><dd>{decision.scope}</dd></div>
-          <div><dt>پیشنهاددهنده</dt><dd>{decision.proposer}</dd></div>
-          <div><dt>منبع</dt><dd>{decision.source}</dd></div>
-          <div><dt>مهلت</dt><dd><DecisionDate date={decision.deadline} /></dd></div>
+          <div><dt>دامنه</dt><dd>{decision.scope ?? missing}</dd></div>
+          <div><dt>پیشنهاددهنده</dt><dd>{decision.proposer ?? missing}</dd></div>
+          <div><dt>منبع</dt><dd>{decision.source ?? missing}</dd></div>
+          <div><dt>مهلت</dt><dd>{decision.deadline ? <DecisionDate date={decision.deadline} /> : missing}</dd></div>
           <div><dt>شناسه</dt><dd><bdi dir="ltr">{decision.id}</bdi></dd></div>
         </dl>
       </div>
