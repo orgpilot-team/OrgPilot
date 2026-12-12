@@ -165,6 +165,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Owned state:** Evidence references and receipts in PostgreSQL.
 - **Dependencies:** Authorization Service, Query Gateway, and Protected File Archive.
 - **Security boundary:** Evidence cannot exceed trusted scope.
+- **Interactive KPI discovery:** Project bounded metadata from the authorized, pinned KPI catalog for SQL generation. Definitions and their measurement windows describe the available measures. A target applies to its registered definition and measurement window. A daily, rolling, or month-to-date definition does not establish a calendar-week target. Period computations require a registered calculation and sufficient comparable evidence. [KPI aggregation](16-domain-model.md#kpi-aggregation) · [Scoped monthly target](15-implementation-contract.md#9-scoped-monthly-target-q03)
 - **Forbidden responsibilities:** Widen scope, run arbitrary SQL, or treat chat as business evidence.
 - **Failure behavior:** Return explicit failure and do not fabricate evidence.
 - **Idempotency:** Pinned versions make a bundle reproducible.

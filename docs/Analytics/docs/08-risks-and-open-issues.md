@@ -106,6 +106,8 @@ The Backend architecture defines separate question-answering and document parsin
 
 Production integration of combined requests requires a joint Frontend and Backend architecture review. Frontend mock UX may proceed while the production API contract remains open.
 
+Q09 already has a trusted replay route that binds one previously parsed document to the manager, run, snapshot, and question. Its reference file has relative week labels without date boundaries or a sales definition. The least expansive product option for review is a reference to one previously uploaded, successfully parsed document, followed by authorization when resolving the reference. Review how to correlate that reference with question admission and failure recovery before changing the product contract. This option leaves the broader multi-attachment and combined-response decisions open.
+
 <a id="issue-v3-13"></a>
 
 ### Multi-Manager Concurrency, Job Scheduling & Resource Control
