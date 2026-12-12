@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
 using OrgPilot.BackendApi.Modules.ManagerInteraction;
+using OrgPilot.Foundation.Archive;
+using OrgPilot.Foundation.Replay;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
@@ -22,7 +24,7 @@ internal sealed record WorkflowStateResponse(EvidenceSnapshot Snapshot, string S
     JsonElement? ControlRoom = null);
 
 internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvidencePort query,
-    ReportEvidenceService reports, ScopedEvidenceService evidence)
+    ReportEvidenceService reports, ScopedEvidenceService evidence, IProtectedFileArchive archive)
 {
     internal DashboardHierarchyResponse? ReadHierarchy(DecisionActor actor, EvidenceProjection projection)
     {
@@ -33,6 +35,46 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
         return new(projection.Snapshot, access.ScopeId, hierarchy);
     }
 
+    internal async Task<HomeHealthResponse?> ReadHomeHealthAsync(DecisionActor actor, EvidenceProjection projection,
+        CancellationToken token)
+    {
+        var grants = policy.AuthorizeHomeHealth(new(actor.Id), CurrentAuthority(actor, projection), projection,
+            actor.ScopeId);
+        if (grants.Count == 0)
+        {
+            return null;
+        }
+
+        var cutoff = await query.ReadCutoffAsync(projection.Snapshot.Id, token);
+        var (units, teams) = await query.ReadHomeHealthLabelSourcesAsync(grants[0].Grant, token);
+        var ids = grants.Select(item => item.Node.Id).ToHashSet(StringComparer.Ordinal);
+        var labels = await OrganizationSourceFiles.ReadLabelsAsync(archive, units, teams, ids, token,
+            allowMissingFiles: true);
+        var nodes = new List<HomeHealthNode>(grants.Count);
+        foreach (var (node, grant) in grants)
+        {
+            var health = cutoff is null ? HomeHealthEvidence.Unavailable :
+                HomeHealthEvidence.FromCounts(await query.ReadHomeHealthCountsAsync(grant, token));
+            nodes.Add(new(node.Id, node.ParentId, labels.GetValueOrDefault(node.Id), health));
+        }
+        return new(projection.Snapshot, actor.ScopeId, cutoff, nodes);
+    }
+
+    internal async Task<HomeSignalsResponse?> ReadHomeSignalsAsync(DecisionActor actor, EvidenceProjection projection,
+        int limit, CancellationToken token)
+    {
+        var manager = new AuthenticatedManager(actor.Id);
+        if (Access(actor, projection) is not { } access ||
+            policy.AuthorizeReport(manager, projection, access.ScopeId) is not { } grant)
+        {
+            return null;
+        }
+        var scopes = access.VisibleScopes.Select(scope => scope.Id).ToHashSet(StringComparer.Ordinal);
+        var cutoff = await query.ReadCutoffAsync(projection.Snapshot.Id, token);
+        var source = await query.ReadHomeSignalSourceAsync(grant, token);
+        return HomeSignalProjection.Project(projection.Snapshot, access.ScopeId, actor.Id, scopes, cutoff, source, limit);
+    }
+
     internal async Task<DashboardCatalogResponse?> ReadCatalogAsync(DecisionActor actor, EvidenceProjection projection,
         string scopeId, CancellationToken token)
     {
@@ -41,10 +83,19 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
             policy.Authorize(new(actor.Id), projection, request) is not { } grant ||
             await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
             return null;
+        var items = await ReadCatalogEntriesAsync(grant, token);
+        return new(projection.Snapshot, scopeId, cutoff, items);
+    }
+
+    private async Task<IReadOnlyList<DashboardCatalogEntry>> ReadCatalogEntriesAsync(EvidenceGrant grant,
+        CancellationToken token)
+    {
         var items = await query.ReadDashboardCatalogAsync(grant, token);
         if (items.Count > 256 || items.Select(item => item.KpiId).Distinct(StringComparer.Ordinal).Count() != items.Count)
+        {
             throw new InvalidDataException("Dashboard catalog exceeds its bound or is ambiguous.");
-        return new(projection.Snapshot, scopeId, cutoff, items);
+        }
+        return items;
     }
 
     // Group retrieval by scope rather than one HTTP request per KPI. Paging

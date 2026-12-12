@@ -1,6 +1,6 @@
 import { Collapse, Drawer, Timeline } from 'antd'
 import type { KeyboardEvent, ReactNode } from 'react'
-import { ActionDateTime, ActionStatusLabel, actionStatuses } from './ActionItem'
+import { ActionDateTime, ActionStatusLabel, actionStatuses, actionUnavailable, actionWithheld } from './ActionItem'
 import type { ActionTrackingEntry } from './ActionItem'
 
 function DetailFields({ fields }: { fields: readonly (readonly [label: string, value: ReactNode])[] }) {
@@ -33,6 +33,7 @@ export function ActionDetailDrawer({ action, open, onClose, onClosed }: {
   onClosed: () => void
 }) {
   const { decision, prerequisite, history, executedAt } = action
+  const missingParent = decision.withheld ? actionWithheld : actionUnavailable
 
   return (
     <Drawer className="hm-action-drawer" title="جزئیات اقدام" placement="left" size="min(36rem, 100vw)"
@@ -46,7 +47,7 @@ export function ActionDetailDrawer({ action, open, onClose, onClosed }: {
           children: <DetailFields fields={[
             ['عنوان', action.title],
             ['شناسهٔ اقدام', <bdi dir="ltr">{action.id}</bdi>],
-            ['شرح اقدام', action.description],
+            ['شرح اقدام', action.description ?? actionUnavailable],
             ['دامنهٔ سازمانی', action.scope],
             ['وضعیت اجرا', <span className="hm-action-drawer__status">
               <ActionStatusLabel status={action.status} />
@@ -61,9 +62,9 @@ export function ActionDetailDrawer({ action, open, onClose, onClosed }: {
           label: 'تصمیم مرتبط',
           children: <DetailFields fields={[
             ['شناسهٔ تصمیم', <bdi className="hm-actions__decision-reference" dir="ltr">{decision.id}</bdi>],
-            ['عنوان تصمیم', <span className="hm-actions__decision-reference">{decision.title}</span>],
-            ['پیشنهاددهنده', decision.proposer],
-            ['تأییدکننده', decision.approver],
+            ['عنوان تصمیم', <span className="hm-actions__decision-reference">{decision.title ?? missingParent}</span>],
+            ['پیشنهاددهنده', decision.proposer ?? missingParent],
+            ['تأییدکننده', decision.approver ?? missingParent],
           ]} />,
         },
         {
@@ -72,8 +73,13 @@ export function ActionDetailDrawer({ action, open, onClose, onClosed }: {
           children: prerequisite ? <DetailFields fields={[
             ['اقدام پیش‌نیاز', <>{prerequisite.title} · <bdi dir="ltr">{prerequisite.id}</bdi></>],
             ['وضعیت پیش‌نیاز', <ActionStatusLabel status={prerequisite.status} />],
+            ...(prerequisite.scope ? [['دامنه', prerequisite.scope] as const] : []),
+            ...(prerequisite.assignee ? [['مسئول اجرا', prerequisite.assignee] as const] : []),
+            ...(prerequisite.deadline ? [['مهلت', <ActionDateTime value={prerequisite.deadline} />] as const] : []),
             ['آمادگی اجرا', action.waitingForPrerequisite ? 'در انتظار پیش‌نیاز' : 'پیش‌نیاز تکمیل شده است'],
-          ]} /> : <p className="hm-action-drawer__note">این اقدام پیش‌نیاز ندارد.</p>,
+          ]} /> : <p className="hm-action-drawer__note">{action.prerequisiteVisibility === 'withheld'
+            ? `جزئیات پیش‌نیاز در دسترس نیست.${action.waitingForPrerequisite ? ' اقدام در انتظار پیش‌نیاز است.' : ''}`
+            : 'این اقدام پیش‌نیاز ندارد.'}</p>,
         },
         {
           key: 'history',
@@ -81,13 +87,15 @@ export function ActionDetailDrawer({ action, open, onClose, onClosed }: {
           children: <div className="hm-action-drawer__history-content">
             {history.length > 0 ? (
               <Timeline className="hm-action-drawer__history" aria-label="تغییرات وضعیت اجرا"
-                items={history.map(({ status, actor, timestamp }) => ({
-                  key: `${timestamp}-${status}`,
+                items={history.map(({ id, status, actor, timestamp, executedAt: actual, evidenceRef }) => ({
+                  key: id ?? `${timestamp}-${status}`,
                   color: 'var(--didrah-color-text-muted)',
                   content: <div className="hm-action-drawer__history-event">
                     <strong>{actionStatuses[status].label}</strong>
                     <span>{actor}</span>
                     <ActionDateTime value={timestamp} />
+                    {actual && <span>زمان اجرا: <ActionDateTime value={actual} /></span>}
+                    {evidenceRef && <span>مرجع شواهد: <bdi>{evidenceRef}</bdi></span>}
                   </div>,
                 }))} />
             ) : <p className="hm-action-drawer__note">تغییر وضعیت ثبت نشده است.</p>}

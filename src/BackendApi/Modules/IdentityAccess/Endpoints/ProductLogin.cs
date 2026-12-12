@@ -151,6 +151,7 @@ internal static class ProductLogin
         accounts.MapManagerDocuments();
         accounts.MapProductReports();
         accounts.MapProductDashboard();
+        accounts.MapProductHome();
         accounts.MapGet("/login", () => Results.Challenge(
             new AuthenticationProperties { RedirectUri = loginReturn }, [LoginScheme]));
         accounts.MapGet("/session", ReadSessionAsync)

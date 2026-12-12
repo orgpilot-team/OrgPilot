@@ -223,6 +223,7 @@ internal static class ReportSchemaMapping
             entity.Property(row => row.OriginalRef).HasColumnName("original_ref").HasColumnType("text").IsRequired(false);
             entity.Property(row => row.RestatementReason).HasColumnName("restatement_reason").HasColumnType("text").IsRequired(false);
             entity.Property(row => row.ChartBundleJson).HasColumnName("chart_bundle_json").HasColumnType("text").IsRequired(false);
+            entity.Property(row => row.ProposalSourcesJson).HasColumnName("proposal_sources").HasColumnType("jsonb").IsRequired(false);
             entity.Property(row => row.ChartBundleHash).HasColumnName("chart_bundle_hash").HasColumnType("text").IsRequired(false);
             entity.HasKey("VersionRef").HasName("published_versions_pkey");
             entity.HasAlternateKey("ValidationReceiptRef").HasName("published_versions_validation_receipt_ref_key");

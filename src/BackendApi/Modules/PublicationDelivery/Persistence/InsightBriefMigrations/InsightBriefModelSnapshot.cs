@@ -493,6 +493,10 @@ namespace OrgPilot.BackendApi.Modules.PublicationDelivery.InsightBriefMigrations
                         .HasColumnName("published_at")
                         .HasDefaultValueSql("clock_timestamp()");
 
+                    b.Property<string>("ProposalSourcesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("proposal_sources");
+
                     b.Property<string>("ReplayId")
                         .IsRequired()
                         .HasColumnType("text")

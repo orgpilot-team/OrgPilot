@@ -58,6 +58,10 @@ Export mapping is limited to fields that the reference schema already permits:
 - `brief_schema.json` remains read-only
 - Closes Gap 4 and IMPL-GAP-V3-03
 
+## Home read projection
+
+Home reads the persisted internal assessment under decision and analytical authorization. A historical read keeps the exact assessment version and its pinned evidence. The response has separate fields for observed change and estimated decision effect. It supplies dated chart observations only when the Backend verifies the exact query, definition, scope, unit, Snapshot, and window. The public brief export still follows the rules above. [Home monitoring contracts](../docs/10-backend-api-components.md#home-monitoring-reads)
+
 ## Related requirements
 
 - Decision effects must be deterministic and must keep their attribution limits.

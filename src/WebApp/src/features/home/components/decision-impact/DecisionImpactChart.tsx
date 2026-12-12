@@ -8,6 +8,8 @@ import { chartThemes } from '../../../../shared/visualization/charts/chart-theme
 import { tooltipContent } from '../../../../shared/visualization/charts/chart-tooltip'
 import { axisRange } from '../../../../shared/visualization/charts/chart-value-axis'
 import type { ChartOption } from '../../../../shared/visualization/charts/echarts-runtime'
+import { formatHomeNumber } from '../../home-format'
+import { chartNumber, impactChartData } from '../../senior/home-impact'
 import { impactNumber, ImpactValue } from './DecisionImpactItem'
 import type { TargetKpi } from './DecisionImpactItem'
 
@@ -19,25 +21,24 @@ type TooltipFormatter = Exclude<NonNullable<TooltipComponentOption['formatter']>
 
 function createChart(kpi: TargetKpi, measurementStart: string | null, theme: keyof typeof chartThemes) {
   const style = chartThemes[theme]
-  const start = measurementStart ? Date.parse(measurementStart) : NaN
-  const trend = (kpi.observations ?? []).map(({ date, value }) => ({
-    date, timestamp: Date.parse(date), value: Number.isFinite(value) ? value : null,
-  })).filter(({ timestamp }) => Number.isFinite(timestamp)).sort((a, b) => a.timestamp - b.timestamp)
-  const hasTrend = Number.isFinite(start) && new Set(trend.filter(({ value }) => value !== null)
-    .map(row => row.timestamp)).size >= 2
-  if (!hasTrend && (!Number.isFinite(kpi.baseline) || !Number.isFinite(kpi.observed))) return null
-
-  const rows = hasTrend ? trend.map(row => ({ ...row, label: fullDate(row.date) })) : [
-    { label: 'پایه', value: kpi.baseline },
-    { label: 'پس از اجرا', value: kpi.observed },
+  const data = impactChartData(kpi, measurementStart)
+  if (!data) return null
+  const { start, hasTrend, trend, points, baseline, observed } = data
+  const limit = kpi.chartTarget ?? kpi.target?.threshold
+  const target = chartNumber(limit)
+  const datedRows = trend.map(row => ({ ...row, label: fullDate(row.date) }))
+  const rows = hasTrend ? datedRows : [
+    { label: 'پایه', value: baseline, reading: kpi.baseline },
+    { label: 'پس از اجرا', value: observed, reading: kpi.observed },
   ]
+  const dates = new Map(datedRows.map(row => [row.timestamp, row]))
   const formatter: TooltipFormatter = (params) => {
     const point = Array.isArray(params) ? params[0] : params
-    const row = rows[point?.dataIndex]
+    const row = hasTrend && Array.isArray(point?.value) ? dates.get(Number(point.value[0])) : rows[point?.dataIndex]
     if (!row) return ''
-    return tooltipContent(kpi.name, [
-      { label: row.label, value: row.value === null ? null : `${impactNumber(row.value)} ${kpi.unit}`, color: style.primary },
-      { label: targetLabel, value: `${impactNumber(kpi.target.threshold)} ${kpi.unit}`, color: style.target },
+    return tooltipContent(kpi.name ?? '', [
+      { label: row.label, value: row.reading === null ? null : `${formatHomeNumber(row.reading)} ${kpi.unit}`, color: style.primary },
+      ...(limit != null ? [{ label: targetLabel, value: `${formatHomeNumber(limit)} ${kpi.unit}`, color: style.target }] : []),
     ])
   }
   const reference: LineSeriesOption['markLine'] = {
@@ -46,14 +47,14 @@ function createChart(kpi: TargetKpi, measurementStart: string | null, theme: key
     label: { show: false },
     lineStyle: { type: 'dashed', color: style.target },
     data: [
-      { name: targetLabel, yAxis: kpi.target.threshold },
+      ...(target === null ? [] : [{ name: targetLabel, yAxis: target }]),
       ...(hasTrend ? [{ name: startLabel, xAxis: start, lineStyle: { type: 'dotted' as const, color: style.comparison } }] : []),
     ],
   }
   const series: LineSeriesOption | BarSeriesOption = hasTrend ? {
     type: 'line',
     name: observedLabel,
-    data: trend.map(({ timestamp, value }) => [timestamp, value]),
+    data: points,
     connectNulls: false,
     symbol: 'circle',
     symbolSize: 6,
@@ -86,7 +87,7 @@ function createChart(kpi: TargetKpi, measurementStart: string | null, theme: key
     yAxis: {
       type: 'value',
       position: 'right',
-      ...axisRange([...rows.map(({ value }) => value), kpi.target.threshold]),
+      ...axisRange([...rows.map(({ value }) => value), target]),
       axisLabel: { formatter: impactNumber },
       splitLine: { lineStyle: { type: 'dashed', color: style.colors['border-subtle'] } },
     },
@@ -105,7 +106,8 @@ export default function DecisionImpactChart({ kpi, measurementStart }: { kpi: Ta
     <div className="hm-impact-chart">
       <div className="hm-impact-chart__legend">
         <span><i style={{ borderColor: chart.style.primary }} aria-hidden="true" />{observedLabel} ({kpi.unit})</span>
-        <span><i style={{ borderColor: chart.style.target }} aria-hidden="true" />{targetLabel}</span>
+        {(kpi.chartTarget ?? kpi.target?.threshold) != null &&
+          <span><i style={{ borderColor: chart.style.target }} aria-hidden="true" />{targetLabel}</span>}
         {chart.hasTrend && <span><i style={{ borderColor: chart.style.comparison }} aria-hidden="true" />{startLabel}</span>}
       </div>
       <ChartHost name={`${chart.hasTrend ? 'روند' : 'مقایسهٔ قبل و بعد'} ${kpi.name}، ${kpi.unit}`} option={chart.option} />
@@ -115,8 +117,8 @@ export default function DecisionImpactChart({ kpi, measurementStart }: { kpi: Ta
           <caption>{kpi.name} ({kpi.unit})</caption>
           <thead><tr><th scope="col">{chart.hasTrend ? 'تاریخ' : 'دوره'}</th><th scope="col">{observedLabel}</th></tr></thead>
           <tbody>
-            {chart.rows.map(({ label, value }) => (
-              <tr key={label}><th scope="row">{label}</th><td><ImpactValue value={value} /></td></tr>
+            {chart.rows.map(({ label, reading }) => (
+              <tr key={label}><th scope="row">{label}</th><td><ImpactValue value={reading} /></td></tr>
             ))}
           </tbody>
         </table>

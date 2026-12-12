@@ -11,6 +11,22 @@
           "OrgPilot.BackendApi"
         ],
         "operationId": "GetDecisionWorklist",
+        "parameters": [
+          {
+            "name": "includeHomeImpact",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "expectedSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -27,6 +43,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCommandError"
+                }
+              }
+            }
           }
         }
       },
@@ -57,6 +83,120 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCommandError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/decisions/{id}": {
+      "get": {
+        "tags": [
+          "OrgPilot.BackendApi"
+        ],
+        "operationId": "GetDecisionDetails",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionDetailsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/account/decisions/{id}/impact": {
+      "get": {
+        "tags": [
+          "DecisionFollowUpEndpoints"
+        ],
+        "operationId": "GetDecisionImpact",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "expectedSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "assessmentId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionImpactResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCommandError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
           },
           "409": {
             "description": "Conflict",
@@ -1676,6 +1816,118 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkflowStateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/home/health": {
+      "get": {
+        "tags": [
+          "ProductDashboardEndpoints"
+        ],
+        "operationId": "GetHomeHealth",
+        "parameters": [
+          {
+            "name": "expectedSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeHealthResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/home/signals": {
+      "get": {
+        "tags": [
+          "ProductDashboardEndpoints"
+        ],
+        "operationId": "GetHomeSignals",
+        "parameters": [
+          {
+            "name": "expectedSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeSignalsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardError"
                 }
               }
             }
@@ -3874,6 +4126,167 @@
           }
         }
       },
+      "DecisionAssessmentDetails": {
+        "required": [
+          "assessment",
+          "target",
+          "targetMet",
+          "guardrail",
+          "guardrailObservation",
+          "guardrailObservedOn",
+          "guardrailBreached",
+          "baselineWindow",
+          "measurementWindow",
+          "measurementDays",
+          "observedChange",
+          "estimatedEffect",
+          "estimateUnit",
+          "method",
+          "confidence",
+          "assumptions",
+          "confounders",
+          "limitation",
+          "evidenceQueryIds",
+          "chart"
+        ],
+        "type": "object",
+        "properties": {
+          "assessment": {
+            "$ref": "#/components/schemas/DecisionAssessmentSummary"
+          },
+          "target": {
+            "$ref": "#/components/schemas/DecisionImpactMetric"
+          },
+          "targetMet": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "guardrail": {
+            "$ref": "#/components/schemas/DecisionImpactMetric"
+          },
+          "guardrailObservation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "guardrailObservedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "guardrailBreached": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "baselineWindow": {
+            "$ref": "#/components/schemas/DecisionImpactWindow"
+          },
+          "measurementWindow": {
+            "$ref": "#/components/schemas/DecisionImpactWindow"
+          },
+          "measurementDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "observedChange": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "estimatedEffect": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "estimateUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "method": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "confidence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assumptions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "confounders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DecisionImpactConfounder"
+            }
+          },
+          "limitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "evidenceQueryIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "chart": {
+            "$ref": "#/components/schemas/DecisionImpactChartEvidence"
+          }
+        }
+      },
+      "DecisionAssessmentSummary": {
+        "required": [
+          "id",
+          "snapshot",
+          "evaluatedThrough",
+          "recordedAt",
+          "outcome"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/EvidenceSnapshot"
+          },
+          "evaluatedThrough": {
+            "type": "string",
+            "format": "date"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "outcome": {
+            "type": "string"
+          }
+        }
+      },
       "DecisionComparisonPlan": {
         "required": [
           "method",
@@ -3896,6 +4309,71 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "DecisionDetailsResponse": {
+        "required": [
+          "decision",
+          "contentAvailability",
+          "authorId",
+          "authorDisplayName",
+          "createdAt",
+          "source",
+          "planCoverage",
+          "visibleTaskCount",
+          "historyCoverage",
+          "history"
+        ],
+        "type": "object",
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/DecisionWorkItem"
+          },
+          "contentAvailability": {
+            "type": "string"
+          },
+          "authorId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "authorDisplayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "source": {
+            "$ref": "#/components/schemas/DecisionSourceDetails"
+          },
+          "planCoverage": {
+            "type": "string"
+          },
+          "visibleTaskCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "historyCoverage": {
+            "type": "string"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DecisionHistoryEntry"
+            }
           }
         }
       },
@@ -3966,6 +4444,465 @@
           },
           "status": {
             "type": "string"
+          }
+        }
+      },
+      "DecisionHistoryEntry": {
+        "required": [
+          "revision",
+          "cardVersion",
+          "status",
+          "reviewAction",
+          "actorId",
+          "recordedAt",
+          "feedback"
+        ],
+        "type": "object",
+        "properties": {
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "cardVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reviewAction": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "actorId": {
+            "type": "string"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "feedback": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DecisionImpactChartEvidence": {
+        "required": [
+          "snapshot",
+          "queryId",
+          "definitionId",
+          "unit",
+          "target",
+          "measurementStartsOn",
+          "baseline",
+          "after",
+          "aggregateAvailability",
+          "observationCoverage",
+          "observations"
+        ],
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "$ref": "#/components/schemas/EvidenceSnapshot"
+          },
+          "queryId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "definitionId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "target": {
+            "type": "string"
+          },
+          "measurementStartsOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "baseline": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "after": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "aggregateAvailability": {
+            "type": "string"
+          },
+          "observationCoverage": {
+            "type": "string"
+          },
+          "observations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DecisionImpactObservation"
+            }
+          }
+        }
+      },
+      "DecisionImpactConfounder": {
+        "required": [
+          "kind",
+          "reference",
+          "detailsAvailability"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "detailsAvailability": {
+            "type": "string"
+          }
+        }
+      },
+      "DecisionImpactListState": {
+        "required": [
+          "availability",
+          "measurementState",
+          "scopeId",
+          "snapshot",
+          "cutoff",
+          "measurementAnchor",
+          "latest",
+          "targetKpiId",
+          "targetLabel",
+          "unit",
+          "baseline",
+          "observed",
+          "targetValue",
+          "observedChange",
+          "targetMet"
+        ],
+        "type": "object",
+        "properties": {
+          "availability": {
+            "type": "string"
+          },
+          "measurementState": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "snapshot": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceSnapshot"
+              }
+            ]
+          },
+          "cutoff": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "measurementAnchor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "latest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DecisionAssessmentSummary"
+              }
+            ]
+          },
+          "targetKpiId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "baseline": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "observed": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "observedChange": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetMet": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "DecisionImpactMetric": {
+        "required": [
+          "kpiId",
+          "scopeId",
+          "definitionId",
+          "label",
+          "unit",
+          "direction",
+          "limit",
+          "comparison",
+          "queryId"
+        ],
+        "type": "object",
+        "properties": {
+          "kpiId": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "definitionId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "direction": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "limit": {
+            "type": "string"
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/DecisionMetricComparison"
+          },
+          "queryId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DecisionImpactObservation": {
+        "required": [
+          "date",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "DecisionImpactResponse": {
+        "required": [
+          "decisionId",
+          "scopeId",
+          "snapshot",
+          "cutoff",
+          "availability",
+          "measurementState",
+          "executionRef",
+          "measurementAnchor",
+          "criterion",
+          "latest",
+          "historyCoverage",
+          "history",
+          "selected"
+        ],
+        "type": "object",
+        "properties": {
+          "decisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopeId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "snapshot": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceSnapshot"
+              }
+            ]
+          },
+          "cutoff": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "availability": {
+            "type": "string"
+          },
+          "measurementState": {
+            "type": "string"
+          },
+          "executionRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "measurementAnchor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "criterion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DecisionSuccessCriterion"
+              }
+            ]
+          },
+          "latest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DecisionAssessmentSummary"
+              }
+            ]
+          },
+          "historyCoverage": {
+            "type": "string"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DecisionAssessmentSummary"
+            }
+          },
+          "selected": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DecisionAssessmentDetails"
+              }
+            ]
+          }
+        }
+      },
+      "DecisionImpactWindow": {
+        "required": [
+          "from",
+          "through"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "through": {
+            "type": "string",
+            "format": "date"
           }
         }
       },
@@ -4073,6 +5010,124 @@
           }
         }
       },
+      "DecisionSourceDetails": {
+        "required": [
+          "availability",
+          "type",
+          "reference",
+          "reportId",
+          "reportVersionRef",
+          "documentRef",
+          "selectedOptionId",
+          "problemStatement",
+          "rationale",
+          "expectedImpact",
+          "risk",
+          "cost",
+          "confidence",
+          "evidenceRefs",
+          "documentFragments"
+        ],
+        "type": "object",
+        "properties": {
+          "availability": {
+            "type": "string"
+          },
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportVersionRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "selectedOptionId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "problemStatement": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rationale": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedImpact": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "risk": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cost": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "confidence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "evidenceRefs": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "documentFragments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DocumentFragmentRef"
+            }
+          }
+        }
+      },
       "DecisionSuccessCriterion": {
         "required": [
           "target",
@@ -4127,6 +5182,36 @@
           }
         }
       },
+      "DecisionTaskParent": {
+        "required": [
+          "id",
+          "contentAvailability",
+          "action",
+          "approverId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contentAvailability": {
+            "type": "string"
+          },
+          "action": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approverId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "DecisionTaskPlan": {
         "required": [
           "id",
@@ -4165,6 +5250,39 @@
           },
           "startsMeasurement": {
             "type": "boolean"
+          }
+        }
+      },
+      "DecisionTaskPrerequisite": {
+        "required": [
+          "id",
+          "action",
+          "scopeId",
+          "assigneeId",
+          "dueAt",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "assigneeId": {
+            "type": "string"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
           }
         }
       },
@@ -4211,7 +5329,12 @@
           "overdue",
           "status",
           "canUpdate",
-          "history"
+          "history",
+          "prerequisiteVisibility",
+          "prerequisite",
+          "parentDecision",
+          "executedAt",
+          "executionEvidenceRef"
         ],
         "type": "object",
         "properties": {
@@ -4256,6 +5379,35 @@
             "items": {
               "$ref": "#/components/schemas/DecisionTaskEvent"
             }
+          },
+          "prerequisiteVisibility": {
+            "type": "string"
+          },
+          "prerequisite": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DecisionTaskPrerequisite"
+              }
+            ]
+          },
+          "parentDecision": {
+            "$ref": "#/components/schemas/DecisionTaskParent"
+          },
+          "executedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "executionEvidenceRef": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -4271,6 +5423,7 @@
           "deadline",
           "approverId",
           "feedback",
+          "isAuthor",
           "canReview",
           "canRevise",
           "measurementStartsAt",
@@ -4344,6 +5497,9 @@
               "string"
             ]
           },
+          "isAuthor": {
+            "type": "boolean"
+          },
           "canReview": {
             "type": "boolean"
           },
@@ -4371,6 +5527,28 @@
               {
                 "$ref": "#/components/schemas/DecisionEffectView"
               }
+            ]
+          },
+          "homeImpact": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DecisionImpactListState"
+              }
+            ]
+          },
+          "authorId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceType": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         }
@@ -4620,6 +5798,462 @@
       },
       "FollowUpTaskStatus": {
         "type": "integer"
+      },
+      "HomeHealthEvidence": {
+        "required": [
+          "availability",
+          "coverage",
+          "score",
+          "classification",
+          "healthyKpiCount",
+          "warningKpiCount",
+          "criticalKpiCount",
+          "evaluableKpiCount",
+          "applicableKpiCount",
+          "catalogKpiCount"
+        ],
+        "type": "object",
+        "properties": {
+          "availability": {
+            "type": "string"
+          },
+          "coverage": {
+            "type": "string"
+          },
+          "score": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "classification": {
+            "type": "string"
+          },
+          "healthyKpiCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "warningKpiCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "criticalKpiCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "evaluableKpiCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "applicableKpiCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "catalogKpiCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "HomeHealthNode": {
+        "required": [
+          "id",
+          "parentId",
+          "displayName",
+          "evidence"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/HomeHealthEvidence"
+          }
+        }
+      },
+      "HomeHealthResponse": {
+        "required": [
+          "snapshot",
+          "scopeId",
+          "cutoff",
+          "nodes"
+        ],
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "$ref": "#/components/schemas/EvidenceSnapshot"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "cutoff": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeHealthNode"
+            }
+          }
+        }
+      },
+      "HomeSignalCounts": {
+        "required": [
+          "total",
+          "new",
+          "ongoing",
+          "escalated"
+        ],
+        "type": "object",
+        "properties": {
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "new": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "ongoing": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "escalated": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "HomeSignalEvidence": {
+        "required": [
+          "queryId",
+          "workflowObservationId",
+          "followUpId",
+          "escalationRef"
+        ],
+        "type": "object",
+        "properties": {
+          "queryId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workflowObservationId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "followUpId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "escalationRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "HomeSignalItem": {
+        "required": [
+          "id",
+          "recipientId",
+          "lifecycle",
+          "severity",
+          "rank",
+          "priorityPosition",
+          "scopeId",
+          "ownerId",
+          "title",
+          "reading",
+          "unit",
+          "explanation",
+          "observedOn",
+          "members"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "recipientId": {
+            "type": "string"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "rank": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "priorityPosition": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "scopeId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reading": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "explanation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "observedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeSignalMember"
+            }
+          }
+        }
+      },
+      "HomeSignalMember": {
+        "required": [
+          "episodeId",
+          "scopeId",
+          "ownerId",
+          "kind",
+          "kpiId",
+          "definitionId",
+          "title",
+          "severity",
+          "reading",
+          "unit",
+          "observedOn",
+          "suppressed",
+          "evidence"
+        ],
+        "type": "object",
+        "properties": {
+          "episodeId": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "kpiId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "definitionId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "severity": {
+            "type": "string"
+          },
+          "reading": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "observedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "suppressed": {
+            "type": "boolean"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/HomeSignalEvidence"
+          }
+        }
+      },
+      "HomeSignalsResponse": {
+        "required": [
+          "snapshot",
+          "scopeId",
+          "recipientId",
+          "cutoff",
+          "availability",
+          "coverage",
+          "counts",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "$ref": "#/components/schemas/EvidenceSnapshot"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "recipientId": {
+            "type": "string"
+          },
+          "cutoff": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "availability": {
+            "type": "string"
+          },
+          "coverage": {
+            "type": "string"
+          },
+          "counts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HomeSignalCounts"
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeSignalItem"
+            }
+          }
+        }
       },
       "IFormFile": {
         "type": "string",
@@ -6290,7 +7924,10 @@
           "action",
           "requiredScopes",
           "deadline",
-          "criterion"
+          "criterion",
+          "reportId",
+          "reportVersionRef",
+          "decisionId"
         ],
         "type": "object",
         "properties": {
@@ -6312,6 +7949,19 @@
           },
           "criterion": {
             "$ref": "#/components/schemas/DecisionSuccessCriterion"
+          },
+          "reportId": {
+            "type": "string"
+          },
+          "reportVersionRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decisionId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -6868,6 +8518,9 @@
   "tags": [
     {
       "name": "OrgPilot.BackendApi"
+    },
+    {
+      "name": "DecisionFollowUpEndpoints"
     },
     {
       "name": "QuestionEndpoints"

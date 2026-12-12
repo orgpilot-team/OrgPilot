@@ -1,10 +1,13 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.BackgroundWorker.Modules.Intake;
 using OrgPilot.BackgroundWorker.Modules.Kpi;
 using OrgPilot.BackgroundWorker.Modules.Reporting;
 using OrgPilot.BackgroundWorker.Modules.Signals;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
 using OrgPilot.BackgroundWorker.Modules.Workflows;
+using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.Acceptance;
 
@@ -133,6 +136,43 @@ internal static class DailyAnalyticsRuleChecks
         var again = ReportEvidenceAssembler.Assemble("test-result", snapshot, organization, [new("M01", ["kpi7"])],
             new Dictionary<string, KpiDefinition>(), [], [], SignalEngine.Advance(snapshot.Id, 67, organization, findings.Reverse(), []), []);
         Check("repeated pinned reports and evidence are byte-identical", IntakeFingerprint.Of(reports) == IntakeFingerprint.Of(again));
+
+        var wireOptions = new JsonSerializerOptions
+        {
+            Converters = { new JsonStringEnumConverter<SignalStatus>(JsonNamingPolicy.CamelCase) }
+        };
+        var snapshotRef = new EvidenceSnapshot(snapshot.Id, "org", EvidenceProjectionVersion.Current);
+        HomeSignalSource Source(InternalReport report) => new(day,
+            JsonSerializer.SerializeToElement(report.Candidate, wireOptions),
+            JsonSerializer.SerializeToElement(report.Evidence, wireOptions));
+        var ownerFeed = HomeSignalProjection.Project(snapshotRef, "T_RSP", "M09",
+            new HashSet<string> { "T_RSP" }, day, Source(owner), 3);
+        Check("Home signal totals cover the uncapped authorized population",
+            ownerFeed is { Coverage: "bounded", Counts: { Total: 8, New: 8 },
+                Items: [{ Lifecycle: "new", Severity: "critical", Rank: 1 }, _, _] });
+        var executiveFeed = HomeSignalProjection.Project(snapshotRef, "ORG", "M01",
+            new HashSet<string> { "ORG", "U_SUP" }, day, Source(executive), 100);
+        Check("Home analytical scope excludes an out-of-scope group completely",
+            executiveFeed is { Coverage: "complete", Counts.Total: 0, Items.Count: 0 });
+        var groupedSignals = groupSignals with
+        {
+            Occurrences = groupSignals.Occurrences.Select(occurrence => occurrence with
+            {
+                Condition = occurrence.Condition with { ScopeId = "U_SUP", OwnerId = "M04" }
+            }).ToArray(),
+            Suppressions = [new(executive.Candidate.Items[0].EpisodeIds.Single(), "M01", "unchanged")]
+        };
+        var grouped = ReportEvidenceAssembler.Assemble("test-grouped", snapshot, organization,
+            [new("M01", ["kpi7"])], new Dictionary<string, KpiDefinition>(), [], [], groupedSignals, [])
+            .Single(report => report.Candidate.Scope.ManagerId == "M01");
+        var groupedFeed = HomeSignalProjection.Project(snapshotRef, "ORG", "M01",
+            new HashSet<string> { "ORG", "U_SUP" }, day, Source(grouped), 100);
+        Check("Home retains canonical grouping, recipient escalation and suppression",
+            groupedFeed.Counts is { Total: 6, Escalated: 6 } &&
+            groupedFeed.Items.All(item => item.OwnerId == "M04" && item.RecipientId == "M01") &&
+            groupedFeed.Items.Single(item => item.Members.Count == 2) is { Reading: null, Unit: null } group &&
+            group.Id == grouped.Candidate.Items.Concat(grouped.Candidate.OpenItems)
+                .Single(item => item.EpisodeIds.Count == 2).Id);
 
         var withHistory = ReportEvidenceAssembler.Assemble("test-result", snapshot, organization, [],
             new Dictionary<string, KpiDefinition>(), [], [], groupSignals, [], decisionHistory:

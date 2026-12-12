@@ -23,5 +23,6 @@ internal sealed class ReportPublishedVersionsRow
     public string? OriginalRef { get; set; }
     public string? RestatementReason { get; set; }
     public string? ChartBundleJson { get; set; }
+    public string? ProposalSourcesJson { get; set; }
     public string? ChartBundleHash { get; set; }
 }

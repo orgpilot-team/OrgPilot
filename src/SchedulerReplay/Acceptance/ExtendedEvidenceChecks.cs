@@ -25,7 +25,7 @@ namespace OrgPilot.Acceptance;
 internal static class ExtendedEvidenceChecks
 {
     internal static async Task RunAsync(string apiConnection, string fixtureConnection, string archiveRoot,
-        string dataDirectory, string workerConnection, string? backendBaseUrl = null)
+        string dataDirectory, string workerConnection, string? backendBaseUrl = null, bool homeOnly = false)
     {
         await using var api = NpgsqlDataSource.Create(apiConnection);
         await using var fixture = NpgsqlDataSource.Create(fixtureConnection);
@@ -476,7 +476,35 @@ internal static class ExtendedEvidenceChecks
         Check(metricHistory.Rows[0].Metric.Id == metrics.Single(metric => metric.QueryId == "query-org").Id,
             "Registered history and initial input share the stable source-based metric ID");
         var productDashboard = new ProductDashboardService(new AccessPolicy(), gateway, reports,
-            new ScopedEvidenceService(identities, new AccessPolicy(), gateway, auditTrail));
+            new ScopedEvidenceService(identities, new AccessPolicy(), gateway, auditTrail), archive);
+        var homeHealth = await productDashboard.ReadHomeHealthAsync(productActor, projection, default);
+        Check(homeHealth is not null && homeHealth.Snapshot == projection.Snapshot &&
+            homeHealth.Nodes.Select(node => (node.Id, node.ParentId)).SequenceEqual([("ORG", null), ("U1", "ORG"), ("T1", "U1")]) &&
+            homeHealth.Nodes.All(node => node.DisplayName is null && node.Evidence.ApplicableKpiCount is null) &&
+            homeHealth.Nodes.Single(node => node.Id == "ORG").Evidence is
+                { Score: 50m, Classification: "warning", EvaluableKpiCount: 1, WarningKpiCount: 1, CriticalKpiCount: 0 } &&
+            homeHealth.Nodes.Where(node => node.Id != "ORG").All(node => node.Evidence.Score is null) &&
+            await productDashboard.ReadHomeHealthAsync(productActor with { ScopeId = "T1" }, projection, default) is null,
+            "Senior Home health includes the pinned team even when the team has no health evidence.");
+        var homeSignals = await productDashboard.ReadHomeSignalsAsync(productActor, projection, 1, default);
+        Check(homeSignals is { Availability: "available", Coverage: "complete", Counts: { Total: 1, New: 1 },
+                Items: [{ Id: "fixture-item", Rank: 1, PriorityPosition: 1, Reading: "17", Unit: "count",
+                    RecipientId: "M1", OwnerId: "M1", Members: [{ DefinitionId: "fixture-def" }] }] } &&
+            await productDashboard.ReadHomeSignalsAsync(productTeam, projection, 1, default) is
+                { Availability: "unavailable", Counts: null, Items.Count: 0 },
+            "The signal feed requires its recipient grant and preserves verified query and definition identity.");
+        if (OpenApiWireChecks.Enabled)
+        {
+            Check(OpenApiWireChecks.Matches("HomeHealthResponse", homeHealth), "Home health matches the generated wire contract.");
+            Check(OpenApiWireChecks.Matches("HomeSignalsResponse", homeSignals), "Home signals match the generated wire contract.");
+        }
+        if (homeOnly)
+        {
+            await HomeHealthChecks.RunAsync(api, fixture, archive, dataDirectory, productDashboard, productActor, Check);
+            await HomeImpactChecks.RunAsync(api, fixture, gateway, productActor, productTeam, projection, Check);
+            Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
+            return;
+        }
         Check(productDashboard.ReadHierarchy(productActor with { OrganizationVersion = "new-organization" }, projection)
                 is { Hierarchy.ManagedLevelId: "organization" },
             "Historical hierarchy retains an unchanged current assignment across organization revisions.");
@@ -1909,6 +1937,19 @@ internal static class ExtendedEvidenceChecks
                 preserved?.ValidationReceiptRef == originalProductDocument.ValidationReceiptRef &&
                 preserved?.Result?.Draft?.Action == originalDraft.Action,
                 "Revised model selection changes only the new review draft; original accepted result is preserved");
+            var originalSource = await productDocuments.ReadDecisionSourceAsync(productActor, originalDraft.Id,
+                originalProductDocument.ValidationReceiptRef!, default);
+            var revisedSource = await productDocuments.ReadDecisionSourceAsync(productActor, originalDraft.Id,
+                revisedProductDocument.ValidationReceiptRef!, default);
+            Check(originalSource is { Availability: "available", Type: "document", DocumentFragments: [{ Ordinal: 1 }] } &&
+                originalSource.DocumentRef == originalProductStatus!.Result!.DocumentRef &&
+                revisedSource is { Availability: "available", Type: "document", DocumentFragments: [{ Ordinal: 2 }] } &&
+                revisedSource.DocumentRef == revisedStatus!.Result!.DocumentRef &&
+                (await productDocuments.ReadDecisionSourceAsync(productActor, Guid.NewGuid(),
+                    revisedProductDocument.ValidationReceiptRef!, default)).Availability == "unavailable" &&
+                (await productDocuments.ReadDecisionSourceAsync(productTeam, originalDraft.Id,
+                    revisedProductDocument.ValidationReceiptRef!, default)).Availability == "unavailable",
+                "Document decision reads bind the exact revision and draft and reject another manager.");
 
             async Task ClaimAsync(string type, string expectedJob)
             {
@@ -2004,6 +2045,8 @@ internal static class ExtendedEvidenceChecks
         await CheckReplayCommandAsync(apiConnection, fixture, gateway, archive, sourceReference, fixtureId, Check);
         await ReplayDecisionIntegrationChecks.RunAsync(apiConnection, workerConnection, api, fixture,
             snapshot, reports, archive, sourceReference, productOrganization, Check);
+        await CheckReportAdoptionAsync(apiConnection, api, fixture, productStore, productVersions, identities,
+            productActor, productSettings, reportId, Check);
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
 
         void Check(bool success, string name)
@@ -2016,6 +2059,52 @@ internal static class ExtendedEvidenceChecks
             passed++;
             Console.WriteLine($"PASS {name}");
         }
+    }
+
+    private static async Task CheckReportAdoptionAsync(string connection, NpgsqlDataSource api,
+        NpgsqlDataSource fixture, ConfigurationStore configurationStore, ConfigurationVersionReader versions,
+        IManagerIdentityResolver identities, DecisionActor actor, IConfiguration settings, string reportId,
+        Action<bool, string> check)
+    {
+        // Reuse the authorized KPI fixture. Supply a synthetic accepted proposal at the proposal read port.
+        const string kpiId = "KPI";
+        const string definitionId = "fixture-def";
+        var businessDay = actor.BusinessDay!.Value;
+        var change = new KpiChange(kpiId, definitionId, "fixture-def-receipt");
+        var candidate = new ConfigurationCandidate("", CandidateKind.KpiDefinition, kpiId, businessDay - 1,
+            businessDay, actor.Id, "acceptance:report-adoption:" + reportId, JsonSerializer.Serialize(change));
+        candidate = candidate with { Id = ConfigurationFingerprint.Of(candidate) };
+        await configurationStore.SaveCandidateAsync(candidate, default);
+        await configurationStore.SaveApprovalAsync(new(candidate.Id, actor.Id, businessDay - 1,
+            "synthetic-report-adoption"), default);
+
+        var metric = new DecisionMetricCriterion(kpiId, actor.ScopeId, 20m, DecisionMetricComparison.AtLeast,
+            definitionId);
+        var proposal = new ReportDecisionProposal(reportId + "/block/option", reportId, "synthetic-proposal-receipt",
+            "Review shift coverage", [actor.ScopeId], actor.Today.AddDays(2), new(metric, 3, metric with { Value = 15m }));
+        var service = new DecisionFollowUpService(new PostgreSqlDecisionFollowUpStore(api), identities,
+            versions, new PostgreSqlKpiCatalog(connection), settings, TimeProvider.System, new ReportAdoptionProposal(proposal));
+        var projected = (await service.ReadAsync(actor, default)).Proposals.Single();
+        var request = new AdoptReportDecisionRequest(projected.SourceRef, [actor.ScopeId]);
+        await service.AdoptProposalAsync(actor, request, default);
+        await service.AdoptProposalAsync(actor, request, default);
+        var worklist = await service.ReadAsync(actor, default);
+        await using var history = fixture.CreateCommand("""
+            SELECT count(*) FROM decision_follow_up.history WHERE decision_id = @id
+            """);
+        history.Parameters.AddWithValue("id", projected.DecisionId);
+        check(projected.ReportId == reportId && projected.ReportVersionRef is null &&
+            projected.DecisionId == proposal.DecisionId &&
+            worklist.Decisions.SingleOrDefault(item => item.Id == projected.DecisionId) is { IsAuthor: true } &&
+            worklist.Proposals.Count == 0 && (long?)await history.ExecuteScalarAsync() == 1,
+            "Report adoption persists the projected ID, preserves authorship and records only one revision on retry");
+    }
+
+    private sealed class ReportAdoptionProposal(ReportDecisionProposal proposal) : IReportDecisionProposals
+    {
+        public Task<IReadOnlyList<ReportDecisionProposal>> ReadAsync(DecisionActor actor,
+            CancellationToken cancellationToken, bool includePublication = false) =>
+            Task.FromResult<IReadOnlyList<ReportDecisionProposal>>([proposal]);
     }
 
     private static async Task CheckReplayCommandAsync(string apiConnection, NpgsqlDataSource fixture,
@@ -2137,7 +2226,9 @@ internal static class ExtendedEvidenceChecks
             Id = reportId,
             EvidenceId = evidenceId,
             Scope = scope,
+            DataThrough = new DateOnly(2026, 11, 30),
             Items = new[] { new { Id = "fixture-item", Status = "new", EpisodeIds = new[] { "fixture-episode" } } },
+            OpenItems = Array.Empty<object>(),
             DataIssues = new[]
             {
                 new { Source = "fixture-source", Type = "late_arrival", DropDay = 1,
@@ -2157,8 +2248,20 @@ internal static class ExtendedEvidenceChecks
             Id = evidenceId,
             SnapshotId = snapshot.Id,
             Scope = scope,
-            Versions = new { Organization = snapshot.OrganizationVersion, Configuration = fixtureConfiguration },
+            Versions = new
+            {
+                Organization = snapshot.OrganizationVersion,
+                Configuration = fixtureConfiguration,
+                KpiVersions = new[] { new { DefinitionId = "fixture-def", KpiId = "KPI" } }
+            },
+            FollowUps = Array.Empty<object>(),
             QueryIds = new[] { "query-org", "query-team", "query-channel" },
+            RecipientContext = new
+            {
+                ManagementLevel = "organization",
+                PriorityKpiIds = new[] { "KPI" },
+                Signals = new[] { new { EpisodeId = "fixture-episode", OpenedDay = 1, NarrativeEligible = true, EscalationRef = (string?)null } }
+            },
             WorkflowObservationIds = new[] { "fixture-observation" },
             Signals = new[]
             {
@@ -2210,7 +2313,7 @@ internal static class ExtendedEvidenceChecks
                    (@snapshot, 'T1', DATE '2026-11-30', 'KPI', 'channel', 'team-channel', 33, 'query-team');
             INSERT INTO report_evidence.daily_results
                 ("Id", "SnapshotId", "PolicyVersion", "ReportDay", "Cutoff", "ContentHash", "TraceId")
-            VALUES (@snapshot, @snapshot, @policy, 1, DATE '2026-11-30', 'fixture', repeat('1', 32));
+            VALUES (@snapshot, @snapshot, 'fixture-analytics-fingerprint', 1, DATE '2026-11-30', 'fixture', repeat('1', 32));
             INSERT INTO signals.episodes
                 ("ResultId", "EpisodeId", "Key", "OwnerId", "ScopeId", "OpenedDay", "FirstValue", "LastValue",
                  "Severity", "WarningDays", "EscalationHistory", "LastObservedDay")

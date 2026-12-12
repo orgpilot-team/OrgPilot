@@ -285,11 +285,55 @@ export type DashboardWorkloadRow = {
   readonly "openTasks": number | string
 }
 
+export type DecisionAssessmentDetails = {
+  readonly "assessment": DecisionAssessmentSummary
+  readonly "target": DecisionImpactMetric
+  readonly "targetMet": null | boolean
+  readonly "guardrail": DecisionImpactMetric
+  readonly "guardrailObservation": null | string
+  readonly "guardrailObservedOn": null | string
+  readonly "guardrailBreached": null | boolean
+  readonly "baselineWindow": DecisionImpactWindow
+  readonly "measurementWindow": DecisionImpactWindow
+  readonly "measurementDays": number | string
+  readonly "observedChange": null | string
+  readonly "estimatedEffect": null | string
+  readonly "estimateUnit": null | string
+  readonly "method": null | string
+  readonly "confidence": null | string
+  readonly "assumptions": ReadonlyArray<string>
+  readonly "confounders": ReadonlyArray<DecisionImpactConfounder>
+  readonly "limitation": null | string
+  readonly "evidenceQueryIds": ReadonlyArray<string>
+  readonly "chart": DecisionImpactChartEvidence
+}
+
+export type DecisionAssessmentSummary = {
+  readonly "id": string
+  readonly "snapshot": EvidenceSnapshot
+  readonly "evaluatedThrough": string
+  readonly "recordedAt": string
+  readonly "outcome": string
+}
+
 export type DecisionComparisonPlan = {
   readonly "method": string
   readonly "kpiId": string
   readonly "entityId": string
   readonly "definitionId"?: null | string
+}
+
+export type DecisionDetailsResponse = {
+  readonly "decision": DecisionWorkItem
+  readonly "contentAvailability": string
+  readonly "authorId": null | string
+  readonly "authorDisplayName": null | string
+  readonly "createdAt": null | string
+  readonly "source": DecisionSourceDetails
+  readonly "planCoverage": string
+  readonly "visibleTaskCount": number | string
+  readonly "historyCoverage": string
+  readonly "history": ReadonlyArray<DecisionHistoryEntry>
 }
 
 export type DecisionDraft = {
@@ -304,6 +348,92 @@ export type DecisionDraft = {
 export type DecisionEffectView = {
   readonly "evaluatedThrough": string
   readonly "status": string
+}
+
+export type DecisionHistoryEntry = {
+  readonly "revision": number | string
+  readonly "cardVersion": number | string
+  readonly "status": string
+  readonly "reviewAction": null | string
+  readonly "actorId": string
+  readonly "recordedAt": string
+  readonly "feedback": null | string
+}
+
+export type DecisionImpactChartEvidence = {
+  readonly "snapshot": EvidenceSnapshot
+  readonly "queryId": null | string
+  readonly "definitionId": null | string
+  readonly "unit": null | string
+  readonly "target": string
+  readonly "measurementStartsOn": string
+  readonly "baseline": null | string
+  readonly "after": null | string
+  readonly "aggregateAvailability": string
+  readonly "observationCoverage": string
+  readonly "observations": ReadonlyArray<DecisionImpactObservation>
+}
+
+export type DecisionImpactConfounder = {
+  readonly "kind": string
+  readonly "reference": null | string
+  readonly "detailsAvailability": string
+}
+
+export type DecisionImpactListState = {
+  readonly "availability": string
+  readonly "measurementState": string
+  readonly "scopeId": null | string
+  readonly "snapshot": null | EvidenceSnapshot
+  readonly "cutoff": null | string
+  readonly "measurementAnchor": null | string
+  readonly "latest": null | DecisionAssessmentSummary
+  readonly "targetKpiId": null | string
+  readonly "targetLabel": null | string
+  readonly "unit": null | string
+  readonly "baseline": null | string
+  readonly "observed": null | string
+  readonly "targetValue": null | string
+  readonly "observedChange": null | string
+  readonly "targetMet": null | boolean
+}
+
+export type DecisionImpactMetric = {
+  readonly "kpiId": string
+  readonly "scopeId": string
+  readonly "definitionId": null | string
+  readonly "label": null | string
+  readonly "unit": null | string
+  readonly "direction": null | number | string
+  readonly "limit": string
+  readonly "comparison": DecisionMetricComparison
+  readonly "queryId": null | string
+}
+
+export type DecisionImpactObservation = {
+  readonly "date": string
+  readonly "value": string
+}
+
+export type DecisionImpactResponse = {
+  readonly "decisionId": string
+  readonly "scopeId": null | string
+  readonly "snapshot": null | EvidenceSnapshot
+  readonly "cutoff": null | string
+  readonly "availability": string
+  readonly "measurementState": string
+  readonly "executionRef": null | string
+  readonly "measurementAnchor": null | string
+  readonly "criterion": null | DecisionSuccessCriterion
+  readonly "latest": null | DecisionAssessmentSummary
+  readonly "historyCoverage": string
+  readonly "history": ReadonlyArray<DecisionAssessmentSummary>
+  readonly "selected": null | DecisionAssessmentDetails
+}
+
+export type DecisionImpactWindow = {
+  readonly "from": string
+  readonly "through": string
 }
 
 export type DecisionMetricComparison = number
@@ -331,6 +461,24 @@ export type DecisionReviewRequest = {
   readonly "tasks": null | ReadonlyArray<DecisionTaskPlan>
 }
 
+export type DecisionSourceDetails = {
+  readonly "availability": string
+  readonly "type": null | string
+  readonly "reference": null | string
+  readonly "reportId": null | string
+  readonly "reportVersionRef": null | string
+  readonly "documentRef": null | string
+  readonly "selectedOptionId": null | string
+  readonly "problemStatement": null | string
+  readonly "rationale": null | string
+  readonly "expectedImpact": null | string
+  readonly "risk": null | string
+  readonly "cost": null | string
+  readonly "confidence": null | number | string
+  readonly "evidenceRefs": null | ReadonlyArray<string>
+  readonly "documentFragments": null | ReadonlyArray<DocumentFragmentRef>
+}
+
 export type DecisionSuccessCriterion = {
   readonly "target": DecisionMetricCriterion
   readonly "measurementDays": number | string
@@ -344,6 +492,13 @@ export type DecisionTaskEvent = {
   readonly "recordedAt": string
 }
 
+export type DecisionTaskParent = {
+  readonly "id": string
+  readonly "contentAvailability": string
+  readonly "action": null | string
+  readonly "approverId": null | string
+}
+
 export type DecisionTaskPlan = {
   readonly "id": string
   readonly "action": string
@@ -352,6 +507,15 @@ export type DecisionTaskPlan = {
   readonly "dueAt": string
   readonly "prerequisiteId": null | string
   readonly "startsMeasurement": boolean
+}
+
+export type DecisionTaskPrerequisite = {
+  readonly "id": string
+  readonly "action": string
+  readonly "scopeId": string
+  readonly "assigneeId": string
+  readonly "dueAt": string
+  readonly "status": string
 }
 
 export type DecisionTaskUpdate = {
@@ -373,6 +537,11 @@ export type DecisionTaskView = {
   readonly "status": string
   readonly "canUpdate": boolean
   readonly "history": ReadonlyArray<DecisionTaskEvent>
+  readonly "prerequisiteVisibility": string
+  readonly "prerequisite": null | DecisionTaskPrerequisite
+  readonly "parentDecision": DecisionTaskParent
+  readonly "executedAt": null | string
+  readonly "executionEvidenceRef": null | string
 }
 
 export type DecisionWorkItem = {
@@ -386,11 +555,15 @@ export type DecisionWorkItem = {
   readonly "deadline": null | string
   readonly "approverId": null | string
   readonly "feedback": null | string
+  readonly "isAuthor": boolean
   readonly "canReview": boolean
   readonly "canRevise": boolean
   readonly "measurementStartsAt": null | string
   readonly "tasks": ReadonlyArray<DecisionTaskView>
   readonly "effect"?: null | DecisionEffectView
+  readonly "homeImpact"?: null | DecisionImpactListState
+  readonly "authorId"?: null | string
+  readonly "sourceType"?: null | string
 }
 
 export type DecisionWorklist = {
@@ -456,6 +629,91 @@ export type EvidenceSnapshot = {
 }
 
 export type FollowUpTaskStatus = number
+
+export type HomeHealthEvidence = {
+  readonly "availability": string
+  readonly "coverage": string
+  readonly "score": null | number | string
+  readonly "classification": string
+  readonly "healthyKpiCount": null | number | string
+  readonly "warningKpiCount": null | number | string
+  readonly "criticalKpiCount": null | number | string
+  readonly "evaluableKpiCount": null | number | string
+  readonly "applicableKpiCount": null | number | string
+  readonly "catalogKpiCount": null | number | string
+}
+
+export type HomeHealthNode = {
+  readonly "id": string
+  readonly "parentId": null | string
+  readonly "displayName": null | string
+  readonly "evidence": HomeHealthEvidence
+}
+
+export type HomeHealthResponse = {
+  readonly "snapshot": EvidenceSnapshot
+  readonly "scopeId": string
+  readonly "cutoff": null | string
+  readonly "nodes": ReadonlyArray<HomeHealthNode>
+}
+
+export type HomeSignalCounts = {
+  readonly "total": number | string
+  readonly "new": number | string
+  readonly "ongoing": number | string
+  readonly "escalated": number | string
+}
+
+export type HomeSignalEvidence = {
+  readonly "queryId": null | string
+  readonly "workflowObservationId": null | string
+  readonly "followUpId": null | string
+  readonly "escalationRef": null | string
+}
+
+export type HomeSignalItem = {
+  readonly "id": string
+  readonly "recipientId": string
+  readonly "lifecycle": string
+  readonly "severity": string
+  readonly "rank": number | string
+  readonly "priorityPosition": null | number | string
+  readonly "scopeId": null | string
+  readonly "ownerId": null | string
+  readonly "title": null | string
+  readonly "reading": null | string
+  readonly "unit": null | string
+  readonly "explanation": null | string
+  readonly "observedOn": null | string
+  readonly "members": ReadonlyArray<HomeSignalMember>
+}
+
+export type HomeSignalMember = {
+  readonly "episodeId": string
+  readonly "scopeId": string
+  readonly "ownerId": string
+  readonly "kind": string
+  readonly "kpiId": null | string
+  readonly "definitionId": null | string
+  readonly "title": null | string
+  readonly "severity": string
+  readonly "reading": null | string
+  readonly "unit": null | string
+  readonly "observedOn": null | string
+  readonly "suppressed": boolean
+  readonly "evidence": HomeSignalEvidence
+}
+
+export type HomeSignalsResponse = {
+  readonly "snapshot": EvidenceSnapshot
+  readonly "scopeId": string
+  readonly "recipientId": string
+  readonly "cutoff": null | string
+  readonly "availability": string
+  readonly "coverage": string
+  readonly "counts": null | HomeSignalCounts
+  readonly "items": ReadonlyArray<HomeSignalItem>
+}
 
 export type IFormFile = string
 
@@ -819,6 +1077,9 @@ export type ReportProposalView = {
   readonly "requiredScopes": ReadonlyArray<string>
   readonly "deadline": string
   readonly "criterion": DecisionSuccessCriterion
+  readonly "reportId": string
+  readonly "reportVersionRef": null | string
+  readonly "decisionId": string
 }
 
 export type ReportVersionPage = {

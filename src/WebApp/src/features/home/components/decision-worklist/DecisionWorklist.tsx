@@ -1,68 +1,85 @@
 import { FileTextOutlined } from '@ant-design/icons'
 import { Segmented } from 'antd'
 import { useId, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Panel, SectionHeader } from '../../../../shared/design-system/patterns/Panel'
 import { PanelState } from '../../../../shared/design-system/patterns/PanelState'
+import { HomeReadNotice } from '../../HomeReadNotice'
+import { useHomeRead } from '../../use-home-read'
+import { filterDecisions } from '../../senior/home-decisions'
 import { DecisionDetailDrawer } from './DecisionDetailDrawer'
 import { DecisionItem, decisionStatus } from './DecisionItem'
-import type { DecisionStatus, DecisionWorklistEntry } from './DecisionItem'
+import type { DecisionListEntry, DecisionStatus, DecisionWorklistEntry } from './DecisionItem'
 import './decision-worklist.css'
 
 const summaryStatuses = ['Pending', 'RevisionRequested', 'Confirmed'] as const
-type DecisionFilter = 'all' | DecisionStatus
+type DecisionFilter = 'all' | 'mine' | DecisionStatus
 const filters = [
   { value: 'all' as const, label: 'همه' },
   ...([...summaryStatuses, 'Rejected'] as const).map(value => ({ value, label: decisionStatus[value].label })),
 ]
 const formatCount = new Intl.NumberFormat('fa-IR')
 
-export function DecisionWorklist({ decisions }: { decisions: readonly DecisionWorklistEntry[] }) {
+export function DecisionWorklist({ decisions = [], state, loadDetails, actions }: {
+  decisions?: readonly (DecisionListEntry | DecisionWorklistEntry)[]
+  state?: ReactNode
+  loadDetails?: (id: string, signal: AbortSignal) => Promise<DecisionWorklistEntry>
+  actions?: ReactNode
+}) {
   const headingId = useId()
   const [filter, setFilter] = useState<DecisionFilter>('all')
-  const [selected, setSelected] = useState<DecisionWorklistEntry>()
+  const [selected, setSelected] = useState<DecisionListEntry | DecisionWorklistEntry>()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const drawerTrigger = useRef<HTMLElement>(null)
   const counts = { Pending: 0, RevisionRequested: 0, Confirmed: 0, Rejected: 0 }
   for (const decision of decisions) counts[decision.status]++
-  const visible = filter === 'all' ? decisions : decisions.filter(decision => decision.status === filter)
+  const visible = filterDecisions(decisions, filter)
+  const options = loadDetails ? [filters[0], { value: 'mine' as const, label: 'تصمیم‌های من' }, ...filters.slice(1)] : filters
+  const detail = useHomeRead(drawerOpen && loadDetails && selected ? selected.id : null,
+    signal => loadDetails!(selected!.id, signal))
 
   return (
     <section className="hm-decisions" aria-labelledby={headingId} dir="rtl">
       <Panel density="compact" surface="raised">
-        <SectionHeader id={headingId} level={2} title={<><FileTextOutlined aria-hidden="true" /> کارتابل تصمیم‌ها</>} />
-        <dl className="hm-decisions__summary" aria-label="خلاصهٔ وضعیت تصمیم‌ها">
-          {summaryStatuses.map(status => {
-            const { label, icon: Icon } = decisionStatus[status]
-            return (
-              <div key={status}>
-                <dt><Icon aria-hidden="true" /> {label}</dt>
-                <dd>{formatCount.format(counts[status])}</dd>
-              </div>
-            )
-          })}
-        </dl>
-        <div>
-          <Segmented<DecisionFilter> size="small" name={`${headingId}-filter`} aria-label="فیلتر وضعیت تصمیم‌ها"
-            options={filters} value={filter} onChange={setFilter} />
-        </div>
-        {visible.length > 0 ? (
-          <>
-            <span className="didrah-home__visually-hidden" role="status">
-              {filter === 'all' ? 'همه' : decisionStatus[filter].label}، {formatCount.format(visible.length)} تصمیم
-            </span>
-            <ul className="hm-decisions__list" role="list">
-              {visible.map(decision => (
-                <DecisionItem key={decision.id} decision={decision} onDetails={trigger => {
-                  drawerTrigger.current = trigger
-                  setSelected(decision)
-                  setDrawerOpen(true)
-                }} />
-              ))}
-            </ul>
-          </>
-        ) : <PanelState kind="empty" title="تصمیمی در این وضعیت وجود ندارد" />}
+        <SectionHeader id={headingId} level={2} title={<><FileTextOutlined aria-hidden="true" /> کارتابل تصمیم‌ها</>}
+          actions={actions} />
+        {state ?? <>
+          <dl className="hm-decisions__summary" aria-label="خلاصهٔ وضعیت تصمیم‌ها">
+            {summaryStatuses.map(status => {
+              const { label, icon: Icon } = decisionStatus[status]
+              return (
+                <div key={status}>
+                  <dt><Icon aria-hidden="true" /> {label}</dt>
+                  <dd>{formatCount.format(counts[status])}</dd>
+                </div>
+              )
+            })}
+          </dl>
+          <div>
+            <Segmented<DecisionFilter> size="small" name={`${headingId}-filter`} aria-label="فیلتر وضعیت تصمیم‌ها"
+              options={options} value={filter} onChange={setFilter} />
+          </div>
+          {visible.length > 0 ? (
+            <>
+              <span className="didrah-home__visually-hidden" role="status">
+                {options.find(option => option.value === filter)?.label}، {formatCount.format(visible.length)} تصمیم
+              </span>
+              <ul className="hm-decisions__list" role="list">
+                {visible.map(decision => (
+                  <DecisionItem key={decision.id} decision={decision} onDetails={trigger => {
+                    drawerTrigger.current = trigger
+                    setSelected(decision)
+                    setDrawerOpen(true)
+                  }} />
+                ))}
+              </ul>
+            </>
+          ) : <PanelState kind="empty" title="تصمیمی در این وضعیت وجود ندارد" />}
+        </>}
       </Panel>
-      {selected && <DecisionDetailDrawer decision={selected} open={drawerOpen} onClose={() => setDrawerOpen(false)}
+      {selected && <DecisionDetailDrawer decision={detail.kind === 'ready' ? detail.value :
+        'impact' in selected ? selected : undefined} open={drawerOpen} onClose={() => setDrawerOpen(false)}
+        state={loadDetails && detail.kind !== 'ready' ? <HomeReadNotice read={detail} /> : undefined}
         onClosed={() => drawerTrigger.current?.focus({ preventScroll: true })} />}
     </section>
   )

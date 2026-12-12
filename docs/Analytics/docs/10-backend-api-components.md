@@ -112,6 +112,12 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Related ADRs:** ADR-0010, ADR-0011, ADR-0015, ADR-0017.
 - **Open issues:** None.
 
+The decision worklist uses the authenticated manager and current authorized scope to identify authorship. Approval and task assignment grant separate access. An eligible report proposal uses the same Backend decision identity for the read response and adoption. The worklist supplies `ReportVersionRef` when the manager can read the exact published version and its stored analysis block, option, and accepted receipt match the proposal. Unselected proposals and legacy publications without provenance have a null version reference. Eligible proposals remain available for adoption. The worklist keeps the validation receipts private.
+
+The decision detail read returns the current authorized card, plan coverage, and authorized entries from the most recent 100 decision transitions. It reports whether the history is complete, partial, unavailable, or withheld. The Backend uses stored revisions for timestamps, actors, review feedback, and creation evidence. A task-only update does not add a decision transition. A manager with assignment-only access receives their tasks and the permitted parent ID and status. The Backend withholds the parent action, author identity, source, full plan, and history. Each prerequisite has a visibility state of `none`, `visible`, or `withheld`. The Backend gives details only when the viewer can read that task. Executed time and execution evidence come from the recorded execution event. Overdue is an independent property.
+
+A report source read uses the accepted receipt, analysis block, and option to verify the deterministic adoption ID. The owner must still pass the report recipient and scope checks. The Backend returns the exact authorized publication version only if its saved selection matches the same block, option, and receipt. A document source read verifies the exact authorized document job, validation receipt, and accepted draft ID. It returns the accepted document reference and selected fragments for that revision. Unsupported fields are null. A source may be unavailable even when the decision is visible. The decision detail read keeps validation receipts private.
+
 <a id="run-coordinator"></a>
 
 ### Run Coordinator
@@ -222,7 +228,7 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Responsibilities:** Publish a new version, unlock the next job, audit, and forward valid reports for export.
 - **Inputs:** Validated report package, enriched or deterministic fallback, with a successful validation receipt.
 - **Outputs:** Published version and publication receipt.
-- **Owned state:** Published report versions in PostgreSQL.
+- **Owned state:** Published report versions in PostgreSQL. A new original version can include private provenance in `report_analysis.published_versions.proposal_sources`.
 - **Dependencies:** PostgreSQL, Audit Service, and Submission Exporter.
 - **Security boundary:** Only validated content can publish.
 - **Forbidden responsibilities:** Generate content, hide source gaps, or mutate old versions.
@@ -231,6 +237,8 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Observability:** Record version, hash, status, receipt, and trace ID.
 - **Related ADRs:** ADR-0003, ADR-0004, ADR-0009, ADR-0011.
 - **Open issues:** Reconciliation cadence remains open.
+
+The renderer passes the selected analysis block and option for each decision card to Publisher. Publisher verifies that the selected option belongs to an accepted writer insight for the same report. It saves the exact block, option, and accepted proposal receipt with the new version. The block and option identify the canonical proposal source. The formal brief, its hash, and its publication receipt retain their existing format. A retry returns the stored version. A restatement has its own version and does not inherit the proposal provenance.
 
 <a id="submission-exporter"></a>
 
@@ -271,6 +279,21 @@ The container uses the Identity Provider, PostgreSQL, Protected File Archive, Ag
 - **Observability:** Record type, version, scope reference, result, latency, and trace ID.
 - **Related ADRs:** ADR-0003, ADR-0004, ADR-0005, ADR-0009, ADR-0028.
 - **Stage 7 design:** The architecture direction, web-v1 artifact, compatibility principles, initial chart allowlist and configurable defaults, and numeric/failure semantics are accepted under [Doc 17](17-chart-presentation-contract.md#11-openapi-wire-contract-and-typescript-generation). Complete the exact wire schema, per-type constraints, effective policy bounds, numeric representation and verification before production integration. Production access grants remain subject to Doc 04.
+
+#### Home monitoring reads
+
+The product API uses the authenticated manager session. The Backend checks the Snapshot ID supplied by the caller and rejects a mismatch. Home Signals uses the current and pinned Dashboard scope and the exact report recipient. Home health uses the separate health-summary permission in the [Access Projection Matrix](04-security-and-trust.md#access-projection-matrix). Decision and Follow-Up uses its own access rules.
+
+- `GET /api/account/home/health` returns the authorized hierarchy from the Snapshot's effective organization. It applies current authorization before it returns a node. It binds a separate `home-health` database grant per node. The database returns counts from verified scalar readings at the pinned cutoff. It uses the same pinned definitions and threshold rules as the Dashboard catalog. Informational and non-evaluable KPIs contribute only to catalog coverage. A node without evaluable readings remains in the hierarchy with unavailable health. The complete applicable KPI population may be unavailable. The Backend reads Persian names from the Snapshot's verified unit and team files when available. The Web Application displays the node ID when the Snapshot has no name for that node.
+- `GET /api/account/home/signals` returns the stored ranked recipient feed for the current Snapshot. The Backend reuses episode, occurrence, escalation, suppression, grouping, and recipient context data. It withholds groups that include a member outside the authorized analytical scope. It excludes items for which all members are suppressed. Lifecycle counts cover the authorized item population before the result limit. The limit defaults to 50 and has a maximum of 100. The response gives the saved relative order, recipient lifecycle, severity, and KPI priority position where recorded. Grouped items retain their members and compatible source metadata. The response has no combined group reading. Missing numerical or explanatory evidence stays null. Lifecycle describes Signal Engine state. Human follow-up uses its own contract.
+- `GET /api/account/decisions/{id}` returns decision and task details with the authorization above. `GET /api/account/decisions?includeHomeImpact=true` adds `homeImpact` to existing decisions with a batched read. `GET /api/account/decisions/{id}/impact` returns the latest authorized assessment, recent history, and a requested assessment version by `assessmentId`. Impact requires full task-plan visibility and the applicable current and pinned analytical grants. The read checks the exact recorded execution, measurement anchor, duration, criterion, query scope, Snapshot, and cutoff. It does not evaluate a decision.
+- Impact keeps the measurement state, recorded result, target result, guardrail result, observed change, and estimated decision effect in separate fields. Trend data contains only verified dated observations for the exact query, definition, scope, dimension, unit, Snapshot, and windows. Approved aggregate comparison is available when the assessment records comparable aggregates. Missing dated observations stay missing.
+
+The health score is `(100 × healthy + 50 × warning) / (healthy + warning + critical)`. Each evaluable KPI has equal weight. Evaluate each scope separately using its own readings. Do not average child scores. Classify the decimal score before rounding. A score of at least 80 is healthy. A score of at least 50 and less than 80 is warning. A score less than 50 is critical. With zero evaluable KPIs, the score and classification are unavailable. Warning and critical counters remain independent of classification.
+
+Decision list items include the author identifier when the viewer can read the card. The list supplies a source type when the recorded validation identifies it under the decision access rules. Full provenance stays in the detail read. The opt-in Impact list includes verified target values from the latest persisted assessment and the confirmed criterion. The elapsed window and the presence of a persisted assessment determine the measurement state. A missing assessment and a stored insufficient-data outcome have separate states.
+
+[Generated web-v1 contract](../../../src/WebApp/src/shared/api/web-v1.openapi.json) · [Field mappings and verification](../../verification/home-backend-contracts-20261212.md)
 
 <a id="audit-service"></a>
 
