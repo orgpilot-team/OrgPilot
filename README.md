@@ -68,19 +68,19 @@ docker compose exec -T scheduler-replay dotnet OrgPilot.SchedulerReplay.dll --ch
 
 Both health endpoints return `Healthy`. The Worker check stores and reads synthetic bytes in an isolated archive directory, confirms repeated storage returns the same reference, and removes the check data. The Scheduler check confirms it can reach the API. The API and Worker each wait for their migration job to exit with code 0. The initial Foundation migration establishes a version marker. The owning modules add business tables through their own migration chains.
 
-### Agent Runtime development profile
+### Agent Runtime in Compose
 
-The separate Python container uses the restricted database login and existing internal network. Set `ORGPILOT_AGENT_RUNTIME_PASSWORD` in the untracked `.env` before starting the profile. A fresh PostgreSQL volume creates the login through the mounted init script. For an existing installation, recreate the PostgreSQL container with the new environment (preserve the named volume), then run the idempotent administrator provisioning scripts in order:
+The separate Python container starts with `docker compose up` and uses a restricted database login over the internal network. Set `ORGPILOT_AGENT_RUNTIME_PASSWORD` in the untracked Compose environment file. A fresh PostgreSQL volume creates the login through the mounted init script. For an existing database without the Agent Runtime login, recreate the PostgreSQL container with the password configured, preserving the named volume, then run the idempotent administrator provisioning scripts in order:
 
 ```bash
 docker compose up -d --force-recreate postgresql
 docker compose exec -T postgresql psql -U orgpilot_admin -d orgpilot -f /docker-entrypoint-initdb.d/20-agent-runtime-role.sql
 docker compose exec -T postgresql psql -U orgpilot_admin -d orgpilot -f /docker-entrypoint-initdb.d/30-agent-runtime-login.sql
-docker compose --profile agent up -d --build --wait agent-runtime
-docker compose --profile agent run --rm --no-deps agent-runtime --check
+docker compose up -d --build --wait agent-runtime
+docker compose exec -T agent-runtime python -m jobs --check
 ```
 
-The login script does not rotate existing passwords. The profile currently starts the durable runner foundation; it does not claim production workloads until their authorized graphs are registered. No model API key or published Agent Runtime port is required for this foundation.
+The login script preserves existing passwords. Configure the model provider, token limits, and rates in the Compose environment file to process assistant questions and other model-backed jobs. With an empty `LLM_API_KEY`, the runner stays idle. Agent Runtime communicates over the internal network without a published port.
 
 To inspect the local development database from a terminal, run `docker compose exec postgresql psql -U orgpilot_admin -d orgpilot`, then use `\dt foundation.*` to list the current foundation tables. For a graphical database client, such as the PostgreSQL extension for VS Code, connect to `127.0.0.1` on port `5432` (or `ORGPILOT_POSTGRES_PORT`), database `orgpilot`, username `orgpilot_admin`, and the password in `ORGPILOT_POSTGRES_PASSWORD` in `.env`. This host access is local development only; the database is not published on external interfaces.
 
