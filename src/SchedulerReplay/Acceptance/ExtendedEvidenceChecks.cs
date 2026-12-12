@@ -1575,7 +1575,9 @@ internal static class ExtendedEvidenceChecks
             }
 
             var questionInput = await questions.InputAsync(fence, default);
-            Check(questionInput is { Document: { } attached } &&
+            Check(questionInput is { Document: { } attached, RegisteredMetrics.Dimensions: { } dimensions } &&
+                questionInput.ReferenceDate == "2026-12-01" &&
+                dimensions.Items.SequenceEqual([new ScopedMetricDimension("KPI", "channel")]) &&
                 attached.JobId == admission.JobId && attached.ReceiptRef == admission.ReceiptRef &&
                 attached.ValidationReceiptRef == documentAccepted!.ValidationReceiptRef &&
                 attached.Fragments.Count == 2 && attached.Fragments[0].Contains("۱۷", StringComparison.Ordinal) &&

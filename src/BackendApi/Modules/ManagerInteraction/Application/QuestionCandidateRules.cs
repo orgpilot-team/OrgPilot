@@ -7,7 +7,7 @@ internal sealed record QuestionCandidate(string Kind, string? Sql, ChartIntent? 
 
 internal static class QuestionCandidateRules
 {
-    internal static QuestionCandidate? Parse(string mode, string payload, string? modelCompletion)
+    internal static QuestionCandidate? Parse(string mode, string payload, string? modelResponseContent)
     {
         try
         {
@@ -22,19 +22,20 @@ internal static class QuestionCandidateRules
             if (mode != "adhoc")
             {
                 return mode is "registered" or "refused" or "refused-individual" &&
-                    kind == mode && candidate.EnumerateObject().Count() == 1 && modelCompletion is null
+                    kind == mode && candidate.EnumerateObject().Count() == 1 && modelResponseContent is null
                     ? new(kind, null) : null;
             }
 
-            if (modelCompletion is null || candidate.EnumerateObject().Count() != (candidate.TryGetProperty("chart_intent", out _) ? 4 : 3) ||
+            if (modelResponseContent is null ||
+                candidate.EnumerateObject().Count() != (candidate.TryGetProperty("chart_intent", out _) ? 4 : 3) ||
                 !Guid.TryParse(Text(candidate, "model_call_id"), out var callId) || callId == Guid.Empty ||
                 !candidate.TryGetProperty("sql", out var sql))
             {
                 return null;
             }
 
-            using var completion = JsonDocument.Parse(modelCompletion);
-            var generated = completion.RootElement;
+            using var response = JsonDocument.Parse(modelResponseContent);
+            var generated = response.RootElement;
             if (generated.ValueKind != JsonValueKind.Object || !Unique(generated) ||
                 generated.EnumerateObject().Count() != (generated.TryGetProperty("chart_intent", out _) ? 3 : 2) || Text(generated, "kind") != kind ||
                 !generated.TryGetProperty("sql", out var originalSql) ||

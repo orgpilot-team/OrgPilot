@@ -18,11 +18,26 @@ class QuestionMetricOption(StoredContract):
     measure: Annotated[str, Field(min_length=1, max_length=64)]
     label: Annotated[str, Field(min_length=1, max_length=200)]
     unit: Annotated[str, Field(min_length=1, max_length=50)]
+    definition_id: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    window: Literal["day", "rolling7", "rolling30", "month-to-date", "history"] | None = None
+    favorable_direction: Literal["higher", "lower"] | None = None
+    has_target: bool | None = None
+
+
+class QuestionMetricDimension(StoredContract):
+    measure: Annotated[str, Field(min_length=1, max_length=64)]
+    dimension_type: Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class QuestionDimensionCatalog(StoredContract):
+    items: Annotated[list[QuestionMetricDimension], Field(max_length=20)]
+    truncated: bool
 
 
 class QuestionMetricCatalog(StoredContract):
     items: Annotated[list[QuestionMetricOption], Field(max_length=20)]
     truncated: bool
+    dimensions: QuestionDimensionCatalog | None = None
 
 
 class QuestionInput(StoredContract):
@@ -36,6 +51,7 @@ class QuestionInput(StoredContract):
     document: QuestionDocumentContext | None = None
     chart_intent: QuestionChartIntent | None = None
     registered_metrics: QuestionMetricCatalog | None = None
+    reference_date: NonEmpty | None = None
 
 
 class AcceptedQuestion(StoredContract):

@@ -671,10 +671,6 @@ namespace OrgPilot.BackendApi.Modules.AnalysisCoordination.Migrations
                         .HasColumnType("numeric")
                         .HasColumnName("charged_usd");
 
-                    b.Property<string>("Completion")
-                        .HasColumnType("text")
-                        .HasColumnName("completion");
-
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -744,6 +740,10 @@ namespace OrgPilot.BackendApi.Modules.AnalysisCoordination.Migrations
                     b.Property<decimal>("ReservedUsd")
                         .HasColumnType("numeric")
                         .HasColumnName("reserved_usd");
+
+                    b.Property<string>("ResponseContent")
+                        .HasColumnType("text")
+                        .HasColumnName("completion");
 
                     b.Property<bool>("Retryable")
                         .ValueGeneratedOnAdd()

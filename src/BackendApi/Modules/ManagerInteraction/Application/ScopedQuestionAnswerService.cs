@@ -66,6 +66,23 @@ internal sealed class ScopedQuestionAnswerService(IManagerIdentityResolver ident
         };
     }
 
+    internal static ScopedQuestionAnswer Clarification(string questionId, AuthenticatedManager actor, bool hasDocument) =>
+        new(questionId, actor.Id, "clarification_requested", hasDocument
+            ? "برای مقایسه با سند پیوست، تاریخ دقیق بازه‌ها و تعریف شاخص گزارش بیرونی را مشخص کنید."
+            : "لطفاً مشخص کنید منظورتان کدام شاخص یا بازهٔ زمانی است.", null);
+
+    internal static ScopedQuestionAnswer FromDocumentRead(string questionId, AuthenticatedManager actor, EvidenceRead read)
+    {
+        var answer = FromAuthorizedRead(questionId, actor, read);
+        return answer.AnswerStatus == "answered"
+            ? answer with
+            {
+                AnswerFa = "جدول شامل نتایج مجاز داشبورد است. برای اثبات اختلاف با سند بیرونی، " +
+                    "بازه‌ها و تعریف شاخص هر دو منبع باید همسان‌سازی شوند؛ علت اختلاف هنوز تأیید نشده است."
+            }
+            : answer;
+    }
+
     private static IReadOnlyDictionary<string, JsonElement> ProjectRow(JsonElement row, Guid queryId)
     {
         if (row.ValueKind != JsonValueKind.Object)

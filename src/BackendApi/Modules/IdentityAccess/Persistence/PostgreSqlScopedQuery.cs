@@ -792,6 +792,42 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return items;
     }
 
+    public async Task<IReadOnlyList<ScopedMetricDimension>> ReadQuestionDimensionsAsync(EvidenceGrant grant,
+        DateOnly cutoff, int limit, CancellationToken token)
+    {
+        if (grant.Request.Resource != EvidenceResource.Metrics ||
+            grant.Request.Purpose != EvidencePurpose.MonitorPerformance)
+        {
+            throw new UnauthorizedAccessException("Question dimension discovery requires a metrics grant.");
+        }
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, MaximumRows);
+
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var transaction = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: true, token);
+        var dimensions = new List<ScopedMetricDimension>();
+        await using (var command = new NpgsqlCommand("""
+            SELECT DISTINCT measure COLLATE "C", dimension_type COLLATE "C"
+            FROM scoped_evidence.metric_history
+            WHERE scope_id = @scope AND period BETWEEN @cutoff - 29 AND @cutoff
+              AND dimension_type IS NOT NULL
+            ORDER BY 1, 2 LIMIT @limit
+            """, connection, transaction))
+        {
+            command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+            command.Parameters.AddWithValue("cutoff", cutoff);
+            command.Parameters.AddWithValue("limit", limit);
+            await using var reader = await command.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token))
+            {
+                dimensions.Add(new(reader.GetString(0), reader.GetString(1)));
+            }
+        }
+        await transaction.RollbackAsync(token);
+        return dimensions;
+    }
+
     public async Task<IReadOnlyList<NativeCatalogEntry>> ReadNativeCatalogAsync(EvidenceGrant grant,
         string? after, int limit, CancellationToken token)
     {

@@ -34,6 +34,15 @@ internal static class QuestionAnswerChecks
                 "Non-answer state remains distinct without evidence rows: " + state);
         }
 
+        var clarification = ScopedQuestionAnswerService.Clarification("Q09", actor, hasDocument: true);
+        var documentAnswer = ScopedQuestionAnswerService.FromDocumentRead("Q09", actor,
+            new(query, "available", [evidence.RootElement]));
+        Check(clarification is { AnswerStatus: "clarification_requested", Rows: null } &&
+            clarification.AnswerFa.Contains("تعریف شاخص", StringComparison.Ordinal) &&
+            documentAnswer.AnswerFa.Contains("علت اختلاف هنوز تأیید نشده است", StringComparison.Ordinal) &&
+            documentAnswer.Rows?.Single()["query_id"].GetGuid() == query,
+            "Document clarification asks for comparable inputs and the scoped answer preserves lineage without claiming cause");
+
         using var forged = JsonDocument.Parse("""{"query_id":"fake","value":300}""");
         Check(IsRejected(new(query, "refused_out_of_scope", [evidence.RootElement])) &&
             IsRejected(new(query, "execution_failed", [])) &&

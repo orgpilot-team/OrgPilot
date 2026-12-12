@@ -6,9 +6,10 @@ from uuid import uuid4
 
 from graphs.interactive_question import InteractiveQuestionGraph, STEP_KEY
 from graphs.question_backend import (
-    AcceptedQuestion, QuestionBackend, QuestionDocumentContext, QuestionInput,
-    QuestionMetricCatalog, QuestionMetricOption,
+    AcceptedQuestion, QuestionBackend, QuestionDimensionCatalog, QuestionDocumentContext, QuestionInput,
+    QuestionMetricCatalog, QuestionMetricDimension, QuestionMetricOption,
 )
+from graphs.question_prompt import PROMPT_VERSION, build_model_context
 from jobs.contracts import Candidate, Claim, QuestionChartIntent, QuestionChartPolicy, TrustedContext
 from jobs.conversation import ConversationHistory, ConversationScope, ValidatedTurn
 from jobs.repository import JobRepository
@@ -62,7 +63,7 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.backend.question_input.return_value = original.model_copy(update={"chart_intent": intent})
         self.assertTrue(await self.graph.authorize(claim))
         history = ConversationHistory(scope=ConversationScope.from_claim(claim, "session"), turns=())
-        context = json.loads(self.graph._model_context(self.backend.question_input.return_value, history))
+        context = json.loads(build_model_context(self.backend.question_input.return_value, history))
         self.assertEqual(context["chart_intent"]["measure_ref"], "KPI-A")
         self.assertNotIn("value", context["chart_intent"])
         self.backend.question_input.return_value = original
@@ -102,7 +103,7 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.backend.question_input.return_value = original.model_copy(update={"registered_metrics": catalog})
         self.assertTrue(await self.graph.authorize(claim))
         history = ConversationHistory(scope=ConversationScope.from_claim(claim, "session"), turns=())
-        context = json.loads(self.graph._model_context(self.backend.question_input.return_value, history))
+        context = json.loads(build_model_context(self.backend.question_input.return_value, history))
         self.assertEqual(context["registered_metrics"]["items"], [
             {"measure": "P_NEW_KPI", "label": "شاخص جدید", "unit": "count"},
         ])
@@ -111,6 +112,60 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.backend.question_input.return_value = self.backend.question_input.return_value.model_copy(
             update={"registered_metrics": catalog})
         self.assertFalse(await self.graph.authorize(replay))
+
+    async def test_current_replay_prompt_uses_verified_metadata_and_retains_multi_measure_request(self) -> None:
+        claim = self.fixture("adhoc", "run-a")
+        claim = claim.model_copy(update={"trusted_context": claim.trusted_context.model_copy(
+            update={"prompt_version": PROMPT_VERSION},
+        )})
+        question = self.backend.question_input.return_value
+        self.backend.question_input.return_value = question.model_copy(update={
+            "reference_date": "2026-12-01",
+            "registered_metrics": QuestionMetricCatalog(items=[QuestionMetricOption(
+                measure="KPI-A", label="زمان پاسخ", unit="hours", definition_id="registered-v1",
+                window="day", favorable_direction="lower", has_target=True,
+            )], truncated=False, dimensions=QuestionDimensionCatalog(items=[
+                QuestionMetricDimension(measure="KPI-DRILL", dimension_type="channel"),
+            ], truncated=False)),
+        })
+        self.repository.load_conversation.return_value = ConversationHistory(
+            scope=ConversationScope.from_claim(claim, "session"), turns=())
+        sql = "SELECT measure,period,value,source_query_id FROM metrics"
+        self.gateway.complete.return_value = ModelOutcome(
+            "completed", uuid4(), json.dumps({"kind": "adhoc", "sql": sql}), "sealed-request",
+        )
+
+        self.assertTrue(await self.graph.authorize(claim))
+        await self.graph.execute(claim, None, [], self.repository)
+
+        self.gateway.complete.assert_awaited_once()
+        _, step, prompt, context_json, _ = self.gateway.complete.await_args.args
+        self.assertEqual(step, STEP_KEY)
+        self.assertIn("a single measure filter is not required", prompt)
+        self.assertIn("does not establish a calendar-week target", prompt)
+        context = json.loads(context_json)
+        self.assertEqual(context["cutoff"], "2026-11-30")
+        self.assertEqual(context["reference_date"], "2026-12-01")
+        self.assertEqual(context["registered_metrics"]["items"], [{
+            "measure": "KPI-A", "label": "زمان پاسخ", "unit": "hours", "definition_id": "registered-v1",
+            "window": "day", "favorable_direction": "lower", "has_target": True,
+        }])
+        self.assertEqual(context["registered_metrics"]["dimensions"]["items"], [
+            {"measure": "KPI-DRILL", "dimension_type": "channel"},
+        ])
+        self.assertEqual(json.loads(self.repository.save_candidate.await_args.args[-1])["sql"], sql)
+        self.backend.accept_question.assert_awaited_once()
+
+    async def test_history_from_another_scope_never_reaches_the_model(self) -> None:
+        claim = self.fixture("adhoc")
+        scope = ConversationScope.from_claim(claim, "different-session")
+        self.repository.load_conversation.return_value = ConversationHistory(scope=scope, turns=())
+
+        await self.graph.execute(claim, None, [], self.repository)
+
+        self.gateway.complete.assert_not_awaited()
+        self.repository.save_candidate.assert_not_awaited()
+        self.repository.fail.assert_awaited_once_with(claim, "authorization-denied", False)
 
     async def test_registered_route_needs_no_model(self) -> None:
         claim = self.fixture("registered")
@@ -199,6 +254,7 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
         await self.graph.execute(claim, None, [], self.repository)
         args = self.gateway.complete.await_args.args
         self.assertEqual(args[1], STEP_KEY)
+        self.assertNotIn("a single measure filter is not required", args[2])
         model_context = json.loads(args[3])
         self.assertEqual(model_context["scope_id"], "unit-a")
         self.assertEqual(model_context["cutoff"], "2026-11-30")
