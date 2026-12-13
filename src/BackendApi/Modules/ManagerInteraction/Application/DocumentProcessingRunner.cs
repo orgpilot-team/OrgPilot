@@ -194,6 +194,32 @@ internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, Ar
         return saved?.Receipt.Snapshot == snapshot ? saved : null;
     }
 
+    internal async Task<QuestionDocumentContext?> ReadQuestionReferenceAsync(AuthenticatedManager actor,
+        EvidenceSnapshot snapshot, string scope, string? runId, string jobId, CancellationToken token)
+    {
+        var saved = await store.ReadStatusAsync(jobId, actor.Id, snapshot.OrganizationVersion,
+            snapshot.PolicyVersion, runId, token);
+        if (saved is not { State: "succeeded", Result: not null, ValidationReceiptRef: { } validation } ||
+            saved.Receipt.ActorId != actor.Id || saved.Receipt.ScopeId != scope || saved.Receipt.RunId != runId ||
+            saved.Receipt.Parse.Status != "parsed" ||
+            (runId is not null && saved.Receipt.Snapshot != snapshot))
+        {
+            return null;
+        }
+
+        if (runId is null &&
+            (await query.ReadProjectionAsync(saved.Receipt.Snapshot.Id, token) is not { } source ||
+                source.Snapshot != saved.Receipt.Snapshot || policy.DescribeDashboardAccess(actor, source)?.ScopeId != scope))
+        {
+            return null;
+        }
+
+        var context = new QuestionDocumentContext(jobId, saved.Receipt.ReceiptRef, validation,
+            saved.Receipt.Parse.Fragments.Select(fragment => fragment.Text).ToArray());
+        return JsonSerializer.SerializeToUtf8Bytes(context).Length <=
+            configuration.GetValue("DocumentProcessing:MaximumContextBytes", 24000) ? context : null;
+    }
+
     internal async Task AdoptAsync(DecisionActor actor, string jobId, int? expectedCardVersion,
         DecisionFollowUpService decisions, CancellationToken token)
     {

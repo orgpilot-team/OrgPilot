@@ -71,6 +71,7 @@ class TrustedContext(StoredContract):
     question_chart_intent: QuestionChartIntent | None = None
     question_chart_policy: QuestionChartPolicy | None = None
     question_authority_organization_version: NonEmpty | None = None
+    question_calendar_date: NonEmpty | None = None
 
     @model_validator(mode="after")
     def chart_context_is_paired(self) -> "TrustedContext":
@@ -84,6 +85,11 @@ class TrustedContext(StoredContract):
                 and (self.question_run_id is not None or self.resource != "metrics"
                      or self.question_mode not in ("registered", "adhoc"))):
             raise ValueError("Historical authority is restricted to interactive metric questions")
+        if (self.question_calendar_date is not None and
+                (self.question_run_id is not None or self.resource != "metrics"
+                 or self.question_mode != "registered" or self.question_measure is not None
+                 or self.evidence_refs or self.question_chart_intent is not None)):
+            raise ValueError("Calendar week comparisons require a registered product metrics question")
         return self
 
 

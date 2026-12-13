@@ -194,6 +194,45 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.gateway.complete.assert_not_awaited()
         self.repository.fail.assert_not_awaited()
 
+    async def test_calendar_week_registered_question_skips_provider_and_history(self) -> None:
+        claim = self.fixture("registered")
+        context = TrustedContext.model_validate({
+            **claim.trusted_context.model_dump(), "question_measure": None,
+            "question_calendar_date": "2026-11-30",
+        })
+        claim = claim.model_copy(update={"trusted_context": context})
+        question = self.backend.question_input.return_value
+        self.backend.question_input.return_value = question.model_copy(update={"measure": None})
+
+        self.assertTrue(await self.graph.authorize(claim))
+        await self.graph.execute(claim, None, [], self.repository)
+
+        self.repository.save_candidate.assert_awaited_once_with(
+            claim, 1, "generation", None, '{"kind":"registered"}',
+        )
+        self.backend.accept_question.assert_awaited_once_with(claim, "candidate-a")
+        self.gateway.complete.assert_not_awaited()
+        self.repository.load_conversation.assert_not_awaited()
+
+    async def test_product_document_requires_current_prompt_and_exact_pinned_reference(self) -> None:
+        legacy = self.fixture("adhoc")
+        context = legacy.trusted_context.model_copy(update={"evidence_refs": ["doc-job"]})
+        legacy = legacy.model_copy(update={"trusted_context": context})
+        current = legacy.model_copy(update={"trusted_context": context.model_copy(
+            update={"prompt_version": PROMPT_VERSION},
+        )})
+        question = self.backend.question_input.return_value
+        attachment = QuestionDocumentContext(job_id="doc-job", receipt_ref="parse", validation_receipt_ref="validated",
+                                             fragments=["دو بازهٔ بدون تاریخ"])
+        self.backend.question_input.return_value = question.model_copy(update={"document": attachment})
+
+        self.assertFalse(await self.graph.authorize(legacy))
+        self.assertTrue(await self.graph.authorize(current))
+        self.backend.question_input.return_value = question.model_copy(update={
+            "document": attachment.model_copy(update={"job_id": "other-job"}),
+        })
+        self.assertFalse(await self.graph.authorize(current))
+
     async def test_attachment_is_bound_and_sent_as_untrusted_context(self) -> None:
         claim = self.fixture("adhoc", "run-a")
         claim = claim.model_copy(update={"trusted_context": claim.trusted_context.model_copy(

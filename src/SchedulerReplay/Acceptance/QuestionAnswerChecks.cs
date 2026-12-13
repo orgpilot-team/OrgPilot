@@ -43,6 +43,18 @@ internal static class QuestionAnswerChecks
             documentAnswer.Rows?.Single()["query_id"].GetGuid() == query,
             "Document clarification asks for comparable inputs and the scoped answer preserves lineage without claiming cause");
 
+        Check(CalendarWeekTargetQuestion.Matches("کدام شاخص‌ها از هدف این هفته فاصله دارند؟") &&
+            CalendarWeekTargetQuestion.Matches("تحقق هدف‌های هفتهٔ جاری چطور بوده؟") &&
+            !CalendarWeekTargetQuestion.Matches("این هفته چند سفارش ثبت شد؟") &&
+            !CalendarWeekTargetQuestion.Matches("شاخص‌ها از هدف هفته قبل چقدر فاصله داشتند؟"),
+            "Current-week and target-comparison terms are required independently of the exact example wording");
+        var saturday = new DateOnly(2026, 12, 12);
+        Check(CalendarWeekSelection.At(saturday, saturday.AddDays(-1)) == new CalendarWeekSelection(saturday,
+                saturday.AddDays(-1)) &&
+            CalendarWeekSelection.At(saturday.AddDays(2), saturday.AddDays(1)) ==
+                new CalendarWeekSelection(saturday, saturday.AddDays(1)),
+            "The current Tehran date identifies a Saturday boundary, capped at the trusted evidence cutoff");
+
         using var forged = JsonDocument.Parse("""{"query_id":"fake","value":300}""");
         Check(IsRejected(new(query, "refused_out_of_scope", [evidence.RootElement])) &&
             IsRejected(new(query, "execution_failed", [])) &&

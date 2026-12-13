@@ -60,8 +60,15 @@ internal sealed class ScopedQuestionAnswerService(IManagerIdentityResolver ident
                     read.Rows.Select(row => ProjectRow(row, read.QueryId)).ToArray()),
             "refused_out_of_scope" when read.Rows.Count == 0 =>
                 new(questionId, actor.Id, "refused_out_of_scope", "دسترسی به داده‌های این پرسش در دامنهٔ شما مجاز نیست.", null),
-            "data_unavailable" when read.Rows.Count == 0 =>
-                new(questionId, actor.Id, "data_unavailable", "داده‌ای برای پاسخ به این پرسش در دسترس نیست.", null),
+            "data_unavailable" when read.Rows.Count == 0 => new(questionId, actor.Id, "data_unavailable",
+                read.Reason switch
+                {
+                    "calendar_week_target_unregistered" =>
+                        "برای شاخص‌های محدودهٔ شما، هدفی برای بازهٔ این هفته ثبت نشده است.",
+                    "calendar_week_data_unavailable" =>
+                        "برای شاخص‌های محدودهٔ شما، از ابتدای این هفته تا آخرین تاریخ معتبر داده‌ای در دسترس نیست.",
+                    _ => "داده‌ای برای پاسخ به این پرسش در دسترس نیست."
+                }, null),
             _ => throw new InvalidDataException("The evidence read cannot produce a validated question answer.")
         };
     }

@@ -792,6 +792,33 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         return items;
     }
 
+    public async Task<bool> HasCalendarWeekObservationsAsync(EvidenceGrant grant, CalendarWeekSelection week,
+        CancellationToken token)
+    {
+        if (grant.Request.Resource != EvidenceResource.Metrics || grant.Request.Purpose != EvidencePurpose.MonitorPerformance)
+        {
+            throw new UnauthorizedAccessException("Calendar week observation checks require a metric grant.");
+        }
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var transaction = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: true, token);
+        await using var command = new NpgsqlCommand("""
+            SELECT EXISTS (
+                SELECT 1 FROM scoped_evidence.metric_history
+                WHERE scope_id = @scope AND period BETWEEN @from AND @through AND value IS NOT NULL)
+            OR EXISTS (
+                SELECT 1 FROM scoped_evidence.metrics
+                WHERE scope_id = @scope AND period BETWEEN @from AND @through AND value IS NOT NULL)
+            """, connection, transaction);
+        command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+        command.Parameters.AddWithValue("from", week.From);
+        command.Parameters.AddWithValue("through", week.Through);
+        var result = (bool)(await command.ExecuteScalarAsync(token)
+            ?? throw new InvalidDataException("PostgreSQL did not return calendar week observation coverage."));
+        await transaction.RollbackAsync(token);
+        return result;
+    }
+
     public async Task<IReadOnlyList<ScopedMetricDimension>> ReadQuestionDimensionsAsync(EvidenceGrant grant,
         DateOnly cutoff, int limit, CancellationToken token)
     {

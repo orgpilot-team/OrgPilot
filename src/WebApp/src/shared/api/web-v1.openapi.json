@@ -5213,6 +5213,12 @@
               "null",
               "string"
             ]
+          },
+          "documentJobId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

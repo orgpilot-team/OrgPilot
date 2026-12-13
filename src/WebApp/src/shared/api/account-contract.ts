@@ -569,6 +569,7 @@ export type ManagerQuestionRequest = {
   readonly "chartIntent"?: null | ChartIntent
   readonly "expectedSnapshotId"?: null | string
   readonly "expectedHistoricalSnapshotId"?: null | string
+  readonly "documentJobId"?: null | string
 }
 
 export type NativeCatalogEntry = {

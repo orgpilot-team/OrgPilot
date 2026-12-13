@@ -90,7 +90,8 @@ class InteractiveQuestionGraph:
                      (context.prompt_version == PROMPT_VERSION and claim.run_id is not None))
                 and context.evidence_refs == ([question.document.job_id] if question.document else [])
                 and (question.document is None or
-                     (question.mode == "adhoc" and claim.run_id is not None))
+                     (question.mode == "adhoc" and (claim.run_id is not None or
+                      (context.prompt_version == PROMPT_VERSION and question.resource == "metrics"))))
                 and (question.registered_metrics is None or
                      (question.mode == "adhoc" and question.resource == "metrics"
                       and (context.prompt_version == PROMPT_VERSION or claim.run_id is None))))

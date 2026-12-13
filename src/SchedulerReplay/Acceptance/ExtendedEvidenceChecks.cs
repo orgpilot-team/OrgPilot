@@ -1879,6 +1879,60 @@ internal static class ExtendedEvidenceChecks
                 await productDocuments.StatusAsync(productTeam, productAdmission.JobId!, default) is null,
                 "The product document accepts a scoped draft without granting access to another manager");
 
+            var linkedRequest = new ManagerQuestionRequest(fixtureId + "-product-doc-question",
+                fixtureId + "-product-doc-chat", "چرا مقدار سند با عدد داشبورد فرق دارد؟", null, "metrics", null,
+                null, DocumentJobId: productAdmission.JobId);
+            var linkedDocumentDenied = false;
+            try
+            {
+                await productQuestions.SubmitAsync(productTeam, linkedRequest, default);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                linkedDocumentDenied = true;
+            }
+            Check(linkedDocumentDenied, "A product question cannot reference another manager's accepted document");
+            var linkedJob = await productQuestions.SubmitAsync(productActor, linkedRequest, default);
+            await ClaimAsync("AnswerManagerQuestion", linkedJob);
+            var linkedInput = await productQuestions.InputAsync(fence, default);
+            Check(linkedInput?.Document is { } linkedDocument && linkedDocument.JobId == productAdmission.JobId &&
+                linkedDocument.ValidationReceiptRef == originalProductDocument.ValidationReceiptRef,
+                "A product question resolves an already accepted immutable document reference");
+            const string linkedReply = """{"kind":"clarification","sql":null}""";
+            var linkedCall = await CompleteFixtureCallAsync("question-route-v1",
+                RequestWithPrompt("Request comparable period and sales definition.", JsonSerializer.Serialize(linkedInput)),
+                linkedReply);
+            var linkedCandidate = await SaveFixtureCandidateAsync(1, "generation", null,
+                JsonSerializer.Serialize(new { kind = "clarification", sql = (string?)null, model_call_id = linkedCall }));
+            Check(await productQuestions.AcceptAsync(fence, linkedCandidate, default) is not null &&
+                (await productQuestions.ReadStatusAsync(productActor, linkedJob, default))?.Answer is { } linkedAnswer &&
+                linkedAnswer.GetProperty("answer_status").GetString() == "clarification_requested" &&
+                !linkedAnswer.TryGetProperty("rows", out _),
+                "An ambiguous product document comparison asks for comparable inputs without claiming amounts");
+
+            var weekDate = new DateOnly(2026, 11, 30);
+            foreach (var (today, message) in new[]
+            {
+                (weekDate, "هدفی برای بازهٔ این هفته ثبت نشده"),
+                (weekDate.AddDays(5), "داده‌ای در دسترس نیست")
+            })
+            {
+                var weeklyRequest = new ManagerQuestionRequest(fixtureId + "-week-" + today.DayNumber,
+                    fixtureId + "-week-chat-" + today.DayNumber, "کدام شاخص‌ها از هدف این هفته فاصله دارند؟",
+                    null, null, null, null);
+                var weeklyActor = productActor with { Today = today };
+                var weeklyJob = await productQuestions.SubmitAsync(weeklyActor, weeklyRequest, default);
+                await ClaimAsync("AnswerManagerQuestion", weeklyJob);
+                var weeklyCandidate = await SaveFixtureCandidateAsync(1, "generation", null,
+                    """{"kind":"registered"}""");
+                Check(await productQuestions.AcceptAsync(fence, weeklyCandidate, default) is not null &&
+                    (await productQuestions.ReadStatusAsync(weeklyActor, weeklyJob, default))?.Answer is { } weeklyAnswer &&
+                    weeklyAnswer.GetProperty("answer_status").GetString() == "data_unavailable" &&
+                    weeklyAnswer.GetProperty("answer_fa").GetString()!.Contains(message, StringComparison.Ordinal) &&
+                    !weeklyAnswer.TryGetProperty("rows", out _),
+                    "A pinned current week distinguishes missing observations from no registered weekly target without a model call");
+            }
+
             var originalDraft = originalProductStatus?.Result?.Draft
                 ?? throw new InvalidDataException("Missing original product draft.");
             var revisionKey = fixtureId + "-product-revision";
