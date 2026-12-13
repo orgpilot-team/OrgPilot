@@ -1,5 +1,5 @@
 import { ExportOutlined, FileSearchOutlined, InfoCircleOutlined } from '@ant-design/icons'
-import { Button, Modal, Radio, Select, Switch } from 'antd'
+import { Button, Modal, Radio, Select, Skeleton, Switch } from 'antd'
 import { useReducedMotion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -77,7 +77,7 @@ function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
   )
 }
 
-export function TrendAnalysis({ snapshot }: { snapshot: SeniorDashboardData | undefined }) {
+export function TrendAnalysis({ snapshot, loading }: { snapshot: SeniorDashboardData | undefined; loading: boolean }) {
   const navigate = useNavigate()
   const reducedMotion = useReducedMotion()
   const { theme } = useDidrahTheme()
@@ -106,7 +106,7 @@ export function TrendAnalysis({ snapshot }: { snapshot: SeniorDashboardData | un
 
   return (
     <section className="senior-dashboard-analysis" aria-labelledby="senior-dashboard-analysis-heading">
-      <Panel density="compact" surface={data ? 'raised' : 'base'}>
+      <Panel density="compact" surface={data || loading ? 'raised' : 'base'}>
         <SectionHeader id="senior-dashboard-analysis-heading" level={2} title="تحلیل روند شاخص‌ها" actions={data && (
           <div className="senior-dashboard-analysis-toolbar">
             <div className="senior-dashboard-compare">
@@ -146,7 +146,17 @@ export function TrendAnalysis({ snapshot }: { snapshot: SeniorDashboardData | un
               {comparisonNotice && <span className="senior-dashboard-comparison-note"><InfoCircleOutlined aria-hidden="true" />{comparisonNotice}</span>}
             </div>
           </footer>
-        </> : <p>داده‌ای برای نمایش وجود ندارد.</p>}
+        </> : loading ? (
+          <>
+            <div className="senior-dashboard-metric-tabs" aria-hidden="true">
+              <Skeleton.Button size="small" /><Skeleton.Button size="small" /><Skeleton.Button size="small" />
+            </div>
+            <div className="dashboard-trend-plot" aria-hidden="true" />
+            <div className="senior-dashboard-analysis-actions" aria-hidden="true">
+              <Skeleton.Button /><Skeleton.Button />
+            </div>
+          </>
+        ) : <p>داده‌ای برای نمایش وجود ندارد.</p>}
       </Panel>
       {snapshot && metric && <Modal
         title={assistant ? 'تحلیل با دستیار' : 'جزئیات و شواهد · ' + metric.name}

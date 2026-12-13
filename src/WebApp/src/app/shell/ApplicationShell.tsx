@@ -59,10 +59,11 @@ function NavigationIcon({ path, filled = false }: { path: string; filled?: boole
   )
 }
 
-export function ApplicationShell({ visiblePaths, displayName, sidebarActions }: {
+export function ApplicationShell({ visiblePaths, displayName, sidebarActions, obscured }: {
   visiblePaths: readonly string[]
   displayName: string | null
   sidebarActions?: ReactNode
+  obscured: boolean
 }) {
   const [welcomeDate] = useState(() => new Date())
   const { pathname } = useLocation()
@@ -71,7 +72,7 @@ export function ApplicationShell({ visiblePaths, displayName, sidebarActions }: 
   const activeItemId = visibleItems.find(({ id }) => matchPath(id, pathname))?.id ?? null
 
   return (
-    <div className="didrah-application-shell">
+    <div className="didrah-application-shell" style={obscured ? { display: 'none' } : undefined}>
       <div className="didrah-application-sidebar">
         <PrimaryNavigationMenu
           items={visibleItems}

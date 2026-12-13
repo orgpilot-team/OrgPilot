@@ -5,6 +5,39 @@ import { validateOperationResponse } from '../../src/shared/api/contract-validat
 import { pollJob } from '../../src/features/assistant/assistant-backend-api.ts'
 import { questionContext } from '../../src/features/assistant/question-context.ts'
 import { documentAccept, documentAttachmentIssue } from '../../src/features/assistant/document-attachment.ts'
+import { createPresentationReadCache, PresentationReadScope } from '../../src/shared/session/presentation-read-cache.ts'
+
+test('a presentation cache isolates requests, features, and session lifetimes', () => {
+  const dashboard = createPresentationReadCache()
+  const workflow = createPresentationReadCache()
+  const scope = new PresentationReadScope()
+  const original = scope.cacheRevision
+
+  dashboard.set(scope, original, 'latest', 'dashboard result')
+  workflow.set(scope, original, 'latest', 'workflow result')
+  workflow.set(scope, original, 'older-revision', 'historical workflow result')
+
+  assert.equal(dashboard.get(scope, 'latest'), 'dashboard result')
+  assert.equal(workflow.get(scope, 'latest'), 'workflow result')
+  assert.equal(workflow.get(scope, 'older-revision'), 'historical workflow result')
+  assert.equal(workflow.get(scope, 'different-revision'), undefined)
+  assert.equal(dashboard.get(new PresentationReadScope(), 'latest'), undefined)
+
+  scope.clear()
+  dashboard.set(scope, original, 'latest', 'late response')
+  assert.equal(dashboard.get(scope, 'latest'), undefined)
+  assert.equal(workflow.get(scope, 'latest'), undefined)
+  dashboard.set(scope, scope.cacheRevision, 'latest', 'fresh result')
+  dashboard.set(scope, scope.cacheRevision, 'latest', undefined)
+  assert.equal(dashboard.get(scope, 'latest'), undefined)
+
+  const activeRead = scope.revision
+  const beforeBlur = scope.cacheRevision
+  scope.discardCachedReads()
+  dashboard.set(scope, beforeBlur, 'latest', 'response from before blur')
+  assert.equal(scope.revision, activeRead)
+  assert.equal(dashboard.get(scope, 'latest'), undefined)
+})
 
 test('product request pins transport to same origin and validates the operation', async t => {
   const signal = new AbortController().signal

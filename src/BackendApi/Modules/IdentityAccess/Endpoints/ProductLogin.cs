@@ -109,6 +109,11 @@ internal static class ProductLogin
             options.CorrelationCookie.SecurePolicy = settings.CookieSecurity;
             options.NonceCookie.SameSite = SameSiteMode.Lax;
             options.CorrelationCookie.SameSite = SameSiteMode.Lax;
+            options.Events.OnRedirectToIdentityProvider = context =>
+            {
+                context.ProtocolMessage.UiLocales = "fa";
+                return Task.CompletedTask;
+            };
             options.Events.OnTokenValidated = context =>
             {
                 var subject = context.Principal?.FindFirst("sub")?.Value;
