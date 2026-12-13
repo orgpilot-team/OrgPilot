@@ -1,4 +1,5 @@
 import { ApartmentOutlined, BarChartOutlined, DownOutlined, MessageOutlined, RocketOutlined } from '@ant-design/icons'
+import { Skeleton } from 'antd'
 import { motion, useReducedMotion } from 'motion/react'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
 import type { ScopeEntry } from '../analytics/dashboard-analytics-model'
@@ -14,12 +15,13 @@ export function childTriggerId(prefix: string, scopeId: string) {
   return `${scopeSectionId(prefix, scopeId)}-trigger`
 }
 
-export function OrganizationalChildNavigation({ prefix, children, selected, title, level = 3, onSelect }: {
+export function OrganizationalChildNavigation({ prefix, children, selected, title, level = 3, loading, onSelect }: {
   prefix: string
   children: readonly ScopeEntry[] | undefined
   selected: string | undefined
   title: string
   level?: 2 | 3
+  loading?: boolean
   onSelect: (scopeId: string) => void
 }) {
   const reducedMotion = useReducedMotion()
@@ -27,7 +29,7 @@ export function OrganizationalChildNavigation({ prefix, children, selected, titl
 
   return (
     <section className="dashboard-child-navigation" aria-labelledby={headingId}>
-      <Panel density="compact" surface={children?.length ? 'raised' : 'base'}>
+      <Panel density="compact" surface={children?.length || loading ? 'raised' : 'base'}>
         <SectionHeader id={headingId} level={level} title={title} />
         {children?.length ? <div className="dashboard-child-list">
           {children.map((child) => {
@@ -51,7 +53,11 @@ export function OrganizationalChildNavigation({ prefix, children, selected, titl
               </motion.button>
             )
           })}
-        </div> : <p>{children ? 'زیرمجموعه‌ای برای مشاهده وجود ندارد.' : 'داده‌ای برای نمایش وجود ندارد.'}</p>}
+        </div> : loading ? (
+          <div className="dashboard-child-list" aria-hidden="true">
+            {[0, 1, 2].map((index) => <Skeleton.Button key={index} block />)}
+          </div>
+        ) : <p>{children ? 'زیرمجموعه‌ای برای مشاهده وجود ندارد.' : 'داده‌ای برای نمایش وجود ندارد.'}</p>}
       </Panel>
     </section>
   )

@@ -6,8 +6,9 @@ import { PanelState } from '../../shared/design-system/patterns/PanelState'
 import { ReferenceDateControl } from '../../shared/design-system/patterns/ReferenceDateControl'
 import { fullDate } from '../../shared/design-system/patterns/reference-date-format'
 import { accountLoginPath } from '../../shared/session/account-session'
-import { usePresentationContext } from '../../shared/session/PresentationContext'
-import { WorkflowOverviewPage } from './WorkflowOverviewPage'
+import { usePresentationContext, usePresentationReadScope } from '../../shared/session/PresentationContext'
+import { createPresentationReadCache } from '../../shared/session/presentation-read-cache'
+import { WorkflowOverviewLoading, WorkflowOverviewPage } from './WorkflowOverviewPage'
 import { requestForObservationDate, requestForSnapshot } from './workflow-investigation-selection'
 import type { SnapshotIdentity, WorkflowControlAdapter, WorkflowId, WorkflowReadRequest, WorkflowReadResult, WorkflowStageId } from './workflow-control-model'
 import './workflow-overview.css'
@@ -17,6 +18,11 @@ const mockAdapter = import.meta.env.DEV && import.meta.env.VITE_DIDRAH_MOCK_ANAL
   : null
 
 const WorkflowInvestigation = lazy(() => import('./WorkflowInvestigation'))
+const workflowReads = createPresentationReadCache<Extract<WorkflowReadResult, { kind: 'available' }>>()
+
+function workflowReadKey({ observationDate, snapshotId }: WorkflowReadRequest) {
+  return JSON.stringify([observationDate, snapshotId])
+}
 
 export function WorkflowControlPage() {
   const { dashboardAccessKey } = usePresentationContext()
@@ -35,7 +41,7 @@ export function WorkflowControlPage() {
   )
 }
 
-function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onReturn, revisions, selectedRevision, onRevision }: {
+function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onReturn, revisions, selectedRevision, onRevision, readStatus }: {
   headingRef?: Ref<HTMLHeadingElement>
   workflowId: WorkflowId | null
   dates?: readonly string[]
@@ -45,12 +51,16 @@ function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onRetur
   revisions?: readonly SnapshotIdentity[]
   selectedRevision?: string
   onRevision?: (id: string) => void
+  readStatus?: string
 }) {
   return (
     <header className="workflow-overview__header">
       <div>
         <h1 ref={headingRef} tabIndex={-1} id="workflow-overview-title">اتاق کنترل گردش کار</h1>
-        <p>{workflowId ? 'کاوش وضعیت مراحل و گلوگاه‌های فرایند منتخب' : 'نمای کلی و وضعیت فرایندهای کلیدی سازمان'}</p>
+        <p>
+          {workflowId ? 'کاوش وضعیت مراحل و گلوگاه‌های فرایند منتخب' : 'نمای کلی و وضعیت فرایندهای کلیدی سازمان'}
+          <span role="status">{readStatus && <> · {readStatus}</>}</span>
+        </p>
       </div>
       <div className="workflow-overview__header-actions">
         {workflowId && <Button onClick={onReturn} icon={<ArrowRightOutlined aria-hidden="true" />}>بازگشت به نمای کلی</Button>}
@@ -72,11 +82,17 @@ function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onRetur
 }
 
 function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAdapter, 'read'>> }) {
-  const [{ request, result, snapshots }, setRead] = useState<{
+  const cacheScope = usePresentationReadScope()
+  const [{ request, result, snapshots, isReading }, setRead] = useState<{
     request: WorkflowReadRequest
     result: WorkflowReadResult | null
     snapshots: readonly SnapshotIdentity[]
-  }>({ request: {}, result: null, snapshots: [] })
+    isReading: boolean
+  }>(() => {
+    const request = {}
+    const cached = workflowReads.get(cacheScope, workflowReadKey(request))
+    return { request, result: cached ?? null, snapshots: cached?.read.availableSnapshots ?? [], isReading: true }
+  })
   const [workflowId, setWorkflowId] = useState<WorkflowId | null>(null)
   const [stageByWorkflow, setStageByWorkflow] = useState<Partial<Record<WorkflowId, WorkflowStageId>>>({})
   const heading = useRef<HTMLHeadingElement>(null)
@@ -85,6 +101,8 @@ function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAda
 
   useEffect(() => {
     const lifetime = new AbortController()
+    const revision = cacheScope?.revision
+    const cacheRevision = cacheScope?.cacheRevision
     async function read() {
       let response: WorkflowReadResult
       try {
@@ -94,13 +112,23 @@ function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAda
       } catch {
         response = { kind: 'unavailable' }
       }
-      if (lifetime.signal.aborted) return
+      if (lifetime.signal.aborted || revision !== cacheScope?.revision) return
+      const denied = response.kind === 'unauthorized' || response.kind === 'unauthenticated'
+      if (denied) cacheScope?.clear()
+      else {
+        const cached = response.kind === 'available' ? response : undefined
+        workflowReads.set(cacheScope, cacheRevision, workflowReadKey(request), cached)
+        if (!request.snapshotId && cached) {
+          const { observationDate, id: snapshotId } = cached.read.selection.snapshot
+          workflowReads.set(cacheScope, cacheRevision, workflowReadKey({ observationDate, snapshotId }), cached)
+        }
+      }
       setRead((current) => {
         if (current.request !== request) return current
-        const denied = response.kind === 'unauthorized' || response.kind === 'unauthenticated'
         return {
           request,
           result: response,
+          isReading: false,
           snapshots: response.kind === 'available' ? response.read.availableSnapshots
             : denied ? [] : current.snapshots,
         }
@@ -108,7 +136,7 @@ function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAda
     }
     void read()
     return () => lifetime.abort()
-  }, [adapter, request])
+  }, [adapter, cacheScope, request])
 
   useEffect(() => {
     if (!focusHeading.current) return
@@ -117,7 +145,8 @@ function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAda
   }, [investigating])
 
   function load(nextRequest: WorkflowReadRequest) {
-    setRead((current) => ({ ...current, request: nextRequest, result: null }))
+    const cached = !investigating ? workflowReads.get(cacheScope, workflowReadKey(nextRequest)) : undefined
+    setRead((current) => ({ ...current, request: nextRequest, result: cached ?? null, isReading: true }))
   }
 
   function changeView(nextWorkflowId: WorkflowId | null) {
@@ -130,6 +159,9 @@ function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAda
   const dates = [...new Set(snapshots.map(({ observationDate }) => observationDate))].sort().reverse()
   const revisions = snapshots.filter((snapshot) => snapshot.observationDate === date)
   const selectedRevision = selection?.snapshot.id ?? request.snapshotId
+  const loadingOverview = isReading && !selection && !investigating
+  const readStatus = !investigating && isReading && selection ? 'در حال به‌روزرسانی داده‌ها'
+    : loadingOverview ? 'در حال بارگیری وضعیت گردش کار' : undefined
 
   function selectDate(observationDate: string) {
     if (observationDate === date) return
@@ -148,15 +180,16 @@ function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAda
       <WorkflowHeader headingRef={heading} workflowId={workflowId}
         dates={dates.length ? dates : undefined} date={date} onChange={selectDate}
         revisions={revisions} selectedRevision={selectedRevision} onRevision={selectRevision}
-        onReturn={() => changeView(null)} />
-      {workflowId ? (
+        readStatus={readStatus} onReturn={() => changeView(null)} />
+      {workflowId ? isReading ? <PanelState kind="loading" title="در حال بارگیری نمای بررسی مراحل" /> : (
         <Suspense fallback={<PanelState kind="loading" title="در حال بارگیری نمای بررسی مراحل" />}>
           <WorkflowInvestigation snapshot={selection} workflowId={workflowId}
             stageId={stageByWorkflow[workflowId]} onSelectWorkflow={setWorkflowId}
             onSelectStage={(stageId) => setStageByWorkflow((previous) => ({ ...previous, [workflowId]: stageId }))} />
         </Suspense>
-      ) : selection && <WorkflowOverviewPage snapshot={selection} onInvestigate={changeView} />}
-      {selection ? (
+      ) : selection ? <WorkflowOverviewPage snapshot={selection} onInvestigate={changeView} />
+        : loadingOverview && <WorkflowOverviewLoading />}
+      {selection && (!investigating || !isReading) ? (
         <p className="workflow-overview__source">
           {selection.provenance.kind === 'backend' && 'داده‌های سامانه'}
           {selection.provenance.kind === 'dataset' && 'داده‌های مرجع توسعه'}
@@ -169,7 +202,7 @@ function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAda
               )}</>
           )}
         </p>
-      ) : <WorkflowReadState result={result} retry={() => load({ ...request })} />}
+      ) : !isReading && <WorkflowReadState result={result} retry={() => load({ ...request })} />}
     </>
   )
 }

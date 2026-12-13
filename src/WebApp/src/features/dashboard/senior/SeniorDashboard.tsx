@@ -19,9 +19,10 @@ const statusMessage = {
   error: 'خطا در دریافت داده‌های داشبورد',
 }
 
-export function SeniorDashboard({ result, referenceDates, selectedDate, onReferenceDateChange, authorizationKey,
+export function SeniorDashboard({ result, isReading, referenceDates, selectedDate, onReferenceDateChange, authorizationKey,
   beforeArrival, readScope, onAccessLost, onRefresh }: {
   result: SeniorDashboardResult
+  isReading: boolean
   referenceDates: readonly string[]
   selectedDate: string | undefined
   onReferenceDateChange: (date: string) => void
@@ -32,6 +33,7 @@ export function SeniorDashboard({ result, referenceDates, selectedDate, onRefere
   onRefresh: () => void
 }) {
   const data = result.kind === 'available' ? result.data : undefined
+  const loading = result.kind === 'loading'
   const missingMetrics = data?.trend.metrics.filter(({ reference }) => reference.status === 'missing-source') ?? []
   return (
     <div className="senior-dashboard" aria-labelledby="senior-dashboard-title">
@@ -42,6 +44,7 @@ export function SeniorDashboard({ result, referenceDates, selectedDate, onRefere
             <ApartmentOutlined aria-hidden="true" /> کل سازمان
             {result.kind === 'available' && result.mocked && <><span aria-hidden="true">·</span><span>دادهٔ آزمایشی توسعه</span></>}
             {(data?.correction || data?.restatementReason) && <><span aria-hidden="true">·</span><span>دادهٔ اصلاح‌شده</span></>}
+            <span role="status">{isReading ? data ? 'در حال به‌روزرسانی داده‌ها' : statusMessage.loading : ''}</span>
           </p>
         </div>
         {selectedDate && referenceDates.length > 0 && (
@@ -52,13 +55,13 @@ export function SeniorDashboard({ result, referenceDates, selectedDate, onRefere
         <>در تاریخ <time dateTime={data.referenceDate}>{fullDate(data.referenceDate)}</time>، دادهٔ منبع برای {missingMetrics.map(({ name }) => name).join('، ')} دریافت نشده است.</>
       } />}
       {data?.restatementReason && <Alert type="info" title="نسخهٔ اصلاح‌شدهٔ تاریخ مرجع" description={data.restatementReason} />}
-      {result.kind !== 'available' && <p role="status">{statusMessage[result.kind]}
+      {result.kind !== 'available' && result.kind !== 'loading' && <p role="status">{statusMessage[result.kind]}
         {(result.kind === 'error' || result.kind === 'unavailable') && <Button onClick={onRefresh}>تلاش دوباره</Button>}</p>}
-      <PerformanceSummary financial={data?.financial} operational={data?.operational} />
-      <TrendAnalysis snapshot={data} />
+      <PerformanceSummary financial={data?.financial} operational={data?.operational} loading={loading} />
+      <TrendAnalysis snapshot={data} loading={loading} />
       <AdditionalKpiSection data={data?.additional} />
       <OrganizationalExplorer key={result.kind === 'forbidden' || result.kind === 'unauthenticated' ? result.kind : authorizationKey}
-        scopes={data?.units} rootName="کل سازمان" title="کاوش واحدهای سازمانی"
+        scopes={data?.units} rootName="کل سازمان" title="کاوش واحدهای سازمانی" loading={loading}
         snapshot={data} authorizationKey={authorizationKey} beforeArrival={beforeArrival} readScope={readScope}
         onAccessLost={onAccessLost} onRefresh={onRefresh} />
     </div>
