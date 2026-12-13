@@ -1,6 +1,6 @@
 import { LogoutOutlined } from '@ant-design/icons'
 import { Button } from 'antd'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { ComponentType } from 'react'
 import { flushSync } from 'react-dom'
 import { createBrowserRouter, isRouteErrorResponse, useLoaderData, useMatch, useRevalidator, useRouteError } from 'react-router'
@@ -15,6 +15,7 @@ import { beginAutomaticLogin, clearAutomaticLogin } from '../shared/session/logi
 import { PresentationProvider, usePresentationContext } from '../shared/session/PresentationContext'
 import type { PresentationCapability } from '../shared/session/PresentationContext'
 import { ApplicationShell } from './shell/ApplicationShell'
+import { watchProductSessionLifecycle } from './product-session-lifecycle'
 
 const routeViewStyle = { padding: 'var(--didrah-space-panel)' }
 
@@ -98,17 +99,20 @@ const productPages: readonly ProductPage[] = [
   },
 ]
 
-type ProductSessionResult = AccountSessionResult & { configurationAccess?: boolean; setupAccess?: boolean }
+type ProductSessionResult = AccountSessionResult & { readId: number; configurationAccess?: boolean; setupAccess?: boolean }
+let sessionReadId = 0
+
 async function loadProductSession({ request }: LoaderFunctionArgs): Promise<ProductSessionResult> {
+  const readId = ++sessionReadId
   const result = await fetchAccountSession(request.signal)
-  if (result.kind !== 'authenticated') return result
+  if (result.kind !== 'authenticated') return { ...result, readId }
   const [configurationAccess, setupAccess] = await Promise.all([
     result.session.managerId ? productRequest<void>('GetConfigurationAccess', productUrl('configuration-access'),
       request.signal).then(() => true, () => false) : false,
     result.session.canManageAccounts ? readFirstInstallAccess(request.signal).then(value => value !== null, () => false) : false,
   ])
   request.signal.throwIfAborted()
-  return { ...result, configurationAccess, setupAccess }
+  return { ...result, readId, configurationAccess, setupAccess }
 }
 
 function MissingDashboardContext() {
@@ -148,16 +152,42 @@ function ProductShell() {
   const dashboardRoute = useMatch('/dashboard')
   const { revalidate, state } = useRevalidator()
   const [historySession, setHistorySession] = useState<ProductSessionResult | null>(null)
-  const [focusSession, setFocusSession] = useState<ProductSessionResult | null>(null)
-  const [blurred, setBlurred] = useState(false)
+  const [resumeAfterRead, setResumeAfterRead] = useState<number | null>(null)
+  const [suspended, setSuspended] = useState(() => document.visibilityState !== 'visible')
   const authenticated = result.kind === 'authenticated'
+  const awaitingResume = resumeAfterRead !== null && result.readId <= resumeAfterRead
+  const watchSession = authenticated || awaitingResume
   const hasCachedPage = Boolean(workflowRoute ||
     (dashboardRoute && authenticated && result.session.dashboard?.managedScopeType === 'organization'))
   if (historySession && historySession !== result) setHistorySession(null)
-  if (focusSession && focusSession !== result) setFocusSession(null)
+  if (resumeAfterRead !== null && !awaitingResume) setResumeAfterRead(null)
+
+  const suspendSession = useEffectEvent((persisted: boolean) => {
+    flushSync(() => {
+      setSuspended(true)
+      if (hasCachedPage && persisted) setHistorySession(result)
+    })
+  })
+  const resumeSessionCheck = useEffectEvent(() => {
+    // A result from before the return can still be waiting for React to render it.
+    const lastStartedRead = sessionReadId
+    flushSync(() => {
+      setSuspended(false)
+      setResumeAfterRead(lastStartedRead)
+    })
+  })
+  const startSessionWatch = useEffectEvent(() => {
+    const background = document.visibilityState !== 'visible' || (suspended && !document.hasFocus())
+    setSuspended(background)
+    return watchProductSessionLifecycle(window, document, {
+      suspend: suspendSession,
+      resume: resumeSessionCheck,
+      revalidate,
+    }, background)
+  })
 
   useEffect(() => {
-    if (!authenticated) return
+    if (!watchSession) return
 
     try {
       clearAutomaticLogin(window.sessionStorage)
@@ -165,51 +195,10 @@ function ProductShell() {
       // The session remains valid even when browser storage is unavailable.
     }
 
-    function refreshSession() {
-      if (document.visibilityState === 'visible') void revalidate()
-    }
+    return startSessionWatch()
+  }, [watchSession])
 
-    const timer = window.setInterval(refreshSession, 30_000)
-    document.addEventListener('visibilitychange', refreshSession)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refreshSession)
-    }
-  }, [authenticated, revalidate])
-
-  useEffect(() => {
-    if (!authenticated) return
-    function pageHide(event: PageTransitionEvent) {
-      if (!hasCachedPage || !event.persisted) return
-      flushSync(() => setHistorySession(result))
-    }
-    function pageShow(event: PageTransitionEvent) {
-      if (event.persisted || document.visibilityState === 'visible') void revalidate()
-    }
-    function regainFocus() {
-      if (document.visibilityState !== 'visible') return
-      flushSync(() => {
-        setBlurred(false)
-        if (hasCachedPage) setFocusSession(result)
-      })
-      void revalidate()
-    }
-    function loseFocus() {
-      if (hasCachedPage) flushSync(() => setBlurred(true))
-    }
-    window.addEventListener('focus', regainFocus)
-    window.addEventListener('blur', loseFocus)
-    window.addEventListener('pagehide', pageHide)
-    window.addEventListener('pageshow', pageShow)
-    return () => {
-      window.removeEventListener('focus', regainFocus)
-      window.removeEventListener('blur', loseFocus)
-      window.removeEventListener('pagehide', pageHide)
-      window.removeEventListener('pageshow', pageShow)
-    }
-  }, [authenticated, hasCachedPage, result, revalidate])
-
-  if (historySession === result) return <RouteLoading />
+  if (historySession === result || (awaitingResume && !authenticated)) return <RouteLoading />
 
   if (result.kind !== 'authenticated') {
     if (state === 'loading') return <RouteLoading />
@@ -240,7 +229,8 @@ function ProductShell() {
   const capabilities = allowedPages.map(({ capability }) => capability)
   const visiblePaths = allowedPages.map(({ path }) => path)
   const accessKey = dashboardAccessKey(result.session)
-  const obscured = hasCachedPage && (blurred || focusSession === result)
+  const readSuspended = suspended || awaitingResume
+  const obscured = hasCachedPage && readSuspended
   const scopeKey = JSON.stringify([managerId, canManageAccounts, dashboard?.managedScopeType,
     dashboard?.scopeId, dashboard?.organizationVersion, dashboard?.policyVersion, dashboard?.snapshotId,
     dashboard?.visibleScopes, capabilities, accessKey])
@@ -253,7 +243,7 @@ function ProductShell() {
 
   return (
     <PresentationProvider key={scopeKey} value={{ managedScopeType: dashboard?.managedScopeType ?? null, pageAccess, capabilities,
-      dashboardAccessKey: accessKey, dashboardScopeId: dashboard?.scopeId ?? null, accountSession: { managerId, dashboard } }}>
+      dashboardAccessKey: accessKey, dashboardScopeId: dashboard?.scopeId ?? null }}>
       {obscured && <RouteLoading />}
       <ApplicationShell visiblePaths={visiblePaths} displayName={displayName} sidebarActions={logout} obscured={obscured} />
     </PresentationProvider>
