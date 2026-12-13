@@ -7,6 +7,43 @@ internal sealed class PostgreSqlDecisionFollowUpStore(NpgsqlDataSource source)
 {
     private sealed record StoredDecision(int Revision, DecisionFollowUp State);
 
+    internal async Task<DecisionFollowUp?> ReadDecisionAsync(Guid id, CancellationToken token)
+    {
+        await using var command = source.CreateCommand("""
+            SELECT state::text FROM decision_follow_up.decisions WHERE id = @id
+            """);
+        command.Parameters.AddWithValue("id", id);
+        return await command.ExecuteScalarAsync(token) is string state ? Deserialize(state) : null;
+    }
+
+    internal async Task<IReadOnlyList<StoredDecisionRevision>> ReadTransitionsAsync(Guid id, DecisionReviewState review,
+        int limit, CancellationToken token)
+    {
+        await using var command = source.CreateCommand("""
+            WITH revisions AS (
+                SELECT h.revision,h.actor_id,h.recorded_at,h.state,
+                    lag(h.state->'Review') OVER (ORDER BY h.revision) AS prior_review
+                FROM decision_follow_up.history h
+                JOIN decision_follow_up.decisions d ON d.id=h.decision_id
+                WHERE d.id=@id AND d.state->'Review'=CAST(@review AS jsonb)
+            )
+            SELECT revision,actor_id,recorded_at,state::text FROM revisions
+            WHERE state->'Review' IS DISTINCT FROM prior_review
+            ORDER BY revision DESC LIMIT @limit
+            """);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("review", JsonSerializer.Serialize(review));
+        command.Parameters.AddWithValue("limit", limit);
+        await using var reader = await command.ExecuteReaderAsync(token);
+        var result = new List<StoredDecisionRevision>();
+        while (await reader.ReadAsync(token))
+        {
+            result.Add(new(reader.GetInt32(0), reader.GetString(1), reader.GetFieldValue<DateTimeOffset>(2),
+                Deserialize(reader.GetString(3))));
+        }
+        return result;
+    }
+
     internal async Task<IReadOnlyList<DecisionFollowUp>> ReadAsync(string actor, string[] managedScopes,
         CancellationToken cancellationToken)
     {

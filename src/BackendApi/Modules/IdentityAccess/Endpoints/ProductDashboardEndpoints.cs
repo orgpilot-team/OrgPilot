@@ -42,6 +42,48 @@ internal static class ProductDashboardEndpoints
             .Produces<WorkflowStateResponse>().Produces(401).Produces(403).Produces<DashboardError>(409);
     }
 
+    internal static void MapProductHome(this RouteGroupBuilder accounts)
+    {
+        var group = accounts.MapGroup("/home")
+            .RequireAuthorization(policy => policy.AddAuthenticationSchemes(ProductLogin.SessionScheme)
+                .RequireAuthenticatedUser());
+        group.MapGet("/health", HomeHealthAsync).WithName("GetHomeHealth")
+            .Produces<HomeHealthResponse>().Produces(401).Produces(403).Produces<DashboardError>(409);
+        group.MapGet("/signals", HomeSignalsAsync).WithName("GetHomeSignals")
+            .Produces<HomeSignalsResponse>().Produces<DashboardError>(400).Produces(401).Produces(403)
+            .Produces<DashboardError>(409);
+    }
+
+    private static async Task<IResult> HomeSignalsAsync(string? expectedSnapshotId, int? limit, HttpContext http,
+        DecisionFollowUpService actors, IDashboardEvidencePort query, ProductDashboardService dashboard,
+        CancellationToken token)
+    {
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, null, null, http, actors, query, token);
+        if (error is not null)
+        {
+            return error;
+        }
+        if (limit is < 1 or > 100)
+        {
+            return Results.BadRequest(new DashboardError("invalid_home_signal_limit"));
+        }
+        var response = await dashboard.ReadHomeSignalsAsync(actor!, projection!, limit ?? 50, token);
+        return response is null ? Results.StatusCode(403) : Results.Ok(response);
+    }
+
+    private static async Task<IResult> HomeHealthAsync(string? expectedSnapshotId, HttpContext http,
+        DecisionFollowUpService actors, IDashboardEvidencePort query, ProductDashboardService dashboard,
+        CancellationToken token)
+    {
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, null, null, http, actors, query, token);
+        if (error is not null)
+        {
+            return error;
+        }
+        var response = await dashboard.ReadHomeHealthAsync(actor!, projection!, token);
+        return response is null ? Results.StatusCode(403) : Results.Ok(response);
+    }
+
     private static async Task<IResult> DatesAsync(DateOnly from, DateOnly through, string? expectedSnapshotId,
         HttpContext http, DecisionFollowUpService actors, IDashboardEvidencePort query,
         ProductDashboardService dashboard, CancellationToken token)

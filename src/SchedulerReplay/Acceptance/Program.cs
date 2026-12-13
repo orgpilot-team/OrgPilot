@@ -101,6 +101,12 @@ if (args is ["--check-decision-review"])
     return 0;
 }
 
+if (args is ["--check-home-decisions", "--isolated-database"])
+{
+    await HomeDecisionReadChecks.RunAsync(Required("ConnectionStrings__Configuration"));
+    return 0;
+}
+
 if (args is ["--check-report-writer"])
 {
     ReportReviewBindingChecks.Run();
@@ -133,11 +139,12 @@ if (args is ["--check-manager-identity"])
     return 0;
 }
 
-if (args is ["--check-extended-evidence"])
+if (args is ["--check-extended-evidence"] or ["--check-home-evidence", "--isolated-empty-database"])
 {
     await ExtendedEvidenceChecks.RunAsync(Required("ConnectionStrings__Configuration"),
         Required("ConnectionStrings__EvidenceFixture"), Required("Archive__RootPath"),
-        Required("DATA_DIR"), Required("ConnectionStrings__Product"), Environment.GetEnvironmentVariable("Backend__BaseUrl"));
+        Required("DATA_DIR"), Required("ConnectionStrings__Product"), Environment.GetEnvironmentVariable("Backend__BaseUrl"),
+        homeOnly: args.Length == 2);
     return 0;
 }
 

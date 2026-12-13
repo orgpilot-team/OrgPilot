@@ -71,6 +71,13 @@ The Document Processing Runner archives the original upload and runs determinist
 
 The Structurizr view `S15_DecisionExecutionFollowUp` shows the component handoffs. [Architecture model](../workspace.dsl)
 
+## Home monitoring flow
+
+1. The browser requests Home evidence using the authenticated manager session. The Backend resolves the current manager role and pinned Snapshot, then checks the expected Snapshot where supplied.
+2. The Backend applies current and pinned Dashboard access to the hierarchy and verified scalar KPI catalog. It reads signals through the existing recipient grant and projects the saved ranking, grouping, suppression, and lifecycle.
+3. Decision and Follow-Up applies decision review and assignment access to the worklist and details. It reads recorded history and matches exact accepted source receipts where the manager can read those sources.
+4. When Impact is requested, the Backend checks the applicable analytical scope and existing full-plan access. It reads assessments for the stored execution and measurement anchor. Impact detail can request an exact historical assessment. The Backend checks that version and supplies authorized evidence from its Snapshot and measurement windows. [Home monitoring contracts](10-backend-api-components.md#home-monitoring-reads)
+
 ## Replay and evaluation
 
 Replay runs days in order and resumes from the last terminal day. The Acceptance Test Harness runs replay, SQLite-to-PostgreSQL KPI parity, hidden-data, regression, leakage, performance, cost, and output-contract checks outside the daily publication path.

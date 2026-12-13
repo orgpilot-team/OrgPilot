@@ -253,7 +253,7 @@ function ProductShell() {
 
   return (
     <PresentationProvider key={scopeKey} value={{ managedScopeType: dashboard?.managedScopeType ?? null, pageAccess, capabilities,
-      dashboardAccessKey: accessKey, dashboardScopeId: dashboard?.scopeId ?? null }}>
+      dashboardAccessKey: accessKey, dashboardScopeId: dashboard?.scopeId ?? null, accountSession: { managerId, dashboard } }}>
       {obscured && <RouteLoading />}
       <ApplicationShell visiblePaths={visiblePaths} displayName={displayName} sidebarActions={logout} obscured={obscured} />
     </PresentationProvider>

@@ -18,9 +18,17 @@ internal sealed record ReportVersionPage(string SnapshotId, string ScopeId,
 internal sealed record ReportVersionView(ScopedPublishedReportVersion Version,
     PresentationResponse<JsonElement> Presentation);
 
+internal sealed record PublishedProposalSource(string BlockId, string OptionId, string Receipt)
+{
+    internal string SourceRef => ReportDecisionProposal.BuildSourceRef(BlockId, OptionId);
+}
+
 internal sealed class ReportPresentationService(IPublishedReportReadPort query, ReportEvidenceService evidence,
     AccessPolicy access, SubmissionSchemas schemas, ChartPolicy defaultChartPolicy, IConfiguration configuration)
 {
+    private sealed record AuthorizedVersion(ScopedPublishedReportVersion Version, StoredPublishedReport Stored,
+        EvidenceSnapshot Snapshot, JsonElement Content);
+
     internal async Task<ReportVersionPage?> ReadVersionsAsync(DecisionActor actor, EvidenceProjection current,
         int? requestedLimit, string? beforeVersionRef, CancellationToken token)
     {
@@ -50,6 +58,36 @@ internal sealed class ReportPresentationService(IPublishedReportReadPort query, 
     }
 
     internal async Task<ReportVersionView?> ReadVersionAsync(DecisionActor actor, EvidenceProjection current,
+        string versionRef, CancellationToken token)
+    {
+        if (await ReadAuthorizedVersionAsync(actor, current, versionRef, token) is not { } authorized)
+        {
+            return null;
+        }
+
+        var version = authorized.Version;
+        // Use only the accepted immutable publication projection. Rechecking the pinned
+        // Worker evidence can withhold a chart; it can never reconstruct or replace it.
+        var source = new ChartSource("report", version.ReportId, version.VersionRef, actor.ScopeId, version.SnapshotId);
+        var bundle = await ReadChartsAsync(actor, authorized.Snapshot, source, authorized.Stored, authorized.Content, token);
+        return new(version, Presentation(source, authorized.Content, bundle));
+    }
+
+    internal async Task<(string VersionRef, PublishedProposalSource[] Sources)?> ReadProposalSourcesAsync(
+        DecisionActor actor, EvidenceProjection current, string reportId, EvidenceSnapshot snapshot,
+        CancellationToken token)
+    {
+        var authorized = await ReadAuthorizedVersionAsync(actor, current, "report-version/" + reportId, token);
+        if (authorized is null || authorized.Version.ReportId != reportId || authorized.Snapshot != snapshot ||
+            authorized.Stored.ProposalSourcesJson is not { } json)
+        {
+            return null;
+        }
+
+        return (authorized.Version.VersionRef, JsonSerializer.Deserialize<PublishedProposalSource[]>(json) ?? []);
+    }
+
+    private async Task<AuthorizedVersion?> ReadAuthorizedVersionAsync(DecisionActor actor, EvidenceProjection current,
         string versionRef, CancellationToken token)
     {
         if (!ValidVersionRef(versionRef) || CurrentGrant(actor, current) is not { } currentGrant)
@@ -83,11 +121,7 @@ internal sealed class ReportPresentationService(IPublishedReportReadPort query, 
             return null;
         }
 
-        // Use only the accepted immutable publication projection. Rechecking the pinned
-        // Worker evidence can withhold a chart; it can never reconstruct or replace it.
-        var source = new ChartSource("report", version.ReportId, version.VersionRef, actor.ScopeId, version.SnapshotId);
-        var bundle = await ReadChartsAsync(actor, pinned.Snapshot, source, stored, content, token);
-        return new(version, Presentation(source, content, bundle));
+        return new(version, stored, pinned.Snapshot, content);
     }
 
     private async Task<ChartBundle> ReadChartsAsync(DecisionActor actor, EvidenceSnapshot snapshot,

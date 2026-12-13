@@ -87,8 +87,7 @@
 .hm-decisions__item-meta,
 .hm-decisions__item-meta > div,
 .hm-decisions__status,
-.hm-decision-drawer__history li > div,
-.hm-decision-drawer__assistant {
+.hm-decision-drawer__history li > div {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -165,8 +164,7 @@
 }
 
 .hm-decision-drawer__fields dt,
-.hm-decision-drawer__history :is(time, span, p),
-.hm-decision-drawer__assistant {
+.hm-decision-drawer__history :is(time, span, p) {
   color: var(--didrah-color-text-secondary);
   font: var(--didrah-type-label);
 }
@@ -174,6 +172,7 @@
 .hm-decision-drawer__fields dd,
 .hm-decision-drawer__history p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .hm-decision-drawer__history {

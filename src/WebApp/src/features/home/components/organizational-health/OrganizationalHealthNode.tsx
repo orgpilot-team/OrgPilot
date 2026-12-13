@@ -5,23 +5,18 @@ export type OrganizationalHealthNodeData = {
   id: string
   name: string
   score: number | null
+  classification: keyof typeof healthStatusLabels | null
   warningCount: number | null
   criticalCount: number | null
   children?: readonly OrganizationalHealthNodeData[]
 }
 
-const numbers = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 20 })
+const numbers = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 })
 const unavailable = 'در دسترس نیست'
 export const healthStatusLabels = {
   healthy: 'سالم',
   warning: 'هشدار',
   critical: 'بحرانی',
-}
-
-function scoreStatus(score: number) {
-  if (score < 50) return 'critical'
-  if (score < 80) return 'warning'
-  return 'healthy'
 }
 
 function OrganizationalHealthRing({ name, score }: { name: string; score: number | null }) {
@@ -40,11 +35,11 @@ function OrganizationalHealthRing({ name, score }: { name: string; score: number
   )
 }
 
-export function OrganizationalHealthNode({ node, name }: { node: OrganizationalHealthNodeData; name: string }) {
+export function OrganizationalHealthNode({ node }: { node: OrganizationalHealthNodeData }) {
   const separatorGradient = useId()
   const separatorShape = `${separatorGradient}-shape`
   const score = node.score !== null && node.score >= 0 && node.score <= 100 ? node.score : null
-  const status = score === null ? undefined : scoreStatus(score)
+  const status = node.classification ?? undefined
   const counts = [
     { status: 'warning', count: node.warningCount },
     { status: 'critical', count: node.criticalCount },
@@ -52,7 +47,7 @@ export function OrganizationalHealthNode({ node, name }: { node: OrganizationalH
 
   return (
     <div className="organizational-health-node" data-status={status}>
-      <OrganizationalHealthRing name={name} score={score} />
+      <OrganizationalHealthRing name={node.name} score={score} />
       <p className="organizational-health-node__score">
         {score === null ? unavailable : <bdi>{numbers.format(score)}</bdi>}
         {status && <span className="didrah-home__visually-hidden">، {healthStatusLabels[status]}</span>}

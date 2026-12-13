@@ -10,20 +10,25 @@ export const actionStatuses = {
 
 export const overdueStatus = { label: 'معوق', icon: WarningOutlined }
 export type ActionStatus = keyof typeof actionStatuses
+export const actionUnavailable = 'در دسترس نیست'
+export const actionWithheld = 'دسترسی محدود است'
 
 export type ActionTrackingEntry = {
   id: string
   title: string
-  description: string
+  description: string | null
   scope: string
   assignee: string
   status: ActionStatus
   deadline: string
   overdue: boolean
   waitingForPrerequisite: boolean
-  decision: { id: string; title: string; proposer: string; approver: string }
-  prerequisite?: { id: string; title: string; status: ActionStatus }
-  history: readonly { status: ActionStatus; actor: string; timestamp: string }[]
+  decision: { id: string; title: string | null; proposer: string | null; approver: string | null; withheld?: boolean }
+  prerequisiteVisibility?: string
+  prerequisite?: { id: string; title: string; status: ActionStatus; scope?: string; assignee?: string; deadline?: string }
+  history: readonly {
+    id?: string; status: ActionStatus; actor: string; timestamp: string; executedAt?: string | null; evidenceRef?: string | null
+  }[]
   executedAt?: string
   evidenceRef?: string
 }
@@ -56,7 +61,7 @@ export function ActionItem({ action, onDetails }: {
           <h3 id={titleId}>{action.title}</h3>
           <ActionStatusLabel status={action.status} />
           {action.overdue && <ActionStatusLabel status="Overdue" />}
-          {action.prerequisite && (
+          {(action.prerequisite || action.prerequisiteVisibility === 'withheld') && (
             <span className="hm-actions__status">
               <LinkOutlined aria-hidden="true" />
               {action.waitingForPrerequisite ? 'در انتظار پیش‌نیاز' : 'دارای پیش‌نیاز'}
@@ -71,7 +76,8 @@ export function ActionItem({ action, onDetails }: {
             <dt>تصمیم مرتبط</dt>
             <dd>
               <span className="hm-actions__decision-reference">
-                <bdi dir="ltr">{action.decision.id}</bdi> · {action.decision.title}
+                <bdi dir="ltr">{action.decision.id}</bdi> · {action.decision.title ??
+                  (action.decision.withheld ? actionWithheld : actionUnavailable)}
               </span>
             </dd>
           </div>
