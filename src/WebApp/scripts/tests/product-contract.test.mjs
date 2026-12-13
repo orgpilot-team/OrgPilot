@@ -4,6 +4,7 @@ import { assertContractVocabulary, validateComponent, validateOperationResponse,
   validateFormalContent } from '../../src/shared/api/contract-validation.ts'
 import { readAdditionalKpiPage } from '../../src/shared/api/additional-kpi-validation.ts'
 import { readPresentation, readReportVersion, readQuestionStatus } from '../../src/shared/api/presentation-validation.ts'
+import { readAccountSession } from '../../src/shared/session/account-session.ts'
 
 import { readDashboardDates, readDashboardHistory, readDashboardComparison,
   readDashboardSalesTarget, readWorkflowState } from '../../src/shared/api/dashboard-validation.ts'
@@ -41,6 +42,10 @@ test('legacy session consumer remains valid and optional level identity is accep
       managedScopeType: 'organization', scopeId: 'ORG', organizationVersion: 'org-v1',
       policyVersion: 'policy-v1', snapshotId: 'snapshot-1', visibleScopes: [{ id: 'ORG', parentId: null }] } }
   assert.equal(validateOperationResponse('GetAccountSession', 200, session), true)
+  assert.equal(readAccountSession(session)?.displayName, null)
+  const namedSession = { ...session, displayName: ' سارا توانا ' }
+  assert.equal(validateOperationResponse('GetAccountSession', 200, namedSession), true)
+  assert.equal(readAccountSession(namedSession)?.displayName, 'سارا توانا')
   assert.equal(validateOperationResponse('GetAccountSession', 200, { ...session, dashboard: {
     ...session.dashboard, managedLevelId: 'organization', presentationClassification: 'root' } }), true)
   assert.equal(validateOperationResponse('GetAccountSession', 200, { ...session, capabilities: 'dashboard' }), false)

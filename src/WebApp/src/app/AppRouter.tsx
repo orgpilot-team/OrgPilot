@@ -164,7 +164,7 @@ function ProductShell() {
     )
   }
 
-  const { managerId, canManageAccounts, antiforgeryToken, dashboard, pageAccess } = result.session
+  const { managerId, displayName, canManageAccounts, antiforgeryToken, dashboard, pageAccess } = result.session
   const allowedPages = productPages.filter(({ capability }) => capability === 'accounts' ? canManageAccounts && result.setupAccess !== true
     : capability === 'setup' ? result.setupAccess === true
     : capability === 'management' ? result.configurationAccess === true || Boolean(managerId && dashboard && pageAccess === 'authorized')
@@ -185,7 +185,7 @@ function ProductShell() {
   return (
     <PresentationProvider value={{ managedScopeType: dashboard?.managedScopeType ?? null, pageAccess, capabilities,
       dashboardAccessKey: accessKey, dashboardScopeId: dashboard?.scopeId ?? null }}>
-      <ApplicationShell key={scopeKey} visiblePaths={visiblePaths} sidebarActions={logout} />
+      <ApplicationShell key={scopeKey} visiblePaths={visiblePaths} displayName={displayName} sidebarActions={logout} />
     </PresentationProvider>
   )
 }

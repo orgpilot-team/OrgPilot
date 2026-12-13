@@ -2662,6 +2662,12 @@
                 "$ref": "#/components/schemas/DashboardSessionResponse"
               }
             ]
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

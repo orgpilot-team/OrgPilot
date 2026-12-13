@@ -59,8 +59,9 @@ function NavigationIcon({ path, filled = false }: { path: string; filled?: boole
   )
 }
 
-export function ApplicationShell({ visiblePaths, sidebarActions }: {
+export function ApplicationShell({ visiblePaths, displayName, sidebarActions }: {
   visiblePaths: readonly string[]
+  displayName: string | null
   sidebarActions?: ReactNode
 }) {
   const [welcomeDate] = useState(() => new Date())
@@ -78,7 +79,7 @@ export function ApplicationShell({ visiblePaths, sidebarActions }: {
           onNavigate={(path) => {
             if (path !== activeItemId) void navigate(path)
           }}
-          headerContent={<WelcomeProfileCard date={welcomeDate} />}
+          headerContent={<WelcomeProfileCard managerName={displayName ?? undefined} date={welcomeDate} />}
           footerContent={sidebarActions}
         />
       </div>

@@ -83,7 +83,7 @@ export function readAccountSession(value: unknown): AccountSession | null {
 
   return {
     managerId, canManageAccounts, antiforgeryToken, pageAccess, capabilities, dashboard,
-    displayName: displayName?.trim() || managerId,
+    displayName: displayName?.trim() || null,
   }
 }
 
