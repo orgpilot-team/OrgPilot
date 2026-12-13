@@ -42,7 +42,7 @@ Ad-hoc questions use a deterministic, scoped Text-to-SQL lifecycle. The language
 
 In the product Assistant, the current business week starts on Saturday in `Asia/Tehran`. The requested comparison covers that week through the last valid data date in the week. Use the authorized scope and the trusted product date and snapshot. Compare only a registered actual result and target for the same scope, definition and measurement interval. Apply the registered favorable direction and verify data coverage before reporting a deviation. A day, rolling window, or month-to-date target supplies no calendar-week target. Preserve the existing monthly evaluation contract for Q03.
 
-Implementation and verification are follow-up work. [Open delivery items](../docs/08-risks-and-open-issues.md#assistant-calendar-week-target-comparison)
+The Project Lead authorized the provisional MVP behavior on 2026-12-13. Backend ownership includes the availability check, the Persian response and its receipt. A request can have a resolved week and scope even when no weekly target is registered. Separate that outcome from missing scoped observations, authorization denial and execution failure. The evaluation question schema and registered reference KPI rules retain their existing scope. The operator can reopen the decision after MVP delivery and evaluation. [Open review](../docs/08-risks-and-open-issues.md#assistant-calendar-week-target-comparison)
 
 ## Consequences
 

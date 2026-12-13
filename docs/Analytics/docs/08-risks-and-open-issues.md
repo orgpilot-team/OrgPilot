@@ -108,11 +108,11 @@ Production integration of combined requests requires a joint Frontend and Backen
 
 Q09 already has a trusted replay route that binds one previously parsed document to the manager, run, snapshot, and question. Its reference file has relative week labels without date boundaries or a sales definition.
 
-**Approved product scope, 2026-12-12.** The product follow-up is limited to one previously uploaded and validated document referenced by the question. Design and verify the shared reference contract, authorization at resolution and delivery, admission correlation, and recovery before implementation. The exact product contract, implementation, and broader multi-attachment and combined-response semantics remain open.
+**Provisional MVP scope, 2026-12-13.** A product question may reference one previously uploaded and validated document through its document-analysis job. Resolve it in the Document Processing Runner, seal the reference as a successful prerequisite, and recheck the reference before Runtime input and answer delivery. Keep broader orchestration open. After MVP delivery and evaluation, the operator can return the decision to review and close it once the retained scope is approved.
 
 ### Assistant calendar-week target comparison
 
-The product week and matching target interval are approved under [ADR-0023](../adrs/0023-adhoc-text-to-sql-contract.md#product-current-week-target-comparison-amendment-approved-2026-12-12). Delivery remains open. Verify the trusted product date and applicable valid data cutoff, the registered period calculation and target, and result/query lineage. Distinguish missing target from missing or incomplete observations, genuine question ambiguity, denied access, and execution failure. The product default defines the business week for this request. Other publication and calendar decisions retain their existing scope.
+The product week and matching target interval are provisionally approved for MVP under [ADR-0023](../adrs/0023-adhoc-text-to-sql-contract.md#product-current-week-target-comparison-amendment-approved-2026-12-12). Verify the trusted product date and applicable valid data cutoff, the registered period calculation and target, and result/query lineage. Distinguish missing target from missing or incomplete observations, genuine question ambiguity, denied access, and execution failure. After MVP delivery and evaluation, the operator can return the decision to review and close it once the retained policy and supported sources are approved.
 
 <a id="issue-v3-13"></a>
 
