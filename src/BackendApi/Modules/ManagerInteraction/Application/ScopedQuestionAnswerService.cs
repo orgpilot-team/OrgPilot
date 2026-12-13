@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using OrgPilot.BackendApi.Modules.IdentityAccess;
@@ -17,6 +18,8 @@ internal sealed record ScopedQuestionAnswer(
 internal sealed class ScopedQuestionAnswerService(IManagerIdentityResolver identities, ScopedEvidenceService registered,
     AdHocEvidenceService adHoc)
 {
+    private static readonly PersianCalendar AnswerCalendar = new();
+
     internal Task<ScopedQuestionAnswer?> AnswerRegisteredAsync(VerifiedLogin? login, EvidenceSnapshot snapshot,
         EvidenceRequest scope, string questionId, CancellationToken cancellationToken) =>
         AnswerAsync(login, questionId, actor => registered.ReadForActorAsync(actor, snapshot, scope, cancellationToken),
@@ -56,22 +59,143 @@ internal sealed class ScopedQuestionAnswerService(IManagerIdentityResolver ident
         return read.Outcome switch
         {
             "available" when read.QueryId != Guid.Empty && read.Rows.Count > 0 =>
-                new(questionId, actor.Id, "answered", "نتیجهٔ پرس‌وجو در جدول آمده است.",
+                new(questionId, actor.Id, "answered", DescribeAvailableRead(read),
                     read.Rows.Select(row => ProjectRow(row, read.QueryId)).ToArray()),
             "refused_out_of_scope" when read.Rows.Count == 0 =>
                 new(questionId, actor.Id, "refused_out_of_scope", "دسترسی به داده‌های این پرسش در دامنهٔ شما مجاز نیست.", null),
             "data_unavailable" when read.Rows.Count == 0 => new(questionId, actor.Id, "data_unavailable",
-                read.Reason switch
-                {
-                    "calendar_week_target_unregistered" =>
-                        "برای شاخص‌های محدودهٔ شما، هدفی برای بازهٔ این هفته ثبت نشده است.",
-                    "calendar_week_data_unavailable" =>
-                        "برای شاخص‌های محدودهٔ شما، از ابتدای این هفته تا آخرین تاریخ معتبر داده‌ای در دسترس نیست.",
-                    _ => "داده‌ای برای پاسخ به این پرسش در دسترس نیست."
-                }, null),
+                DescribeUnavailableRead(read), null),
             _ => throw new InvalidDataException("The evidence read cannot produce a validated question answer.")
         };
     }
+
+    private static string DescribeAvailableRead(EvidenceRead read)
+    {
+        if (read.MetricQuestion is not { } metric)
+            return "نتیجهٔ پرس‌وجو در جدول آمده است.";
+
+        var dates = read.Rows.Select(row => DateOnly.TryParseExact(Field(row, "period"), "yyyy-MM-dd",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? (DateOnly?)date : null)
+            .OfType<DateOnly>().Distinct().Order().ToArray();
+        var series = read.Rows.GroupBy(row => (Measure: Field(row, "measure"), Source: Field(row, "source_query_id"),
+            Dimension: Field(row, "dimension_type"), Member: Field(row, "dimension_value"))).ToArray();
+        var interval = metric.Period is { } period ? $"در {Interval(period)}، " : "";
+        var availability = dates.Length switch
+        {
+            > 1 => $"داده‌های مشاهده‌شده از {PersianDate(dates[0])} تا {PersianDate(dates[^1])} هستند.",
+            1 => $"دادهٔ مشاهده‌شده برای تاریخ {PersianDate(dates[0])} است.",
+            _ => "داده‌های مجاز در جدول آمده‌اند."
+        };
+        var samples = series
+            .Where(group => group.Key.Measure is not null)
+            .Select(group => group.Where(row => Number(row, "value") is not null)
+                .OrderBy(row => Field(row, "period"), StringComparer.Ordinal).ToArray())
+            .Where(points => points.Length != 0)
+            .Take(3)
+            .Select(points =>
+            {
+                var name = Field(points[^1], "label") ?? Field(points[^1], "measure");
+                if (Field(points[^1], "dimension_value") is { } member)
+                    name = $"{name} ({member})";
+                var first = Number(points[0], "value");
+                var last = Number(points[^1], "value");
+                var values = Field(points[0], "period") != Field(points[^1], "period")
+                    ? $"«{name}» از {Format(first)} به {Format(last)} رسیده است"
+                    : $"مقدار مشاهده‌شدهٔ «{name}» {Format(last)} است";
+                if (metric.Period is { } range && Number(points[^1], "observations") is { } count &&
+                    count < range.Through.DayNumber - range.From.DayNumber + 1)
+                    values += $" ({Format(count)} روز دارای داده)";
+                return values;
+            }).ToArray();
+        var examples = samples.Length == 0 ? "" : " " + string.Join("، ", samples) + ".";
+        if (!metric.CompareTarget)
+            return interval + availability + DescribeCutoff(metric) + examples;
+
+        if (metric.ComparableCount == 0)
+        {
+            return interval + "مقدار واقعی در دسترس است، اما برای این بازه مقدار واقعی و هدفِ ثبت‌شدهٔ " +
+                "هم‌بازه‌ای پیدا نشد که بتوان فاصله را محاسبه کرد. " + availability + DescribeCutoff(metric) + examples;
+        }
+
+        var gaps = read.Rows.Where(row => Number(row, "target_shortfall") is > 0).ToArray();
+        if (gaps.Length == 0)
+            return interval + $"هر {metric.ComparableCount} شاخص قابل مقایسه به هدف رسیده‌اند.";
+
+        var deviations = gaps.Take(5).Select(row =>
+            $"«{Field(row, "label") ?? Field(row, "measure")}» با مقدار {Format(Number(row, "value"))} " +
+            $"در برابر هدف {Format(Number(row, "target"))}، به اندازهٔ {Format(Number(row, "target_shortfall"))} از هدف عقب است");
+        return interval + $"از {metric.ComparableCount} شاخص قابل مقایسه، {gaps.Length} شاخص به هدف نرسیده‌اند. " +
+            string.Join("، ", deviations) + "." +
+            (gaps.Length > 5 ? " فاصلهٔ سایر شاخص‌های قابل مقایسه در جدول آمده است." : "");
+    }
+
+    private static string DescribeUnavailableRead(EvidenceRead read)
+    {
+        if (read.MetricQuestion is { } metric)
+        {
+            var requested = metric.Period is { } period ? $"در {Interval(period)} " : "";
+            return read.Reason switch
+            {
+                "target_period_unresolved" =>
+                    "برای محاسبهٔ فاصله از هدف، روز یا تاریخ شروع و پایان بازه باید مشخص باشد.",
+                "metric_read_too_broad" =>
+                    "این پرس‌وجو از ظرفیت یک پاسخ بیشتر است. با مشخص کردن شاخص، بُعد یا بازهٔ کوچک‌تر می‌توان آن را بررسی کرد.",
+                _ => $"{requested}دادهٔ مجازی برای شاخص‌های این پرسش پیدا نشد." + DescribeCutoff(metric)
+            };
+        }
+
+        if (read.CalendarWeek is not { } week)
+        {
+            return "داده‌ای برای پاسخ به این پرسش در دسترس نیست.";
+        }
+
+        var from = PersianDate(week.From);
+        var through = PersianDate(week.RequestedThrough);
+        var interval = $"در بازهٔ {from} تا {through}";
+        var cutoff = week.Through < week.RequestedThrough
+            ? $" داده‌های نسخهٔ انتخاب‌شده تا تاریخ {PersianDate(week.Through)} هستند."
+            : "";
+        return read.Reason switch
+        {
+            "calendar_week_target_unregistered" =>
+                $"{interval} برای شاخص‌های محدودهٔ شما هدف هفتگی هم‌بازه ثبت نشده است. " +
+                "به همین دلیل نمی‌توان مشخص کرد کدام شاخص‌ها از هدف فاصله دارند." + cutoff,
+            "calendar_week_data_unavailable" =>
+                $"{interval} داده‌ای برای شاخص‌های محدودهٔ شما در دسترس نیست. " +
+                "برای سنجش فاصله از هدف، مقدار واقعی شاخص در همین بازه لازم است." + cutoff,
+            _ => $"{interval} دادهٔ لازم برای مقایسه با هدف هفتگی در دسترس نیست."
+        };
+    }
+
+    private static string Interval(MetricQuestionPeriod period) =>
+        period.From == period.Through
+            ? $"تاریخ {PersianDate(period.From)}"
+            : $"بازهٔ {PersianDate(period.From)} تا {PersianDate(period.Through)}";
+
+    private static string DescribeCutoff(MetricQuestionRead metric) =>
+        metric.Period is { } period && metric.Cutoff is { } cutoff && cutoff < period.Through
+            ? $" داده‌های نسخهٔ انتخاب‌شده تا تاریخ {PersianDate(cutoff)} هستند."
+            : "";
+
+    private static string PersianDate(DateOnly date)
+    {
+        var day = date.ToDateTime(TimeOnly.MinValue);
+        var display = day < AnswerCalendar.MinSupportedDateTime
+            ? date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : string.Create(CultureInfo.InvariantCulture,
+                $"{AnswerCalendar.GetYear(day):D4}/{AnswerCalendar.GetMonth(day):D2}/{AnswerCalendar.GetDayOfMonth(day):D2}");
+        return string.Concat(display.Select(character => character is >= '0' and <= '9'
+            ? (char)('۰' + character - '0') : character));
+    }
+
+    private static string? Field(JsonElement row, string name) =>
+        row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static decimal? Number(JsonElement row, string name) =>
+        row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&
+        value.TryGetDecimal(out var number) ? number : null;
+
+    private static string Format(decimal? number) => number?.ToString("G29", CultureInfo.InvariantCulture) ?? "";
 
     internal static ScopedQuestionAnswer Clarification(string questionId, AuthenticatedManager actor, bool hasDocument) =>
         new(questionId, actor.Id, "clarification_requested", hasDocument

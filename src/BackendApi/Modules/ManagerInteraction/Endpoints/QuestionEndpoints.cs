@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Antiforgery;
 using Npgsql;
 using OrgPilot.BackendApi.Modules.AnalysisCoordination;
@@ -7,6 +8,11 @@ namespace OrgPilot.BackendApi.Modules.ManagerInteraction;
 
 internal static class QuestionEndpoints
 {
+    private static readonly JsonSerializerOptions RuntimeInputJson = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+    };
+
     internal static void MapManagerQuestions(this RouteGroupBuilder accounts)
     {
         var group = accounts.MapGroup("/questions")
@@ -98,31 +104,7 @@ internal static class QuestionEndpoints
         }
 
         var input = await questions.InputAsync(request.Fence!, cancellationToken);
-        return input is null ? Results.NotFound() : Results.Ok(new
-        {
-            question_id = input.QuestionId, text = input.Text, mode = input.Mode, resource = input.Resource,
-            scope_id = input.ScopeId, measure = input.Measure, cutoff = input.Cutoff,
-            chart_intent = input.ChartIntent is { } intent ? new
-            {
-                type = intent.Type, measure_ref = intent.MeasureRef, @from = intent.From, through = intent.Through,
-                grouping = intent.Grouping, include_comparison = intent.IncludeComparison, include_target = intent.IncludeTarget
-            } : null,
-            document = input.Document is { } document ? new
-            {
-                job_id = document.JobId, receipt_ref = document.ReceiptRef,
-                validation_receipt_ref = document.ValidationReceiptRef, fragments = document.Fragments
-            } : null,
-            registered_metrics = input.RegisteredMetrics is { } catalog ? new
-            {
-                items = catalog.Items.Select(item => new
-                {
-                    measure = item.Measure,
-                    label = item.Label,
-                    unit = item.Unit
-                }).ToArray(),
-                truncated = catalog.Truncated
-            } : null
-        });
+        return input is null ? Results.NotFound() : Results.Json(input, RuntimeInputJson);
     }
 
     private static async Task<IResult> AcceptAsync(QuestionAcceptRequest request, HttpContext http,

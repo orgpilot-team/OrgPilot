@@ -49,6 +49,11 @@ class QuestionChartPolicy(StoredContract):
     report_trend_days: Annotated[int, Field(ge=1, le=365)]
 
 
+class QuestionDateBounds(StoredContract):
+    from_: NonEmpty = Field(alias="from")
+    through: NonEmpty
+
+
 class TrustedContext(StoredContract):
     actor_id: NonEmpty
     resource: NonEmpty
@@ -72,6 +77,8 @@ class TrustedContext(StoredContract):
     question_chart_policy: QuestionChartPolicy | None = None
     question_authority_organization_version: NonEmpty | None = None
     question_calendar_date: NonEmpty | None = None
+    question_reference_date: NonEmpty | None = None
+    question_unavailable_period: QuestionDateBounds | None = None
 
     @model_validator(mode="after")
     def chart_context_is_paired(self) -> "TrustedContext":
@@ -90,6 +97,16 @@ class TrustedContext(StoredContract):
                  or self.question_mode != "registered" or self.question_measure is not None
                  or self.evidence_refs or self.question_chart_intent is not None)):
             raise ValueError("Calendar week comparisons require a registered product metrics question")
+        if (self.question_reference_date is not None and
+                (self.question_run_id is not None or self.resource != "metrics"
+                 or self.question_mode != "adhoc" or self.prompt_version != "interactive-question-v2"
+                 or self.evidence_refs)):
+            raise ValueError("A product reference date requires an interactive ad-hoc metrics question")
+        if (self.question_unavailable_period is not None and
+                (self.question_run_id is not None or self.resource != "metrics"
+                 or self.question_mode != "registered" or self.question_measure is not None
+                 or self.question_calendar_date is not None or self.evidence_refs or self.question_chart_intent is not None)):
+            raise ValueError("An unavailable interval requires a registered product metrics question")
         return self
 
 

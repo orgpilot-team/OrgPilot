@@ -9,15 +9,16 @@ namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 internal sealed record EvidenceRead(Guid QueryId, string Outcome, IReadOnlyList<JsonElement> Rows)
 {
     internal string? Reason { get; init; }
+    internal CalendarWeekSelection? CalendarWeek { get; init; }
+    internal MetricQuestionRead? MetricQuestion { get; init; }
 }
 
-internal sealed record CalendarWeekSelection(DateOnly From, DateOnly Through)
+internal sealed record CalendarWeekSelection(DateOnly From, DateOnly Through, DateOnly RequestedThrough)
 {
-    internal static CalendarWeekSelection At(DateOnly today, DateOnly cutoff)
-    {
-        var daysSinceSaturday = ((int)today.DayOfWeek + 1) % 7;
-        return new(today.AddDays(-daysSinceSaturday), cutoff < today ? cutoff : today);
-    }
+    internal static DateOnly StartOfWeek(DateOnly date) => date.AddDays(-(((int)date.DayOfWeek + 1) % 7));
+
+    internal static CalendarWeekSelection At(DateOnly anchor, DateOnly cutoff) =>
+        new(StartOfWeek(anchor), cutoff < anchor ? cutoff : anchor, anchor);
 }
 
 internal sealed record EvidenceReadReceipt(Guid QueryId, string ManagerId, EvidenceSnapshot Snapshot,
@@ -47,12 +48,13 @@ internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities,
 
     internal async Task<EvidenceRead> ReadForActorAsync(AuthenticatedManager? actor, EvidenceSnapshot snapshot,
         EvidenceRequest request, CancellationToken cancellationToken, AgentJobFence? fence = null, string? replayRunId = null,
-        bool workflowControl = false, bool identityOnly = false, CalendarWeekSelection? calendarWeek = null)
+        bool workflowControl = false, bool identityOnly = false, CalendarWeekSelection? calendarWeek = null,
+        MetricQuestionRead? beyondCutoff = null)
     {
-        if (calendarWeek is not null && request is not
+        if ((calendarWeek is not null || beyondCutoff is not null) && request is not
             { Resource: EvidenceResource.Metrics, Purpose: EvidencePurpose.MonitorPerformance, Measure: null })
         {
-            throw new InvalidDataException("Calendar week comparisons require a scoped catalog-level metric read.");
+            throw new InvalidDataException("Question intervals require a scoped catalog-level metric read.");
         }
         using var audit = new Activity("evidence.read-receipt").SetIdFormat(ActivityIdFormat.W3C).Start();
         var id = Guid.NewGuid();
@@ -85,7 +87,7 @@ internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities,
                             await query.HasCalendarWeekObservationsAsync(grant, calendarWeek, cancellationToken);
                         reason = hasObservations ? "calendar_week_target_unregistered" : "calendar_week_data_unavailable";
                     }
-                    else
+                    else if (beyondCutoff is null)
                     {
                         rows = request.Resource == EvidenceResource.DecisionEffects
                             ? await ReadDecisionEffectsAsync(actor, projection, request, replayRunId, cancellationToken)
@@ -111,7 +113,7 @@ internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities,
             snapshot.OrganizationVersion, snapshot.PolicyVersion, ResourceName(request.Resource),
             PurposeName(request.Purpose), recordedRequest.ScopeId, outcome, hash, null, null, null,
             audit.TraceId.ToHexString(), null), cancellationToken);
-        return new(id, outcome, rows) { Reason = reason };
+        return new(id, outcome, rows) { Reason = reason, CalendarWeek = calendarWeek, MetricQuestion = beyondCutoff };
     }
 
     private async Task<IReadOnlyList<JsonElement>> ReadDecisionEffectsAsync(AuthenticatedManager actor,

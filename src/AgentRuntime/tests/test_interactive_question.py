@@ -69,6 +69,34 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.backend.question_input.return_value = original
         self.assertFalse(await self.graph.authorize(claim))
 
+    async def test_product_period_uses_pinned_request_date_and_keeps_future_bounds(self) -> None:
+        claim = self.fixture("adhoc")
+        trusted = TrustedContext.model_validate({
+            **claim.trusted_context.model_dump(),
+            "prompt_version": PROMPT_VERSION,
+            "question_reference_date": "2026-12-03",
+        })
+        claim = claim.model_copy(update={"trusted_context": trusted})
+        original = self.backend.question_input.return_value
+        self.assertFalse(await self.graph.authorize(claim))
+        question = original.model_copy(update={"reference_date": "2026-12-03"})
+        self.backend.question_input.return_value = question
+        self.assertTrue(await self.graph.authorize(claim))
+        self.repository.load_conversation.return_value = ConversationHistory(
+            scope=ConversationScope.from_claim(claim, "session"), turns=(),
+        )
+        self.gateway.complete.return_value = ModelOutcome(
+            status="completed", call_id=uuid4(), content='{"kind":"clarification","sql":null}',
+        )
+        await self.graph.execute(claim, None, [], self.repository)
+        prompt = self.gateway.complete.await_args.args[2]
+        context = json.loads(self.gateway.complete.await_args.args[3])
+        self.assertEqual(context["reference_date"], "2026-12-03")
+        self.assertEqual(context["cutoff"], "2026-11-30")
+        self.assertIn("explicit inclusive period bounds", prompt)
+        self.assertIn("Preserve the requested endpoints", prompt)
+        self.assertNotIn("no date later than", prompt)
+
     async def test_model_chart_candidate_is_optional_and_uses_pinned_policy(self) -> None:
         claim = self.fixture("adhoc")
         policy = QuestionChartPolicy(version="chart-policy-v1", max_charts=10, max_series=8,
@@ -188,6 +216,23 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.backend.question_input.return_value = QuestionInput.model_validate({
             **original.model_dump(), "resource": "decision-effects", "measure": None,
         })
+        self.assertTrue(await self.graph.authorize(claim))
+        await self.graph.execute(claim, None, [], self.repository)
+        self.backend.accept_question.assert_awaited_once_with(claim, "candidate-a")
+        self.gateway.complete.assert_not_awaited()
+        self.repository.fail.assert_not_awaited()
+
+    async def test_interval_after_cutoff_skips_provider(self) -> None:
+        claim = self.fixture("registered")
+        context = TrustedContext.model_validate({
+            **claim.trusted_context.model_dump(),
+            "question_measure": None,
+            "question_unavailable_period": {"from": "2026-12-05", "through": "2026-12-11"},
+        })
+        claim = claim.model_copy(update={"trusted_context": context})
+        original = self.backend.question_input.return_value
+        self.backend.question_input.return_value = original.model_copy(update={"measure": None})
+
         self.assertTrue(await self.graph.authorize(claim))
         await self.graph.execute(claim, None, [], self.repository)
         self.backend.accept_question.assert_awaited_once_with(claim, "candidate-a")

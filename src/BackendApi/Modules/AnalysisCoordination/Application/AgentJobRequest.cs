@@ -27,7 +27,13 @@ internal sealed record TrustedAgentJobContext(string ActorId, string Resource, s
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? QuestionAuthorityOrganizationVersion = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    DateOnly? QuestionCalendarDate = null);
+    DateOnly? QuestionCalendarDate = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    DateOnly? QuestionReferenceDate = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    QuestionDateBounds? QuestionUnavailablePeriod = null);
+
+internal sealed record QuestionDateBounds(DateOnly From, DateOnly Through);
 
 internal enum AgentDependencyKind
 {

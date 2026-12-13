@@ -88,9 +88,10 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         // Operational deadline only. Business evidence remains pinned to the snapshot.
         return await AdmitAsync(new(actor.Id), projection, request, null, configurationVersion,
             time.GetUtcNow().AddMinutes(5), cancellationToken, authorityOrganizationVersion: authorityOrganizationVersion,
-            calendarDate: request is { ExpectedHistoricalSnapshotId: null, DocumentJobId: null, ChartIntent: null,
-                Measure: null, Mode: null or "adhoc", Resource: null or "metrics" } &&
-                CalendarWeekTargetQuestion.Matches(request.Text) ? actor.Today : null);
+            calendarDate: request is { DocumentJobId: null, ChartIntent: null,
+                Measure: null, Mode: null or "adhoc", Resource: null or "metrics" }
+                ? CalendarWeekTargetQuestion.ResolveAnchor(request.Text, actor.Today) : null,
+            referenceDate: actor.Today);
     }
 
     // Trusted replay callers can supply the actual run, pinned projection and day deadline.
@@ -98,7 +99,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
     internal async Task<string> AdmitAsync(AuthenticatedManager actor, EvidenceProjection projection,
         ManagerQuestionRequest request, string? runId, string configurationVersion, DateTimeOffset deadline,
         CancellationToken cancellationToken, string? replayDocumentJobId = null,
-        string? authorityOrganizationVersion = null, DateOnly? calendarDate = null)
+        string? authorityOrganizationVersion = null, DateOnly? calendarDate = null, DateOnly? referenceDate = null)
     {
         if (!IsId(request.QuestionId) || !IsId(request.ConversationId) ||
             !DecisionFollowUpPolicy.HasText(request.Text, 4000) || request.Text!.Contains('\0') ||
@@ -147,6 +148,17 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         {
             mode = "refused";
             calendarDate = null;
+        }
+
+        QuestionDateBounds? unavailablePeriod = null;
+        if (runId is null && referenceDate is { } today && mode == "adhoc" && resource == "metrics" &&
+            request is { DocumentJobId: null, ChartIntent: null } &&
+            ExplicitQuestionPeriod.Resolve(request.Text!, today) is { } interval &&
+            await query.ReadCutoffAsync(projection.Snapshot.Id, cancellationToken) is { } evidenceCutoff &&
+            interval.From > evidenceCutoff)
+        {
+            unavailablePeriod = interval;
+            mode = "registered";
         }
 
         // The optional intent is an untrusted presentation request, never a scope or query grant.
@@ -202,24 +214,53 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         var context = new TrustedAgentJobContext(actor.Id, resource, purpose, scope, fingerprint,
             snapshot.Id, snapshot.OrganizationVersion, snapshot.PolicyVersion, configurationVersion,
             ContractVersion, LegacyPromptVersion, evidenceRefs, request.QuestionId, request.ConversationId, request.Text,
-            mode, measure, runId, intent, chartPolicy, authorityOrganizationVersion, calendarDate);
+            mode, measure, runId, intent, chartPolicy, authorityOrganizationVersion, calendarDate,
+            QuestionUnavailablePeriod: unavailablePeriod);
         AgentJobRequest Job(TrustedAgentJobContext input) => new(JobType, request.QuestionId!, runId,
             "question/" + ConfigurationFingerprint.Of(input), input, deadline, dependencies);
 
         if (mode == "adhoc")
         {
             // An identical submission after deployment must keep the original job and prompt version.
-            var previousId = AgentRuntimeGateway.GetJobId(Job(context));
-            if (await store.ReadStatusAsync(previousId, actor.Id, snapshot.OrganizationVersion,
-                    snapshot.PolicyVersion, cancellationToken) is not null)
-            {
+            if (await FindCommittedAsync(context) is { } previousId)
                 return previousId;
-            }
+
             context = context with { PromptVersion = PromptVersion };
+            if (referenceDate is not null && runId is null && resource == "metrics" && document is null)
+            {
+                if (await FindCommittedAsync(context) is { } previousV2Id)
+                    return previousV2Id;
+
+                context = context with { QuestionReferenceDate = referenceDate };
+            }
+            if (await FindCommittedAsync(context) is { } currentId)
+                return currentId;
+        }
+        else if (unavailablePeriod is not null && await FindCommittedAsync(context) is { } periodId)
+        {
+            return periodId;
         }
 
-        var committed = await gateway.CommitAsync([Job(context)], cancellationToken);
-        return committed.Single();
+        try
+        {
+            var committed = await gateway.CommitAsync([Job(context)], cancellationToken);
+            return committed.Single();
+        }
+        catch (PostgresException ex) when ((context.QuestionReferenceDate is not null || unavailablePeriod is not null) &&
+            ex.SqlState == PostgresErrorCodes.InvalidParameterValue)
+        {
+            // A simultaneous submission can have sealed the same request with its original deadline.
+            if (await FindCommittedAsync(context) is { } committedId)
+                return committedId;
+            throw;
+        }
+
+        async Task<string?> FindCommittedAsync(TrustedAgentJobContext input)
+        {
+            var id = AgentRuntimeGateway.GetJobId(Job(input));
+            return await store.ReadStatusAsync(id, actor.Id, authorityOrganizationVersion ?? snapshot.OrganizationVersion,
+                snapshot.PolicyVersion, cancellationToken) is not null ? id : null;
+        }
     }
 
     internal async Task<QuestionInput?> InputAsync(AgentJobFence fence, CancellationToken cancellationToken)
@@ -261,8 +302,8 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             ctx.QuestionMeasure, cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), authorized.Document,
             ctx.QuestionChartIntent, discovered,
             // Replay admission verifies that the pinned cutoff is the day before the scripted request.
-            ctx.PromptVersion == PromptVersion && ctx.QuestionRunId is not null
-                ? cutoff.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null);
+            (ctx.PromptVersion == PromptVersion && ctx.QuestionRunId is not null
+                ? cutoff.AddDays(1) : ctx.QuestionReferenceDate)?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
     }
 
     internal async Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef,
@@ -287,6 +328,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         var ctx = leased.Context;
         var actor = new AuthenticatedManager(ctx.ActorId);
         Guid? queryId = null;
+        var chartRowsUnavailable = false;
         ScopedQuestionAnswer answer;
         if (candidate.Kind == "clarification")
         {
@@ -300,6 +342,15 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         else
         {
             var snapshot = authorized.Projection.Snapshot;
+            MetricQuestionRead? beyondCutoff = null;
+            if (ctx.QuestionUnavailablePeriod is { } period)
+            {
+                if (await query.ReadCutoffAsync(snapshot.Id, cancellationToken) is not { } lastDate ||
+                    period.From <= lastDate)
+                    return null;
+
+                beyondCutoff = new(new(period.From, period.Through), lastDate, false, 0, false);
+            }
             var week = ctx.QuestionCalendarDate is { } date &&
                 await query.ReadCutoffAsync(snapshot.Id, cancellationToken) is { } cutoff
                 ? CalendarWeekSelection.At(date, cutoff) : null;
@@ -307,12 +358,16 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             {
                 return null;
             }
+            var metricMode = ctx.QuestionReferenceDate is null
+                ? MetricQuestionReadMode.None : CalendarWeekTargetQuestion.ReadMode(ctx.QuestionText!);
             var read = candidate.Kind == "adhoc"
                 ? await adHoc.ReadForActorAsync(actor, snapshot, authorized.Request, ctx.SubjectRef!,
-                    candidate.Sql!, cancellationToken, fence)
+                    candidate.Sql!, cancellationToken, fence, metricMode,
+                    preserveChartRows: ctx.QuestionChartIntent is not null || candidate.ProposedChart is not null)
                 : await registered.ReadForActorAsync(actor, snapshot, authorized.Request, cancellationToken, fence,
-                    ctx.QuestionRunId, calendarWeek: week);
+                    ctx.QuestionRunId, calendarWeek: week, beyondCutoff: beyondCutoff);
             queryId = read.QueryId;
+            chartRowsUnavailable = read.MetricQuestion?.ChartRowsUnavailable == true;
             answer = authorized.Document is null
                 ? ScopedQuestionAnswerService.FromAuthorizedRead(ctx.SubjectRef!, actor, read)
                 : ScopedQuestionAnswerService.FromDocumentRead(ctx.SubjectRef!, actor, read);
@@ -338,7 +393,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             ctx.QuestionMode == "adhoc" && ctx.Resource == "metrics" && candidate.ProposedChart is not null
             ? ctx with { QuestionChartIntent = candidate.ProposedChart } : ctx;
         var charts = await BuildChartBundleAsync(chartContext, actor, authorized.Projection, authorized.Request,
-            answer, queryId, fence.JobId + "/answer", cancellationToken);
+            answer, queryId, fence.JobId + "/answer", cancellationToken, chartRowsUnavailable);
         // Optional chart construction may have performed additional bounded reads. Check access
         // and the live lease again before the atomic acceptance function checks its own fence.
         if (await ResolveAsync(ctx, cancellationToken) is null ||
@@ -430,13 +485,15 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
 
     private async Task<ChartBundle?> BuildChartBundleAsync(TrustedAgentJobContext ctx, AuthenticatedManager actor,
         EvidenceProjection projection, EvidenceRequest request, ScopedQuestionAnswer answer, Guid? queryId,
-        string version, CancellationToken cancellationToken)
+        string version, CancellationToken cancellationToken, bool chartRowsUnavailable)
     {
         if (ctx.QuestionChartIntent is not { } intent || ctx.QuestionChartPolicy is not { } chartPolicy)
         {
             return null;
         }
         ChartBundle Unavailable(string code) => UnavailableChart(intent, chartPolicy, code);
+        if (chartRowsUnavailable)
+            return Unavailable("chart_unavailable");
         if (answer.AnswerStatus != "answered" || queryId is not { } receipt ||
             answer.Rows is not { Count: > 0 } rows || request.Resource != EvidenceResource.Metrics ||
             request.Measure is { } measure && measure != intent.MeasureRef ||
@@ -545,6 +602,13 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             (ctx.QuestionCalendarDate is not null &&
                 (ctx.QuestionRunId is not null || ctx.Resource != "metrics" || ctx.QuestionMode != "registered" ||
                     ctx.QuestionMeasure is not null || ctx.EvidenceRefs.Count != 0 || ctx.QuestionChartIntent is not null)) ||
+            (ctx.QuestionReferenceDate is not null &&
+                (ctx.QuestionRunId is not null || ctx.Resource != "metrics" || ctx.QuestionMode != "adhoc" ||
+                    ctx.PromptVersion != PromptVersion || ctx.EvidenceRefs.Count != 0)) ||
+            (ctx.QuestionUnavailablePeriod is { } interval &&
+                (ctx.QuestionRunId is not null || ctx.Resource != "metrics" || ctx.QuestionMode != "registered" ||
+                    ctx.QuestionMeasure is not null || ctx.EvidenceRefs.Count != 0 || ctx.QuestionChartIntent is not null ||
+                    ctx.QuestionCalendarDate is not null || interval.From > interval.Through)) ||
             !ValidPinnedChartRequest(ctx.QuestionChartIntent, ctx.QuestionChartPolicy) ||
             (ctx.QuestionChartIntent is null && ctx.QuestionChartPolicy is not null &&
                 (ctx.QuestionMode != "adhoc" || ctx.Resource != "metrics" || ctx.QuestionRunId is not null)) ||

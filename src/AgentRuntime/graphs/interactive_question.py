@@ -86,7 +86,7 @@ class InteractiveQuestionGraph:
                 and question.scope_id == context.scope_id
                 and question.measure == context.question_measure
                 and question.chart_intent == context.question_chart_intent
-                and (question.reference_date is None or
+                and (question.reference_date == context.question_reference_date or
                      (context.prompt_version == PROMPT_VERSION and claim.run_id is not None))
                 and context.evidence_refs == ([question.document.job_id] if question.document else [])
                 and (question.document is None or
@@ -136,7 +136,9 @@ class InteractiveQuestionGraph:
                 return {"status": "authorization-denied"}
             context = build_model_context(question, history)
             version = claim.trusted_context.prompt_version
-            prompt = build_prompt(question, version, claim.trusted_context.question_chart_policy is not None)
+            prompt = build_prompt(
+                question, version, claim.trusted_context.question_chart_policy is not None,
+                product_reference_date=claim.trusted_context.question_reference_date is not None)
             # Candidate validation joins the persisted call by this stable step key across prompt versions.
             outcome = await self._gateway.complete(claim, STEP_KEY, prompt, context,
                                                    claim.deadline_at - self._reserve)

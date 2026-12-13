@@ -221,13 +221,26 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
     }
 
     public Task<IReadOnlyList<JsonElement>> ReadAdHocAsync(EvidenceGrant grant, AdHocEvidenceQuery statement,
-        CancellationToken cancellationToken) => ReadCoreAsync(grant, statement, null, cancellationToken);
+        CancellationToken cancellationToken, bool explainLimits = false) =>
+        ReadCoreAsync(grant, statement, null, cancellationToken, explainLimits: explainLimits);
+
+    public Task<IReadOnlyList<JsonElement>> ReadMetricPeriodEndpointsAsync(EvidenceGrant grant,
+        AdHocEvidenceQuery statement, CancellationToken cancellationToken)
+    {
+        if (grant.Request.Resource != EvidenceResource.Metrics ||
+            statement.Relation is not ("metrics" or "metric_history") ||
+            MetricQuestionPeriod.FromQuery(statement) is null)
+            throw new InvalidDataException("A metric period read requires authorized, bounded metric evidence.");
+
+        return ReadCoreAsync(grant, statement, null, cancellationToken, metricPeriodEndpoints: true, explainLimits: true);
+    }
 
     public Task<IReadOnlyList<JsonElement>> ReadReportDrillsAsync(EvidenceGrant grant, DateOnly cutoff,
         CancellationToken cancellationToken) => ReadCoreAsync(grant, null, cutoff, cancellationToken);
 
     private async Task<IReadOnlyList<JsonElement>> ReadCoreAsync(EvidenceGrant grant, AdHocEvidenceQuery? statement,
-        DateOnly? drillCutoff, CancellationToken cancellationToken)
+        DateOnly? drillCutoff, CancellationToken cancellationToken, bool metricPeriodEndpoints = false,
+        bool explainLimits = false)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -238,7 +251,8 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             SELECT to_jsonb(m)::text FROM scoped_evidence.metric_history m
             WHERE m.scope_id = @scope AND m.period = @cutoff AND m.dimension_type IS NOT NULL
             ORDER BY m.measure, m.dimension_type, m.dimension_value LIMIT @limit
-            """ : statement is null ? RegisteredSql(grant.Request.Resource) : AdHocSql(statement);
+            """ : statement is null ? RegisteredSql(grant.Request.Resource) :
+                metricPeriodEndpoints ? MetricPeriodEndpointSql(statement) : AdHocSql(statement);
         await using (var command = new NpgsqlCommand(sql, connection, transaction))
         {
             if (drillCutoff is { } cutoff)
@@ -260,6 +274,8 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
                 using var plan = JsonDocument.Parse(planJson);
                 if (plan.RootElement[0].GetProperty("Plan").GetProperty("Total Cost").GetDecimal() > MaximumAdHocPlanCost)
                 {
+                    if (explainLimits)
+                        throw new BoundedEvidenceReadException("The ad-hoc query exceeds its execution cost limit.");
                     throw new InvalidDataException("The ad-hoc query exceeds its execution cost limit.");
                 }
             }
@@ -269,6 +285,8 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             {
                 if (rows.Count == MaximumRows)
                 {
+                    if (explainLimits)
+                        throw new BoundedEvidenceReadException("The scoped read exceeded its registered row limit.");
                     throw new InvalidDataException("The scoped read exceeded its registered row limit.");
                 }
 
@@ -1029,6 +1047,36 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
     private static string AdHocSql(AdHocEvidenceQuery statement)
     {
         var columns = string.Join(", ", statement.Columns);
+        return $"SELECT to_jsonb(r)::text FROM (SELECT {columns} FROM scoped_evidence.{statement.Relation} " +
+            $"WHERE {AdHocConditions(statement)} ORDER BY {columns} LIMIT @limit) AS r";
+    }
+
+    private static string MetricPeriodEndpointSql(AdHocEvidenceQuery statement)
+    {
+        var historical = statement.Relation == "metric_history";
+        const string fields = "measure, period, value, source_query_id";
+        var dimensions = historical ? ", dimension_type, dimension_value" : "";
+        var scopedSeries = historical && !statement.Filters.Any(filter =>
+            filter.Column is "dimension_type" or "dimension_value") ? " AND dimension_type IS NULL" : "";
+        // Scan the full filtered period, keeping only source rows for each series' endpoints.
+        // This does not re-aggregate a KPI or require its value history to fit into the answer.
+        return $"""
+            SELECT to_jsonb(r)::text FROM (
+                SELECT {fields}{dimensions}, observations FROM (
+                    SELECT {fields}{dimensions},
+                        count(*) OVER (PARTITION BY measure, source_query_id{dimensions}) AS observations,
+                        row_number() OVER (PARTITION BY measure, source_query_id{dimensions} ORDER BY period) AS position
+                    FROM scoped_evidence.{statement.Relation}
+                    WHERE {AdHocConditions(statement)} AND value IS NOT NULL {scopedSeries}
+                ) AS series
+                WHERE position = 1 OR position = observations
+                ORDER BY measure, period, source_query_id{dimensions} LIMIT @limit
+            ) AS r
+            """;
+    }
+
+    private static string AdHocConditions(AdHocEvidenceQuery statement)
+    {
         var conditions = statement.Relation is "metrics" or "metric_history" or "sales_target" or "workload_totals"
             ? "scope_id = @scope"
             : "true";
@@ -1038,8 +1086,7 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             conditions += $" AND {filter.Column} {filter.Operator} @filter{index}";
         }
 
-        return $"SELECT to_jsonb(r)::text FROM (SELECT {columns} FROM scoped_evidence.{statement.Relation} " +
-            $"WHERE {conditions} ORDER BY {columns} LIMIT @limit) AS r";
+        return conditions;
     }
 
     private static void AddReadParameters(NpgsqlCommand command, EvidenceGrant grant, AdHocEvidenceQuery? statement)

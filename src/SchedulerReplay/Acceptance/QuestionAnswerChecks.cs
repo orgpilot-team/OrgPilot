@@ -43,17 +43,30 @@ internal static class QuestionAnswerChecks
             documentAnswer.Rows?.Single()["query_id"].GetGuid() == query,
             "Document clarification asks for comparable inputs and the scoped answer preserves lineage without claiming cause");
 
-        Check(CalendarWeekTargetQuestion.Matches("کدام شاخص‌ها از هدف این هفته فاصله دارند؟") &&
-            CalendarWeekTargetQuestion.Matches("تحقق هدف‌های هفتهٔ جاری چطور بوده؟") &&
-            !CalendarWeekTargetQuestion.Matches("این هفته چند سفارش ثبت شد؟") &&
-            !CalendarWeekTargetQuestion.Matches("شاخص‌ها از هدف هفته قبل چقدر فاصله داشتند؟"),
-            "Current-week and target-comparison terms are required independently of the exact example wording");
         var saturday = new DateOnly(2026, 12, 12);
+        var monday = saturday.AddDays(2);
+        var previousFriday = saturday.AddDays(-1);
+        Check(CalendarWeekTargetQuestion.ResolveAnchor("کدام شاخص‌ها از هدف این هفته فاصله دارند؟", monday) == monday &&
+            CalendarWeekTargetQuestion.ResolveAnchor("تحقق هدف‌های هفتهٔ جاری چطور بوده؟", monday) == monday &&
+            CalendarWeekTargetQuestion.ResolveAnchor("کدام شاخص‌ها از هدف هفته پیش فاصله دارند؟", monday) is null &&
+            CalendarWeekTargetQuestion.ResolveAnchor("انحراف از هدف سه هفتهٔ گذشته چقدر بود؟", saturday) is null &&
+            CalendarWeekTargetQuestion.ResolveAnchor("این هفته چند سفارش ثبت شد؟", monday) is null &&
+            CalendarWeekTargetQuestion.ResolveAnchor("هدف این هفته و هفتهٔ پیش را مقایسه کن", monday) is null,
+            "The specialized Tehran route pins only a single current week and leaves other dates to the general route");
         Check(CalendarWeekSelection.At(saturday, saturday.AddDays(-1)) == new CalendarWeekSelection(saturday,
-                saturday.AddDays(-1)) &&
-            CalendarWeekSelection.At(saturday.AddDays(2), saturday.AddDays(1)) ==
-                new CalendarWeekSelection(saturday, saturday.AddDays(1)),
-            "The current Tehran date identifies a Saturday boundary, capped at the trusted evidence cutoff");
+                previousFriday, saturday) &&
+            CalendarWeekSelection.At(monday, saturday.AddDays(1)) ==
+                new CalendarWeekSelection(saturday, saturday.AddDays(1), monday) &&
+            CalendarWeekSelection.At(previousFriday, monday) ==
+                new CalendarWeekSelection(saturday.AddDays(-7), previousFriday, previousFriday),
+            "The selected week starts on Saturday and evidence cannot extend beyond the requested interval or cutoff");
+        Check(ExplicitQuestionPeriod.Resolve("کدام شاخص‌ها از هدف هفته پیش فاصله دارند؟", saturday) is
+                { From: var weekStart, Through: var weekEnd } && weekStart == saturday.AddDays(-7) &&
+            weekEnd == previousFriday &&
+            ExplicitQuestionPeriod.Resolve("از هدف سه هفتهٔ گذشته چقدر فاصله داشتیم؟", saturday) is null &&
+            ExplicitQuestionPeriod.Resolve("هدف هفته پیش رو چقدر است؟", saturday) is null &&
+            ExplicitQuestionPeriod.Resolve("از 2026-12-10 تا 2026-12-02", saturday) is null,
+            "The deterministic preflight accepts one unambiguous date interval and does not widen or reverse it");
 
         using var forged = JsonDocument.Parse("""{"query_id":"fake","value":300}""");
         Check(IsRejected(new(query, "refused_out_of_scope", [evidence.RootElement])) &&

@@ -61,7 +61,20 @@ comparable measure cannot be identified. A catalog lists only discoverable defin
 and does not prove that the requested dates or dimensional values have observations."""
 
 
-def build_prompt(question: QuestionInput, version: str, allow_chart_suggestions: bool) -> str:
+PRODUCT_PERIOD_POLICY = """ For every unambiguous date or interval (including a specific date,
+relative range, calendar week, Iranian calendar month, quarter or year), propose metric_history
+with explicit inclusive period bounds. For one date, use a period equality. Resolve relative
+dates against the Tehran business date reference_date. Calendar weeks in Tehran start Saturday.
+Interpret Iranian calendar dates and month names in the Solar Hijri calendar and convert them to
+Gregorian ISO dates. Preserve the requested endpoints even when there is no evidence through
+the end; the Backend checks the actual available cutoff. Include measure, period, value and
+source_query_id. For performance against a target, read only the observations for the requested
+scope and period. Never use a value or source_query_id filter or guess an amount for the target.
+Return clarification if the interval is ambiguous or cannot be represented faithfully by one read."""
+
+
+def build_prompt(question: QuestionInput, version: str, allow_chart_suggestions: bool,
+                 *, product_reference_date: bool = False) -> str:
     prompt = SYSTEM_PROMPT + DOCUMENT_CONTEXT_POLICY if question.document else SYSTEM_PROMPT
     if question.chart_intent is not None:
         prompt += (" For the explicit chart intent, use the same scoped read; include measure, period, "
@@ -74,6 +87,10 @@ def build_prompt(question: QuestionInput, version: str, allow_chart_suggestions:
                    "Include measure, period, value, source_query_id and relevant dimension columns in the read.")
     if version == PROMPT_VERSION and question.resource == "metrics":
         prompt += SCOPED_METRIC_POLICY
+    if product_reference_date:
+        prompt = prompt.replace("Use ISO dates and no date later than the supplied cutoff.", "Use ISO dates.")
+        prompt = prompt.replace("When present, reference_date is the replay request date for relative date expressions.", "")
+        prompt += PRODUCT_PERIOD_POLICY
     return prompt
 
 
