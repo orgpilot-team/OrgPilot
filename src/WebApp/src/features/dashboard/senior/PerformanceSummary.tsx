@@ -1,9 +1,13 @@
 import { ArrowDownOutlined, AimOutlined } from '@ant-design/icons'
+import { Skeleton } from 'antd'
 import type { CSSProperties } from 'react'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
 import type { KpiResult } from '../analytics/dashboard-analytics-model'
 import { amount, missingKpiLabel } from '../analytics/dashboard-format'
 import type { FinancialPerformanceData, OperationalPerformanceData } from './senior-dashboard-model'
+
+const compactSkeleton = { paragraph: { marginBlock: 0 } }
+const metricSkeleton = { paragraph: { marginBlock: '0.375rem' } }
 
 function percentageUnit(unit: string) {
   return unit === 'درصد' || unit === '٪' || unit === '%'
@@ -48,10 +52,10 @@ function AttainmentRing({ result, target, unit }: { result: KpiResult; target: n
   )
 }
 
-function FinancialPerformance({ data }: { data: FinancialPerformanceData | undefined }) {
+function FinancialPerformance({ data, loading }: { data: FinancialPerformanceData | undefined; loading: boolean }) {
   return (
     <section className="senior-dashboard-financial" aria-labelledby="senior-dashboard-financial-heading">
-      <Panel density="compact" surface={data ? 'raised' : 'base'}>
+      <Panel density="compact" surface={data || loading ? 'raised' : 'base'}>
         <SectionHeader id="senior-dashboard-financial-heading" title="عملکرد مالی و تجاری" level={2} />
         {data ? <div className="senior-dashboard-financial-grid">
           <div className="senior-dashboard-financial-values">
@@ -78,7 +82,22 @@ function FinancialPerformance({ data }: { data: FinancialPerformanceData | undef
               </span>
             )}
           </div>
-        </div> : <p>داده‌ای برای نمایش وجود ندارد.</p>}
+        </div> : loading ? (
+          <div className="senior-dashboard-financial-grid" aria-hidden="true">
+            <div className="senior-dashboard-financial-values">
+              <div><Skeleton title={false} paragraph={{ rows: 2, width: ['70%', '46%'] }} styles={compactSkeleton} /></div>
+              <div><Skeleton title={false} paragraph={{ rows: 2, width: ['55%', '35%'] }} styles={compactSkeleton} /></div>
+            </div>
+            <div className="senior-dashboard-financial-target">
+              <div className="senior-dashboard-attainment">
+                <div className="senior-dashboard-ring"><span className="senior-dashboard-ring-track" /></div>
+                <div className="senior-dashboard-ring-caption">
+                  <Skeleton style={{ width: '4rem' }} title={false} paragraph={{ rows: 1 }} styles={compactSkeleton} />
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : <p>داده‌ای برای نمایش وجود ندارد.</p>}
       </Panel>
     </section>
   )
@@ -115,10 +134,10 @@ function OnTimeDelivery({ delivery, deliveryTarget: target, deliveryUnit: unit, 
   )
 }
 
-function OperationalPerformance({ data }: { data: OperationalPerformanceData | undefined }) {
+function OperationalPerformance({ data, loading }: { data: OperationalPerformanceData | undefined; loading: boolean }) {
   return (
     <section className="senior-dashboard-operations" aria-labelledby="senior-dashboard-operations-heading">
-      <Panel density="compact" surface={data ? 'raised' : 'base'}>
+      <Panel density="compact" surface={data || loading ? 'raised' : 'base'}>
         <SectionHeader id="senior-dashboard-operations-heading" title="عملیات و تجربهٔ مشتری" level={2} />
         {data ? <>
           <OnTimeDelivery {...data} />
@@ -139,20 +158,32 @@ function OperationalPerformance({ data }: { data: OperationalPerformanceData | u
               </span>}
             </div>
           </div>
-        </> : <p>داده‌ای برای نمایش وجود ندارد.</p>}
+        </> : loading ? (
+          <>
+            <div className="senior-dashboard-delivery" aria-hidden="true">
+              <Skeleton title={false} paragraph={{ rows: 2, width: ['48%', '30%'] }} styles={metricSkeleton} />
+              <div className="senior-dashboard-delivery-track" />
+            </div>
+            <div className="senior-dashboard-support-metrics" aria-hidden="true">
+              <div><Skeleton title={false} paragraph={{ rows: 2, width: ['80%', '60%'] }} styles={metricSkeleton} /></div>
+              <div><Skeleton title={false} paragraph={{ rows: 2, width: ['80%', '60%'] }} styles={metricSkeleton} /></div>
+            </div>
+          </>
+        ) : <p>داده‌ای برای نمایش وجود ندارد.</p>}
       </Panel>
     </section>
   )
 }
 
-export function PerformanceSummary({ financial, operational }: {
+export function PerformanceSummary({ financial, operational, loading }: {
   financial: FinancialPerformanceData | undefined
   operational: OperationalPerformanceData | undefined
+  loading: boolean
 }) {
   return (
     <div className="senior-dashboard-performance">
-      <FinancialPerformance data={financial} />
-      <OperationalPerformance data={operational} />
+      <FinancialPerformance data={financial} loading={loading} />
+      <OperationalPerformance data={operational} loading={loading} />
     </div>
   )
 }

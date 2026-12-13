@@ -97,10 +97,11 @@ function ExpandedLayer({ depth, path, parentNames, siblings, snapshot, authoriza
   )
 }
 
-export function OrganizationalExplorer({ scopes, rootName, title, onAccessLost, ...context }: ExplorerContext & {
+export function OrganizationalExplorer({ scopes, rootName, title, loading, onAccessLost, ...context }: ExplorerContext & {
   scopes: readonly ScopeEntry[] | undefined
   rootName: string
   title: string
+  loading?: boolean
 }) {
   const prefix = useId()
   const [path, setPath] = useState<readonly string[]>([])
@@ -120,7 +121,7 @@ export function OrganizationalExplorer({ scopes, rootName, title, onAccessLost, 
   return (
     <>
       <OrganizationalChildNavigation prefix={layerPrefix(prefix, 0)} children={scopes} selected={selected}
-        title={title} level={2} onSelect={(id) => id === selected ? onClose(0, id, true) : onOpen(0, id)} />
+        title={title} level={2} loading={loading} onSelect={(id) => id === selected ? onClose(0, id, true) : onOpen(0, id)} />
       {path[0] !== undefined && <ExpandedLayer key={path[0]} prefix={prefix} depth={0} path={path} parentNames={[rootName]}
         siblings={scopes} onOpen={onOpen} onClose={onClose} onAccessLost={clearAccess} {...context} />}
     </>
