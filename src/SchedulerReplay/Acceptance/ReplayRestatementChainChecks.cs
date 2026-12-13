@@ -15,6 +15,7 @@ using OrgPilot.BackgroundWorker.Modules.RunOrchestration;
 using OrgPilot.BackgroundWorker.Modules.Snapshots;
 using OrgPilot.BackgroundWorker.Modules.Workflows;
 using OrgPilot.BackgroundWorker.Persistence;
+using OrgPilot.ChartPresentation.Validation;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Configuration;
 using OrgPilot.Foundation.Replay;
@@ -282,7 +283,7 @@ internal static class ReplayRestatementChainChecks
             "Workflow revision discovery returns the latest correction followed by the original on the same business day");
         var productDashboard = new ProductDashboardService(workflowPolicy, gateway, evidence,
             new ScopedEvidenceService(new ManagerIdentityResolver([]), workflowPolicy, gateway,
-                new AuditService(new PostgreSqlAuditStore(api))), archive);
+                new AuditService(new PostgreSqlAuditStore(api))), archive, new ChartPolicy());
         var seniorActor = new DecisionActor(senior.Id, "ORG", correctedProjection.Organization,
             correctedProjection.Snapshot.OrganizationVersion, 2, cutoff.AddDays(1), DateTimeOffset.UtcNow);
         var originalRoom = await productDashboard.ReadWorkflowsAsync(seniorActor, originalProjection,

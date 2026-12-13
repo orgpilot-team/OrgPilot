@@ -1,23 +1,29 @@
 import { ExportOutlined, FileSearchOutlined, InfoCircleOutlined } from '@ant-design/icons'
 import { Button, Modal, Radio, Select, Skeleton, Switch } from 'antd'
 import { useReducedMotion } from 'motion/react'
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
+import { PanelState } from '../../../shared/design-system/patterns/PanelState'
 import { useDidrahTheme } from '../../../shared/design-system/theme/DidrahThemeProvider'
+import { usePresentationContext, usePresentationReadScope } from '../../../shared/session/PresentationContext'
+import { ProductCharts } from '../../../shared/visualization/charts/ProductCharts'
 import { lineChartColors } from '../../../shared/visualization/charts/line-chart-option'
 import { currentLabel, previousLabel } from '../components/KpiTrend'
 import { TrendPlot } from '../components/TrendPlot'
+import { fetchBackendSeniorTrendChart, seniorTrendPilot } from '../analytics/dashboard-backend-api'
+import type { SeniorTrendChartRequest, SeniorTrendChartResult } from '../analytics/dashboard-backend-api'
 import type { HistoryRow, TrendMetric } from '../analytics/dashboard-analytics-model'
-import { amount, fullDate, missingKpiLabel } from '../analytics/dashboard-format'
+import { amount, fullDate, missingKpiLabel, shortDate } from '../analytics/dashboard-format'
 import type { SeniorDashboardData } from './senior-dashboard-model'
 
-function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
+function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel, queryId }: {
   metric: TrendMetric
   rows: readonly HistoryRow[]
   hasPrevious: boolean
   snapshot: SeniorDashboardData
   rangeLabel: string | undefined
+  queryId?: string
 }) {
   const { name, unit, reference } = metric
   const { referenceDate, dataCutoff, revisionMorning, snapshotId, correction, trend: { evidenceScope, evidenceSource } } = snapshot
@@ -39,6 +45,7 @@ function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
           <div><dt>نسخهٔ تعریف شاخص</dt><dd><bdi dir="ltr">{metric.evidence.definitionId}</bdi></dd></div>
           <div><dt>کوئری مرجع</dt><dd><bdi dir="ltr">{metric.evidence.sourceQueryId}</bdi></dd></div>
         </>}
+        {queryId && <div><dt>شناسهٔ خواندن شواهد</dt><dd><bdi dir="ltr">{queryId}</bdi></dd></div>}
         {revisionMorning && <div><dt>صبح متناظر با نسخه</dt><dd><time dateTime={revisionMorning}>{fullDate(revisionMorning)}</time></dd></div>}
         {snapshot.restatementReason && <div><dt>علت اصلاح نسخه</dt><dd>{snapshot.restatementReason}</dd></div>}
         {rangeLabel && <div><dt>بازهٔ تحلیل</dt><dd>{rangeLabel}</dd></div>}
@@ -77,10 +84,17 @@ function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel }: {
   )
 }
 
-export function TrendAnalysis({ snapshot, loading }: { snapshot: SeniorDashboardData | undefined; loading: boolean }) {
+export function TrendAnalysis({ snapshot, loading, isReading, onAccessLost }: {
+  snapshot: SeniorDashboardData | undefined
+  loading: boolean
+  isReading: boolean
+  onAccessLost: (kind: 'unauthenticated' | 'forbidden') => void
+}) {
   const navigate = useNavigate()
   const reducedMotion = useReducedMotion()
   const { theme } = useDidrahTheme()
+  const { readSuspended, accountSession, dashboardAccessKey } = usePresentationContext()
+  const readScope = usePresentationReadScope()
   const legendColors = lineChartColors(theme)
   const [metricId, setMetricId] = useState<string>()
   const [selectedRange, setSelectedRange] = useState<number>()
@@ -99,10 +113,74 @@ export function TrendAnalysis({ snapshot, loading }: { snapshot: SeniorDashboard
     return compare || !series.hasPrevious ? series.rows
       : series.rows.map((row) => ({ ...row, previous: null, previousDate: null }))
   }, [series, compare])
+  const dashboard = accountSession?.dashboard
+  const scopeId = dashboard?.scopeId
+  const currentSnapshotId = dashboard?.snapshotId
+  const evidenceSnapshot = snapshot?.evidenceSnapshot
+  const pilotSelected = Boolean(dashboardAccessKey && dashboard?.managedScopeType === 'organization' && evidenceSnapshot &&
+    metric?.id === seniorTrendPilot.measure && range === seniorTrendPilot.days && !compare)
+  const pilotMetric = data?.metrics.find(item => item.id === seniorTrendPilot.measure)
+  const pilotRows = pilotMetric?.series.find(item => item.range === seniorTrendPilot.days)?.rows
+  const pilotRequest = useMemo<SeniorTrendChartRequest | null>(() => {
+    if (!scopeId || !currentSnapshotId || !snapshot || !evidenceSnapshot || !pilotRows || !pilotMetric?.evidence ||
+      pilotMetric.evidence.scopeId !== scopeId || pilotMetric.evidence.snapshotId !== evidenceSnapshot.id) return null
+    return { snapshot: evidenceSnapshot, scopeId, cutoff: snapshot.dataCutoff,
+      currentSnapshotId, measure: seniorTrendPilot.measure, unit: pilotMetric.unit,
+      definitionId: pilotMetric.evidence.definitionId, sourceQueryId: pilotMetric.evidence.sourceQueryId, rows: pilotRows }
+  }, [scopeId, currentSnapshotId, snapshot, evidenceSnapshot, pilotMetric, pilotRows])
+  const [pilotRead, setPilotRead] = useState<{
+    request: SeniorTrendChartRequest; authorizationKey: string; revision: number; cacheRevision: number
+    result: SeniorTrendChartResult
+  }>()
+  const settled = pilotRead?.request === pilotRequest && pilotRead.authorizationKey === dashboardAccessKey &&
+    pilotRead.revision === readScope?.revision && pilotRead.cacheRevision === readScope.cacheRevision ? pilotRead.result : undefined
+  const canReadPilot = pilotSelected && !isReading && !readSuspended
+  const pilotResult = canReadPilot ? settled : undefined
+  const pilotEvidence = pilotResult?.kind === 'available' ? pilotResult :
+    pilotResult?.kind === 'unavailable' ? pilotResult.evidence : undefined
+
+  useLayoutEffect(() => {
+    if (readSuspended) {
+      setPilotRead(undefined)
+      return
+    }
+    if (!canReadPilot || !pilotRequest || !dashboardAccessKey || !readScope || settled) return
+    const request = new AbortController()
+    const revision = readScope.revision
+    const cacheRevision = readScope.cacheRevision
+    const finish = (result: SeniorTrendChartResult) => {
+      if (request.signal.aborted || revision !== readScope.revision || cacheRevision !== readScope.cacheRevision) return
+      if (result.kind === 'unauthenticated' || result.kind === 'forbidden') {
+        onAccessLost(result.kind)
+      } else {
+        setPilotRead({ request: pilotRequest, authorizationKey: dashboardAccessKey, revision, cacheRevision, result })
+      }
+    }
+    void fetchBackendSeniorTrendChart(request.signal, pilotRequest).then(finish, () => finish({ kind: 'unavailable' }))
+    return () => request.abort()
+  }, [readSuspended, canReadPilot, pilotRequest, dashboardAccessKey, readScope, settled, onAccessLost])
+
   const hasPrevious = compare && Boolean(series?.hasPrevious)
   const comparisonNotice = compare ? series?.comparisonNotice : null
   const coverageNotice = series?.coverageNotice ?? (!series ? 'دادهٔ این بازه در دسترس نیست' : null)
   const assistant = dialog?.kind === 'assistant'
+  const pilotEvidenceSuspended = pilotSelected && readSuspended && !assistant
+  if (pilotEvidenceSuspended && dialog) setDialog(null)
+  let presentation: ReactNode
+  if (pilotResult?.kind === 'available') {
+    presentation = (
+      <div className="dashboard-kpi-trend">
+        <div className="dashboard-chart-unit">{pilotResult.chart.unit}</div>
+        <ProductCharts charts={[pilotResult.chart]} unavailable={[]} luminousArea={{
+          seriesLabel: currentLabel, formatCategory: ({ id }) => shortDate(id),
+        }} />
+      </div>
+    )
+  } else if (pilotSelected) {
+    presentation = pilotResult || !pilotRequest
+      ? <PanelState kind="empty" title="نمودار این بازه در دسترس نیست" />
+      : <PanelState kind="loading" title="در حال دریافت نمودار" />
+  }
 
   return (
     <section className="senior-dashboard-analysis" aria-labelledby="senior-dashboard-analysis-heading">
@@ -126,7 +204,8 @@ export function TrendAnalysis({ snapshot, loading }: { snapshot: SeniorDashboard
           >
             {data.metrics.map(({ id, label }) => <Radio.Button key={id} value={id}>{label}</Radio.Button>)}
           </Radio.Group>
-          <TrendPlot key={snapshot.snapshotId} metric={metric} rows={rows} hasPrevious={hasPrevious} senior />
+          <TrendPlot key={snapshot.snapshotId} metric={metric} rows={rows} hasPrevious={hasPrevious} senior
+            presentation={presentation} />
           {metric.reference.status !== 'available' && (
             <p className="senior-dashboard-reference-note" role="status">
               <InfoCircleOutlined aria-hidden="true" />{' '}
@@ -158,7 +237,7 @@ export function TrendAnalysis({ snapshot, loading }: { snapshot: SeniorDashboard
           </>
         ) : <p>داده‌ای برای نمایش وجود ندارد.</p>}
       </Panel>
-      {snapshot && metric && <Modal
+      {snapshot && metric && !pilotEvidenceSuspended && <Modal
         title={assistant ? 'تحلیل با دستیار' : 'جزئیات و شواهد · ' + metric.name}
         open={dialogOpen}
         onCancel={() => setDialog(null)}
@@ -171,7 +250,11 @@ export function TrendAnalysis({ snapshot, loading }: { snapshot: SeniorDashboard
           <Button type="primary" onClick={() => void navigate('/assistant?' + new URLSearchParams({
             measure: metric.id, snapshot: snapshot.snapshotId, date: snapshot.referenceDate,
           }))}>تحلیل شاخص «{metric.name}» با دستیار</Button>
-        ) : <EvidenceTable metric={metric} rows={rows} hasPrevious={hasPrevious} snapshot={snapshot} rangeLabel={rangeLabel} />}
+        ) : pilotResult?.kind === 'conflict' ? (
+          <p role="status">نسخهٔ شواهد تغییر کرده است. داشبورد را دوباره بارگیری کنید.</p>
+        ) : <EvidenceTable metric={metric} rows={pilotEvidence?.rows ?? rows}
+          hasPrevious={hasPrevious} snapshot={snapshot} rangeLabel={rangeLabel}
+          queryId={pilotEvidence?.queryId} />}
       </Modal>}
     </section>
   )

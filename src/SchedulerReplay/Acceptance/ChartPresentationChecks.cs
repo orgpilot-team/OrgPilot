@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Text.Json;
+using OrgPilot.BackendApi.Modules.IdentityAccess;
 using OrgPilot.ChartPresentation.Building;
 using OrgPilot.ChartPresentation.Contracts;
 using OrgPilot.ChartPresentation.Serialization;
@@ -123,6 +125,106 @@ internal static class ChartPresentationChecks
             recovered.Charts[0].Series[0].Points[1].Value is null,
             "Persisted bundle round-trip retains the exact independent value and missing point.");
         ReportChartPolicyChecks.Run();
+        CheckDashboardHistorySnapshotPins(Check);
+        CheckDashboardHistory(Check);
         Console.WriteLine($"Chart presentation: {count} checks passed.");
+    }
+
+    private static void CheckDashboardHistorySnapshotPins(Action<bool, string> check)
+    {
+        var historicalCutoff = new DateOnly(2026, 11, 30);
+        check(ProductDashboardEndpoints.HasHistoryChartSnapshotPins(null, null, null, null) &&
+            ProductDashboardEndpoints.HasHistoryChartSnapshotPins(false, null, historicalCutoff, null),
+            "History without a chart keeps its existing snapshot requirements.");
+        check(!ProductDashboardEndpoints.HasHistoryChartSnapshotPins(true, null, null, null) &&
+            !ProductDashboardEndpoints.HasHistoryChartSnapshotPins(true, " ", null, null) &&
+            ProductDashboardEndpoints.HasHistoryChartSnapshotPins(true, "current-snapshot", null, null),
+            "A current chart request requires a current snapshot ID.");
+        check(!ProductDashboardEndpoints.HasHistoryChartSnapshotPins(true, "current-snapshot", historicalCutoff, null) &&
+            !ProductDashboardEndpoints.HasHistoryChartSnapshotPins(true, "current-snapshot", historicalCutoff, " ") &&
+            !ProductDashboardEndpoints.HasHistoryChartSnapshotPins(true, null, historicalCutoff, "historical-snapshot") &&
+            ProductDashboardEndpoints.HasHistoryChartSnapshotPins(true, "current-snapshot", historicalCutoff,
+                "historical-snapshot"),
+            "A historical chart request requires both current and historical snapshot IDs.");
+    }
+
+    private static void CheckDashboardHistory(Action<bool, string> check)
+    {
+        const string measure = "K_ORG_NET_REV";
+        const decimal exact = 9007199254740993.125m;
+        var from = new DateOnly(2026, 11, 24);
+        var through = from.AddDays(6);
+        var snapshot = new EvidenceSnapshot("snapshot-revenue", "organization-v1", "access-policy-v1");
+        var selection = new RegisteredMetricSelection("ORG", [measure], from, through, null, null, 7);
+        var access = new DashboardAccessContext(ManagementRole.SeniorManager, ManagedScopeType.Organization,
+            "ORG", snapshot, []);
+        var rows = Enumerable.Range(0, 7).Select(day => new VerifiedMetricEvidence(new AuthorizedReportMetric(
+            $"point-{day}", "ORG", measure, from.AddDays(day), null, null, exact + day, $"source-{day}",
+            "definition-v1", "million_toman", 3, "Revenue"), [])).Reverse().ToArray();
+        var read = new RegisteredMetricRead(Guid.NewGuid(), "available", rows, false);
+        var policy = new ChartPolicy();
+        var built = DashboardHistoryChart.Build(access, through, selection, read, policy);
+        var chart = built.Chart ?? throw new InvalidDataException("Complete verified revenue history must produce a chart.");
+        check(chart is { SourceKind: "dashboard", SourceId: "history/K_ORG_NET_REV", ScopeRef: "ORG",
+                SnapshotId: "snapshot-revenue", Type: "line", MeasureRef: measure, Unit: "million_toman",
+                Axis.DisplayPrecision: 3, Categories.Length: 7, Series.Length: 1 } &&
+            chart.Categories.Select(category => category.Id).SequenceEqual(rows.Reverse().Select(row =>
+                row.Metric.Period.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))),
+            "Dashboard history chart pins the approved scalar measure, unit and seven ordered dates.");
+        check(chart.Series[0].Points.Zip(rows.Reverse(), (point, row) => point.Value == row.Metric.Value &&
+                point.Lineage.QueryId == row.Metric.QueryId && point.Lineage.EvidenceRef == row.Metric.Id &&
+                point.Lineage.ScopeRef == row.Metric.ScopeId && point.Lineage.SnapshotId == snapshot.Id &&
+                point.Lineage.SourceVersion == chart.SourceVersion && point.Lineage.MeasureRef == row.Metric.KpiId)
+            .All(matches => matches), "Each dashboard chart point preserves the exact authorized value and source references.");
+        var repeat = DashboardHistoryChart.Build(access, through, selection,
+            read with { QueryId = Guid.NewGuid(), Rows = rows.Reverse().ToArray() }, policy).Chart!;
+        check(ChartSpecSerializer.Serialize(chart).SequenceEqual(ChartSpecSerializer.Serialize(repeat)),
+            "The same pinned history produces identical chart bytes when the receipt or row order changes.");
+        var webOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var historyPoints = rows.Select(row => row.Metric).Select(metric => new DashboardMetricPoint(metric.Id,
+            metric.ScopeId, metric.KpiId, metric.Period, metric.DimensionType, metric.DimensionValue,
+            metric.Value.ToString(CultureInfo.InvariantCulture), metric.QueryId, metric.DefinitionId,
+            metric.Unit, metric.Precision, metric.Label)).ToArray();
+        var history = new DashboardHistoryResponse(snapshot, "ORG", through, from, through, read.QueryId,
+            read.Outcome, read.Truncated, historyPoints, null, null);
+        var baseline = JsonSerializer.SerializeToElement(history, webOptions);
+        var rendered = JsonSerializer.SerializeToElement(history with { Chart = chart }, webOptions);
+        var unavailable = JsonSerializer.SerializeToElement(history with { ChartUnavailableCode = "data_unavailable" }, webOptions);
+        check(!baseline.TryGetProperty("chart", out _) && !baseline.TryGetProperty("chartUnavailableCode", out _) &&
+            !rendered.TryGetProperty("chartUnavailableCode", out _) && !unavailable.TryGetProperty("chart", out _) &&
+            unavailable.GetProperty("chartUnavailableCode").GetString() == "data_unavailable" &&
+            rendered.GetProperty("chart").GetProperty("series")[0].GetProperty("points")[0]
+                .GetProperty("value").GetString() == "9007199254740993.125",
+            "History omits absent chart fields and serializes exact chart decimals as strings.");
+        if (OpenApiWireChecks.Enabled)
+        {
+            check(OpenApiWireChecks.Matches("DashboardHistoryResponse", history) &&
+                OpenApiWireChecks.Matches("DashboardHistoryResponse", history with { Chart = chart }) &&
+                OpenApiWireChecks.Matches("DashboardHistoryResponse", history with { ChartUnavailableCode = "data_unavailable" }),
+                "Baseline, available, and unavailable history responses conform to web-v1.");
+        }
+        check(DashboardHistoryChart.Build(access, through, selection, read with { Rows = rows[1..] }, policy)
+                is { Chart: null, Code: "data_unavailable" },
+            "A missing daily observation does not produce a fabricated chart point.");
+        check(DashboardHistoryChart.Build(access, through, selection,
+                read with { Rows = [rows[1], .. rows[1..]] }, policy) is { Chart: null, Code: "invalid_lineage" } &&
+            DashboardHistoryChart.Build(access, through, selection,
+                read with { Rows = [rows[0] with { Metric = rows[0].Metric with { ScopeId = "U1" } }, .. rows[1..]] }, policy)
+                is { Chart: null, Code: "invalid_lineage" } &&
+            DashboardHistoryChart.Build(access, through, selection,
+                read with { Rows = [rows[0] with { Metric = rows[0].Metric with { DefinitionId = "definition-v2" } }, .. rows[1..]] }, policy)
+                is { Chart: null, Code: "incompatible_shape" },
+            "Duplicate dates, inconsistent scope, and mixed definitions close chart delivery.");
+        check(DashboardHistoryChart.Build(access with { Role = ManagementRole.UnitManager }, through, selection, read, policy)
+                is { Chart: null, Code: "incompatible_shape" } &&
+            DashboardHistoryChart.Build(access, through.AddDays(1), selection, read, policy)
+                is { Chart: null, Code: "incompatible_shape" } &&
+            DashboardHistoryChart.Build(access, through, selection with { BeforePeriod = through }, read, policy)
+                is { Chart: null, Code: "incompatible_shape" } &&
+            DashboardHistoryChart.Build(access, through, selection with { DimensionType = "city" }, read, policy)
+                is { Chart: null, Code: "incompatible_shape" } &&
+            DashboardHistoryChart.Build(access, through, selection, read, policy with { MaxPointsPerChart = 6 })
+                is { Chart: null, Code: "chart_limit" },
+            "Chart delivery requires the Senior scope, exact cutoff, scalar request, no cursor, and effective limits.");
     }
 }

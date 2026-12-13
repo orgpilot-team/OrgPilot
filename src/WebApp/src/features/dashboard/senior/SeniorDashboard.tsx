@@ -58,7 +58,7 @@ export function SeniorDashboard({ result, isReading, referenceDates, selectedDat
       {result.kind !== 'available' && result.kind !== 'loading' && <p role="status">{statusMessage[result.kind]}
         {(result.kind === 'error' || result.kind === 'unavailable') && <Button onClick={onRefresh}>تلاش دوباره</Button>}</p>}
       <PerformanceSummary financial={data?.financial} operational={data?.operational} loading={loading} />
-      <TrendAnalysis snapshot={data} loading={loading} />
+      <TrendAnalysis snapshot={data} loading={loading} isReading={isReading} onAccessLost={onAccessLost} />
       <AdditionalKpiSection data={data?.additional} />
       <OrganizationalExplorer key={result.kind === 'forbidden' || result.kind === 'unauthenticated' ? result.kind : authorizationKey}
         scopes={data?.units} rootName="کل سازمان" title="کاوش واحدهای سازمانی" loading={loading}

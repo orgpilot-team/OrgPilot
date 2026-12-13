@@ -476,7 +476,8 @@ internal static class ExtendedEvidenceChecks
         Check(metricHistory.Rows[0].Metric.Id == metrics.Single(metric => metric.QueryId == "query-org").Id,
             "Registered history and initial input share the stable source-based metric ID");
         var productDashboard = new ProductDashboardService(new AccessPolicy(), gateway, reports,
-            new ScopedEvidenceService(identities, new AccessPolicy(), gateway, auditTrail), archive);
+            new ScopedEvidenceService(identities, new AccessPolicy(), gateway, auditTrail), archive,
+            new ChartPolicy());
         var homeHealth = await productDashboard.ReadHomeHealthAsync(productActor, projection, default);
         Check(homeHealth is not null && homeHealth.Snapshot == projection.Snapshot &&
             homeHealth.Nodes.Select(node => (node.Id, node.ParentId)).SequenceEqual([("ORG", null), ("U1", "ORG"), ("T1", "U1")]) &&
@@ -525,8 +526,16 @@ internal static class ExtendedEvidenceChecks
             productHistory.Points.All(point => point.SourceQueryId == "query-org" &&
                 point.DefinitionId == "fixture-def"),
             "Product metric history preserves exact strings and verified query lineage");
+        var unsupportedChart = await productDashboard.ReadHistoryAsync(productActor, projection,
+            metricSelection, default, includeChart: true);
+        Check(unsupportedChart is { Chart: null, ChartUnavailableCode: "incompatible_shape" } &&
+            unsupportedChart.Points.SequenceEqual(productHistory!.Points),
+            "A chart request outside the approved measure preserves the authorized history points.");
         Check(await productDashboard.ReadHistoryAsync(productTeam, projection, metricSelection, default) is null,
             "Product history denies another manager's scope");
+        Check(await productDashboard.ReadHistoryAsync(productTeam, projection, metricSelection, default,
+                includeChart: true) is null,
+            "Opting into a chart cannot confer access to another manager's history.");
         var firstPage = await productDashboard.ReadHistoryAsync(productActor, projection,
             metricSelection with { Limit = 1 }, default);
         Check(firstPage is { Truncated: true, Points.Count: 1, NextBeforePeriod: not null,

@@ -3,6 +3,7 @@ import { PieChart } from 'echarts/charts'
 import type { BarSeriesOption, LineSeriesOption, PieSeriesOption } from 'echarts/charts'
 import type { ChartSpec, ChartUnavailable } from '../../api/account-contract'
 import { ChartHost } from './ChartHost'
+import { SalesTrendPlot } from './SalesTrendChart'
 import type { ChartOption } from './echarts-runtime'
 import './product-charts.css'
 
@@ -39,7 +40,19 @@ function ProductChart({chart}:{chart:ChartSpec}) {
   </section>
 }
 
-export function ProductCharts({charts,unavailable}:{charts:readonly ChartSpec[];unavailable:readonly ChartUnavailable[]}) {
-  return <>{charts.map(chart=><ProductChart key={chart.chartId} chart={chart}/>)}
+type LuminousArea = { formatCategory: (category: ChartSpec['categories'][number]) => string; seriesLabel: string }
+
+export function ProductCharts({ charts, unavailable, luminousArea }: {
+  charts: readonly ChartSpec[]; unavailable: readonly ChartUnavailable[]; luminousArea?: LuminousArea
+}) {
+  return <>{charts.map(chart => {
+    if (!luminousArea) return <ProductChart key={chart.chartId} chart={chart} />
+    if (chart.type !== 'line' || chart.series.length !== 1) return null
+    const data = chart.categories.map((category, index) => ({
+      id: category.id, day: luminousArea.formatCategory(category), current: chart.series[0].points[index].value, previous: null,
+    }))
+    return <SalesTrendPlot key={chart.chartId} data={data} unit={chart.unit} accessibleName={chart.titleFa}
+      currentLabel={luminousArea.seriesLabel} previousLabel={null} compact />
+  })}
     {unavailable.map(chart=><p role="status" key={chart.chartId}>{chart.messageFa}</p>)}</>
 }

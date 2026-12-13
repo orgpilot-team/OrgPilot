@@ -1,3 +1,5 @@
+import type { EvidenceSnapshot } from '../../../shared/api/account-contract'
+
 export type ScopeEntry = {
   id: string
   name: string
@@ -12,6 +14,7 @@ export type AnalyticalSnapshot = {
   revisionMorning: string | null
   restatementReason?: string | null
   snapshotId: string
+  evidenceSnapshot?: EvidenceSnapshot
 }
 
 export const missingKpiStatuses = ['missing-source', 'not-computable', 'unavailable'] as const

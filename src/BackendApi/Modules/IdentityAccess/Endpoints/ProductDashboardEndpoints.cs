@@ -155,8 +155,8 @@ internal static class ProductDashboardEndpoints
 
     private static async Task<IResult> HistoryAsync(string scopeId, string measure, DateOnly from, DateOnly through,
         string? dimensionType, string? dimensionValue, int? limit, DateOnly? beforePeriod, string? afterDimensionValue,
-        string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,
-        DecisionFollowUpService actors, IDashboardEvidencePort query, ProductDashboardService dashboard,
+        string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, bool? includeChart,
+        HttpContext http, DecisionFollowUpService actors, IDashboardEvidencePort query, ProductDashboardService dashboard,
         CancellationToken token)
     {
         var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId, http, actors, query, token);
@@ -172,12 +172,16 @@ internal static class ProductDashboardEndpoints
             {
                 return Results.BadRequest(new DashboardError("history_cursor_requires_snapshot"));
             }
+            if (!HasHistoryChartSnapshotPins(includeChart, expectedSnapshotId, dataThrough, expectedHistoricalSnapshotId))
+            {
+                return Results.BadRequest(new DashboardError("history_chart_requires_snapshot"));
+            }
             var selection = new RegisteredMetricSelection(scopeId, [measure], from, through,
                 dimensionType, dimensionValue, limit ?? 30)
             {
                 DashboardRead = true, BeforePeriod = beforePeriod, AfterDimensionValue = afterDimensionValue
             };
-            var response = await dashboard.ReadHistoryAsync(actor!, projection!, selection, token);
+            var response = await dashboard.ReadHistoryAsync(actor!, projection!, selection, token, includeChart == true);
             return response is null ? Results.StatusCode(403) : Results.Ok(response);
         }
         catch (ArgumentException)
@@ -185,6 +189,11 @@ internal static class ProductDashboardEndpoints
             return Results.BadRequest(new DashboardError("invalid_history_selection"));
         }
     }
+
+    internal static bool HasHistoryChartSnapshotPins(bool? includeChart, string? expectedSnapshotId,
+        DateOnly? dataThrough, string? expectedHistoricalSnapshotId) =>
+        includeChart != true || !string.IsNullOrWhiteSpace(expectedSnapshotId) &&
+        (dataThrough is null || !string.IsNullOrWhiteSpace(expectedHistoricalSnapshotId));
 
     private static async Task<IResult> ComparisonAsync(string scopeId, string measure, DateOnly from, DateOnly through,
         string? dimensionType, string? dimensionValue, string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http,

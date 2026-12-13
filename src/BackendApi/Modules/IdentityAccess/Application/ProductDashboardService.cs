@@ -1,6 +1,9 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using OrgPilot.BackendApi.Modules.ManagerInteraction;
+using OrgPilot.ChartPresentation.Contracts;
+using OrgPilot.ChartPresentation.Validation;
 using OrgPilot.Foundation.Archive;
 using OrgPilot.Foundation.Replay;
 
@@ -12,7 +15,14 @@ internal sealed record DashboardMetricPoint(string Id, string ScopeId, string Me
     string Unit, int? Precision, string Label);
 internal sealed record DashboardHistoryResponse(EvidenceSnapshot Snapshot, string ScopeId, DateOnly Cutoff,
     DateOnly From, DateOnly Through, Guid QueryId, string Outcome, bool Truncated,
-    IReadOnlyList<DashboardMetricPoint> Points, DateOnly? NextBeforePeriod, string? NextAfterDimensionValue);
+    IReadOnlyList<DashboardMetricPoint> Points, DateOnly? NextBeforePeriod, string? NextAfterDimensionValue)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChartSpec? Chart { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ChartUnavailableCode { get; init; }
+}
 internal sealed record DashboardDateEntry(DateOnly DataThrough, EvidenceSnapshot Snapshot,
     string VersionKind, string? RestatementReason);
 internal sealed record DashboardDatesResponse(EvidenceSnapshot Snapshot, string ScopeId, DateOnly From,
@@ -24,7 +34,7 @@ internal sealed record WorkflowStateResponse(EvidenceSnapshot Snapshot, string S
     JsonElement? ControlRoom = null);
 
 internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvidencePort query,
-    ReportEvidenceService reports, ScopedEvidenceService evidence, IProtectedFileArchive archive)
+    ReportEvidenceService reports, ScopedEvidenceService evidence, IProtectedFileArchive archive, ChartPolicy chartPolicy)
 {
     internal DashboardHierarchyResponse? ReadHierarchy(DecisionActor actor, EvidenceProjection projection)
     {
@@ -195,9 +205,9 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
     }
 
     internal async Task<DashboardHistoryResponse?> ReadHistoryAsync(DecisionActor actor, EvidenceProjection projection,
-        RegisteredMetricSelection selection, CancellationToken token)
+        RegisteredMetricSelection selection, CancellationToken token, bool includeChart = false)
     {
-        if (Access(actor, projection) is null || !CurrentlyAuthorized(actor, projection,
+        if (Access(actor, projection) is not { } access || !CurrentlyAuthorized(actor, projection,
                 new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, selection.ScopeId)))
         {
             return null;
@@ -223,8 +233,15 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
         }
         var points = result.Rows.Select(row => ToPoint(row.Metric)).ToArray();
         var cursor = result.Truncated && points.Length > 0 ? points[^1] : null;
-        return new(projection.Snapshot, selection.ScopeId, cutoff, selection.PeriodStart, selection.PeriodEnd,
-            result.QueryId, result.Outcome, result.Truncated, points, cursor?.Period, cursor?.DimensionValue);
+        var response = new DashboardHistoryResponse(projection.Snapshot, selection.ScopeId, cutoff,
+            selection.PeriodStart, selection.PeriodEnd, result.QueryId, result.Outcome, result.Truncated,
+            points, cursor?.Period, cursor?.DimensionValue);
+        if (!includeChart)
+        {
+            return response;
+        }
+        var chart = DashboardHistoryChart.Build(access, cutoff, selection, result, chartPolicy);
+        return response with { Chart = chart.Chart, ChartUnavailableCode = chart.Code };
     }
 
     internal async Task<DashboardPeriodComparison?> ReadComparisonAsync(DecisionActor actor,

@@ -11,11 +11,13 @@ export type PresentationContextValue = Readonly<{
   capabilities: readonly PresentationCapability[]
   dashboardAccessKey: string | null
   dashboardScopeId: string | null
+  readSuspended: boolean
   accountSession?: Pick<AccountSession, 'managerId' | 'dashboard'>
 }>
 
 const PresentationContext = createContext<PresentationContextValue>({
   managedScopeType: null, pageAccess: 'forbidden', capabilities: [], dashboardAccessKey: null, dashboardScopeId: null,
+  readSuspended: true,
 })
 const PresentationReadContext = createContext<PresentationReadScope | null>(null)
 

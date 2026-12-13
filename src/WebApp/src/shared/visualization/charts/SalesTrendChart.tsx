@@ -1,3 +1,4 @@
+import type { LineSeriesOption } from 'echarts/charts'
 import type { TooltipComponentOption } from 'echarts/components'
 import type { ReactNode } from 'react'
 import { useMemo } from 'react'
@@ -46,15 +47,28 @@ function createTrendOption(
   values: TrendValues,
   trendRange: SalesChartValueAxis,
   currentName: string,
-  previousName: string,
+  previousName: string | null,
   unit: string,
   compact: boolean,
   events: ReturnType<typeof trendAnomalyPoints>,
 ): ChartOption {
   const theme = chartThemes[name]
+  const series: LineSeriesOption[] = [{
+    id: 'current', name: currentName, type: 'line', data: values.current,
+    markPoint: {
+      silent: true,
+      symbol: 'diamond',
+      symbolSize: 13,
+      label: { show: true, position: 'bottom', distance: 6, color: theme.anomaly, formatter: '{b}' },
+      itemStyle: { color: theme.anomaly, borderWidth: 2, borderColor: theme.plot },
+      data: events,
+    },
+  }]
+  if (previousName !== null) series.push({ id: 'previous', name: previousName, type: 'line', data: values.previous })
   return {
-    grid: compact ? { top: 14, bottom: 64, left: 25, right: 40 } : { top: 60, bottom: 38, left: 26, right: 42 },
-    legend: {
+    grid: compact ? { top: 14, bottom: previousName === null ? 28 : 64, left: 25, right: 40 }
+      : { top: 60, bottom: 38, left: 26, right: 42 },
+    legend: previousName === null ? { show: false } : {
       ...(compact ? { bottom: 8, right: 30 } : { top: 14, right: 22 }),
       icon: 'circle',
       itemWidth: 10,
@@ -72,28 +86,7 @@ function createTrendOption(
       axisLabel: { hideOverlap: true, margin: 12 },
     },
     yAxis: { type: 'value', position: 'right', ...trendRange },
-    series: [
-      {
-        id: 'current',
-        name: currentName,
-        type: 'line',
-        data: values.current,
-        markPoint: {
-          silent: true,
-          symbol: 'diamond',
-          symbolSize: 13,
-          label: { show: true, position: 'bottom', distance: 6, color: theme.anomaly, formatter: '{b}' },
-          itemStyle: { color: theme.anomaly, borderWidth: 2, borderColor: theme.plot },
-          data: events,
-        },
-      },
-      {
-        id: 'previous',
-        name: previousName,
-        type: 'line',
-        data: values.previous,
-      },
-    ],
+    series,
   }
 }
 
@@ -123,18 +116,22 @@ function SalesValues({ observations, currentName, previousName, unit }: {
   )
 }
 
-export function SalesTrendChart({
-  data, title, description, unit, accessibleName = title, regionLabel, className,
-  compact = false, animation, valueAxis, note,
-  currentLabel = 'دورهٔ جاری', previousLabel = 'دورهٔ قبل',
-}: SalesTrendChartProps) {
+type SalesTrendPlotProps = Pick<SalesTrendChartProps, 'data' | 'unit' | 'animation' | 'valueAxis' | 'compact'> & {
+  accessibleName: string
+  currentLabel: string
+  previousLabel: string | null
+  emptyState?: ReactNode
+}
+
+export function SalesTrendPlot({ data, unit, accessibleName, compact = false, animation, valueAxis,
+  currentLabel, previousLabel, emptyState }: SalesTrendPlotProps) {
   const { theme } = useDidrahTheme()
   const observations = data ?? emptyTrend
   const compactLayout = compact && theme === 'dark'
   const mapped = useMemo(() => {
     const values = {
       current: observations.map(({ current }) => chartValue(current)),
-      previous: observations.map(({ previous }) => chartValue(previous)),
+      previous: observations.map(({ previous }) => previousLabel === null ? null : chartValue(previous)),
     }
     const range = valueAxis ?? axisRange([...values.current, ...values.previous])
     const events = trendAnomalyPoints(observations, values.current)
@@ -151,6 +148,15 @@ export function SalesTrendChart({
     }
   }, [observations, theme, compactLayout, valueAxis, currentLabel, previousLabel, unit])
   const { hasValues, ...chart } = mapped
+  return hasValues ? <LineChart name={accessibleName} animation={animation} {...chart} /> : emptyState
+}
+
+export function SalesTrendChart({
+  data, title, description, unit, accessibleName = title, regionLabel, className,
+  compact = false, animation, valueAxis, note,
+  currentLabel = 'دورهٔ جاری', previousLabel = 'دورهٔ قبل',
+}: SalesTrendChartProps) {
+  const observations = data ?? emptyTrend
   const panelClass = [className, compact && 'didrah-line-chart-compact'].filter(Boolean).join(' ')
   const chartNote = note ?? (observations.some(({ anomaly }) => anomaly)
     ? 'نشان لوزی، رویداد ثبت‌شده را نشان می‌دهد.'
@@ -158,9 +164,10 @@ export function SalesTrendChart({
 
   return (
     <SalesChartPanel title={title} description={description} className={panelClass} regionLabel={regionLabel}>
-      {hasValues
-        ? <LineChart name={accessibleName} animation={animation} {...chart} />
-        : <SalesChartState loading={data === null} loadingTitle="در حال دریافت داده‌های فروش" emptyTitle="داده‌ای برای روند فروش وجود ندارد" />}
+      <SalesTrendPlot data={data} unit={unit} accessibleName={accessibleName} compact={compact} animation={animation}
+        valueAxis={valueAxis} currentLabel={currentLabel} previousLabel={previousLabel} emptyState={
+          <SalesChartState loading={data === null} loadingTitle="در حال دریافت داده‌های فروش" emptyTitle="داده‌ای برای روند فروش وجود ندارد" />
+        } />
       {data !== null && (
         <>
           {chartNote && <p className="didrah-sales-chart-note">{chartNote}</p>}

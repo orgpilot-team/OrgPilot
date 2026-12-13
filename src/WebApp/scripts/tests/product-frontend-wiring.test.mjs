@@ -6,6 +6,101 @@ import { pollJob } from '../../src/features/assistant/assistant-backend-api.ts'
 import { questionContext } from '../../src/features/assistant/question-context.ts'
 import { documentAccept, documentAttachmentIssue } from '../../src/features/assistant/document-attachment.ts'
 import { createPresentationReadCache, PresentationReadScope } from '../../src/shared/session/presentation-read-cache.ts'
+import { fetchBackendSeniorTrendChart } from '../../src/features/dashboard/analytics/dashboard-backend-api.ts'
+
+const measure = 'K_ORG_NET_REV'
+const scopeId = 'ORG'
+const snapshot = { id: 'restated-7', organizationVersion: 'org-historical', policyVersion: 'policy-1' }
+const dates = Array.from({ length: 7 }, (_, index) => `2026-01-0${index + 1}`)
+const from = dates[0], through = dates.at(-1), queryId = '033e9eb0-d6dd-4ace-8e45-29ee7c6baaa7'
+const points = dates.map((period, index) => ({ id: `point-${index}`, scopeId, measure, period,
+  dimensionType: null, dimensionValue: null, value: `900719925474${index}.125`,
+  sourceQueryId: 'published-query', definitionId: 'revenue-v1', unit: 'IRR', precision: 2, label: 'فروش خالص' }))
+const sourceVersion = 'a'.repeat(64)
+const chart = { schemaVersion: '1.0', policyVersion: `chart-policy-v1/${'b'.repeat(64)}`, chartId: 'history-chart',
+  sourceKind: 'dashboard', sourceId: `history/${measure}`, sourceVersion, scopeRef: scopeId, snapshotId: snapshot.id,
+  type: 'line', measureRef: measure, titleFa: 'فروش خالص', unit: 'IRR', axis: { unit: 'IRR', displayPrecision: 2 },
+  categories: dates.map((id, order) => ({ id, labelFa: id, order })),
+  series: [{ id: measure, labelFa: 'فروش خالص', order: 0, unit: 'IRR', points: points.map(point => ({
+    categoryId: point.period, value: point.value, lineage: { queryId: point.sourceQueryId, evidenceRef: point.id,
+      scopeRef: scopeId, snapshotId: snapshot.id, sourceVersion, measureRef: measure },
+  })) }], targetLine: null }
+const history = { snapshot, scopeId, cutoff: through, from, through, queryId, outcome: 'available', truncated: false,
+  points: [...points].reverse(), nextBeforePeriod: null, nextAfterDimensionValue: null, chart }
+const trendRequest = { snapshot, scopeId, cutoff: through, currentSnapshotId: 'current', measure, unit: 'IRR',
+  definitionId: 'revenue-v1', sourceQueryId: 'published-query',
+  rows: points.map(point => ({ date: point.period, current: { status: 'available', value: point.value },
+    previous: null, previousDate: null, evidence: { pointId: point.id, readQueryId: 'scope-receipt' } })) }
+
+test('Senior Area keeps exact values and uses one history receipt with the historical and current snapshot fences', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (path, request) => {
+    const url = new URL(path, 'https://test.invalid')
+    assert.equal(url.pathname, '/api/account/dashboard/history')
+    assert.deepEqual(Object.fromEntries(url.searchParams), { expectedSnapshotId: 'current', dataThrough: through,
+      expectedHistoricalSnapshotId: snapshot.id, scopeId, measure, from, through, limit: '7', includeChart: 'true' })
+    assert.equal(request.cache, 'no-store')
+    return Response.json(history)
+  })
+  const result = await fetchBackendSeniorTrendChart(new AbortController().signal, trendRequest)
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(result.kind, 'available')
+  assert.equal(result.queryId, queryId)
+  assert.deepEqual(result.chart, chart)
+  assert.equal(result.rows[0].current.value, points[0].value)
+  assert.deepEqual(result.rows[0].evidence, { pointId: points[0].id, readQueryId: queryId })
+})
+
+test('Senior Area suppresses incomplete, stale, and mismatched chart evidence', async t => {
+  let response = { ...history, points: history.points.slice(0, -1), chart: undefined, chartUnavailableCode: 'data_unavailable' }
+  t.mock.method(globalThis, 'fetch', async () => Response.json(response))
+  const load = () => fetchBackendSeniorTrendChart(new AbortController().signal, trendRequest)
+  assert.deepEqual(await load(), { kind: 'unavailable' })
+  response = { ...history, snapshot: { ...snapshot, organizationVersion: 'org-other' } }
+  assert.deepEqual(await load(), { kind: 'conflict' })
+  const badChart = structuredClone(chart)
+  badChart.series[0].points[0].lineage.evidenceRef = points[1].id
+  response = { ...history, chart: badChart }
+  assert.equal((await load()).evidence.queryId, queryId)
+  response = { ...history, points: history.points.map(point => ({ ...point, definitionId: 'other-definition' })) }
+  assert.deepEqual(await load(), { kind: 'conflict' })
+})
+
+test('Senior Area keeps valid evidence when chart shape or plot precision fails', async t => {
+  const badChart = structuredClone(chart)
+  badChart.series[0].points[0].value = 1
+  let response = { ...history, chart: badChart }
+  t.mock.method(globalThis, 'fetch', async () => Response.json(response))
+  const load = (request = trendRequest) => fetchBackendSeniorTrendChart(new AbortController().signal, request)
+  const rejected = await load()
+  assert.equal(rejected.kind, 'unavailable')
+  assert.equal(rejected.evidence.queryId, queryId)
+
+  const lossy = '9007199254740993'
+  const lossyChart = structuredClone(chart)
+  lossyChart.series[0].points[0].value = lossy
+  response = { ...history, chart: lossyChart, points: history.points.map(point => point.id === points[0].id ? { ...point, value: lossy } : point) }
+  const request = { ...trendRequest, rows: trendRequest.rows.map(row => row.date === from
+    ? { ...row, current: { status: 'available', value: lossy } } : row) }
+  const unplottable = await load(request)
+  assert.equal(unplottable.kind, 'unavailable')
+  assert.equal(unplottable.evidence.rows[0].current.value, lossy)
+})
+
+test('Senior Area propagates access loss and rejects a successful response after cancellation', async t => {
+  const request = new AbortController()
+  let status = 401
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    if (status !== 200) return new Response(null, { status })
+    request.abort()
+    assert.equal(init.signal.aborted, true)
+    return Response.json(history)
+  })
+  assert.deepEqual(await fetchBackendSeniorTrendChart(request.signal, trendRequest), { kind: 'unauthenticated' })
+  status = 403
+  assert.deepEqual(await fetchBackendSeniorTrendChart(request.signal, trendRequest), { kind: 'forbidden' })
+  status = 200
+  await assert.rejects(fetchBackendSeniorTrendChart(request.signal, trendRequest), { name: 'AbortError' })
+})
 
 test('a presentation cache isolates requests, features, and session lifetimes', () => {
   const dashboard = createPresentationReadCache()
