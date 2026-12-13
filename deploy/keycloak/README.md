@@ -14,7 +14,7 @@ The identity image is built from the pinned Keycloak version. The build copies t
 
 Fresh realms imported from `orgpilot-realm.json` select the `didrah` login theme and Persian. **Existing realms are not overwritten by startup import.** Using a suitably authorized Keycloak administrator, set Realm settings > Themes > Login theme to `didrah`, and Realm settings > Localization to enabled with Persian (`fa`) as default and supported locale. If the web client overrides the login theme, remove the override or select `didrah`. Preserve the existing realm, users, clients and identity database volume; do not delete or re-import it to activate a theme.
 
-Dark is the default. Both origins store only their own light/dark preference; because the identity provider and app have separate browser origins, preferences are currently independent. No credentials, tokens or account data are stored by the theme.
+Dark is the default. The theme and WebApp both use the same light/dark preference key. They share the preference automatically when the gateway serves both under the same origin. On separate origins (the development ports), preferences are independent. No credentials, tokens or account data are stored by the theme.
 
 ## Review gate
 

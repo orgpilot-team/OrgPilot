@@ -46,11 +46,37 @@ with sync_playwright() as playwright:
             require(context.request.get(origin + route).status == 401,
                     "Anonymous product read denied: " + route)
         phase = "browser OIDC login"
-        # Navigate directly to the supported Backend OIDC entry point through the gateway.
-        page.goto(origin + "/api/account/login", wait_until="domcontentloaded")
+        # Enter from the actual WebApp, not the backend challenge endpoint.
+        page.goto(origin + "/", wait_until="domcontentloaded")
+        page.locator("#username").wait_for(state="visible")
+        require("/realms/orgpilot/" in page.url, "Signed-out WebApp opens Keycloak directly")
+        html = page.locator("html")
+        require((html.get_attribute("lang") or "").startswith("fa"), "Login language is Persian")
+        require(html.get_attribute("dir") == "rtl", "Login direction is RTL")
+        require(html.get_attribute("data-theme") == "dark", "Login defaults to DIDRAH dark theme")
+        require(page.evaluate("getComputedStyle(document.body).fontFamily.includes('Dastkhat')"),
+                "Login uses the shared local typography")
+        require(page.evaluate("async () => (await document.fonts.load('400 15px Dastkhat')).length > 0"),
+                "Dastkhat font loads from the identity theme")
+        theme = page.locator(".didrah-theme-switch")
+        theme.get_by_role("button", name="روشن", exact=True).click()
+        require(html.get_attribute("data-theme") == "light", "Light mode is available")
+        theme.get_by_role("button", name="تاریک", exact=True).click()
+        require(html.get_attribute("data-theme") == "dark", "Dark mode can be restored")
+        phase = "localized invalid login"
+        page.locator("#username").fill(os.environ["ORGPILOT_FIRST_ADMIN_USERNAME"])
+        page.locator("#password").fill("invalid-" + secrets.token_hex(16))
+        page.locator("#kc-login").click()
+        page.get_by_text("نام کاربری یا رمز عبور نادرست است.", exact=True).first.wait_for(state="visible")
+        require(context.request.get(origin + "/api/account/session").status == 401,
+                "Invalid login does not create a product session")
+        require(html.get_attribute("data-theme") == "dark", "Theme survives a failed credential submission")
+        phase = "valid login and required password change"
         page.locator("#username").fill(os.environ["ORGPILOT_FIRST_ADMIN_USERNAME"])
         page.locator("#password").fill(os.environ["ORGPILOT_FIRST_ADMIN_PASSWORD"])
         page.locator("#kc-login").click()
+        page.locator("#password-new").wait_for(state="visible")
+        require(html.get_attribute("dir") == "rtl", "Required password-change page remains RTL")
         page.locator("#password-new").fill(os.environ["PREVIEW_NEW_PASSWORD"])
         page.locator("#password-confirm").fill(os.environ["PREVIEW_NEW_PASSWORD"])
         page.locator('input[type="submit"], button[type="submit"]').first.click()

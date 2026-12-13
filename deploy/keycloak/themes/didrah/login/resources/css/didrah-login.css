@@ -122,7 +122,7 @@ html.login-pf body {
   border-color: var(--didrah-color-status-critical);
 }
 
-input[type="password"], input#username, input#kc-attempted-username,
+input[type="password"], input#password, input#username, input#kc-attempted-username,
 input#password-new, input#password-confirm {
   direction: ltr;
   text-align: end;

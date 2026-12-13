@@ -7,6 +7,13 @@ trap cleanup EXIT
 
 product config --quiet
 identity config --quiet
+# Validate the login redirect and generated visual assets before the integration build.
+node --experimental-strip-types --test src/WebApp/scripts/tests/login-redirect.test.mjs
+node deploy/keycloak/build-theme.mjs "$STATE/didrah-theme"
+test -s "$STATE/didrah-theme/resources/css/tokens.css"
+test -s "$STATE/didrah-theme/resources/fonts/dastkhat/Dastkhat-Variable-v1.220.woff2"
+test -s "$STATE/didrah-theme/resources/licenses/dastkhat/OFL.txt"
+
 product build backend-api database-migrate background-worker worker-database-migrate web-app scheduler-replay analytics-acceptance agent-runtime
 # Exercise the Python runner contract without a model provider or product data.
 docker build -f deploy/Dockerfile.agent --target tests -t orgpilot-agent-tests:ci .
