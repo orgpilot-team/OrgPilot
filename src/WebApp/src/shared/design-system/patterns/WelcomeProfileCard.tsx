@@ -2,6 +2,8 @@ import { UserOutlined } from '@ant-design/icons'
 import { useId, useState } from 'react'
 import { useDidrahTheme } from '../theme/DidrahThemeProvider'
 import { Panel } from './Panel'
+import { themeSwitchOptions } from '../theme/theme-switch-options'
+import '../theme/theme-switch.css'
 import './welcome-profile-card.css'
 
 export type WelcomeProfileCardProps = {
@@ -50,28 +52,18 @@ export function WelcomeProfileCard({ managerName = '', avatarSrc, date }: Welcom
       <Panel>
         <div className="didrah-welcome-top">
           <ProfileAvatar key={src} src={src} />
-          <div className="didrah-welcome-theme" role="group" aria-label="پوستهٔ رنگی">
-            <button type="button" aria-label="حالت تیره" aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')}>
-              <svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
-                <path
-                  d="M15.5 2.2C8.9 4 4.6 9.9 4.6 16.7c0 8.1 6.1 14.5 14.1 14.5 6.9 0 12.7-4.6 14.5-10.7-5.4 1.7-10.7.3-14.2-3.3-3.7-3.9-4.8-9.6-3.5-15Z"
-                  stroke="currentColor"
-                  strokeWidth="2.45"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-            <button type="button" aria-label="حالت روشن" aria-pressed={theme === 'light'} onClick={() => setTheme('light')}>
-              <svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
-                <circle cx="18" cy="18" r="8.6" stroke="currentColor" strokeWidth="2.3" />
-                <path
-                  d="M18 2.9v1.7m0 26.8v1.7M2.9 18h1.7m26.8 0h1.7M7.3 7.3l1.2 1.2m19 19 1.2 1.2M7.3 28.7l1.2-1.2m19-19 1.2-1.2"
-                  stroke="currentColor"
-                  strokeWidth="2.3"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
+          <div className="didrah-welcome-theme didrah-theme-switch" role="group" aria-label="پوستهٔ رنگی">
+            {themeSwitchOptions.map(({ value, label, shapes }) => (
+              <button key={value} type="button" aria-label={label.fa} aria-pressed={theme === value} onClick={() => setTheme(value)}>
+                <svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                  {shapes.map((shape, index) => shape.kind === 'path'
+                    ? <path key={index} d={shape.d} stroke="currentColor" strokeWidth={shape.strokeWidth}
+                        strokeLinejoin={'strokeLinejoin' in shape ? shape.strokeLinejoin : undefined}
+                        strokeLinecap={'strokeLinecap' in shape ? shape.strokeLinecap : undefined} />
+                    : <circle key={index} cx={shape.cx} cy={shape.cy} r={shape.r} stroke="currentColor" strokeWidth={shape.strokeWidth} />)}
+                </svg>
+              </button>
+            ))}
           </div>
         </div>
         <time className="didrah-welcome-date" dateTime={date.toISOString()}>{persianDate.format(date)}</time>

@@ -1,0 +1,59 @@
+/* Shared visual recipe for the DIDRAH dark/light selector. */
+[data-theme="dark"] .didrah-theme-switch {
+  --didrah-theme-switch-selected: #22222c;
+  --didrah-theme-switch-icon-muted: #8c8da1;
+  --didrah-theme-switch-ink: #fff;
+}
+
+[data-theme="light"] .didrah-theme-switch {
+  --didrah-theme-switch-selected: #e0e9fd;
+  --didrah-theme-switch-icon-muted: var(--didrah-color-text-secondary);
+}
+
+.didrah-theme-switch {
+  --didrah-theme-switch-inset: var(--didrah-theme-switch-compact-inset, clamp(0.375rem, 1.5625cqi, var(--didrah-space-compact)));
+  display: flex;
+  gap: var(--didrah-theme-switch-inset);
+  padding: var(--didrah-theme-switch-inset);
+  border-radius: 999px;
+  background: var(--didrah-color-canvas);
+}
+
+.didrah-theme-switch button {
+  --didrah-theme-switch-option-size: var(--didrah-theme-switch-compact-size, clamp(2.75rem, 10.9375cqi, 3.5rem));
+  display: grid;
+  place-items: center;
+  inline-size: var(--didrah-theme-switch-option-size);
+  block-size: var(--didrah-theme-switch-option-size);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--didrah-theme-switch-icon-muted, var(--didrah-color-text-muted));
+  cursor: pointer;
+}
+
+.didrah-theme-switch button:hover {
+  background: var(--didrah-color-surface-raised);
+}
+
+.didrah-theme-switch button[aria-pressed="true"] {
+  background: var(--didrah-theme-switch-selected, var(--didrah-color-surface-selected));
+  color: var(--didrah-theme-switch-ink, var(--didrah-color-text-primary));
+}
+
+.didrah-theme-switch button:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.didrah-theme-switch svg {
+  inline-size: var(--didrah-theme-switch-icon-size, clamp(1.5rem, 7.03125cqi, 2.25rem));
+  block-size: auto;
+}
+
+@media (forced-colors: active) {
+  .didrah-theme-switch button[aria-pressed="true"] {
+    border: 1px solid ButtonText;
+  }
+}
