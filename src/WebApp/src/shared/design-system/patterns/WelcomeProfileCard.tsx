@@ -1,3 +1,4 @@
+import { UserOutlined } from '@ant-design/icons'
 import { useId, useState } from 'react'
 import { useDidrahTheme } from '../theme/DidrahThemeProvider'
 import { Panel } from './Panel'
@@ -19,12 +20,12 @@ const persianDate = new Intl.DateTimeFormat('fa-IR', {
   month: 'long',
 })
 
-function ProfileAvatar({ src, initial }: { src?: string; initial: string }) {
+function ProfileAvatar({ src }: { src?: string }) {
   const [loaded, setLoaded] = useState(false)
 
   return (
     <span className="didrah-welcome-avatar" aria-hidden="true">
-      {!loaded && <span>{initial}</span>}
+      {!loaded && <UserOutlined />}
       {src && (
         <img
           alt=""
@@ -41,15 +42,14 @@ function ProfileAvatar({ src, initial }: { src?: string; initial: string }) {
 export function WelcomeProfileCard({ managerName = '', avatarSrc, date }: WelcomeProfileCardProps) {
   const headingId = useId()
   const { theme, setTheme } = useDidrahTheme()
-  const name = managerName.trim() || 'مدیر'
+  const name = managerName.trim()
   const src = avatarSrc?.trim() || undefined
-  const [initial] = name
 
   return (
     <section className="didrah-welcome-profile" lang="fa" dir="rtl" aria-labelledby={headingId}>
       <Panel>
         <div className="didrah-welcome-top">
-          <ProfileAvatar key={src} src={src} initial={initial} />
+          <ProfileAvatar key={src} src={src} />
           <div className="didrah-welcome-theme" role="group" aria-label="پوستهٔ رنگی">
             <button type="button" aria-label="حالت تیره" aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')}>
               <svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
@@ -76,9 +76,7 @@ export function WelcomeProfileCard({ managerName = '', avatarSrc, date }: Welcom
         </div>
         <time className="didrah-welcome-date" dateTime={date.toISOString()}>{persianDate.format(date)}</time>
         <h2 className="didrah-welcome-heading" id={headingId}>
-          خوش آمدید،
-          <br />{' '}
-          <bdi>{name}</bdi>
+          خوش آمدید{name && <>،<br />{' '}<bdi>{name}</bdi></>}
         </h2>
       </Panel>
     </section>

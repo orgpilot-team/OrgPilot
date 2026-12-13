@@ -7,6 +7,7 @@ export type AccountSessionResponse = {
   readonly "pageAccess": string
   readonly "capabilities": ReadonlyArray<string>
   readonly "dashboard": null | DashboardSessionResponse
+  readonly "displayName"?: null | string
 }
 
 export type AdditionalKpiItem = {

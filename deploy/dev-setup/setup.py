@@ -1,6 +1,6 @@
 """Prepare Arka managers and dashboard evidence for local development.
 
-setup.json contains shared setup settings. Manager IDs come from the Arka CSV
+setup.json contains shared setup settings. Manager IDs and names come from the Arka CSV
 and the Keycloak realm template comes from deploy/keycloak. This command writes
 .env.arka/compose.env for Compose and .env.arka/orgpilot-realm.json for Keycloak.
 The generated realm's users list contains the local manager logins. Organization
@@ -93,10 +93,11 @@ def write_settings(settings):
 
 def prepare_inputs(reset=False):
     with (ROOT / CONFIG["managers_csv"]).open(encoding="utf-8-sig", newline="") as source:
-        managers = [row["manager_id"] for row in csv.DictReader(source)]
-    if not managers or len(managers) != len(set(managers)) or not all(
-            re.fullmatch(r"M[0-9]+", manager) for manager in managers):
-        raise ValueError("The Arka dataset contains invalid manager IDs.")
+        manager_rows = list(csv.DictReader(source))
+    managers = {row["manager_id"]: row["name_fa"].split(maxsplit=1) for row in manager_rows}
+    if not managers or len(managers) != len(manager_rows) or not all(
+            re.fullmatch(r"M[0-9]+", manager) and len(name) == 2 for manager, name in managers.items()):
+        raise ValueError("The Arka dataset contains invalid manager IDs or names.")
 
     ports = CONFIG["default_ports"].copy()
     if not all(value.isascii() and value.isdigit() and 1 <= int(value) <= 65535 for value in ports.values()):
@@ -157,7 +158,8 @@ def prepare_inputs(reset=False):
     realm["users"].extend({"id": account["subject"], "username": account["username"], "enabled": True,
                            "email": account["username"] + "@" + KEYCLOAK["manager_email_domain"],
                            "emailVerified": True,
-                           "firstName": KEYCLOAK["manager_first_name"], "lastName": account["managerId"],
+                           "firstName": managers[account["managerId"]][0],
+                           "lastName": managers[account["managerId"]][1],
                            "credentials": [{"type": "password", "temporary": False, "value": account["password"]}]}
                           for account in accounts)
     write_private(REALM, json.dumps(realm, indent=2) + "\n")

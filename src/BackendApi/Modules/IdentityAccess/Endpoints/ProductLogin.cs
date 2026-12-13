@@ -23,6 +23,7 @@ internal static class ProductLogin
     private const string SessionPath = AccountPath + "/session";
     private const string IssuerClaim = "orgpilot:verified-issuer";
     private const string AdminClaim = "orgpilot:account-administrator";
+    private const string DisplayNameClaim = "orgpilot:display-name";
     private const string ProviderRoleClaim = "orgpilot_account_roles";
 
     internal static bool AddProductLogin(this WebApplicationBuilder builder)
@@ -124,6 +125,16 @@ internal static class ProductLogin
                 if (isAdmin)
                 {
                     identity.AddClaim(new Claim(AdminClaim, "true"));
+                }
+
+                var displayName = context.Principal?.FindFirst("name")?.Value.Trim();
+                if (string.IsNullOrEmpty(displayName))
+                {
+                    displayName = context.Principal?.FindFirst("preferred_username")?.Value.Trim();
+                }
+                if (displayName is { Length: > 0 })
+                {
+                    identity.AddClaim(new Claim(DisplayNameClaim, displayName));
                 }
 
                 context.Principal = new ClaimsPrincipal(identity);
@@ -259,13 +270,16 @@ internal static class ProductLogin
                 dashboard.Snapshot.PolicyVersion,
                 dashboard.Snapshot.Id,
                 dashboard.VisibleScopes, dashboard.OrganizationHierarchy?.ManagedLevelId,
-                dashboard.OrganizationHierarchy?.PresentationClassification)));
+                dashboard.OrganizationHierarchy?.PresentationClassification),
+            context.User.FindFirst(DisplayNameClaim)?.Value));
     }
 
     internal sealed record PinnedEvidenceSource(string Reference, string Sha256);
 
     internal sealed record AccountSessionResponse(string? ManagerId, bool CanManageAccounts, string? AntiforgeryToken,
-        string PageAccess, IReadOnlyList<string> Capabilities, DashboardSessionResponse? Dashboard);
+        string PageAccess, IReadOnlyList<string> Capabilities, DashboardSessionResponse? Dashboard,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        string? DisplayName = null);
 
     internal sealed record DashboardSessionResponse(string Role, string ManagedScopeType, string ScopeId,
         string OrganizationVersion, string PolicyVersion, string SnapshotId, IReadOnlyList<DashboardScope> VisibleScopes,
