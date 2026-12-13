@@ -1,0 +1,56 @@
+name: Login visual review
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/keycloak/**'
+      - 'deploy/Dockerfile.keycloak'
+      - 'deploy/compose.product-login.yaml'
+      - 'deploy/ci/login-visual-review.py'
+      - 'src/WebApp/src/shared/design-system/**'
+      - 'src/WebApp/public/fonts/dastkhat/**'
+      - 'src/WebApp/public/licenses/dastkhat/**'
+      - '.github/workflows/login-visual-review.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: login-visual-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  login-screenshots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Chromium
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+      - name: Build actual identity image and capture four states
+        shell: bash
+        run: |
+          source deploy/ci/common.sh
+          prepare_env
+          load_env
+          trap 'identity down --volumes --remove-orphans' EXIT
+          identity up -d --build --wait --wait-timeout 240
+          wait_http http://localhost:8081/realms/orgpilot/.well-known/openid-configuration
+          export LOGIN_SCREENSHOT_DIR="$RUNNER_TEMP/didrah-login-screenshots"
+          python deploy/ci/login-visual-review.py
+      - name: Upload sanitized PNG screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: didrah-login-screenshots
+          path: ${{ runner.temp }}/didrah-login-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 7
