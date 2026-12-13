@@ -1,6 +1,7 @@
 (() => {
   const root = document.documentElement
   const storageKey = 'didrah-theme'
+  const options = /* BUILD_THEME_SWITCH_OPTIONS */ []
   let theme = 'dark'
   try {
     if (window.localStorage.getItem(storageKey) === 'light') theme = 'light'
@@ -26,11 +27,25 @@
     const group = document.createElement('div')
     group.className = 'didrah-theme-switch'
     group.setAttribute('role', 'group')
-    group.setAttribute('aria-label', fa ? 'حالت نمایش' : 'Appearance')
-    const buttons = ['dark', 'light'].map(value => {
+    group.setAttribute('aria-label', fa ? 'پوستهٔ رنگی' : 'Appearance')
+    const svgNamespace = 'http://www.w3.org/2000/svg'
+    const buttons = options.map(({ value, label, shapes }) => {
       const button = document.createElement('button')
       button.type = 'button'
-      button.textContent = value === 'dark' ? (fa ? 'تاریک' : 'Dark') : (fa ? 'روشن' : 'Light')
+      button.setAttribute('aria-label', label[fa ? 'fa' : 'en'])
+      const svg = document.createElementNS(svgNamespace, 'svg')
+      svg.setAttribute('viewBox', '0 0 36 36')
+      svg.setAttribute('fill', 'none')
+      svg.setAttribute('aria-hidden', 'true')
+      for (const { kind, ...attributes } of shapes) {
+        const shape = document.createElementNS(svgNamespace, kind)
+        shape.setAttribute('stroke', 'currentColor')
+        for (const [name, attribute] of Object.entries(attributes)) {
+          shape.setAttribute(name.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase()), String(attribute))
+        }
+        svg.append(shape)
+      }
+      button.append(svg)
       button.setAttribute('aria-pressed', String(theme === value))
       button.addEventListener('click', () => {
         apply(value)

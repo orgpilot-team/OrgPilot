@@ -4,7 +4,7 @@ WORKDIR /source
 COPY src/WebApp/src/shared/design-system/ ./src/WebApp/src/shared/design-system/
 COPY src/WebApp/public/fonts/dastkhat/ ./src/WebApp/public/fonts/dastkhat/
 COPY src/WebApp/public/licenses/dastkhat/ ./src/WebApp/public/licenses/dastkhat/
-COPY deploy/keycloak/build-theme.mjs ./deploy/keycloak/build-theme.mjs
+COPY deploy/keycloak/build-theme.mjs deploy/keycloak/didrah-theme.js ./deploy/keycloak/
 COPY deploy/keycloak/themes/didrah/ /theme/didrah/
 RUN node deploy/keycloak/build-theme.mjs /theme/didrah/login
 

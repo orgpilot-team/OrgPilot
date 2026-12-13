@@ -67,48 +67,6 @@
   visibility: visible;
 }
 
-.didrah-welcome-theme {
-  --welcome-theme-inset: clamp(0.375rem, 1.5625cqi, var(--didrah-space-compact));
-  display: flex;
-  gap: var(--welcome-theme-inset);
-  padding: var(--welcome-theme-inset);
-  border-radius: 999px;
-  background: var(--didrah-color-canvas);
-}
-
-.didrah-welcome-theme button {
-  --welcome-option-size: clamp(2.75rem, 10.9375cqi, 3.5rem);
-  display: grid;
-  place-items: center;
-  inline-size: var(--welcome-option-size);
-  block-size: var(--welcome-option-size);
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--welcome-profile-icon-muted, var(--didrah-color-text-muted));
-  cursor: pointer;
-}
-
-.didrah-welcome-theme button:hover {
-  background: var(--didrah-color-surface-raised);
-}
-
-.didrah-welcome-theme button[aria-pressed="true"] {
-  background: var(--welcome-profile-selected, var(--didrah-color-surface-selected));
-  color: var(--welcome-profile-ink, var(--didrah-color-text-primary));
-}
-
-.didrah-welcome-theme button:focus-visible {
-  outline: 2px solid var(--didrah-color-focus-ring);
-  outline-offset: 2px;
-}
-
-.didrah-welcome-theme svg {
-  inline-size: clamp(1.5rem, 7.03125cqi, 2.25rem);
-  block-size: auto;
-}
-
 .didrah-welcome-date {
   margin-block-start: var(--welcome-profile-inset);
   color: var(--welcome-profile-date, var(--didrah-color-text-secondary));
@@ -132,7 +90,7 @@
   }
 
   .didrah-welcome-theme button {
-    --welcome-option-size: var(--didrah-control-height);
+    --didrah-theme-switch-option-size: var(--didrah-control-height);
   }
 
   .didrah-welcome-date {
@@ -149,8 +107,3 @@
   }
 }
 
-@media (forced-colors: active) {
-  .didrah-welcome-theme button[aria-pressed="true"] {
-    border: 1px solid ButtonText;
-  }
-}

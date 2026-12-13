@@ -59,9 +59,9 @@ with sync_playwright() as playwright:
         require(page.evaluate("async () => (await document.fonts.load('400 15px Dastkhat')).length > 0"),
                 "Dastkhat font loads from the identity theme")
         theme = page.locator(".didrah-theme-switch")
-        theme.get_by_role("button", name="روشن", exact=True).click()
+        theme.get_by_role("button", name="حالت روشن", exact=True).click()
         require(html.get_attribute("data-theme") == "light", "Light mode is available")
-        theme.get_by_role("button", name="تاریک", exact=True).click()
+        theme.get_by_role("button", name="حالت تیره", exact=True).click()
         require(html.get_attribute("data-theme") == "dark", "Dark mode can be restored")
         phase = "localized invalid login"
         page.locator("#username").fill(os.environ["ORGPILOT_FIRST_ADMIN_USERNAME"])

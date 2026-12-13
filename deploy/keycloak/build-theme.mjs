@@ -21,6 +21,7 @@ registerHooks({
 const { darkTheme } = await import(new URL('tokens/dark-theme.ts', design))
 const { lightTheme } = await import(new URL('tokens/light-theme.ts', design))
 const { layout } = await import(new URL('tokens/layout.ts', design))
+const { themeSwitchOptions } = await import(new URL('theme/theme-switch-options.ts', design))
 const { applyLayout, applyThemeVariables, applyTypography } = await import(new URL('theme/css-variables.ts', design))
 
 function variables(theme, colors) {
@@ -52,3 +53,13 @@ await writeFile(join(css, 'tokens.css'), [
 ].join('\n\n') + '\n')
 await cp(new URL('fonts/dastkhat/', publicAssets), join(output, 'resources', 'fonts', 'dastkhat'), { recursive: true })
 await cp(new URL('licenses/dastkhat/', publicAssets), join(output, 'resources', 'licenses', 'dastkhat'), { recursive: true })
+
+const themeScript = await readFile(new URL('./didrah-theme.js', import.meta.url), 'utf8')
+const optionsMarker = '/* BUILD_THEME_SWITCH_OPTIONS */ []'
+if (themeScript.split(optionsMarker).length !== 2) {
+  throw new Error('Expected one theme selector options marker in the Keycloak script.')
+}
+const js = join(output, 'resources', 'js')
+await mkdir(js, { recursive: true })
+await writeFile(join(js, 'didrah-theme.js'), themeScript.replace(optionsMarker, JSON.stringify(themeSwitchOptions)))
+await cp(new URL('theme/theme-switch.css', design), join(css, 'theme-switch.css'))

@@ -62,10 +62,14 @@ def main():
             capture(page, output, "login-dark.png")
             phase = "light theme"
             switch = page.locator(".didrah-theme-switch")
-            switch.get_by_role("button", name="روشن", exact=True).click()
+            expect(switch.get_by_role("button")).to_have_count(2)
+            expect(switch.locator("button > svg")).to_have_count(2)
+            expect(switch.get_by_role("button", name="حالت تیره", exact=True)).to_have_attribute("aria-pressed", "true")
+            switch.get_by_role("button", name="حالت روشن", exact=True).click()
+            expect(switch.get_by_role("button", name="حالت روشن", exact=True)).to_have_attribute("aria-pressed", "true")
             expect(page.locator("html")).to_have_attribute("data-theme", "light")
             capture(page, output, "login-light.png")
-            switch.get_by_role("button", name="تاریک", exact=True).click()
+            switch.get_by_role("button", name="حالت تیره", exact=True).click()
             phase = "invalid credentials"
             page.locator("#username").fill(os.environ["ORGPILOT_FIRST_ADMIN_USERNAME"])
             page.locator("#password").fill("invalid-" + secrets.token_hex(24))
