@@ -1,7 +1,10 @@
 name: Login visual review
 
 on:
-  pull_request:
+  # Temporary review workflow: never run on main or other branches.
+  push:
+    branches:
+      - 'feature/login-adjustment'
     paths:
       - 'deploy/keycloak/**'
       - 'deploy/Dockerfile.keycloak'
@@ -11,7 +14,6 @@ on:
       - 'src/WebApp/public/fonts/dastkhat/**'
       - 'src/WebApp/public/licenses/dastkhat/**'
       - '.github/workflows/login-visual-review.yml'
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,6 +24,7 @@ concurrency:
 
 jobs:
   login-screenshots:
+    if: github.ref == 'refs/heads/feature/login-adjustment'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
