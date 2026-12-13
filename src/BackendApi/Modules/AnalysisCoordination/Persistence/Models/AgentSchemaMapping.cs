@@ -191,7 +191,7 @@ internal static class AgentSchemaMapping
             entity.Property(row => row.State).HasColumnName("state").HasColumnType("text").IsRequired();
             entity.Property(row => row.Retryable).HasColumnName("retryable").HasColumnType("boolean").IsRequired().HasDefaultValueSql("false");
             entity.Property(row => row.FailureCode).HasColumnName("failure_code").HasColumnType("text").IsRequired(false);
-            entity.Property(row => row.Completion).HasColumnName("completion").HasColumnType("text").IsRequired(false);
+            entity.Property(row => row.ResponseContent).HasColumnName("completion").HasColumnType("text").IsRequired(false);
             entity.Property(row => row.LatencyMs).HasColumnName("latency_ms").HasColumnType("integer").IsRequired(false);
             entity.Property(row => row.TraceId).HasColumnName("trace_id").HasColumnType("text").IsRequired();
             entity.Property(row => row.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone").IsRequired().HasDefaultValueSql("clock_timestamp()");

@@ -6,7 +6,20 @@ using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
-internal sealed record EvidenceRead(Guid QueryId, string Outcome, IReadOnlyList<JsonElement> Rows);
+internal sealed record EvidenceRead(Guid QueryId, string Outcome, IReadOnlyList<JsonElement> Rows)
+{
+    internal string? Reason { get; init; }
+    internal CalendarWeekSelection? CalendarWeek { get; init; }
+    internal MetricQuestionRead? MetricQuestion { get; init; }
+}
+
+internal sealed record CalendarWeekSelection(DateOnly From, DateOnly Through, DateOnly RequestedThrough)
+{
+    internal static DateOnly StartOfWeek(DateOnly date) => date.AddDays(-(((int)date.DayOfWeek + 1) % 7));
+
+    internal static CalendarWeekSelection At(DateOnly anchor, DateOnly cutoff) =>
+        new(StartOfWeek(anchor), cutoff < anchor ? cutoff : anchor, anchor);
+}
 
 internal sealed record EvidenceReadReceipt(Guid QueryId, string ManagerId, EvidenceSnapshot Snapshot,
     EvidenceRequest Request, string Outcome, string ResultHash, string TraceId, string? QuestionId = null,
@@ -21,6 +34,8 @@ internal interface IScopedQueryPort
         CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<JsonElement>>([]);
     Task<IReadOnlyList<JsonElement>> ReadDecisionEffectsAsync(EvidenceGrant grant, string? replayRunId,
         CancellationToken cancellationToken) => throw new NotSupportedException("Decision effect reads require the scoped PostgreSQL port.");
+    Task<bool> HasCalendarWeekObservationsAsync(EvidenceGrant grant, CalendarWeekSelection week,
+        CancellationToken cancellationToken) => throw new NotSupportedException("Calendar week reads require the scoped PostgreSQL port.");
 }
 
 internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities, AccessPolicy policy, IScopedQueryPort query,
@@ -33,12 +48,19 @@ internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities,
 
     internal async Task<EvidenceRead> ReadForActorAsync(AuthenticatedManager? actor, EvidenceSnapshot snapshot,
         EvidenceRequest request, CancellationToken cancellationToken, AgentJobFence? fence = null, string? replayRunId = null,
-        bool workflowControl = false, bool identityOnly = false)
+        bool workflowControl = false, bool identityOnly = false, CalendarWeekSelection? calendarWeek = null,
+        MetricQuestionRead? beyondCutoff = null)
     {
+        if ((calendarWeek is not null || beyondCutoff is not null) && request is not
+            { Resource: EvidenceResource.Metrics, Purpose: EvidencePurpose.MonitorPerformance, Measure: null })
+        {
+            throw new InvalidDataException("Question intervals require a scoped catalog-level metric read.");
+        }
         using var audit = new Activity("evidence.read-receipt").SetIdFormat(ActivityIdFormat.W3C).Start();
         var id = Guid.NewGuid();
         var outcome = "refused_out_of_scope";
         var recordedScopeId = "";
+        string? reason = null;
         IReadOnlyList<JsonElement> rows = [];
         if (actor is not null && snapshot.PolicyVersion == EvidenceProjectionVersion.Current)
         {
@@ -57,11 +79,22 @@ internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities,
 
                 if (policy.Authorize(actor, projection, request) is { } grant)
                 {
-                    rows = request.Resource == EvidenceResource.DecisionEffects
-                        ? await ReadDecisionEffectsAsync(actor, projection, request, replayRunId, cancellationToken)
-                        : workflowControl && request.Resource == EvidenceResource.Workflow
-                            ? await query.ReadWorkflowControlAsync(grant, identityOnly, cancellationToken)
-                            : await query.ReadAsync(grant, cancellationToken);
+                    if (calendarWeek is not null)
+                    {
+                        // The current registry has day, rolling, MTD and history definitions. None
+                        // supplies a target for this calendar week, even when observations exist.
+                        var hasObservations = calendarWeek.From <= calendarWeek.Through &&
+                            await query.HasCalendarWeekObservationsAsync(grant, calendarWeek, cancellationToken);
+                        reason = hasObservations ? "calendar_week_target_unregistered" : "calendar_week_data_unavailable";
+                    }
+                    else if (beyondCutoff is null)
+                    {
+                        rows = request.Resource == EvidenceResource.DecisionEffects
+                            ? await ReadDecisionEffectsAsync(actor, projection, request, replayRunId, cancellationToken)
+                            : workflowControl && request.Resource == EvidenceResource.Workflow
+                                ? await query.ReadWorkflowControlAsync(grant, identityOnly, cancellationToken)
+                                : await query.ReadAsync(grant, cancellationToken);
+                    }
                     outcome = rows.Count == 0 ? "data_unavailable" : "available";
                 }
             }
@@ -80,7 +113,7 @@ internal sealed class ScopedEvidenceService(IManagerIdentityResolver identities,
             snapshot.OrganizationVersion, snapshot.PolicyVersion, ResourceName(request.Resource),
             PurposeName(request.Purpose), recordedRequest.ScopeId, outcome, hash, null, null, null,
             audit.TraceId.ToHexString(), null), cancellationToken);
-        return new(id, outcome, rows);
+        return new(id, outcome, rows) { Reason = reason, CalendarWeek = calendarWeek, MetricQuestion = beyondCutoff };
     }
 
     private async Task<IReadOnlyList<JsonElement>> ReadDecisionEffectsAsync(AuthenticatedManager actor,

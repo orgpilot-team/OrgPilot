@@ -3,7 +3,7 @@ using OrgPilot.ChartPresentation.Contracts;
 
 namespace OrgPilot.BackendApi.Modules.ManagerInteraction;
 
-internal sealed record StoredQuestionCandidate(string PayloadJson, string? ModelCompletion);
+internal sealed record StoredQuestionCandidate(string PayloadJson, string? ModelResponseContent);
 
 internal sealed record AcceptedQuestion(string ResultRef, string ValidationReceiptRef);
 

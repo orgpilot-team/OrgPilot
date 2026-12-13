@@ -165,14 +165,14 @@ services:
         condition: service_completed_successfully
 
   agent-runtime:
-    profiles: ["agent"]
     build:
       context: .
       dockerfile: deploy/Dockerfile.agent
       target: agent-runtime
     environment:
       AGENT_DATABASE_DSN: "host=postgresql dbname=orgpilot user=orgpilot_agent_login"
-      AGENT_REPORT_BACKEND_ORIGIN: ${ORGPILOT_AGENT_REPORT_BACKEND_ORIGIN:-}
+      # Without a model key, the runtime starts without registering workloads.
+      AGENT_REPORT_BACKEND_ORIGIN: "${LLM_API_KEY:+http://backend-api:8080}"
       AGENT_REPORT_FINALIZATION_RESERVE_SECONDS: ${ORGPILOT_AGENT_FINALIZATION_RESERVE_SECONDS:-1}
       AGENT_REPORT_CONCURRENCY: ${ORGPILOT_AGENT_REPORT_CONCURRENCY:-1}
       PGPASSWORD: ${ORGPILOT_AGENT_RUNTIME_PASSWORD:-}

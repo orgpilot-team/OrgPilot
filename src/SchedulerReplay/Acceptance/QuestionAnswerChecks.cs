@@ -34,6 +34,40 @@ internal static class QuestionAnswerChecks
                 "Non-answer state remains distinct without evidence rows: " + state);
         }
 
+        var clarification = ScopedQuestionAnswerService.Clarification("Q09", actor, hasDocument: true);
+        var documentAnswer = ScopedQuestionAnswerService.FromDocumentRead("Q09", actor,
+            new(query, "available", [evidence.RootElement]));
+        Check(clarification is { AnswerStatus: "clarification_requested", Rows: null } &&
+            clarification.AnswerFa.Contains("تعریف شاخص", StringComparison.Ordinal) &&
+            documentAnswer.AnswerFa.Contains("علت اختلاف هنوز تأیید نشده است", StringComparison.Ordinal) &&
+            documentAnswer.Rows?.Single()["query_id"].GetGuid() == query,
+            "Document clarification asks for comparable inputs and the scoped answer preserves lineage without claiming cause");
+
+        var saturday = new DateOnly(2026, 12, 12);
+        var monday = saturday.AddDays(2);
+        var previousFriday = saturday.AddDays(-1);
+        Check(CalendarWeekTargetQuestion.ResolveAnchor("کدام شاخص‌ها از هدف این هفته فاصله دارند؟", monday) == monday &&
+            CalendarWeekTargetQuestion.ResolveAnchor("تحقق هدف‌های هفتهٔ جاری چطور بوده؟", monday) == monday &&
+            CalendarWeekTargetQuestion.ResolveAnchor("کدام شاخص‌ها از هدف هفته پیش فاصله دارند؟", monday) is null &&
+            CalendarWeekTargetQuestion.ResolveAnchor("انحراف از هدف سه هفتهٔ گذشته چقدر بود؟", saturday) is null &&
+            CalendarWeekTargetQuestion.ResolveAnchor("این هفته چند سفارش ثبت شد؟", monday) is null &&
+            CalendarWeekTargetQuestion.ResolveAnchor("هدف این هفته و هفتهٔ پیش را مقایسه کن", monday) is null,
+            "The specialized Tehran route pins only a single current week and leaves other dates to the general route");
+        Check(CalendarWeekSelection.At(saturday, saturday.AddDays(-1)) == new CalendarWeekSelection(saturday,
+                previousFriday, saturday) &&
+            CalendarWeekSelection.At(monday, saturday.AddDays(1)) ==
+                new CalendarWeekSelection(saturday, saturday.AddDays(1), monday) &&
+            CalendarWeekSelection.At(previousFriday, monday) ==
+                new CalendarWeekSelection(saturday.AddDays(-7), previousFriday, previousFriday),
+            "The selected week starts on Saturday and evidence cannot extend beyond the requested interval or cutoff");
+        Check(ExplicitQuestionPeriod.Resolve("کدام شاخص‌ها از هدف هفته پیش فاصله دارند؟", saturday) is
+                { From: var weekStart, Through: var weekEnd } && weekStart == saturday.AddDays(-7) &&
+            weekEnd == previousFriday &&
+            ExplicitQuestionPeriod.Resolve("از هدف سه هفتهٔ گذشته چقدر فاصله داشتیم؟", saturday) is null &&
+            ExplicitQuestionPeriod.Resolve("هدف هفته پیش رو چقدر است؟", saturday) is null &&
+            ExplicitQuestionPeriod.Resolve("از 2026-12-10 تا 2026-12-02", saturday) is null,
+            "The deterministic preflight accepts one unambiguous date interval and does not widen or reverse it");
+
         using var forged = JsonDocument.Parse("""{"query_id":"fake","value":300}""");
         Check(IsRejected(new(query, "refused_out_of_scope", [evidence.RootElement])) &&
             IsRejected(new(query, "execution_failed", [])) &&

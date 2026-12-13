@@ -67,6 +67,7 @@ function AssistantContent({accessKey:key}:{accessKey:string|null}) {
   const [statuses,setStatuses]=useState<Record<string,QuestionStatusView>>({})
   const [statusFailures,setStatusFailures]=useState<string[]>([])
   const [attachments,setAttachments]=useState<LuminousChatAttachment[]>([])
+  const [questionDocument,setQuestionDocument]=useState<string>()
   const [document,setDocument]=useState<DocumentStatusView>()
   const [feedback,setFeedback]=useState('')
   const [notice,setNotice]=useState('')
@@ -83,6 +84,9 @@ function AssistantContent({accessKey:key}:{accessKey:string|null}) {
   const context=session?questionContext(session.dashboard,selectedEntry,{conversation,scope:params.get('scope'),snapshot:params.get('snapshot')}):null
   const contextInvalid=Boolean(session&&!context)
   const contextHistorical=Boolean(context&&session&&context.snapshotId!==session.dashboard.snapshotId)
+  const documentSelected=Boolean(questionDocument&&questionDocument===documentJob)
+  const canReferenceDocument=Boolean(document?.state==='succeeded'&&context&&session&&
+    context.scopeId===session.dashboard.scopeId&&!contextHistorical)
 
   useEffect(()=>{
     const controller=new AbortController()
@@ -162,7 +166,7 @@ function AssistantContent({accessKey:key}:{accessKey:string|null}) {
     const next=new URLSearchParams(params);update(next);setParams(next)
   }
   function newChat(){
-    setDraft('');setAttachments([]);setNotice('');setDocument(undefined)
+    setDraft('');setAttachments([]);setNotice('');setDocument(undefined);setQuestionDocument(undefined)
     setParams(new URLSearchParams())
     heading.current?.focus()
   }
@@ -188,6 +192,10 @@ function AssistantContent({accessKey:key}:{accessKey:string|null}) {
   }
   async function send(text:string,files:readonly LuminousChatAttachment[]){
     if(busy||!text.trim()||text.length>4000||!context||!lifetime.current)return
+    if(documentSelected&&(!canReferenceDocument||files.length)){
+      setNotice('ارجاع به سند برای این پرسش در دسترس نیست. ارجاع را بردارید یا محدودهٔ مجاز را انتخاب کنید.')
+      return
+    }
     const signal=lifetime.current.signal
     setBusy(true);setNotice('')
     try{
@@ -204,17 +212,18 @@ function AssistantContent({accessKey:key}:{accessKey:string|null}) {
         updateParams(next=>next.set('document',result.jobId!))
       }else{
         const id=conversation??crypto.randomUUID(),questionId=crypto.randomUUID()
+        const documentJobId=documentSelected?questionDocument:null
         const admitted=await submitQuestion(s,{questionId,conversationId:id,text:text.trim(),
-          scopeId:context.scopeId,resource:contextMeasure||contextHistorical?'metrics':selectedEntry?.resource??null,
-          mode:contextMeasure?'registered':null,measure:contextMeasure,
+          scopeId:context.scopeId,resource:documentJobId||contextMeasure||contextHistorical?'metrics':selectedEntry?.resource??null,
+          mode:!documentJobId&&contextMeasure?'registered':null,measure:documentJobId?null:contextMeasure,
           expectedSnapshotId:s.dashboard.snapshotId,
           expectedHistoricalSnapshotId:contextHistorical?context.snapshotId:null,
-          chartIntent:contextMeasure?{type:'line',measureRef:contextMeasure}:null},signal)
+          chartIntent:!documentJobId&&contextMeasure?{type:'line',measureRef:contextMeasure}:null,documentJobId},signal)
         // Admission is authoritative even when a subsequent history request fails.
         // Never manufacture a server timestamp or silently submit the same question twice.
         signal.throwIfAborted()
         setNotice('درخواست پذیرفته شد: '+admitted.jobId)
-        setDraft('');setAttachments([])
+        setDraft('');setAttachments([]);setQuestionDocument(undefined)
         updateParams(next=>{next.set('conversation',id);next.set('snapshot',context.snapshotId);
           next.set('scope',context.scopeId);next.delete('document');next.delete('measure')})
         try {
@@ -283,6 +292,11 @@ function AssistantContent({accessKey:key}:{accessKey:string|null}) {
           {document?.result&&<><p>{document.result.limitation}</p>
             <details><summary>مرجع و بخش‌های سند</summary><p>{document.result.documentRef}</p>
               {document.result.fragments.map(f=><p key={String(f.ordinal)}>{f.ordinal}: <bdi>{f.sha256}</bdi></p>)}</details>
+            {(canReferenceDocument||documentSelected)&&
+              <Button disabled={busy||!documentSelected&&attachments.length>0} aria-pressed={documentSelected}
+                onClick={()=>setQuestionDocument(selected=>selected===documentJob?undefined:documentJob)}>
+                {documentSelected?'حذف ارجاع از پرسش':'ارجاع به این سند در پرسش بعدی'}
+              </Button>}
             {document.result.draft&&<><h3>پیشنهاد تصمیم</h3><p>{document.result.draft.action}</p>
               <p>مهلت: {document.result.draft.deadline}</p>
               <Button disabled={busy||adopted} onClick={()=>void changeDocument('adopt')}>ثبت پیشنهاد در کارتابل</Button></>}
@@ -296,11 +310,12 @@ function AssistantContent({accessKey:key}:{accessKey:string|null}) {
       <div className="didrah-assistant-composer">
         {contextInvalid&&<p role="alert">مکالمه یا دامنهٔ انتخاب‌شده در تاریخچهٔ مجاز موجود نیست؛ تاریخچه را بارگیری کنید یا گفت‌وگوی جدید بسازید.</p>}
         {contextHistorical&&<p role="status">تحلیل نسخهٔ تاریخی انتخاب‌شده: <bdi>{context?.snapshotId}</bdi>. دادهٔ جاری جایگزین نمی‌شود.</p>}
+        {documentSelected&&canReferenceDocument&&<p role="status">سندِ اعتبارسنجی‌شده به پرسش بعدی ارجاع داده می‌شود.</p>}
         <DecisionComposer composer={{value:draft,attachments,onChange:setDraft,processing,
           submissionDisabled:!session||contextInvalid||!draft.trim()||draft.length>4000,
           onSubmit:(text,files)=>void send(text,files),
           accept:documentAccept,
-          onFilesSelected:report&&session&&context&&!contextHistorical&&context.scopeId===session.dashboard.scopeId&&report.version.snapshotId===session.dashboard.snapshotId?
+          onFilesSelected:!documentSelected&&report&&session&&context&&!contextHistorical&&context.scopeId===session.dashboard.scopeId&&report.version.snapshotId===session.dashboard.snapshotId?
             files=>{
               const issue=documentAttachmentIssue(files)
               if(issue){setNotice(issue);return}

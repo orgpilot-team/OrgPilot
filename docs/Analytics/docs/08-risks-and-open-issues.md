@@ -106,6 +106,14 @@ The Backend architecture defines separate question-answering and document parsin
 
 Production integration of combined requests requires a joint Frontend and Backend architecture review. Frontend mock UX may proceed while the production API contract remains open.
 
+Q09 already has a trusted replay route that binds one previously parsed document to the manager, run, snapshot, and question. Its reference file has relative week labels without date boundaries or a sales definition.
+
+**Provisional MVP scope, 2026-12-13.** A product question may reference one previously uploaded and validated document through its document-analysis job. Resolve it in the Document Processing Runner, seal the reference as a successful prerequisite, and recheck the reference before Runtime input and answer delivery. Keep broader orchestration open. After MVP delivery and evaluation, the operator can return the decision to review and close it once the retained scope is approved.
+
+### Assistant calendar-week target comparison
+
+The product week and matching target interval are provisionally approved for MVP under [ADR-0023](../adrs/0023-adhoc-text-to-sql-contract.md#product-current-week-target-comparison-amendment-approved-2026-12-12). Verify the trusted product date and applicable valid data cutoff, the registered period calculation and target, and result/query lineage. Distinguish missing target from missing or incomplete observations, genuine question ambiguity, denied access, and execution failure. After MVP delivery and evaluation, the operator can return the decision to review and close it once the retained policy and supported sources are approved.
+
 <a id="issue-v3-13"></a>
 
 ### Multi-Manager Concurrency, Job Scheduling & Resource Control

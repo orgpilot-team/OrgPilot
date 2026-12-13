@@ -1575,12 +1575,26 @@ internal static class ExtendedEvidenceChecks
             }
 
             var questionInput = await questions.InputAsync(fence, default);
-            Check(questionInput is { Document: { } attached } &&
+            Check(questionInput is { Document: { } attached, RegisteredMetrics.Dimensions: { } dimensions } &&
+                questionInput.ReferenceDate == "2026-12-01" &&
+                dimensions.Items.SequenceEqual([new ScopedMetricDimension("KPI", "channel")]) &&
                 attached.JobId == admission.JobId && attached.ReceiptRef == admission.ReceiptRef &&
                 attached.ValidationReceiptRef == documentAccepted!.ValidationReceiptRef &&
                 attached.Fragments.Count == 2 && attached.Fragments[0].Contains("۱۷", StringComparison.Ordinal) &&
                 await questions.InputAsync(fence with { LeaseToken = Guid.NewGuid() }, default) is null,
                 "The question receives only its pinned verified document and rejects a stale fence");
+
+            if (backend is not null)
+            {
+                using var response = await backend.PostAsJsonAsync("/internal/agent-jobs/questions/input", new { fence });
+                Check(response.StatusCode == HttpStatusCode.OK, "The private question endpoint accepts the live question fence");
+                var transport = await response.Content.ReadFromJsonAsync<JsonElement>();
+                Check(transport.TryGetProperty("reference_date", out var reference) &&
+                    reference.GetString() == questionInput!.ReferenceDate &&
+                    transport.GetProperty("cutoff").GetString() == questionInput.Cutoff &&
+                    transport.GetProperty("registered_metrics").GetProperty("dimensions").ValueKind == JsonValueKind.Object,
+                    "The Runtime receives the pinned reference date, cutoff and registered metric metadata over HTTP");
+            }
 
             // Simulate the route using the exact authorized KPI read from this database fixture.
             // Never copy the external document's numeric values into formal result rows.
@@ -1877,6 +1891,158 @@ internal static class ExtendedEvidenceChecks
                 await productDocuments.StatusAsync(productTeam, productAdmission.JobId!, default) is null,
                 "The product document accepts a scoped draft without granting access to another manager");
 
+            var linkedRequest = new ManagerQuestionRequest(fixtureId + "-product-doc-question",
+                fixtureId + "-product-doc-chat", "چرا مقدار سند با عدد داشبورد فرق دارد؟", null, "metrics", null,
+                null, DocumentJobId: productAdmission.JobId);
+            var linkedDocumentDenied = false;
+            try
+            {
+                await productQuestions.SubmitAsync(productTeam, linkedRequest, default);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                linkedDocumentDenied = true;
+            }
+            Check(linkedDocumentDenied, "A product question cannot reference another manager's accepted document");
+            var linkedJob = await productQuestions.SubmitAsync(productActor, linkedRequest, default);
+            await ClaimAsync("AnswerManagerQuestion", linkedJob);
+            var linkedInput = await productQuestions.InputAsync(fence, default);
+            Check(linkedInput?.Document is { } linkedDocument && linkedDocument.JobId == productAdmission.JobId &&
+                linkedDocument.ValidationReceiptRef == originalProductDocument.ValidationReceiptRef,
+                "A product question resolves an already accepted immutable document reference");
+            const string linkedReply = """{"kind":"clarification","sql":null}""";
+            var linkedCall = await CompleteFixtureCallAsync("question-route-v1",
+                RequestWithPrompt("Request comparable period and sales definition.", JsonSerializer.Serialize(linkedInput)),
+                linkedReply);
+            var linkedCandidate = await SaveFixtureCandidateAsync(1, "generation", null,
+                JsonSerializer.Serialize(new { kind = "clarification", sql = (string?)null, model_call_id = linkedCall }));
+            Check(await productQuestions.AcceptAsync(fence, linkedCandidate, default) is not null &&
+                (await productQuestions.ReadStatusAsync(productActor, linkedJob, default))?.Answer is { } linkedAnswer &&
+                linkedAnswer.GetProperty("answer_status").GetString() == "clarification_requested" &&
+                !linkedAnswer.TryGetProperty("rows", out _),
+                "An ambiguous product document comparison asks for comparable inputs without claiming amounts");
+
+            var weekDate = new DateOnly(2026, 11, 30);
+            const string currentWeekQuestion = "کدام شاخص‌ها از هدف این هفته فاصله دارند؟";
+            foreach (var (today, text, interval, message) in new[]
+            {
+                (weekDate, currentWeekQuestion, "۱۴۰۵/۰۹/۰۷ تا ۱۴۰۵/۰۹/۰۹", "هدف هفتگی هم‌بازه ثبت نشده"),
+                (weekDate.AddDays(5), currentWeekQuestion, "۱۴۰۵/۰۹/۱۴ تا ۱۴۰۵/۰۹/۱۴", "داده‌ای برای شاخص‌ها")
+            })
+            {
+                var weeklyId = $"{fixtureId}-week-{today.DayNumber}";
+                var weeklyRequest = new ManagerQuestionRequest(weeklyId, weeklyId, text, null, null, null, null);
+                var weeklyActor = productActor with { Today = today };
+                var weeklyJob = await productQuestions.SubmitAsync(weeklyActor, weeklyRequest, default);
+                await ClaimAsync("AnswerManagerQuestion", weeklyJob);
+                Check(await productQuestions.InputAsync(fence, default) is { Mode: "registered" },
+                    "A weekly target question reaches the registered route instead of returning raw observations");
+                var weeklyCandidate = await SaveFixtureCandidateAsync(1, "generation", null,
+                    """{"kind":"registered"}""");
+                Check(await productQuestions.AcceptAsync(fence, weeklyCandidate, default) is not null &&
+                    (await productQuestions.ReadStatusAsync(weeklyActor, weeklyJob, default))?.Answer is { } weeklyAnswer &&
+                    weeklyAnswer.GetProperty("answer_status").GetString() == "data_unavailable" &&
+                    weeklyAnswer.GetProperty("answer_fa").GetString() is { } explanation &&
+                    explanation.Contains(interval, StringComparison.Ordinal) && explanation.Contains(message, StringComparison.Ordinal) &&
+                    !weeklyAnswer.TryGetProperty("rows", out _),
+                    "A pinned week explains its dates and distinguishes missing observations from unregistered targets");
+            }
+
+            const string historySelect = "SELECT measure, period, value, source_query_id FROM metric_history WHERE ";
+            var historyAnswer = await AnswerPeriodAsync("custom", "مقدار شاخص از ۲۸ نوامبر تا ۱ دسامبر چطور تغییر کرد؟",
+                historySelect + "period > '2026-11-27' AND period < '2026-12-02'");
+            var historySummary = historyAnswer.GetProperty("answer_fa").GetString()!;
+            Check(historySummary.Contains("۱۴۰۵/۰۹/۰۷ تا ۱۴۰۵/۰۹/۱۰", StringComparison.Ordinal) &&
+                historySummary.Contains("داده‌های مشاهده‌شده از ۱۴۰۵/۰۹/۰۸ تا ۱۴۰۵/۰۹/۰۹", StringComparison.Ordinal) &&
+                historySummary.Contains("از 13 به 17", StringComparison.Ordinal) &&
+                historySummary.Contains("تا تاریخ ۱۴۰۵/۰۹/۰۹", StringComparison.Ordinal) &&
+                historyAnswer.GetProperty("rows").EnumerateArray()
+                    .Select(row => (row.GetProperty("period").GetString(), row.GetProperty("value").GetDecimal()))
+                    .SequenceEqual([("2026-11-29", 13m), ("2026-11-30", 17m)]),
+                "A custom interval with partial calendar coverage explains its endpoint observations, snapshot cutoff and scope");
+
+            var dailyTarget = await AnswerPeriodAsync("daily-target", "چه شاخصی از هدف روز ۳۰ نوامبر عقب است؟",
+                historySelect + "period = '2026-11-30'");
+            Check(dailyTarget.GetProperty("rows")[0].GetProperty("target_shortfall").GetDecimal() == 3m &&
+                dailyTarget.GetProperty("answer_fa").GetString()!.Contains("به اندازهٔ 3 از هدف عقب است", StringComparison.Ordinal),
+                "Target comparisons calculate direction and exact deviation from the verified same-window observation and target");
+
+            var customTarget = await AnswerPeriodAsync("custom-target", "از ۲۸ تا ۳۰ نوامبر کدام شاخص از هدف فاصله داشت؟",
+                historySelect + "period >= '2026-11-28' AND period <= '2026-11-30'");
+            Check(customTarget.GetProperty("answer_fa").GetString()!.Contains("هدفِ ثبت‌شدهٔ هم‌بازه‌ای پیدا نشد", StringComparison.Ordinal) &&
+                customTarget.GetProperty("rows").EnumerateArray().All(row => !row.TryGetProperty("target", out _)),
+                "Observations for an arbitrary interval are explained without substituting a daily target");
+
+            var calendarTarget = await AnswerPeriodAsync("calendar-target", "در بازهٔ این هفته کدام شاخص از هدف فاصله داشت؟",
+                historySelect + "period = '2026-11-30'");
+            Check(calendarTarget.GetProperty("rows").EnumerateArray().All(row => !row.TryGetProperty("target", out _)),
+                "The generic route cannot substitute a daily target for a calendar-week question");
+
+            var previousWeek = await AnswerPeriodAsync("previous-week", "کدام شاخص‌ها از هدف هفته پیش فاصله دارند؟",
+                historySelect + "period >= '2026-11-28' AND period <= '2026-12-04'",
+                new DateOnly(2026, 12, 8));
+            Check(previousWeek.GetProperty("answer_fa").GetString()!.Contains("۱۴۰۵/۰۹/۰۷ تا ۱۴۰۵/۰۹/۱۳", StringComparison.Ordinal) &&
+                previousWeek.GetProperty("answer_fa").GetString()!.Contains("هدفِ ثبت‌شدهٔ هم‌بازه‌ای پیدا نشد", StringComparison.Ordinal) &&
+                previousWeek.GetProperty("rows").EnumerateArray().Any(),
+                "The reported previous-week question uses the general period read and explains missing comparable targets");
+
+            var noData = await AnswerPeriodAsync("empty", "مقدار شاخص بین ۱ تا ۳ دسامبر چه بود؟",
+                historySelect + "period >= '2026-12-01' AND period <= '2026-12-03'");
+            Check(noData.GetProperty("answer_status").GetString() == "data_unavailable" &&
+                noData.GetProperty("answer_fa").GetString()!.Contains("۱۴۰۵/۰۹/۱۰ تا ۱۴۰۵/۰۹/۱۲", StringComparison.Ordinal) &&
+                !noData.TryGetProperty("rows", out _), "A period beyond the cutoff has an explicit data-unavailable answer");
+
+            await CheckPublishedCutoffAsync("past-week",
+                "کدام شاخص‌ها از هدف هفته پیش فاصله دارند؟", "۱۴۰۵/۰۹/۱۴ تا ۱۴۰۵/۰۹/۲۰");
+            await CheckPublishedCutoffAsync("iso-dates",
+                "شاخص‌ها از ۲۰۲۶-۱۲-۰۲ تا ۲۰۲۶-۱۲-۰۴ چه وضعی داشتند؟", "۱۴۰۵/۰۹/۱۱ تا ۱۴۰۵/۰۹/۱۳");
+
+            async Task CheckPublishedCutoffAsync(string suffix, string text, string expectedPeriod)
+            {
+                var today = productActor with { Today = new DateOnly(2026, 12, 13) };
+                var id = $"{fixtureId}-cutoff-{suffix}";
+                var request = new ManagerQuestionRequest(id, id, text, null, null, null, null);
+                var job = await productQuestions.SubmitAsync(today, request, default);
+                Check(await productQuestions.SubmitAsync(today, request, default) == job,
+                    "Retrying a cutoff-only question preserves its original registered job");
+                await ClaimAsync("AnswerManagerQuestion", job);
+                Check(await productQuestions.InputAsync(fence, default) is { Mode: "registered", ReferenceDate: null },
+                    "A clearly resolved period after the published cutoff needs no model candidate");
+                var candidate = await SaveFixtureCandidateAsync(1, "generation", null, """{"kind":"registered"}""");
+                Check(await productQuestions.AcceptAsync(fence, candidate, default) is not null &&
+                    (await productQuestions.ReadStatusAsync(today, job, default))?.Answer is { } answer &&
+                    answer.GetProperty("answer_status").GetString() == "data_unavailable" &&
+                    answer.GetProperty("answer_fa").GetString() is { } summary &&
+                    summary.Contains(expectedPeriod, StringComparison.Ordinal) &&
+                    summary.Contains("۱۴۰۵/۰۹/۰۹", StringComparison.Ordinal) &&
+                    !answer.TryGetProperty("rows", out _),
+                    "A cutoff-only question completes with a scoped receipt, exact dates and a Persian explanation");
+            }
+
+            async Task<JsonElement> AnswerPeriodAsync(string suffix, string text, string periodSql, DateOnly? today = null)
+            {
+                var id = $"{fixtureId}-period-{suffix}";
+                var actor = productActor with { Today = today ?? new DateOnly(2026, 12, 3) };
+                var request = new ManagerQuestionRequest(id, id, text, null, null, null, null);
+                var job = await productQuestions.SubmitAsync(actor, request, default);
+                Check(await productQuestions.SubmitAsync(actor, request, default) == job,
+                    "Retrying a period request recovers the original pinned question job");
+                await ClaimAsync("AnswerManagerQuestion", job);
+                var input = await productQuestions.InputAsync(fence, default);
+                Check(input is { Mode: "adhoc", Cutoff: "2026-11-30" } &&
+                    input.ReferenceDate == actor.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    "Product interval requests pin the local request date separately from the evidence cutoff");
+                var completion = JsonSerializer.Serialize(new { kind = "adhoc", sql = periodSql });
+                var call = await CompleteFixtureCallAsync("question-route-v1",
+                    RequestWithPrompt("Read the authorized interval.", JsonSerializer.Serialize(input)), completion);
+                var candidate = await SaveFixtureCandidateAsync(1, "generation", null,
+                    JsonSerializer.Serialize(new { kind = "adhoc", sql = periodSql, model_call_id = call }));
+                if (await productQuestions.AcceptAsync(fence, candidate, default) is null ||
+                    (await productQuestions.ReadStatusAsync(actor, job, default))?.Answer is not { } answer)
+                    throw new InvalidDataException("A valid product interval answer could not be accepted.");
+                return answer;
+            }
+
             var originalDraft = originalProductStatus?.Result?.Draft
                 ?? throw new InvalidDataException("Missing original product draft.");
             var revisionKey = fixtureId + "-product-revision";
@@ -2004,6 +2170,24 @@ internal static class ExtendedEvidenceChecks
         await CheckReplayCommandAsync(apiConnection, fixture, gateway, archive, sourceReference, fixtureId, Check);
         await ReplayDecisionIntegrationChecks.RunAsync(apiConnection, workerConnection, api, fixture,
             snapshot, reports, archive, sourceReference, productOrganization, Check);
+        await using (var historyFixture = fixture.CreateCommand("""
+            INSERT INTO scoped_evidence.metric_history_points
+                (snapshot_id, scope_id, period, measure, dimension_type, dimension_value, value, source_query_id)
+            SELECT @snapshot, 'ORG', day::date, 'PERIOD_CHECK', '', '', extract(doy from day), 'period-check'
+            FROM generate_series(timestamp '2025-01-01', timestamp '2025-12-31', interval '1 day') AS day
+            """))
+        {
+            historyFixture.Parameters.AddWithValue("snapshot", snapshot.Id);
+            await historyFixture.ExecuteNonQueryAsync();
+        }
+        var annual = await queries.ReadForActorAsync(new("M1"), snapshot, request, "annual-period",
+            "SELECT measure,period,value,source_query_id FROM metric_history WHERE measure = 'PERIOD_CHECK' " +
+            "AND period >= '2025-01-01' AND period <= '2025-12-31'", default,
+            mode: MetricQuestionReadMode.Observations, preserveChartRows: true);
+        Check(annual is { Outcome: "available", Rows.Count: 2, MetricQuestion.ChartRowsUnavailable: true } &&
+            annual.Rows.All(row => row.GetProperty("observations").GetInt64() == 365) &&
+            annual.Rows.Select(row => row.GetProperty("value").GetDecimal()).SequenceEqual([1m, 365m]),
+            "A year of observations exceeds raw chart capacity and still yields a complete endpoint summary");
         Console.WriteLine($"Passed: {passed}, Failed: 0, Skipped: 0");
 
         void Check(bool success, string name)

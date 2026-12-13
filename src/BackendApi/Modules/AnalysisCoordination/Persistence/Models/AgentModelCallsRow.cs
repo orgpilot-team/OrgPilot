@@ -22,7 +22,7 @@ internal sealed class AgentModelCallsRow
     public string State { get; set; } = null!;
     public bool Retryable { get; set; }
     public string? FailureCode { get; set; }
-    public string? Completion { get; set; }
+    public string? ResponseContent { get; set; }
     public int? LatencyMs { get; set; }
     public string TraceId { get; set; } = null!;
     public DateTimeOffset CreatedAt { get; set; }
