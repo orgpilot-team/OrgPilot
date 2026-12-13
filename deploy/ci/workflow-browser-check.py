@@ -564,7 +564,7 @@ with sync_playwright() as playwright:
             require(worklist.status == 200 and any(d["id"] == draft["id"] and d["status"] == "Pending"
                     and not d["tasks"] for d in worklist.json()["worklist"]["decisions"]),
                     "Adoption creates a pending review card, not confirmed or executed tasks")
-            actual.goto(origin + "/", wait_until="domcontentloaded")
+            actual.goto(origin + "/?view=worklist", wait_until="domcontentloaded")
             expect(actual.get_by_role("heading", name="کارتابل پیگیری", exact=True)).to_be_visible()
             expect(actual.get_by_text(draft["action"], exact=True).first).to_be_visible(timeout=60_000)
             phase = "decision review and assigned execution"
