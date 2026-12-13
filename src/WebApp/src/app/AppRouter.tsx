@@ -1,6 +1,6 @@
 import { LogoutOutlined } from '@ant-design/icons'
 import { Button } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ComponentType } from 'react'
 import { createBrowserRouter, isRouteErrorResponse, useLoaderData, useRevalidator, useRouteError } from 'react-router'
 import type { LoaderFunctionArgs, RouteObject } from 'react-router'
@@ -10,6 +10,7 @@ import { productRequest, productUrl } from '../shared/api/product-http'
 import { readFirstInstallAccess } from '../features/setup/first-install-api'
 import { accountLoginPath, accountLogoutPath, dashboardAccessKey, fetchAccountSession } from '../shared/session/account-session'
 import type { AccountSessionResult } from '../shared/session/account-session'
+import { beginAutomaticLogin, clearAutomaticLogin } from '../shared/session/login-redirect'
 import { PresentationProvider, usePresentationContext } from '../shared/session/PresentationContext'
 import type { PresentationCapability } from '../shared/session/PresentationContext'
 import { ApplicationShell } from './shell/ApplicationShell'
@@ -113,15 +114,46 @@ function MissingDashboardContext() {
   return <PanelState kind="warning" title="داشبورد در دسترس نیست" description="اطلاعات حوزهٔ مدیریت در نشست موجود نیست." />
 }
 
+function SignInRedirect() {
+  const attempted = useRef(false)
+  const [redirecting, setRedirecting] = useState(true)
+
+  useEffect(() => {
+    if (attempted.current) return
+    attempted.current = true
+
+    try {
+      if (beginAutomaticLogin(window.sessionStorage)) {
+        window.location.replace(accountLoginPath)
+        return
+      }
+    } catch {
+      // If storage or navigation is unavailable, offer an explicit retry.
+    }
+    setRedirecting(false)
+  }, [])
+
+  return redirecting ? <PanelState kind="loading" title="در حال انتقال به صفحه ورود" /> : (
+    <>
+      <PanelState kind="warning" title="ورود تکمیل نشد" description="برای شروع دوباره فرایند ورود تلاش کنید." />
+      <Button type="primary" href={accountLoginPath}>تلاش دوباره</Button>
+    </>
+  )
+}
+
 function ProductShell() {
   const result = useLoaderData<ProductSessionResult>()
   const { revalidate, state } = useRevalidator()
-  const [hasAuthenticated, setHasAuthenticated] = useState(false)
   const authenticated = result.kind === 'authenticated'
-  if (authenticated && !hasAuthenticated) setHasAuthenticated(true)
 
   useEffect(() => {
     if (!authenticated) return
+
+    try {
+      clearAutomaticLogin(window.sessionStorage)
+    } catch {
+      // The session remains valid even when browser storage is unavailable.
+    }
 
     function refreshSession() {
       if (document.visibilityState === 'visible') void revalidate()
@@ -145,15 +177,11 @@ function ProductShell() {
     const unauthenticated = result.kind === 'unauthenticated'
     const forbidden = result.kind === 'forbidden'
     const errorTitle = result.kind === 'invalid' ? 'پاسخ نشست معتبر نیست' : 'سرویس ورود در دسترس نیست'
-    const loginTitle = hasAuthenticated ? 'نشست پایان یافته است' : 'ورود به دیدراه'
 
     return (
       <main style={routeViewStyle}>
         {unauthenticated ? (
-          <>
-            <PanelState kind="empty" title={loginTitle} />
-            <Button type="primary" href={accountLoginPath}>ورود</Button>
-          </>
+          <SignInRedirect />
         ) : (
           <>
             {forbidden ? <ForbiddenState /> : <PanelState kind="error" title={errorTitle} />}

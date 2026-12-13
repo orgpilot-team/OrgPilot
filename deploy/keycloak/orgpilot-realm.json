@@ -1,7 +1,11 @@
 {
   "realm": "orgpilot",
   "enabled": true,
-  "displayName": "OrgPilot",
+  "displayName": "دیدراه",
+  "loginTheme": "didrah",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["fa"],
+  "defaultLocale": "fa",
   "registrationAllowed": false,
   "resetPasswordAllowed": false,
   "loginWithEmailAllowed": false,
