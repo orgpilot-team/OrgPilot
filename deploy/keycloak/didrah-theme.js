@@ -20,7 +20,43 @@
   apply(theme)
   if (root.lang.startsWith('fa')) root.dir = 'rtl'
 
-  function mount() {
+  function mountLanguageSwitch() {
+    const select = document.getElementById('login-select-toggle')
+    const control = select?.closest('.pf-v5-c-form-control')
+    if (!control || select.options.length !== 2) return
+
+    const targets = new Map(Array.from(select.options, option => {
+      const url = new URL(option.value, window.location.href)
+      return [url.searchParams.get('kc_locale'), { url, selected: option.selected }]
+    }))
+    if (!targets.has('en') || !targets.has('fa')) return
+
+    const switcher = document.createElement('nav')
+    switcher.className = 'didrah-language-switch'
+    switcher.setAttribute('aria-label', select.getAttribute('aria-label'))
+    switcher.dir = 'ltr'
+
+    for (const [locale, label, symbol] of [['en', 'English', 'EN'], ['fa', 'فارسی', 'فا']]) {
+      const { url, selected } = targets.get(locale)
+      const link = document.createElement('a')
+      link.href = url.href
+      link.lang = locale
+      link.dir = 'auto'
+      link.setAttribute('aria-label', label)
+      if (selected) link.setAttribute('aria-current', 'true')
+
+      const mark = document.createElement('span')
+      mark.className = 'didrah-language-switch__mark'
+      mark.setAttribute('aria-hidden', 'true')
+      mark.textContent = symbol
+      link.append(mark)
+      switcher.append(link)
+    }
+
+    control.replaceWith(switcher)
+  }
+
+  function mountThemeSwitch() {
     const header = document.getElementById('kc-header')
     if (!header) return
     const fa = root.lang.startsWith('fa')
@@ -55,6 +91,11 @@
       return { button, value }
     })
     header.append(group)
+  }
+
+  function mount() {
+    mountThemeSwitch()
+    mountLanguageSwitch()
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once: true })

@@ -42,9 +42,11 @@ html.login-pf body {
 }
 
 .pf-v5-c-login__container {
-  grid-template-columns: minmax(0, 29rem);
-  width: min(100%, 29rem);
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: 32rem;
   margin-inline: auto;
+  padding-inline: 0;
 }
 
 #kc-header { text-align: center; }
@@ -87,6 +89,13 @@ html.login-pf body {
 }
 
 .pf-v5-c-login__main-header { padding-block-start: 0; }
+
+@media (min-width: 48rem) {
+  .pf-v5-c-login__main-header:has(#login-select-toggle, .didrah-language-switch) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
 #kc-page-title { font: var(--didrah-type-heading-2); color: inherit; }
 .pf-v5-c-form__label-text { font: var(--didrah-type-label); color: var(--didrah-color-text-primary); }
 
@@ -108,6 +117,65 @@ html.login-pf body {
   color: var(--didrah-color-text-primary);
   background: transparent;
   font: var(--didrah-type-control-input);
+}
+
+.pf-v5-c-form-control:has(> #login-select-toggle) {
+  inline-size: 10rem;
+  max-inline-size: 100%;
+}
+
+#login-select-toggle {
+  font-size: 0.8125rem;
+}
+
+.didrah-language-switch {
+  display: inline-flex;
+  gap: 0.25rem;
+  inline-size: max-content;
+  padding: 0.25rem;
+  border: 1px solid var(--didrah-color-border-subtle);
+  border-radius: 999px;
+  background: var(--didrah-color-canvas);
+}
+
+.didrah-language-switch a {
+  display: grid;
+  place-items: center;
+  inline-size: var(--didrah-control-height);
+  block-size: var(--didrah-control-height);
+  border: 1px solid transparent;
+  border-radius: 50%;
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-caption);
+  text-decoration: none;
+}
+
+.didrah-language-switch a:hover {
+  background: var(--didrah-color-surface-raised);
+  color: var(--didrah-color-text-primary);
+}
+
+.didrah-language-switch a[aria-current] {
+  border-color: var(--didrah-color-border-control);
+  background: var(--didrah-color-surface-selected);
+  color: var(--didrah-color-text-primary);
+}
+
+.didrah-language-switch__mark {
+  display: grid;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border: 1px solid var(--didrah-color-border-control);
+  border-radius: 50%;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.didrah-language-switch a[aria-current] .didrah-language-switch__mark {
+  border-color: currentColor;
+  color: var(--didrah-color-accent-cyan-content);
 }
 
 .pf-v5-c-form-control:focus-within {

@@ -4,7 +4,7 @@
   "displayName": "دیدراه",
   "loginTheme": "didrah",
   "internationalizationEnabled": true,
-  "supportedLocales": ["fa"],
+  "supportedLocales": ["fa", "en"],
   "defaultLocale": "fa",
   "registrationAllowed": false,
   "resetPasswordAllowed": false,
