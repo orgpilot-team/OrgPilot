@@ -4,9 +4,13 @@ using OrgPilot.BackendApi.Modules.IdentityAccess;
 
 namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
+internal sealed record SelectedReportOption(string ItemId, string BlockId, string OptionId);
+
+internal sealed record RenderedReport(string Payload, IReadOnlyList<SelectedReportOption> SelectedOptions);
+
 internal static class FormalReportRenderer
 {
-    internal static string Render(PreparedWriterInput projection, string? narration)
+    internal static RenderedReport Render(PreparedWriterInput projection, string? narration)
     {
         using var input = JsonDocument.Parse(projection.InputJson);
         using var writer = narration is null ? null : JsonDocument.Parse(narration);
@@ -18,6 +22,7 @@ internal static class FormalReportRenderer
         var numbers = projection.Metrics.ToDictionary(number => number.Id, StringComparer.Ordinal);
         var itemProse = prose?.GetProperty("item_narratives").EnumerateArray()
             .ToDictionary(item => Text(item, "item_id")!, StringComparer.Ordinal) ?? [];
+        var selectedOptions = new List<SelectedReportOption>();
         var briefLines = new List<string>
         {
             prose is { } approved
@@ -48,10 +53,14 @@ internal static class FormalReportRenderer
                     (Text(reference, "analysis_block_id"), Text(reference, "option_id"))).ToHashSet()
                 : null;
             var option = related.SelectMany(block => block.GetProperty("analysis_output")
-                .GetProperty("decision_options").EnumerateArray().Where(candidate =>
-                    optionRefs is null || optionRefs.Contains(
-                        (Text(block, "analysis_block_id"), Text(candidate, "option_id")))))
-                .FirstOrDefault(IsCompleteProposal);
+                .GetProperty("decision_options").EnumerateArray().Select(candidate =>
+                    (BlockId: Text(block, "analysis_block_id")!, OptionId: Text(candidate, "option_id")!, Card: candidate)))
+                .FirstOrDefault(candidate => (optionRefs is null || optionRefs.Contains((candidate.BlockId, candidate.OptionId))) &&
+                    IsCompleteProposal(candidate.Card));
+            if (option.Card.ValueKind == JsonValueKind.Object)
+            {
+                selectedOptions.Add(new(id, option.BlockId, option.OptionId));
+            }
             var title = narrative.ValueKind == JsonValueKind.Object
                 ? RenderNumbers(Text(narrative, "title_fa")!)
                 : Text(item, "display_label_fa")!;
@@ -73,9 +82,9 @@ internal static class FormalReportRenderer
                     briefLines.Add("تحلیل علّی قابل استناد در دسترس نیست.");
                 }
 
-                if (option.ValueKind == JsonValueKind.Object)
+                if (option.Card.ValueKind == JsonValueKind.Object)
                 {
-                    briefLines.Add("اقدام پیشنهادی برای بررسی مدیر: " + RenderNumbers(Text(option, "action_fa")!));
+                    briefLines.Add("اقدام پیشنهادی برای بررسی مدیر: " + RenderNumbers(Text(option.Card, "action_fa")!));
                 }
             }
 
@@ -86,7 +95,7 @@ internal static class FormalReportRenderer
                 entity_id = Text(item, "entity_id"), dim = Text(item, "dimension") ?? "",
                 kpi_date = item.GetProperty("observed_on"), value = number?.Value,
                 causes = acceptedCauses, owner_manager_id = Text(item, "owner_manager_id") ?? "",
-                decision_card = option.ValueKind == JsonValueKind.Object ? option : (JsonElement?)null
+                decision_card = option.Card.ValueKind == JsonValueKind.Object ? option.Card : (JsonElement?)null
             };
         }).ToArray();
 
@@ -132,7 +141,7 @@ internal static class FormalReportRenderer
             briefLines.Add("محدودیت‌های داده در بخش کیفیت گزارش ثبت شده‌اند.");
         }
 
-        return JsonSerializer.Serialize(new
+        var payload = JsonSerializer.Serialize(new
         {
             report_day = report.GetProperty("report_day"),
             manager_id = input.RootElement.GetProperty("manager_context").GetProperty("manager_id"),
@@ -165,6 +174,7 @@ internal static class FormalReportRenderer
             decision_followups = followups,
             text_fa = string.Join("\n\n", briefLines)
         });
+        return new(payload, selectedOptions);
 
         string RenderNumbers(string text) => ReportLocalRules.RenderNumbers(text, id =>
             numbers.TryGetValue(id, out var number) ? FormatNumber(number.Value) :

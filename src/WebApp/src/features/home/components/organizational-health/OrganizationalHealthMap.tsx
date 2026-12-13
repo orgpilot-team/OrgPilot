@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import type { ReactNode } from 'react'
 import { Panel, SectionHeader } from '../../../../shared/design-system/patterns/Panel'
 import { PanelState } from '../../../../shared/design-system/patterns/PanelState'
 import { healthStatusLabels, OrganizationalHealthNode } from './OrganizationalHealthNode'
@@ -13,9 +14,7 @@ function OrganizationalHealthBranches({ nodes, depth = 0 }: {
     <ul className="organizational-health-branches" data-depth={depth} role="list">
       {nodes.map(node => (
         <li className="organizational-health-branch" key={node.id}>
-          <OrganizationalHealthNode node={node} name={depth === 0
-            ? node.name.replace(/\s+\(کل سازمان\)$/u, '')
-            : node.name.replace(/^(واحد|تیم)\s+/u, '')} />
+          <OrganizationalHealthNode node={node} />
           {node.children && node.children.length > 0 && (
             <OrganizationalHealthBranches nodes={node.children} depth={depth + 1} />
           )}
@@ -25,7 +24,7 @@ function OrganizationalHealthBranches({ nodes, depth = 0 }: {
   )
 }
 
-export function OrganizationalHealthMap({ nodes }: { nodes?: readonly OrganizationalHealthNodeData[] }) {
+export function OrganizationalHealthMap({ nodes, state }: { nodes?: readonly OrganizationalHealthNodeData[]; state?: ReactNode }) {
   const titleId = useId()
 
   return (
@@ -41,13 +40,13 @@ export function OrganizationalHealthMap({ nodes }: { nodes?: readonly Organizati
             </ul>
           </div>
         )} />
-        {nodes && nodes.length > 0 ? (
+        {state ?? (nodes && nodes.length > 0 ? (
           <div className="organizational-health-map__viewport" role="group" aria-labelledby={titleId} tabIndex={0}>
             <OrganizationalHealthBranches nodes={nodes} />
           </div>
         ) : (
-          <PanelState kind="empty" title="داده‌های نقشهٔ سلامت سازمان در دسترس نیست" />
-        )}
+          <PanelState kind="empty" title="دامنه‌ای برای نمایش وجود ندارد" />
+        ))}
       </Panel>
     </section>
   )

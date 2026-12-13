@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Npgsql;
 using Microsoft.Extensions.Configuration;
 using OrgPilot.BackendApi.Modules.ManagerInteraction;
@@ -43,13 +44,90 @@ internal static class RestatementPublicationChecks
 
             var original = (await store.ReadReportsAsync(originalRun, default)).Single();
             var originalRead = await evidence.ReadForActorAsync(new("M1"), snapshot, "ORG", originalReport,
-                null, default);
+                null, default, includeCanonical: true);
             var originalNumber = originalRead.Evidence!.Numbers.Single(n => n.SourceQueryId == "query-org");
             check(originalNumber.Value == 17m && original.Snapshot == snapshot,
                 "Original historical report reads the pinned authorized observation");
-            var originalPayload = Brief(originalNumber);
+            var writer = await ReportProposalPublicationFixture.SeedAsync(fixture, originalRun, original,
+                originalRead, snapshot.Id, 2, trace);
+            var insights = (await store.ReadWriterAsync(originalRun, writer.JobId, default))!.Insights;
+            var projection = ReportWriterProjection.Build(writer, originalRead, insights)
+                ?? throw new InvalidDataException("The accepted proposal fixture did not produce a Writer input.");
+            var firstBlock = ReportProposalPublicationFixture.BlockId(originalRun, 1);
+            var selectedBlock = ReportProposalPublicationFixture.BlockId(originalRun, 2);
+            const string option = ReportProposalPublicationFixture.OptionId;
+            var narration = $$"""
+                {"schema_version":"1.0","summary_fa":"خلاصهٔ مدیریت","item_narratives":[{"item_id":"fixture-item",
+                    "title_fa":"تعداد ثبت‌شده","narrative_fa":"مقدار شاخص بررسی شد.","suggested_question_fa":null,
+                    "cause_refs":[],"decision_option_refs":[{"analysis_block_id":"{{selectedBlock}}","option_id":"{{option}}"}]}],
+                    "followup_narratives":[],"health_summary_fa":null}
+                """;
+            var rendered = FormalReportRenderer.Render(projection, narration);
+            var alternate = FormalReportRenderer.Render(projection,
+                narration.Replace(selectedBlock, firstBlock, StringComparison.Ordinal));
+            check(insights.Count == 2 && JsonElement.DeepEquals(insights[0].Output, insights[1].Output) &&
+                rendered.SelectedOptions is [var selected] && selected.BlockId == selectedBlock && selected.OptionId == option &&
+                alternate.SelectedOptions is [var other] && other.BlockId == firstBlock &&
+                FormalReportRenderer.Render(projection, null).SelectedOptions is [var fallback] && fallback.BlockId == firstBlock &&
+                rendered.Payload == alternate.Payload,
+                "Identical option IDs and content retain the exact requested block and deterministic fallback order.");
+            var originalPayload = rendered.Payload;
+            using var formal = JsonDocument.Parse(originalPayload);
+            check(schemas.IsValid("brief_schema.json", formal.RootElement) &&
+                !originalPayload.Contains(selectedBlock, StringComparison.Ordinal) &&
+                formal.RootElement.GetProperty("items")[0].GetProperty("decision_card").GetProperty("option_id").GetString() == option,
+                "Selected provenance stays private and the decision card still satisfies the supplied brief schema.");
+            var gateway = new PostgreSqlScopedQuery(api);
+            var currentProjection = await gateway.ReadProjectionAsync(snapshot.Id, default)
+                ?? throw new InvalidDataException("The current fixture projection is missing.");
+            var now = DateTimeOffset.UtcNow;
+            var actor = new DecisionActor("M1", "ORG", currentProjection.Organization, snapshot.OrganizationVersion,
+                1, new DateOnly(2026, 11, 30), now);
+            var otherActor = actor with { Id = "M2", ScopeId = "T1" };
+            var reports = new ReportPresentationService(gateway, evidence, new AccessPolicy(), schemas,
+                new ChartPolicy(), new ConfigurationBuilder().Build());
+            var proposals = new ReportDecisionProposals(api, evidence, gateway, reports);
+            var selectedRef = ReportDecisionProposal.BuildSourceRef(selectedBlock, option);
+            var otherRef = ReportDecisionProposal.BuildSourceRef(firstBlock, option);
+            var before = await proposals.ReadAsync(actor, default, includePublication: true);
+            check(before.Count == 2 && before.All(proposal => proposal.ReportVersionRef is null),
+                "Both eligible accepted proposals are present before publication with no version association.");
+            check(await RejectPostgresAsync("22023", () => publisher.PublishAsync(originalRun, original,
+                    originalPayload, trace, projection.Evidence.Numbers, default,
+                    selectedOptions: [new("fixture-item", "unaccepted-block", option)])) &&
+                await publisher.ReadAsync(originalRun, originalReport, default) is null,
+                "Publication rejects a selected source outside the accepted writer insights and saves no report.");
             var published = await publisher.PublishAsync(originalRun, original, originalPayload, trace,
-                [originalNumber], default);
+                projection.Evidence.Numbers, default, selectedOptions: rendered.SelectedOptions);
+            var after = await proposals.ReadAsync(actor, default, includePublication: true);
+            check(after.Count == 2 && after.Single(proposal => proposal.SourceRef == selectedRef).ReportVersionRef == published.VersionRef &&
+                after.Single(proposal => proposal.SourceRef == otherRef).ReportVersionRef is null &&
+                after.All(proposal => proposal.DecisionId == before.Single(prior => prior.SourceRef == proposal.SourceRef).DecisionId),
+                "The real proposal read binds only the selected option to the exact published version and preserves both adoption IDs.");
+            var selectedProposal = after.Single(proposal => proposal.SourceRef == selectedRef);
+            var otherProposal = after.Single(proposal => proposal.SourceRef == otherRef);
+            var selectedSource = await proposals.ReadDecisionSourceAsync(actor, selectedProposal.DecisionId,
+                selectedProposal.ValidationReceiptRef, default);
+            var otherSource = await proposals.ReadDecisionSourceAsync(actor, otherProposal.DecisionId,
+                otherProposal.ValidationReceiptRef, default);
+            check(selectedSource is { Availability: "available", Type: "report" } &&
+                selectedSource.Reference == selectedRef && selectedSource.SelectedOptionId == option &&
+                selectedSource.ReportVersionRef == published.VersionRef &&
+                otherSource is { Availability: "available", ReportVersionRef: null } && otherSource.Reference == otherRef &&
+                (await proposals.ReadDecisionSourceAsync(actor, otherProposal.DecisionId,
+                    selectedProposal.ValidationReceiptRef, default)).Availability == "unavailable" &&
+                (await proposals.ReadDecisionSourceAsync(otherActor, selectedProposal.DecisionId,
+                    selectedProposal.ValidationReceiptRef, default)).Availability is "unavailable" or "withheld",
+                "Decision source reads use the exact adopted option and receipt and withhold provenance from other managers.");
+            check((await proposals.ReadAsync(otherActor, default, includePublication: true)).Count == 0 &&
+                await reports.ReadProposalSourcesAsync(otherActor, currentProjection, originalReport, snapshot, default) is null,
+                "Other managers cannot read the proposal or the publication provenance.");
+            var retried = await publisher.PublishAsync(originalRun, original, alternate.Payload, trace,
+                projection.Evidence.Numbers, default, selectedOptions: alternate.SelectedOptions);
+            check(retried == published &&
+                (await reports.ReadProposalSourcesAsync(actor, currentProjection, originalReport, snapshot, default)) is { } saved &&
+                saved.Sources is [var savedSource] && savedSource.SourceRef == selectedRef && savedSource.Receipt == selectedBlock,
+                "A publication retry preserves the original bytes and exact accepted proposal receipt.");
             var publishedCharts = await ReadPublishedChartsAsync(published.VersionRef);
             check(publishedCharts is not null, "Validated chart projection is atomically linked to the original report version.");
             var originalBundle = OrgPilot.ChartPresentation.Serialization.ChartSpecSerializer.DeserializeBundle(publishedCharts!);
@@ -60,7 +138,7 @@ internal static class RestatementPublicationChecks
             var exporter = new SubmissionExporter(schemas, new SubmissionDirectory(output.FullName),
                 new PostgreSqlSubmissionReceiptStore(api));
             var exported = await exporter.ExportBriefAsync("canonical-report/" + originalReport, 1, "M1",
-                published.Payload, published.TraceId, [originalNumber], default);
+                published.Payload, published.TraceId, projection.Evidence.Numbers, default);
             var path = Path.Combine(output.FullName, "briefs", "day_001", "M1.json");
 
             var first = await SeedCorrectionAsync(1, 23m);
@@ -107,30 +185,21 @@ internal static class RestatementPublicationChecks
             check(await publisher.ReadAsync(originalRun, originalReport, default) == published &&
                 await File.ReadAllTextAsync(path) == originalPayload &&
                 await exporter.ExportBriefAsync("canonical-report/" + originalReport, 1, "M1",
-                    published.Payload, published.TraceId, [originalNumber], default) == exported,
+                    published.Payload, published.TraceId, projection.Evidence.Numbers, default) == exported,
                 "Both corrections preserve the original publication, formal bytes and export receipt");
             check(await RejectAsync<InvalidOperationException>(() => exporter.ExportBriefAsync(
                     version2.VersionRef, 1, "M1", version2.Payload, version2.TraceId, [secondNumber], default)),
                 "A restated version cannot overwrite the original formal submission");
 
-            var gateway = new PostgreSqlScopedQuery(api);
             check((await gateway.ReadProjectionAtCutoffAsync(new DateOnly(2026, 11, 30), default))?.Snapshot.Id == second.Snapshot.Id,
                 "Historical dashboard resolves the newest successful correction in the complete restatement chain.");
             check(await gateway.ReadProjectionAtCutoffAsync(new DateOnly(1900, 1, 1), default) is null,
                 "An unavailable historical cutoff never falls back to another date.");
-            var currentProjection = await gateway.ReadProjectionAsync(snapshot.Id, default)
-                ?? throw new InvalidDataException("The current fixture projection is missing.");
-            var now = DateTimeOffset.UtcNow;
-            var actor = new DecisionActor("M1", "ORG", currentProjection.Organization, snapshot.OrganizationVersion,
-                1, new DateOnly(2026, 11, 30), now);
-            var otherActor = actor with { Id = "M2", ScopeId = "T1" };
             var dateRows = await gateway.ReadDashboardDatesAsync(new DateOnly(2026, 11, 30),
                 new DateOnly(2026, 11, 30), default);
             check(dateRows.Count == 1 && dateRows[0].SnapshotId == second.Snapshot.Id &&
                 dateRows[0].CorrectionReason == "synthetic-late-arrival",
                 "Dashboard date discovery exposes the unique newest corrected version and its reason.");
-            var reports = new ReportPresentationService(gateway, evidence, new AccessPolicy(), schemas,
-                new ChartPolicy(), new ConfigurationBuilder().Build());
             var page = await reports.ReadVersionsAsync(actor, currentProjection, 2, null, default);
             var next = await reports.ReadVersionsAsync(actor, currentProjection, 2, page!.NextBeforeVersionRef, default);
             if (OpenApiWireChecks.Enabled)
@@ -145,6 +214,12 @@ internal static class RestatementPublicationChecks
                 "Authorized report pagination preserves every immutable original and restated version.");
             var originalView = await reports.ReadVersionAsync(actor, currentProjection, published.VersionRef, default);
             var correctionView = await reports.ReadVersionAsync(actor, currentProjection, version1.VersionRef, default);
+            check(await reports.ReadProposalSourcesAsync(actor, currentProjection, first.ReportId, first.Snapshot, default) is null &&
+                await reports.ReadProposalSourcesAsync(actor, currentProjection, second.ReportId, second.Snapshot, default) is null &&
+                await reports.ReadProposalSourcesAsync(actor, currentProjection, originalReport, first.Snapshot, default) is null &&
+                (await reports.ReadProposalSourcesAsync(actor, currentProjection, originalReport, snapshot, default))?.VersionRef
+                    == published.VersionRef,
+                "Original provenance remains bound to its own snapshot after two restatements.");
             if (OpenApiWireChecks.Enabled)
             {
                 check(OpenApiWireChecks.Matches("ReportVersionView", originalView) &&
@@ -166,6 +241,7 @@ internal static class RestatementPublicationChecks
             await using (var unbound = api.CreateCommand("""
                 SELECT (SELECT count(*) FROM report_analysis.read_product_report_versions(NULL,NULL,10))=0
                     AND (SELECT count(*) FROM report_analysis.read_scoped_published_version(@version))=0
+                    AND (SELECT count(*) FROM report_analysis.read_scoped_published_version_with_proposal_sources(@version))=0
                 """))
             {
                 unbound.Parameters.AddWithValue("version", published.VersionRef);
@@ -187,6 +263,46 @@ internal static class RestatementPublicationChecks
                     expiredRow.Report, Brief(expiredNumber), trace, [expiredNumber], default, expiredRow.PreviousRef)) &&
                 !(await store.ReadRestatementsAsync(expired.Run, default)).Single().Report.Exported,
                 "An expired unpublished correction cannot satisfy restatement coverage");
+
+            // Publish a separate legacy original with the same visible decision card and no stored source.
+            var legacyRun = replay + "-legacy";
+            var currentId = legacyRun + "-current";
+            await using (var legacySeed = fixture.CreateCommand("""
+                INSERT INTO run_control.runs(id,replay_id,drop_day,plan,due_at,state,trace_parent)
+                VALUES(@run,@run,0,'{}',clock_timestamp()+interval '5 minutes','succeeded','fixture');
+                INSERT INTO run_control.jobs(run_id,stage,sequence,state,result)
+                VALUES(@run,'report-evidence',3,'succeeded',@legacy_snapshot);
+                INSERT INTO scoped_evidence.projections(snapshot_id,policy_version,organization_version,cutoff,organization,content_hash)
+                SELECT @current,policy_version,organization_version,DATE '2099-01-01',organization,@current
+                FROM scoped_evidence.projections WHERE snapshot_id=@original_snapshot;
+                """))
+            {
+                legacySeed.Parameters.AddWithValue("run", legacyRun);
+                legacySeed.Parameters.AddWithValue("current", currentId);
+                legacySeed.Parameters.AddWithValue("legacy_snapshot", expired.Snapshot.Id);
+                legacySeed.Parameters.AddWithValue("original_snapshot", snapshot.Id);
+                await legacySeed.ExecuteNonQueryAsync();
+            }
+            var legacy = (await store.ReadReportsAsync(legacyRun, default)).Single();
+            var legacyRead = await evidence.ReadForActorAsync(new("M1"), legacy.Snapshot, "ORG", legacy.Id,
+                null, default, includeCanonical: true);
+            await ReportProposalPublicationFixture.SeedAsync(fixture, legacyRun, legacy, legacyRead, snapshot.Id, 1, trace);
+            var legacyPayload = JsonNode.Parse(Brief(expiredNumber))!;
+            var legacyItem = JsonNode.Parse(formal.RootElement.GetProperty("items")[0].GetRawText())!;
+            legacyItem["value"] = expiredNumber.Value;
+            legacyPayload["items"]!.AsArray().Add(legacyItem);
+            var legacyVersion = await publisher.PublishAsync(legacyRun, legacy, legacyPayload.ToJsonString(), trace,
+                [expiredNumber], default);
+            var legacyProposal = (await proposals.ReadAsync(actor, default, includePublication: true))
+                .Single(proposal => proposal.ReportId == legacy.Id);
+            var productCurrent = (await gateway.ReadLatestProjectionAsync(default))!;
+            check(await reports.ReadVersionAsync(actor, productCurrent, legacyVersion.VersionRef, default) is not null &&
+                legacyProposal.ReportVersionRef is null &&
+                await publisher.PublishAsync(legacyRun, legacy, legacyVersion.Payload, trace, [expiredNumber], default,
+                    selectedOptions: [new("fixture-item", ReportProposalPublicationFixture.BlockId(legacyRun, 1), option)]) == legacyVersion &&
+                (await proposals.ReadAsync(actor, default, includePublication: true))
+                    .Single(proposal => proposal.ReportId == legacy.Id).ReportVersionRef is null,
+                "A readable legacy original with the same decision card remains unbound after a provenance-aware retry.");
 
             async Task<string?> ReadPublishedChartsAsync(string version)
             {

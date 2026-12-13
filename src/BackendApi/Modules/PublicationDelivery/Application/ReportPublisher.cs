@@ -18,7 +18,7 @@ internal sealed class ReportPublisher(IReportPublicationStore store, SubmissionS
 
     internal async Task<PublishedReportVersion> PublishAsync(string runId, ScheduledReport report, string payload,
         string traceId, IReadOnlyList<ReportEvidenceNumber> numbers, CancellationToken token,
-        string? predecessorRef = null)
+        string? predecessorRef = null, IReadOnlyList<SelectedReportOption>? selectedOptions = null)
     {
         using var json = JsonDocument.Parse(payload);
         if (!schemas.IsValid("brief_schema.json", json.RootElement) ||
@@ -50,6 +50,7 @@ internal sealed class ReportPublisher(IReportPublicationStore store, SubmissionS
             // Failure of the optional chart projection does not change the formal report.
         }
 
-        return await store.PublishAsync(runId, report.Id, payload, traceId, predecessorRef, chartJson, chartHash, token);
+        return await store.PublishAsync(runId, report.Id, payload, traceId, predecessorRef, chartJson, chartHash,
+            selectedOptions is { Count: > 0 } ? JsonSerializer.Serialize(selectedOptions) : null, token);
     }
 }

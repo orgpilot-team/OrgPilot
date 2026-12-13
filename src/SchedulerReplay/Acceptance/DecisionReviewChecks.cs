@@ -91,11 +91,70 @@ internal static class DecisionReviewChecks
         var executive = new DecisionActor("senior", "root", org, "org-v1", 1, today, now.AddHours(3));
         var supervisor = executive with { Id = "supervisor", ScopeId = "team-a" };
         Check(decision.MeasurementStartsAt is null &&
-            DecisionFollowUpService.Project(executive, decision) is { Tasks.Count: 2 } seniorItem &&
+            DecisionFollowUpService.Project(executive, decision) is { IsAuthor: true, Tasks.Count: 2 } seniorItem &&
             seniorItem.Tasks[1] is { Overdue: true, PrerequisiteId: not null } &&
-            DecisionFollowUpService.Project(supervisor, decision) is { Action: null, AffectedScopes: null, Tasks.Count: 1 } &&
+            DecisionFollowUpService.Project(supervisor, decision) is
+                { IsAuthor: false, Action: null, AffectedScopes: null, Tasks.Count: 1 } &&
             DecisionFollowUpService.Project(executive with { Id = "unit-manager", ScopeId = "unit-a" }, decision) is null,
             "Senior worklist exposes the chain while other managers receive only authorized assignments");
+        var dependent = executive with { Id = "other-manager", ScopeId = "unit-b" };
+        var dependentView = DecisionFollowUpService.Project(dependent, decision);
+        var waitingView = DecisionFollowUpService.Project(dependent, decision with
+        {
+            Tasks = [plan[0] with { History = [] }, plan[1]]
+        });
+        Check(DecisionFollowUpService.Project(supervisor, decision)?.Tasks.Single() is
+            { PrerequisiteVisibility: "none", ExecutedAt: not null, ExecutionEvidenceRef: "roster", Overdue: false,
+                ParentDecision: { ContentAvailability: "withheld", Action: null, ApproverId: null } } &&
+            dependentView?.Tasks.Single() is { PrerequisiteVisibility: "withheld", PrerequisiteId: null,
+                Prerequisite: null, WaitingForPrerequisite: false, Overdue: true } &&
+            waitingView?.Tasks.Single() is { PrerequisiteVisibility: "withheld", WaitingForPrerequisite: true, Overdue: true },
+            "Task execution evidence and overdue state are independent of absent and withheld prerequisites");
+        var sameAssignee = decision with
+        {
+            Tasks = [plan[0], plan[1] with { Plan = apply with { ScopeId = "team-a", AssigneeId = "supervisor" } }]
+        };
+        Check(DecisionFollowUpService.Project(supervisor, sameAssignee)?.Tasks.Single(task => task.Id == apply.Id) is
+                { PrerequisiteVisibility: "visible", Prerequisite: { Status: "Executed" }, WaitingForPrerequisite: false } &&
+            DecisionFollowUpService.Project(executive, decision)?.Tasks.Single(task => task.Id == apply.Id) is
+                { PrerequisiteVisibility: "visible", ParentDecision.ContentAvailability: "available" },
+            "Prerequisite detail requires the existing right to see that task");
+
+        var unitManager = executive with { Id = "unit-manager", ScopeId = "unit-a" };
+        var managerPending = decision with
+        {
+            Review = pending with { Card = realCard }, AuthorId = unitManager.Id, Tasks = []
+        };
+        var revisionRequested = managerPending with { Review = edited with { Card = realCard } };
+        var revisedCard = realCard with { CardVersion = realCard.CardVersion + 1, CardHash = "revised" };
+        var revised = managerPending with { Review = pending with { Card = revisedCard } };
+        Check(DecisionFollowUpService.Project(unitManager, managerPending) is { IsAuthor: true, CanReview: false } &&
+            DecisionFollowUpService.Project(executive, managerPending) is { IsAuthor: false, CanReview: true } &&
+            DecisionFollowUpService.Project(executive, managerPending with { AuthorId = executive.Id }) is
+                { IsAuthor: true, CanReview: true },
+            "Authorship and approval are independent and can belong to the same manager");
+        Check(DecisionFollowUpService.Project(unitManager, revisionRequested) is { IsAuthor: true, CanRevise: true } &&
+            DecisionFollowUpService.Project(unitManager, revised) is { IsAuthor: true, CardHash: "revised" } &&
+            DecisionFollowUpService.Project(unitManager, decision with { AuthorId = unitManager.Id }) is
+                { IsAuthor: true, Status: "Confirmed" } &&
+            DecisionFollowUpService.Project(unitManager, revised with { Review = rejected with { Card = revisedCard } }) is
+                { IsAuthor: true, Status: "Rejected" },
+            "Authorship remains visible throughout the authorized decision lifecycle");
+        var changedOrganization = org with { Teams = [new("team-a", "unit-b", "supervisor")] };
+        Check(DecisionFollowUpService.Project(unitManager with
+            { Organization = changedOrganization, OrganizationVersion = "org-v2" }, revised) is null &&
+            DecisionFollowUpService.Project(executive with { OrganizationVersion = "org-v2" }, revised) is null,
+            "A lost scope or organization revision cannot expand decision visibility");
+
+        using var options = JsonDocument.Parse("""
+            [{"option_id":"one","action_fa":"Same action"},{"option_id":"two","action_fa":"Same action"}]
+            """);
+        var sourceId = ReportDecisionProposal.AdoptionId("block/two", "exact-receipt");
+        Check(ReportDecisionProposals.FindAdoptedOption(options.RootElement, "block", "exact-receipt", sourceId)
+                ?.GetProperty("option_id").GetString() == "two" &&
+            ReportDecisionProposals.FindAdoptedOption(options.RootElement, "other-block", "exact-receipt", sourceId) is null &&
+            ReportDecisionProposals.FindAdoptedOption(options.RootElement, "block", "other-receipt", sourceId) is null,
+            "The exact receipt and deterministic adoption ID identify the option even when action text matches");
 
         var close = new SignalDispositionCommand(Guid.NewGuid(), SignalDispositionAction.Close, null);
         var refer = new SignalDispositionCommand(Guid.NewGuid(), SignalDispositionAction.Refer, "supervisor");
@@ -170,6 +229,21 @@ internal static class DecisionReviewChecks
             && proposal.RequiredScopes.SequenceEqual(["team-a", "unit-a"]) &&
             proposal.DecisionId != (proposal with { ValidationReceiptRef = "another-receipt" }).DecisionId,
             "A complete report option preserves its validation receipt, scope requirements and exact threshold");
+        var view = ReportProposalView.FromProposal(proposal!);
+        var otherProposal = ReportDecisionProposals.Project(option.RootElement, "other-block", "other-report",
+            "other-validation", today, new HashSet<string> { "team-a", "unit-a" }, proofs, pinnedDefinitions);
+        var otherView = ReportProposalView.FromProposal(otherProposal!);
+        Check(view is { ReportId: "report", ReportVersionRef: null } && view.DecisionId == proposal!.DecisionId &&
+            otherView is { ReportId: "other-report", ReportVersionRef: null } && view.Action == otherView.Action &&
+            view.DecisionId != otherView.DecisionId,
+            "Identical options from different reports retain separate adoption identities without inventing publication links");
+        if (OpenApiWireChecks.Enabled)
+        {
+            Check(OpenApiWireChecks.Matches("DecisionWorkItem", DecisionFollowUpService.Project(unitManager, revised)) &&
+                OpenApiWireChecks.Matches("DecisionWorkItem", DecisionFollowUpService.Project(supervisor, decision)) &&
+                OpenApiWireChecks.Matches("ReportProposalView", view),
+                "The decision and proposal projections conform to the generated wire contract");
+        }
         Check(ReportDecisionProposals.Project(option.RootElement, "block", "report", "validation",
             today, new HashSet<string> { "team-a" }, proofs, pinnedDefinitions) is null &&
             ReportDecisionProposals.Project(option.RootElement, "block", "report", "validation",

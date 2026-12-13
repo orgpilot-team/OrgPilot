@@ -7,7 +7,7 @@ internal sealed record AuthenticatedManager(string Id);
 
 internal sealed record EvidenceSnapshot(string Id, string OrganizationVersion, string PolicyVersion);
 
-internal enum EvidenceResource { Metrics, Workflow, Workload, WorkloadTotals, SalesTarget, ReportPackage, ArchiveReference, DecisionEffects }
+internal enum EvidenceResource { Metrics, Workflow, Workload, WorkloadTotals, SalesTarget, ReportPackage, ArchiveReference, DecisionEffects, HomeHealth }
 
 internal enum EvidencePurpose { MonitorPerformance, MonitorWorkflows, ManageWorkload }
 
@@ -170,6 +170,41 @@ internal sealed class AccessPolicy
         return ResolveAssignment(actor, projection)?.ScopeId == scopeId
             ? new(actor.Id, projection.Snapshot, new(EvidenceResource.ReportPackage, EvidencePurpose.MonitorPerformance, scopeId))
             : null;
+    }
+
+    internal IReadOnlyList<(OrganizationHierarchyNode Node, EvidenceGrant Grant)> AuthorizeHomeHealth(
+        AuthenticatedManager actor, EvidenceProjection current, EvidenceProjection pinned, string managedScope)
+    {
+        if (ResolveAssignment(actor, current) is not { } assignment || assignment.ScopeId != managedScope ||
+            ResolveAssignment(actor, pinned) != assignment || !OrganizationHierarchy.HasValidLevels(current.Organization) ||
+            !OrganizationHierarchy.HasValidLevels(pinned.Organization))
+        {
+            return [];
+        }
+
+        var currentIds = Subtree(OrganizationHierarchy.Nodes(current.Organization), managedScope)
+            .Select(node => node.Id).ToHashSet(StringComparer.Ordinal);
+        return Subtree(OrganizationHierarchy.Nodes(pinned.Organization).Where(node => currentIds.Contains(node.Id)),
+                managedScope)
+            .Select(node => (node, new EvidenceGrant(actor.Id, pinned.Snapshot,
+                new(EvidenceResource.HomeHealth, EvidencePurpose.MonitorPerformance, node.Id))))
+            .ToArray();
+    }
+
+    private static IEnumerable<OrganizationHierarchyNode> Subtree(IEnumerable<OrganizationHierarchyNode> nodes,
+        string root)
+    {
+        var byParent = nodes.ToLookup(node => node.Id == root ? null : node.ParentId, StringComparer.Ordinal);
+        var pending = new Queue<OrganizationHierarchyNode>();
+        pending.Enqueue(byParent[null].Single(node => node.Id == root) with { ParentId = null });
+        while (pending.TryDequeue(out var node))
+        {
+            yield return node;
+            foreach (var child in byParent[node.Id])
+            {
+                pending.Enqueue(child);
+            }
+        }
     }
 
     internal EvidenceGrant? AuthorizeArchive(AuthenticatedManager actor, EvidenceProjection projection)

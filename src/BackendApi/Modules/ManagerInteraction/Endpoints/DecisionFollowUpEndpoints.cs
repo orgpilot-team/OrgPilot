@@ -11,15 +11,40 @@ internal static class DecisionFollowUpEndpoints
         var group = accounts.MapGroup("/decisions")
             .RequireAuthorization(policy => policy.AddAuthenticationSchemes(ProductLogin.SessionScheme)
                 .RequireAuthenticatedUser());
-        group.MapGet("/", async (HttpContext http, IAntiforgery antiforgery, DecisionFollowUpService service,
-            CancellationToken cancellationToken) =>
+        group.MapGet("/", async (bool? includeHomeImpact, string? expectedSnapshotId, HttpContext http,
+            IAntiforgery antiforgery, DecisionFollowUpService service, DecisionImpactService impact,
+            IDashboardEvidencePort evidence, CancellationToken cancellationToken) =>
         {
             http.Response.Headers.CacheControl = "no-store";
             var actor = await service.ResolveActorAsync(ProductLogin.ReadLogin(http.User), cancellationToken);
-            return actor is null ? Results.StatusCode(403) : Results.Ok(new DecisionWorklistResponse(
-                await service.ReadAsync(actor, cancellationToken),
+            if (actor is null)
+            {
+                return Results.StatusCode(403);
+            }
+            var projection = includeHomeImpact == true ? await evidence.ReadLatestProjectionAsync(cancellationToken) : null;
+            if (includeHomeImpact == true && expectedSnapshotId is not null && projection?.Snapshot.Id != expectedSnapshotId)
+            {
+                return Results.Conflict(new ProductCommandError("projection_changed"));
+            }
+            return Results.Ok(new DecisionWorklistResponse(
+                await service.ReadAsync(actor, cancellationToken, includeHomeImpact == true ? impact : null, projection),
                 antiforgery.GetAndStoreTokens(http).RequestToken));
-        }).WithName("GetDecisionWorklist").Produces<DecisionWorklistResponse>().Produces(401).Produces(403);
+        }).WithName("GetDecisionWorklist").Produces<DecisionWorklistResponse>().Produces(401).Produces(403)
+            .Produces<ProductCommandError>(409);
+        group.MapGet("/{id:guid}", async (Guid id, HttpContext http, DecisionFollowUpService service,
+            DocumentProcessingRunner documents, CancellationToken token) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            if (await service.ResolveActorAsync(ProductLogin.ReadLogin(http.User), token) is not { } actor)
+            {
+                return Results.StatusCode(403);
+            }
+            return await service.ReadDetailsAsync(actor, id, documents.ReadDecisionSourceAsync, token) is { } detail
+                ? Results.Ok(detail) : Results.NotFound();
+        }).WithName("GetDecisionDetails").Produces<DecisionDetailsResponse>().Produces(401).Produces(403).Produces(404);
+        group.MapGet("/{id:guid}/impact", ReadImpactAsync).WithName("GetDecisionImpact")
+            .Produces<DecisionImpactResponse>().Produces<ProductCommandError>(400).Produces(401).Produces(403)
+            .Produces(404).Produces<ProductCommandError>(409);
         group.MapPost("/", (DecisionDraft request, HttpContext http, IAntiforgery antiforgery,
             DecisionFollowUpService service, CancellationToken cancellationToken) =>
             WriteAsync(http, antiforgery, service, actor => service.ProposeAsync(actor, request, cancellationToken),
@@ -52,6 +77,28 @@ internal static class DecisionFollowUpEndpoints
             WriteAsync(http, antiforgery, service, actor => service.RecordAsync(actor, id, taskId, request,
                 cancellationToken), cancellationToken)).WithName("UpdateDecisionTask").Produces(204).Produces(400).Produces(401)
             .Produces(403).Produces<ProductCommandError>(409);
+    }
+
+    private static async Task<IResult> ReadImpactAsync(Guid id, string? expectedSnapshotId, string? assessmentId,
+        HttpContext http, DecisionFollowUpService actors, DecisionImpactService impacts, IDashboardEvidencePort evidence,
+        CancellationToken token)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (await actors.ResolveActorAsync(ProductLogin.ReadLogin(http.User), token) is not { } actor)
+        {
+            return Results.StatusCode(403);
+        }
+        if (assessmentId is not null && (!DecisionFollowUpPolicy.HasText(assessmentId, 100) || expectedSnapshotId is null))
+        {
+            return Results.BadRequest(new ProductCommandError("assessment_requires_snapshot"));
+        }
+        var current = await evidence.ReadLatestProjectionAsync(token);
+        if (expectedSnapshotId is not null && current?.Snapshot.Id != expectedSnapshotId)
+        {
+            return Results.Conflict(new ProductCommandError("projection_changed"));
+        }
+        return await impacts.ReadAsync(actor, id, current, assessmentId, token) is { } impact
+            ? Results.Ok(impact) : Results.NotFound();
     }
 
     private static async Task<IResult> WriteAsync(HttpContext http, IAntiforgery antiforgery,
