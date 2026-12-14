@@ -14,6 +14,7 @@ import type { AccountSessionResult } from '../shared/session/account-session'
 import { beginAutomaticLogin, clearAutomaticLogin } from '../shared/session/login-redirect'
 import { PresentationProvider, usePresentationContext } from '../shared/session/PresentationContext'
 import type { PresentationCapability } from '../shared/session/PresentationContext'
+import { SessionRecoveryPage } from './pages/SessionRecoveryPage'
 import { ApplicationShell } from './shell/ApplicationShell'
 import { watchProductSessionLifecycle } from './product-session-lifecycle'
 
@@ -138,11 +139,13 @@ function SignInRedirect() {
     setRedirecting(false)
   }, [])
 
-  return redirecting ? <PanelState kind="loading" title="در حال انتقال به صفحه ورود" /> : (
-    <>
-      <PanelState kind="warning" title="ورود تکمیل نشد" description="برای شروع دوباره فرایند ورود تلاش کنید." />
-      <Button type="primary" href={accountLoginPath}>تلاش دوباره</Button>
-    </>
+  return redirecting ? (
+    <main style={routeViewStyle}>
+      <PanelState kind="loading" title="در حال انتقال به صفحه ورود" />
+    </main>
+  ) : (
+    <SessionRecoveryPage kind="access" title="ورود تکمیل نشد"
+      description="برای ادامه، فرایند ورود را دوباره شروع کنید." loginPath={accountLoginPath} />
   )
 }
 
@@ -151,6 +154,7 @@ function ProductShell() {
   const workflowRoute = useMatch('/workflow-control')
   const dashboardRoute = useMatch('/dashboard')
   const { revalidate, state } = useRevalidator()
+  const retryInProgress = useRef(false)
   const [historySession, setHistorySession] = useState<ProductSessionResult | null>(null)
   const [resumeAfterRead, setResumeAfterRead] = useState<number | null>(null)
   const [suspended, setSuspended] = useState(() => document.visibilityState !== 'visible')
@@ -198,26 +202,27 @@ function ProductShell() {
     return startSessionWatch()
   }, [watchSession])
 
+  async function retrySession() {
+    if (retryInProgress.current || state === 'loading') return
+    retryInProgress.current = true
+    try {
+      await revalidate()
+    } finally {
+      retryInProgress.current = false
+    }
+  }
+
   if (historySession === result || (awaitingResume && !authenticated)) return <RouteLoading />
 
-  if (result.kind !== 'authenticated') {
-    if (state === 'loading') return <RouteLoading />
+  if (result.kind === 'unauthenticated') {
+    return state === 'loading' ? <RouteLoading /> : <SignInRedirect />
+  }
 
-    const unauthenticated = result.kind === 'unauthenticated'
-    const forbidden = result.kind === 'forbidden'
-    const errorTitle = result.kind === 'invalid' ? 'پاسخ نشست معتبر نیست' : 'سرویس ورود در دسترس نیست'
+  if (result.kind !== 'authenticated') {
+    const message = sessionRecoveryMessages[result.kind]
 
     return (
-      <main style={routeViewStyle}>
-        {unauthenticated ? (
-          <SignInRedirect />
-        ) : (
-          <>
-            {forbidden ? <ForbiddenState /> : <PanelState kind="error" title={errorTitle} />}
-            <Button onClick={() => void revalidate()}>تلاش دوباره</Button>
-          </>
-        )}
-      </main>
+      <SessionRecoveryPage {...message} onRetry={() => void retrySession()} retrying={state === 'loading'} />
     )
   }
 
@@ -250,6 +255,12 @@ function ProductShell() {
     </PresentationProvider>
   )
 }
+
+const sessionRecoveryMessages = {
+  forbidden: { kind: 'access', title: 'دسترسی ممنوع', description: 'این حساب به برنامه دسترسی ندارد.' },
+  invalid: { kind: 'connection', title: 'پاسخ نشست معتبر نیست' },
+  unavailable: { kind: 'connection', title: 'سرویس ورود در دسترس نیست', description: 'کمی بعد دوباره تلاش کنید.' },
+} as const
 
 function createProductRoute({ path, capability, load }: ProductPage): RouteObject {
   // Use a route-level lazy function so import failures reach the error boundary.

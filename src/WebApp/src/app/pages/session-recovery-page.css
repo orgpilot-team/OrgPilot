@@ -1,0 +1,66 @@
+.session-recovery-page {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-block-size: 100dvh;
+  padding: var(--didrah-space-panel);
+}
+
+.session-recovery-page__card {
+  --session-recovery-accent: var(--didrah-color-accent-cyan-content);
+  inline-size: min(100%, 28rem);
+}
+
+.session-recovery-page__card[data-kind='access'] {
+  --session-recovery-accent: var(--didrah-color-status-warning);
+}
+
+.session-recovery-page__content {
+  display: grid;
+  justify-items: center;
+  gap: var(--didrah-space-panel);
+  padding-block: var(--didrah-space-inset);
+  text-align: center;
+}
+
+.session-recovery-page__symbol {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: 4rem;
+  block-size: 4rem;
+  border: 1px solid color-mix(in srgb, var(--session-recovery-accent) 28%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--session-recovery-accent) 11%, transparent);
+  box-shadow: 0 0 0 0.375rem color-mix(in srgb, var(--session-recovery-accent) 6%, transparent);
+  color: var(--session-recovery-accent);
+  font-size: 1.625rem;
+}
+
+.session-recovery-page__message h1 {
+  margin: 0;
+  font: var(--didrah-type-heading-2);
+}
+
+.session-recovery-page__message p {
+  margin: var(--didrah-space-compact) 0 0;
+  color: var(--didrah-color-text-secondary);
+}
+
+.session-recovery-page__announcement {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.session-recovery-page__retry {
+  min-inline-size: 10rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-recovery-page__retry .anticon-spin {
+    animation: none;
+  }
+}

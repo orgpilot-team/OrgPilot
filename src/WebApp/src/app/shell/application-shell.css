@@ -1,3 +1,10 @@
+.didrah-application-viewport {
+  box-sizing: border-box;
+  block-size: 100dvh;
+  padding: var(--didrah-space-inset);
+  overflow: clip;
+}
+
 .didrah-application-shell {
   --application-panel-surface: var(--didrah-color-surface-base);
   --application-panel-shadow: 0 2px 8px color-mix(in srgb, var(--didrah-color-text-primary) 9%, transparent);
@@ -8,8 +15,7 @@
   grid-template-rows: minmax(0, 1fr);
   box-sizing: border-box;
   gap: var(--didrah-space-gap);
-  block-size: calc(100dvh - 2 * var(--didrah-space-inset));
-  margin: var(--didrah-space-inset);
+  block-size: 100%;
   padding: var(--didrah-space-gap);
   overflow: clip;
   border-radius: var(--didrah-radius-panel);
@@ -37,6 +43,58 @@
   box-shadow: var(--application-panel-shadow);
 }
 
+@media (max-height: 44rem) {
+  .didrah-application-sidebar .didrah-primary-nav-header,
+  .didrah-application-sidebar .didrah-primary-nav-footer {
+    padding-block: var(--didrah-space-compact);
+  }
+
+  .didrah-application-sidebar .didrah-welcome-profile > .didrah-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--didrah-space-compact);
+    padding: var(--didrah-space-compact);
+  }
+
+  .didrah-application-sidebar .didrah-welcome-top {
+    grid-area: 1 / 2;
+  }
+
+  .didrah-application-sidebar .didrah-welcome-avatar,
+  .didrah-application-sidebar .didrah-welcome-heading br {
+    display: none;
+  }
+
+  .didrah-application-sidebar .didrah-welcome-theme button {
+    --didrah-theme-switch-option-size: 1.75rem;
+  }
+
+  .didrah-application-sidebar .didrah-welcome-date {
+    grid-area: 1 / 1;
+    margin: 0;
+    font: var(--didrah-type-caption);
+  }
+
+  .didrah-application-sidebar .didrah-welcome-heading {
+    grid-column: 1 / -1;
+    margin: 0;
+    font: var(--didrah-type-control);
+  }
+}
+
+@media (max-height: 33rem) {
+  .didrah-application-viewport,
+  .didrah-application-shell {
+    padding-block: var(--didrah-space-compact);
+  }
+
+  .didrah-application-sidebar .didrah-primary-nav-header,
+  .didrah-application-sidebar .didrah-primary-nav-footer {
+    padding-block: calc(var(--didrah-space-compact) / 2);
+  }
+}
+
 .didrah-application-content {
   --application-content-padding-start: var(--didrah-space-panel);
 
@@ -62,4 +120,9 @@
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
+}
+
+.didrah-application-page-scroll:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: -2px;
 }

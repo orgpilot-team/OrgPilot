@@ -72,23 +72,26 @@ export function ApplicationShell({ visiblePaths, displayName, sidebarActions, ob
   const activeItemId = visibleItems.find(({ id }) => matchPath(id, pathname))?.id ?? null
 
   return (
-    <div className="didrah-application-shell" style={obscured ? { display: 'none' } : undefined}>
-      <div className="didrah-application-sidebar">
-        <PrimaryNavigationMenu
-          items={visibleItems}
-          activeItemId={activeItemId}
-          onNavigate={(path) => {
-            if (path !== activeItemId) void navigate(path)
-          }}
-          headerContent={<WelcomeProfileCard managerName={displayName ?? undefined} date={welcomeDate} />}
-          footerContent={sidebarActions}
-        />
-      </div>
-      <main className="didrah-application-content">
-        <div key={pathname} className="didrah-application-page-scroll didrah-scrollbar didrah-scrollbar--inset">
-          <Outlet />
+    <div className="didrah-application-viewport" hidden={obscured}>
+      <div className="didrah-application-shell">
+        <div className="didrah-application-sidebar">
+          <PrimaryNavigationMenu
+            items={visibleItems}
+            activeItemId={activeItemId}
+            onNavigate={(path) => {
+              if (path !== activeItemId) void navigate(path)
+            }}
+            headerContent={<WelcomeProfileCard managerName={displayName ?? undefined} date={welcomeDate} />}
+            footerContent={sidebarActions}
+          />
         </div>
-      </main>
+        <main className="didrah-application-content">
+          <div key={pathname} className="didrah-application-page-scroll didrah-scrollbar didrah-scrollbar--inset"
+            tabIndex={0} role="region" aria-label="محتوای صفحه">
+            <Outlet />
+          </div>
+        </main>
+      </div>
     </div>
   )
 }

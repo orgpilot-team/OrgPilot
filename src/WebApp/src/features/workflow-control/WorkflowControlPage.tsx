@@ -1,4 +1,4 @@
-import { ArrowRightOutlined } from '@ant-design/icons'
+import { ArrowRightOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Button, Select } from 'antd'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { Ref } from 'react'
@@ -41,7 +41,8 @@ export function WorkflowControlPage() {
   )
 }
 
-function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onReturn, revisions, selectedRevision, onRevision, readStatus }: {
+function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onReturn, revisions, selectedRevision, onRevision,
+  readStatus, onRefresh, isReading }: {
   headingRef?: Ref<HTMLHeadingElement>
   workflowId: WorkflowId | null
   dates?: readonly string[]
@@ -52,6 +53,8 @@ function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onRetur
   selectedRevision?: string
   onRevision?: (id: string) => void
   readStatus?: string
+  onRefresh?: () => void
+  isReading?: boolean
 }) {
   return (
     <header className="workflow-overview__header">
@@ -63,7 +66,8 @@ function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onRetur
         </p>
       </div>
       <div className="workflow-overview__header-actions">
-        {workflowId && <Button onClick={onReturn} icon={<ArrowRightOutlined aria-hidden="true" />}>بازگشت به نمای کلی</Button>}
+        {workflowId && <Button className="workflow-overview__return" onClick={onReturn}
+          icon={<ArrowRightOutlined aria-hidden="true" />}>بازگشت به نمای کلی</Button>}
         {dates && date && onChange && <ReferenceDateControl dates={dates} date={date} onChange={onChange} />}
         {revisions && revisions.length > 1 && selectedRevision && onRevision && (
           <Select aria-label="نسخهٔ داده‌های گردش کار" value={selectedRevision} onChange={onRevision}
@@ -76,6 +80,9 @@ function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onRetur
                   : fullDate(revision.sourceArrivalCutoff.at.slice(0, 10))),
             }))} />
         )}
+        {onRefresh && <Button size="small" icon={<ReloadOutlined aria-hidden />}
+          aria-label="بارگیری دوبارهٔ داده‌های گردش کار" title="بارگیری دوبارهٔ داده‌های گردش کار"
+          disabled={isReading} onClick={onRefresh} />}
       </div>
     </header>
   )
@@ -162,6 +169,7 @@ function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAda
   const loadingOverview = isReading && !selection && !investigating
   const readStatus = !investigating && isReading && selection ? 'در حال به‌روزرسانی داده‌ها'
     : loadingOverview ? 'در حال بارگیری وضعیت گردش کار' : undefined
+  const canRefresh = result?.kind !== 'unauthorized' && result?.kind !== 'unauthenticated'
 
   function selectDate(observationDate: string) {
     if (observationDate === date) return
@@ -180,7 +188,8 @@ function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAda
       <WorkflowHeader headingRef={heading} workflowId={workflowId}
         dates={dates.length ? dates : undefined} date={date} onChange={selectDate}
         revisions={revisions} selectedRevision={selectedRevision} onRevision={selectRevision}
-        readStatus={readStatus} onReturn={() => changeView(null)} />
+        readStatus={readStatus} onReturn={() => changeView(null)}
+        onRefresh={canRefresh ? () => load({ ...request }) : undefined} isReading={isReading} />
       {workflowId ? isReading ? <PanelState kind="loading" title="در حال بارگیری نمای بررسی مراحل" /> : (
         <Suspense fallback={<PanelState kind="loading" title="در حال بارگیری نمای بررسی مراحل" />}>
           <WorkflowInvestigation snapshot={selection} workflowId={workflowId}
@@ -202,12 +211,12 @@ function WorkflowControl({ adapter }: { adapter: Promise<Pick<WorkflowControlAda
               )}</>
           )}
         </p>
-      ) : !isReading && <WorkflowReadState result={result} retry={() => load({ ...request })} />}
+      ) : !isReading && <WorkflowReadState result={result} />}
     </>
   )
 }
 
-function WorkflowReadState({ result, retry }: { result: WorkflowReadResult | null; retry: () => void }) {
+function WorkflowReadState({ result }: { result: WorkflowReadResult | null }) {
   switch (result?.kind) {
     case undefined:
       return <PanelState kind="loading" title="در حال بارگیری وضعیت گردش کار" />
@@ -221,8 +230,7 @@ function WorkflowReadState({ result, retry }: { result: WorkflowReadResult | nul
     case 'invalid':
     case 'unavailable':
       return <PanelState kind="error"
-        title={result.kind === 'invalid' ? 'پاسخ گردش کار معتبر نیست' : 'دریافت داده‌های گردش کار ممکن نبود'}
-        action={<Button onClick={retry}>تلاش دوباره</Button>} />
+        title={result.kind === 'invalid' ? 'پاسخ گردش کار معتبر نیست' : 'دریافت داده‌های گردش کار ممکن نبود'} />
     case 'available':
       return null
   }

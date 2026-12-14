@@ -1,3 +1,4 @@
+import { ReloadOutlined } from '@ant-design/icons'
 import { Button, Select, Input } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
@@ -272,6 +273,9 @@ function AssistantContent({accessKey:key}:{accessKey:string|null}) {
   const processing=busy
   return <div className="didrah-assistant">
     <div className="didrah-assistant-conversation">
+      <Button className="didrah-assistant-refresh" size="small" icon={<ReloadOutlined aria-hidden />}
+        aria-label="بارگیری دوبارهٔ گزارش و تاریخچه" title="بارگیری دوبارهٔ گزارش و تاریخچه"
+        disabled={busy} onClick={()=>setReload(n=>n+1)}/>
       <div className="didrah-assistant-body didrah-scrollbar" tabIndex={0} aria-label="گزارش و گفت‌وگو">
         <HybridEntry headingRef={heading} briefOpen={briefOpen} brief={brief(report)}
           onToggleBrief={()=>updateParams(next=>briefOpen?next.delete('view'):next.set('view','morning-brief'))}
@@ -305,7 +309,6 @@ function AssistantContent({accessKey:key}:{accessKey:string|null}) {
         </section>}
         {historyCursor&&<Button onClick={()=>void moreHistory()}>گفت‌وگوهای بیشتر</Button>}
         {notice&&<p role="status">{notice}</p>}
-        <Button disabled={busy} onClick={()=>setReload(n=>n+1)}>بارگیری دوبارهٔ گزارش و تاریخچه</Button>
       </div>
       <div className="didrah-assistant-composer">
         {contextInvalid&&<p role="alert">مکالمه یا دامنهٔ انتخاب‌شده در تاریخچهٔ مجاز موجود نیست؛ تاریخچه را بارگیری کنید یا گفت‌وگوی جدید بسازید.</p>}
