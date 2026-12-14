@@ -4,6 +4,7 @@ import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Pan
 import { PanelState } from '../../../shared/design-system/patterns/PanelState'
 import { KpiCard } from '../../../shared/design-system/patterns/kpi/KpiCard'
 import { KpiCardRow } from '../../../shared/design-system/patterns/kpi/KpiCardRow'
+import { usePresentationContext } from '../../../shared/session/PresentationContext'
 import { OrganizationalExplorer } from '../OrganizationalExplorer'
 import { ScopedDashboardHeader } from '../components/ScopedDashboardHeader'
 import { ScopedDashboardStatus } from '../components/ScopedDashboardStatus'
@@ -25,9 +26,10 @@ export function UnitDashboard({ scopeId, authorizationKey, beforeArrival, readUn
   readUnit: typeof fetchScopedDashboardRoot | undefined
   readScope: ScopedDashboardReader | undefined
 }) {
+  const { readSuspended } = usePresentationContext()
   const { root, date, scope, kind, selectDate, refresh, canRead, onAccessLost } = useScopedDashboardRoot({
     scopeId, authorizationKey, beforeArrival, readRoot: readUnit,
-  })
+  }, readSuspended)
   const [trend, setTrend] = useState<TrendSelection>({ range: 30 })
   const metrics = root?.data.metrics ?? emptyMetrics
   const correctedIds = root?.data.correctedMetricIds ?? []
@@ -54,7 +56,8 @@ export function UnitDashboard({ scopeId, authorizationKey, beforeArrival, readUn
           <div><dt>تحقق هدف متناسب</dt><dd>{amount(root.salesTarget.proportionalTargetAttainmentPct!)}٪</dd></div>
         </dl> : <PanelState kind="empty" title="هدف فروش در دسترس نیست" />}
       </Panel>}
-      <ScopedTrendAnalysis metrics={metrics} selection={trend} onSelectionChange={setTrend} headingLevel={2} />
+      <ScopedTrendAnalysis metrics={metrics} selection={trend} onSelectionChange={setTrend} headingLevel={2}
+        snapshot={root?.snapshot} onAccessLost={onAccessLost} />
       <AdditionalKpiSection data={root?.data.additional} />
       {scope && <div className="unit-dashboard-explorer" hidden={!root}>
         <OrganizationalExplorer scopes={root?.data.children} rootName={scope.name} title="کاوش واحدهای سازمانی"

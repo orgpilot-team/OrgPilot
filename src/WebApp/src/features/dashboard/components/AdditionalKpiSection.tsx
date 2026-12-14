@@ -1,16 +1,19 @@
+import { Tooltip } from 'antd'
 import { useId } from 'react'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
 import { PanelState } from '../../../shared/design-system/patterns/PanelState'
-import { ProductCharts } from '../../../shared/visualization/charts/ProductCharts'
+import { usePresentationContext } from '../../../shared/session/PresentationContext'
 import type { AdditionalDashboardData } from '../analytics/scoped-dashboard-model'
 import { amount, fullDate } from '../analytics/dashboard-format'
+import { DashboardChart } from './DashboardTrendPresentation'
 
 export function AdditionalKpiSection({ data, headingLevel = 2 }: {
   data?: AdditionalDashboardData
   headingLevel?: 2 | 3
 }) {
   const id = useId()
-  if (!data || data.kind === 'available' && data.items.length === 0) return null
+  const { readSuspended } = usePresentationContext()
+  if (readSuspended || !data || data.kind === 'available' && data.items.length === 0) return null
   return <section aria-labelledby={id}>
     <Panel density="compact" surface="raised">
       <SectionHeader id={id} title="شاخص‌های افزوده‌شده" level={headingLevel} />
@@ -19,11 +22,14 @@ export function AdditionalKpiSection({ data, headingLevel = 2 }: {
         {data.items.map(item => {
           const last = item.points.find(point => point.period === data.through)
           return <section key={item.definition.kpiId} aria-label={item.definition.label}>
-            <h4>{item.definition.label}</h4>
+            <Tooltip title={item.definition.label} trigger={['hover', 'focus']}>
+              <h4 className="didrah-product-chart-title" tabIndex={0}>{item.definition.label}</h4>
+            </Tooltip>
             <p>مقدار تاریخ مرجع: {last ? <><bdi dir="ltr">{amount(last.value)}</bdi> {item.definition.unit}</>
               : 'دادهٔ معتبر در دسترس نیست'}</p>
             {item.outcome === 'incomplete' && <p role="status">داده‌های بازه کامل نیستند.</p>}
-            {item.charts.length > 0 ? <ProductCharts charts={item.charts} unavailable={[]} /> : <>
+            {item.charts.length > 0 ? item.charts.map(chart => <DashboardChart key={chart.chartId} chart={chart}
+              metadata={item.chartPresentation} />) : <>
               <p role="status">نمودار این شاخص در دسترس نیست.</p>
               {item.points.length > 0 && <details>
                 <summary>داده‌ها و شواهد شاخص</summary>

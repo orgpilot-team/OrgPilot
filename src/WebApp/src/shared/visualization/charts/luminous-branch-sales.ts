@@ -1,5 +1,6 @@
 import type { BarSeriesOption } from 'echarts/charts'
-import { luminousChartAxisLabel } from './chart-theme'
+import type { ThemeName } from '../../design-system/tokens/theme-contract'
+import { chartThemes, luminousChartAxisLabel } from './chart-theme'
 import type { ChartOption } from './echarts-runtime'
 
 const blueFill = {
@@ -17,6 +18,38 @@ const blueFill = {
   ],
 } satisfies NonNullable<BarSeriesOption['itemStyle']>['color']
 
+const luminousBarStyle = {
+  borderColor: '#a9caff48',
+  borderWidth: .75,
+  shadowColor: '#1269ff8c',
+  shadowBlur: 11,
+}
+const luminousBarMaxWidth = 22
+
+export function luminousColumn(values: readonly (number | null)[], theme: ThemeName, color: string, comparison: boolean): BarSeriesOption {
+  const dark = theme === 'dark'
+  const comparisonLight = chartThemes[theme].comparison
+  const fill = comparison ? {
+    ...blueFill,
+    colorStops: [{ offset: 0, color: comparisonLight }, { offset: .45, color }, { offset: 1, color }],
+  } : blueFill
+
+  return {
+    type: 'bar',
+    barMaxWidth: luminousBarMaxWidth,
+    itemStyle: {
+      ...(dark ? { ...luminousBarStyle, shadowBlur: 5 } : {}),
+      ...(dark && comparison ? { borderColor: comparisonLight, shadowColor: color } : {}),
+      color: dark ? fill : color,
+      borderRadius: [4, 4, 0, 0],
+    },
+    data: values.map((value) => value !== null && value < 0 ? {
+      value,
+      itemStyle: { borderRadius: [0, 0, 4, 4], ...(dark ? { color: { ...fill, y: 1, y2: 0 } } : {}) },
+    } : value),
+  }
+}
+
 export function createLuminousBranchSalesOption(original: ChartOption): ChartOption {
   const bar = Array.isArray(original.series) ? original.series[0] : original.series
   const xAxis = Array.isArray(original.xAxis) ? original.xAxis[0] : original.xAxis
@@ -30,15 +63,12 @@ export function createLuminousBranchSalesOption(original: ChartOption): ChartOpt
         ? { ...item, itemStyle: { ...item.itemStyle, borderRadius: [0, 6, 6, 0] } }
         : item
     )),
-    barMaxWidth: 22,
+    barMaxWidth: luminousBarMaxWidth,
     itemStyle: {
       ...bar.itemStyle,
       color: blueFill,
       borderRadius: [6, 0, 0, 6],
-      borderColor: '#a9caff48',
-      borderWidth: .75,
-      shadowColor: '#1269ff8c',
-      shadowBlur: 11,
+      ...luminousBarStyle,
     },
     markLine: {
       ...bar.markLine,

@@ -67,7 +67,9 @@ function renderTeam(root) {
     kind: root.kind, root: available, scope: available ? { name: available.scope.name, dates: available.referenceDates } : null,
     date: available?.snapshot.referenceDate, canRead: true, refresh() {}, selectDate() {},
   }
-  return render(createElement(TeamDashboardContent, { read }))
+  const value = { managedScopeType: 'team', pageAccess: 'authorized', capabilities: ['dashboard'],
+    dashboardAccessKey: null, dashboardScopeId: null, readSuspended: false }
+  return render(createElement(PresentationProvider, { value }, createElement(TeamDashboardContent, { read })))
 }
 
 test('the Dashboard route selects Team, Unit or Senior from the trusted presentation context', () => {

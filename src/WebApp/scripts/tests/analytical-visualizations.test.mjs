@@ -22,6 +22,15 @@ let FlowBalance
 let waterfallBars
 let waterfallOption
 let chartThemes
+let createProductChartOption
+let createLineChartOption
+let ProductCharts
+let trendRevealBounds
+let PresentationProvider
+let AdditionalKpiSection
+let ScopedTrendAnalysis
+let TrendMetricButton
+let ProductChartReferenceEvidence
 
 async function loadComponents(entries) {
   const nodeEnv = process.env.NODE_ENV
@@ -69,6 +78,12 @@ before(async () => {
     'src/shared/visualization/analytical/FlowBalance.tsx',
     'src/shared/visualization/analytical/waterfall-option.ts',
     'src/shared/visualization/charts/chart-theme.ts',
+    'src/shared/visualization/charts/ProductCharts.tsx',
+    'src/shared/visualization/charts/line-chart-option.ts',
+    'src/shared/session/PresentationContext.tsx',
+    'src/features/dashboard/components/AdditionalKpiSection.tsx',
+    'src/features/dashboard/components/ScopedTrendAnalysis.tsx',
+    'src/features/dashboard/components/TrendPlot.tsx',
   ])
   themeProvider = modules.DidrahThemeProvider
   specimenHtml = render(themeProvider, modules.AnalyticalSpecimens)
@@ -82,6 +97,213 @@ before(async () => {
   waterfallBars = modules.waterfallBars
   waterfallOption = modules.waterfallOption
   chartThemes = modules.chartThemes
+  createProductChartOption = modules.createProductChartOption
+  createLineChartOption = modules.createLineChartOption
+  ProductCharts = modules.ProductCharts
+  ProductChartReferenceEvidence = modules.ProductChartReferenceEvidence
+  trendRevealBounds = modules.trendRevealBounds
+  PresentationProvider = modules.PresentationProvider
+  AdditionalKpiSection = modules.AdditionalKpiSection
+  ScopedTrendAnalysis = modules.ScopedTrendAnalysis
+  TrendMetricButton = modules.TrendMetricButton
+})
+
+const chartLineage = { queryId: 'query-one', evidenceRef: 'reading-one', scopeRef: 'scope-one', snapshotId: 'snapshot-one',
+  sourceVersion: 'version-one', measureRef: 'measure-one' }
+const productCategories = ['روز نخست', 'روز دوم', 'روز سوم'].map((labelFa, order) => ({ id: `day-${order}`, labelFa, order }))
+function productSpec(type, readings) {
+  return {
+    schemaVersion: '1.0', policyVersion: '1', chartId: 'product-trend', sourceKind: 'dashboard', sourceId: 'dashboard',
+    sourceVersion: 'version-one', scopeRef: 'scope-one', snapshotId: 'snapshot-one', measureRef: 'measure-one',
+    titleFa: 'روند سفارش', unit: 'سفارش', axis: { unit: 'سفارش' }, type, categories: productCategories, targetLine: null,
+    series: readings.map((values, order) => ({
+      id: `series-${order}`, labelFa: order === 0 ? 'دورهٔ جاری' : 'دورهٔ قبل', unit: 'سفارش', order,
+      points: values.map((value, index) => ({ categoryId: productCategories[index].id, value, lineage: chartLineage })),
+    })),
+  }
+}
+
+test('a plot reveals right to left independently of category order', () => {
+  const plot = { x: 10, y: 20, width: 100, height: 50 }
+  assert.deepEqual(trendRevealBounds(plot, .25, 'right-to-left'), { ...plot, x: 85, width: 25 })
+  assert.deepEqual(trendRevealBounds(plot, .25, 'left-to-right'), { ...plot, width: 25 })
+})
+
+test('luminous columns preserve signed ranges, gaps, zero, dark recipe and exact Persian evidence', () => {
+  const chart = productSpec('grouped_bar', [['-2.500', null, '0'], ['12.250', '5', '3']])
+  const presentation = { kind: 'luminous-column' }
+  const dark = createProductChartOption(chart, 'dark', presentation)
+  const light = createProductChartOption(chart, 'light', presentation)
+  for (const option of [dark, light]) {
+    assert.equal(option.animation, false)
+    assert.deepEqual(option.xAxis.data.map(option.xAxis.axisLabel.formatter), productCategories.map(({ labelFa }) => labelFa))
+    assert.equal(option.xAxis.boundaryGap, true)
+    assert.ok(option.yAxis.min < 0 && option.yAxis.max >= 12.25)
+    assert.deepEqual(option.series[0].data.map((item) => item?.value ?? item), [-2.5, null, 0])
+    assert.deepEqual(option.series[0].data[0].itemStyle.borderRadius, [0, 0, 4, 4])
+  }
+  withChart(dark, 'dark', 480, 260, (instance) => {
+    const data = instance.getModel().getSeriesByIndex(0).getData()
+    const y = (value) => instance.convertToPixel({ yAxisIndex: 0 }, value)
+    assert.equal(data.getItemLayout(0).y, y(0))
+    assert.equal(data.getItemLayout(0).height, y(-2.5) - y(0))
+    assert.ok(!Number.isFinite(data.getItemLayout(1)?.height))
+    assert.equal(data.getItemLayout(2).height, 0)
+  })
+  assert.equal(dark.series[0].data[0].itemStyle.color.y, 1)
+  assert.equal(dark.series[0].itemStyle.shadowBlur, 5)
+  assert.notDeepEqual(dark.series[0].itemStyle.color, dark.series[1].itemStyle.color)
+  assert.equal(typeof light.series[0].itemStyle.color, 'string')
+  const html = render(themeProvider, ProductCharts, { charts: [chart], unavailable: [], presentation })
+  assert.match(html, /-۲٫۵۰۰/)
+  assert.match(html, /ثبت نشده/)
+  assert.match(html, /query-one/)
+  assert.match(html, /snapshot-one/)
+})
+
+test('luminous line presentation preserves gaps and selects geometry independently of series count', () => {
+  for (const readings of [[['7', null, '13']], [['7', null, '13'], ['0', '16', null]]]) {
+    const chart = productSpec('line', readings)
+    const presentation = { kind: 'luminous-line', fill: 'none', interpolation: 'step' }
+    const option = createProductChartOption(chart, 'light', presentation)
+    assert.equal(option.series.length, readings.length)
+    assert.equal(option.legend, undefined)
+    assert.equal(option.series[0].connectNulls, false)
+    assert.deepEqual(option.series[0].data, [7, null, 13])
+    assert.equal(option.series[0].step, 'end')
+    assert.equal(option.series[0].areaStyle, undefined)
+    const area = createProductChartOption(chart, 'light', { ...presentation, fill: 'area', interpolation: 'monotone' })
+    assert.equal(area.series[0].smoothMonotone, 'x')
+    assert.ok(area.series[0].areaStyle)
+  }
+})
+
+test('the dark line reuses the luminous stroke and splits stepped geometry at gaps', (t) => {
+  const paths = []
+  class ChartPath {
+    commands = []
+    moveTo(...point) { this.commands.push(['move', ...point]) }
+    lineTo(...point) { this.commands.push(['line', ...point]) }
+    addPath(path) { this.commands.push(...path.commands) }
+  }
+  const context = {
+    setTransform() {}, clearRect() {}, translate() {}, beginPath() {}, arc() {}, fill() {},
+    createLinearGradient: () => ({ addColorStop() {} }),
+    stroke: (path) => paths.push(path.commands),
+  }
+  Object.defineProperty(globalThis, 'document', { value: { createElement: () => ({ getContext: () => context }) }, configurable: true })
+  Object.defineProperty(globalThis, 'Path2D', { value: ChartPath, configurable: true })
+  t.after(() => { delete globalThis.document; delete globalThis.Path2D })
+
+  const chart = productSpec('line', [['7', null, '13']])
+  const line = { id: 'current', type: 'line', name: chart.series[0].labelFa, data: [7, 8, null, 13, 15] }
+  for (const categoryAxis of ['left-to-right', 'right-to-left']) {
+    const appearance = { kind: 'luminous-line', fill: 'none', interpolation: 'step', categoryAxis }
+    const option = createProductChartOption(chart, 'dark', appearance)
+    const styled = createLineChartOption({ ...option, series: [line] }, 'dark', { reveal: .25 }, 'right-to-left', appearance)
+    const renderItem = styled.series.find(({ id }) => id === 'current-lighting').renderItem
+    const plot = { type: 'cartesian2d', x: 10, y: 20, width: 100, height: 50 }
+    const coord = ([index, value]) => [10 + (option.xAxis.inverse ? 4 - index : index) * 25, 70 - value]
+    const visual = renderItem({ coordSys: plot }, { coord, getDevicePixelRatio: () => 1 })
+    const x = (index) => coord([index, 0])[0] - plot.x
+    assert.equal(visual.children.length, 1)
+    assert.equal(visual.clipPath.shape.x, 85)
+    assert.deepEqual(paths.at(-1), [
+      ['move', x(0), 43], ['line', x(1), 43], ['line', x(1), 42],
+      ['move', x(3), 37], ['line', x(4), 37], ['line', x(4), 35],
+    ])
+  }
+})
+
+test('reference lines respect cutoff and historical validity and retain exact tooltip values and evidence', (t) => {
+  const chart = productSpec('line', [['1', null, '13.000'], ['0', '16', '7']])
+  const references = [
+    { kind: 'warning', date: 'day-2', value: '19.050', unit: 'سفارش', sourceQueryId: 'reference-query', evidenceRef: 'reference-reading' },
+    { kind: 'target', date: 'day-1', validity: { from: 'day-0', through: 'day-1' }, value: '25.000', unit: 'سفارش' },
+    { kind: 'critical', date: 'day-2', value: '21', unit: 'سفارش' },
+    { kind: 'baseline', date: 'day-2', value: '8', unit: 'سفارش' },
+    { kind: 'baseline', date: 'outside-range', value: '30', unit: 'سفارش' },
+  ]
+  const presentation = { kind: 'luminous-line', fill: 'none', interpolation: 'linear', references,
+    categoryAxis: 'right-to-left', formatPointDate: (_point, series) => series.id === 'series-1' ? 'تاریخ دورهٔ قبل' : null }
+  const option = createProductChartOption(chart, 'dark', presentation)
+  assert.ok(option.yAxis.max >= 25)
+  withChart(option, 'dark', 480, 260, (instance) => {
+    const shapes = instance.getZr().storage.getDisplayList()
+    const line = (color) => shapes.find(item => item.type === 'line' && item.style?.stroke === chartThemes.dark.colors[color])
+    const cutoff = line('status-warning')
+    const week = line('status-success')
+    const x = (i) => instance.convertToPixel({ xAxisIndex: 0 }, i)
+    assert.equal(cutoff.shape.y1, instance.convertToPixel({ yAxisIndex: 0 }, 19.05))
+    assert.equal(cutoff.shape.y1, cutoff.shape.y2)
+    assert.equal(cutoff.shape.x1, x(2))
+    assert.ok(cutoff.shape.x2 > x(2) && cutoff.shape.x2 < x(1))
+    assert.ok(week.shape.x2 >= x(0) && week.shape.x1 <= x(1) && week.shape.x1 > x(2))
+    assert.deepEqual(cutoff.style.lineDash, [5, 4])
+    assert.deepEqual(line('status-critical').style.lineDash, [5, 4])
+    assert.deepEqual(line('text-secondary').style.lineDash, [1, 3])
+  })
+  const html = render(themeProvider, ProductCharts, { charts: [chart], unavailable: [], presentation })
+  assert.match(html, /۱۹٫۰۵۰/)
+  assert.match(html, /reference-query/)
+  assert.match(html, /reference-reading/)
+  assert.doesNotMatch(html, /outside-range/)
+  installTooltipDocument(t)
+  const tooltip = option.tooltip.formatter([{ dataIndex: 2, seriesId: 'reading-series-0' }, { dataIndex: 2, seriesId: 'reading-series-1' }])
+  const values = tooltip.children.slice(1).map(({ children: [label, value] }) => [label.children.at(-1), value.textContent])
+  assert.deepEqual(values, [['دورهٔ جاری', '۱۳٫۰۰۰'], ['دورهٔ قبل · تاریخ دورهٔ قبل', '۷'],
+    ['آستانهٔ هشدار · فقط تاریخ قطع داده', '۱۹٫۰۵۰ سفارش'], ['آستانهٔ بحرانی · فقط تاریخ قطع داده', '۲۱ سفارش'],
+    ['خط مبنا · فقط تاریخ قطع داده', '۸ سفارش']])
+  assert.match(option.tooltip.formatter([{ dataIndex: 0 }]).children.at(-1).children[1].textContent, /۲۵٫۰۰۰/)
+  assert.equal((html.match(/class="didrah-chart-legend"/g) ?? []).length, 1)
+  const external = render(themeProvider, ProductCharts, { charts: [chart], unavailable: [], presentation: { ...presentation, showEvidence: false } })
+  assert.doesNotMatch(external, /داده‌ها و شواهد نمودار/)
+  assert.match(external, /فقط تاریخ قطع داده/)
+  const evidence = render(themeProvider, ProductChartReferenceEvidence, { chart, references })
+  assert.match(evidence, /reference-reading/)
+  assert.match(evidence, /۲۵٫۰۰۰/)
+  assert.match(evidence, /بازهٔ اعتبار/)
+})
+
+test('KPI selectors use short labels and retain the original accessible name', () => {
+  const name = 'میانهٔ زمان اولین پاسخ'
+  const html = render(themeProvider, TrendMetricButton, { metric: { id: 'K_ORG_FRT_MED', label: name, name } })
+  assert.match(html, /aria-label="میانهٔ زمان اولین پاسخ"/)
+  assert.match(html, />زمان اولین پاسخ<\/span>/)
+})
+
+test('shared product recipes preserve issued exact values when ECharts cannot plot them', () => {
+  const exact = '9007199254740993.125'
+  const chart = productSpec('bar', [['1', exact, '0']])
+  const html = render(themeProvider, ProductCharts, { charts: [chart], unavailable: [] })
+  assert.match(html, /۹۰۰۷۱۹۹۲۵۴۷۴۰۹۹۳٫۱۲۵/)
+  assert.match(html, /role="status"/)
+  assert.doesNotMatch(html, /didrah-chart-canvas/)
+
+  const safe = productSpec('bar', [['1', '-4', '0']])
+  const presentation = { kind: 'luminous-column', references: [
+    { kind: 'baseline', date: 'day-0', value: exact, unit: 'سفارش', evidenceRef: 'exact-baseline' },
+  ] }
+  assert.equal(createProductChartOption(safe, 'dark', presentation).series.length, 1)
+  const withReference = render(themeProvider, ProductCharts, { charts: [safe], unavailable: [], presentation })
+  assert.match(withReference, /didrah-chart-canvas/)
+  assert.match(withReference, /exact-baseline/)
+})
+
+test('scoped trend and Additional KPI surfaces withhold their cached content while reads are suspended', () => {
+  const data = { kind: 'available', from: '2025-12-25', through: '2025-12-31', items: [{
+    definition: { kpiId: 'P_DAILY', label: 'Cached native KPI', unit: 'count' }, points: [], charts: [],
+  }] }
+  const metric = { id: 'saved', name: 'Cached scoped KPI', label: 'Cached scoped KPI',
+    series: [{ range: 30, rows: [], hasPrevious: false }] }
+  const show = (readSuspended) => render(themeProvider, PresentationProvider, {
+    value: { managedScopeType: 'unit', pageAccess: 'authorized', readSuspended },
+    children: [createElement(ScopedTrendAnalysis, { key: 'trend', metrics: [metric], selection: { range: 30 } }),
+      createElement(AdditionalKpiSection, { key: 'additional', data })],
+  })
+  assert.match(show(false), /Cached scoped KPI/)
+  assert.match(show(false), /Cached native KPI/)
+  assert.doesNotMatch(show(true), /Cached (scoped|native) KPI/)
 })
 
 test('duration formatting rounds elapsed minutes and keeps zero, absence and long values distinct', () => {
@@ -467,16 +689,21 @@ test('the waterfall preserves zero and can cross a signed zero baseline', () => 
   }
 })
 
-test('analytical tooltips use the shared RTL DOM layout with exact factual values', (t) => {
+function installTooltipDocument(t) {
   class TooltipNode {
     children = []
+    style = {}
     append(...children) { this.children.push(...children) }
+    setAttribute() {}
     set innerHTML(_) { assert.fail('tooltip content must be inserted as text') }
   }
   const document = { createElement: () => new TooltipNode() }
   Object.defineProperty(globalThis, 'document', { value: document, configurable: true })
   t.after(() => { delete globalThis.document })
+}
 
+test('analytical tooltips use the shared RTL DOM layout with exact factual values', (t) => {
+  installTooltipDocument(t)
   const extract = (option, id) => {
     assert.equal(option.tooltip.renderMode, 'html')
     assert.equal(option.tooltip.transitionDuration, 0)

@@ -31,6 +31,7 @@ export type DashboardMetricEvidence = Readonly<{
   scopeId: string
   definitionId: string
   sourceQueryId: string
+  unit?: string
 }>
 
 export type HistoryRow = {

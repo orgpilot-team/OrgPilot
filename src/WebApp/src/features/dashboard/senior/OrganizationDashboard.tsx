@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { usePresentationReadScope } from '../../../shared/session/PresentationContext'
+import { useCallback, useLayoutEffect, useState } from 'react'
+import { usePresentationContext, usePresentationReadScope } from '../../../shared/session/PresentationContext'
 import { createPresentationReadCache } from '../../../shared/session/presentation-read-cache'
 import type { ScopedDashboardReader } from '../analytics/scoped-dashboard-api'
 import { SeniorDashboard } from './SeniorDashboard'
@@ -21,6 +21,7 @@ export function OrganizationDashboard({ authorizationKey, beforeArrival, readRoo
   readRoot: typeof fetchSeniorDashboardMock | undefined
   readScope: ScopedDashboardReader | undefined
 }) {
+  const { readSuspended } = usePresentationContext()
   const cacheScope = usePresentationReadScope()
   const cacheKey = beforeArrival ? 'before-arrival' : 'current'
   const canRead = Boolean(readRoot && authorizationKey)
@@ -33,8 +34,12 @@ export function OrganizationDashboard({ authorizationKey, beforeArrival, readRoo
   })
   const { selection, dates, result, isReading } = read
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!readRoot || !authorizationKey) return
+    if (readSuspended) {
+      setRead((current) => current.isReading ? current : { ...current, isReading: true })
+      return
+    }
 
     const request = new AbortController()
     const revision = cacheScope?.revision
@@ -61,7 +66,7 @@ export function OrganizationDashboard({ authorizationKey, beforeArrival, readRoo
     void readRoot(request.signal, authorizationKey, selection.date, beforeArrival)
       .then(finish, () => finish({ kind: 'error' }))
     return () => request.abort()
-  }, [authorizationKey, beforeArrival, cacheKey, cacheScope, readRoot, selection])
+  }, [authorizationKey, beforeArrival, cacheKey, cacheScope, readRoot, readSuspended, selection])
 
   const selectedDate = result.kind === 'available' ? result.data.referenceDate : selection.date
   function load(date?: string) {

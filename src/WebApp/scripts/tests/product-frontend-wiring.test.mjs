@@ -6,7 +6,7 @@ import { pollJob } from '../../src/features/assistant/assistant-backend-api.ts'
 import { questionContext } from '../../src/features/assistant/question-context.ts'
 import { documentAccept, documentAttachmentIssue } from '../../src/features/assistant/document-attachment.ts'
 import { createPresentationReadCache, PresentationReadScope } from '../../src/shared/session/presentation-read-cache.ts'
-import { fetchBackendSeniorTrendChart } from '../../src/features/dashboard/analytics/dashboard-backend-api.ts'
+import { fetchBackendDashboardTrendChart } from '../../src/features/dashboard/analytics/dashboard-backend-api.ts'
 
 const measure = 'K_ORG_NET_REV'
 const scopeId = 'ORG'
@@ -41,7 +41,7 @@ test('Senior Area keeps exact values and uses one history receipt with the histo
     assert.equal(request.cache, 'no-store')
     return Response.json(history)
   })
-  const result = await fetchBackendSeniorTrendChart(new AbortController().signal, trendRequest)
+  const result = await fetchBackendDashboardTrendChart(new AbortController().signal, trendRequest)
   assert.equal(fetch.mock.callCount(), 1)
   assert.equal(result.kind, 'available')
   assert.equal(result.queryId, queryId)
@@ -50,10 +50,72 @@ test('Senior Area keeps exact values and uses one history receipt with the histo
   assert.deepEqual(result.rows[0].evidence, { pointId: points[0].id, readQueryId: queryId })
 })
 
+test('the shared trend request accepts an ordered daily Column with the same evidence rules', async t => {
+  const measure = 'K_ORG_ORDERS'
+  const daily = points.map(point => ({ ...point, measure }))
+  const column = { ...chart, type: 'bar', sourceId: `history/${measure}`, measureRef: measure,
+    series: [{ ...chart.series[0], id: measure, points: chart.series[0].points.map(point => ({
+      ...point, lineage: { ...point.lineage, measureRef: measure },
+    })) }] }
+  t.mock.method(globalThis, 'fetch', async path => {
+    const params = new URL(path, 'https://test.invalid').searchParams
+    assert.equal(params.get('measure'), measure)
+    assert.equal(params.get('limit'), '7')
+    return Response.json({ ...history, points: [...daily].reverse(), chart: column })
+  })
+  const result = await fetchBackendDashboardTrendChart(new AbortController().signal, { ...trendRequest, measure })
+  assert.equal(result.kind, 'available')
+  assert.deepEqual(result.chart, column)
+})
+
+test('grouped history binds each previous point to its own business date, receipt, and evidence', async t => {
+  const oldDates = dates.map((_, index) => `2025-12-${25 + index}`)
+  const priorId = '033e9eb0-d6dd-4ace-8e45-29ee7c6baaa8'
+  const prior = points.map((point, index) => ({ ...point, period: oldDates[index], id: `prior-${index}`, value: `-${index}` }))
+  const grouped = { ...chart, type: 'grouped_bar', series: [
+    { ...chart.series[0], id: 'current' },
+    { ...chart.series[0], id: 'previous', order: 1, points: prior.map((source, index) => ({
+      ...chart.series[0].points[index], value: source.value,
+      lineage: { ...chart.series[0].points[index].lineage, evidenceRef: source.id },
+    })) },
+  ] }
+  const comparison = { current: { from, through, queryId }, previous: {
+    from: oldDates[0], through: oldDates.at(-1), queryId: priorId, points: [...prior].reverse(),
+  } }
+  const reference = { kind: 'target', date: through, value: '123.45', unit: points[0].unit,
+    definitionId: points[0].definitionId, sourceQueryId: points[0].sourceQueryId,
+    snapshotId: snapshot.id, evidenceRef: points.at(-1).id }
+  const presentation = { comparison: true, interpolation: 'linear', fill: 'none',
+    references: [reference, { ...reference, kind: 'baseline', evidenceRef: 'wrong' }] }
+  let response = { ...history, chart: grouped, chartComparisonEvidence: comparison, chartPresentation: presentation }
+  t.mock.method(globalThis, 'fetch', async path => {
+    assert.equal(new URL(path, 'https://test.invalid').searchParams.get('chartComparison'), 'true')
+    return Response.json(response)
+  })
+  const request = { ...trendRequest, compare: true, rows: trendRequest.rows.map((row, index) => ({ ...row,
+    previous: prior[index].value, previousDate: prior[index].period,
+    previousEvidence: { pointId: prior[index].id, readQueryId: 'scope-prior' },
+  })) }
+  const load = () => fetchBackendDashboardTrendChart(new AbortController().signal, request)
+  const result = await load()
+  assert.equal(result.kind, 'available')
+  assert.equal(result.rows[0].previousDate, oldDates[0])
+  assert.deepEqual(result.rows[0].previousEvidence, { pointId: prior[0].id, readQueryId: priorId })
+  assert.deepEqual(result.presentation.references, [reference])
+  response = { ...response, chartPresentation: { ...presentation, references: [reference,
+    { ...reference, value: '125' },
+    { ...reference, kind: 'warning', date: dates[0], evidenceRef: points[0].id },
+    { ...reference, kind: 'critical', value: '75.250' },
+  ] } }
+  assert.deepEqual((await load()).presentation.references.map(({ kind, value }) => [kind, value]), [['critical', '75.250']])
+  response = { ...response, chartComparisonEvidence: { ...comparison, previous: { ...comparison.previous, queryId } } }
+  assert.equal((await load()).kind, 'unavailable')
+})
+
 test('Senior Area suppresses incomplete, stale, and mismatched chart evidence', async t => {
   let response = { ...history, points: history.points.slice(0, -1), chart: undefined, chartUnavailableCode: 'data_unavailable' }
   t.mock.method(globalThis, 'fetch', async () => Response.json(response))
-  const load = () => fetchBackendSeniorTrendChart(new AbortController().signal, trendRequest)
+  const load = () => fetchBackendDashboardTrendChart(new AbortController().signal, trendRequest)
   assert.deepEqual(await load(), { kind: 'unavailable' })
   response = { ...history, snapshot: { ...snapshot, organizationVersion: 'org-other' } }
   assert.deepEqual(await load(), { kind: 'conflict' })
@@ -70,7 +132,7 @@ test('Senior Area keeps valid evidence when chart shape or plot precision fails'
   badChart.series[0].points[0].value = 1
   let response = { ...history, chart: badChart }
   t.mock.method(globalThis, 'fetch', async () => Response.json(response))
-  const load = (request = trendRequest) => fetchBackendSeniorTrendChart(new AbortController().signal, request)
+  const load = (request = trendRequest) => fetchBackendDashboardTrendChart(new AbortController().signal, request)
   const rejected = await load()
   assert.equal(rejected.kind, 'unavailable')
   assert.equal(rejected.evidence.queryId, queryId)
@@ -95,11 +157,11 @@ test('Senior Area propagates access loss and rejects a successful response after
     assert.equal(init.signal.aborted, true)
     return Response.json(history)
   })
-  assert.deepEqual(await fetchBackendSeniorTrendChart(request.signal, trendRequest), { kind: 'unauthenticated' })
+  assert.deepEqual(await fetchBackendDashboardTrendChart(request.signal, trendRequest), { kind: 'unauthenticated' })
   status = 403
-  assert.deepEqual(await fetchBackendSeniorTrendChart(request.signal, trendRequest), { kind: 'forbidden' })
+  assert.deepEqual(await fetchBackendDashboardTrendChart(request.signal, trendRequest), { kind: 'forbidden' })
   status = 200
-  await assert.rejects(fetchBackendSeniorTrendChart(request.signal, trendRequest), { name: 'AbortError' })
+  await assert.rejects(fetchBackendDashboardTrendChart(request.signal, trendRequest), { name: 'AbortError' })
 })
 
 test('a presentation cache isolates requests, features, and session lifetimes', () => {

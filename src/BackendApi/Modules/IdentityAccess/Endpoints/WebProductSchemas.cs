@@ -81,6 +81,16 @@ internal static class WebProductSchemas
         {
             SetProperty(schema, "value", NullableExactDecimal());
         }
+        if (type == typeof(DashboardChartPresentation))
+        {
+            SetProperty(schema, "interpolation", StringEnum("linear", "monotone", "step"));
+            SetProperty(schema, "fill", StringEnum("none", "area"));
+        }
+        if (type == typeof(DashboardChartReference))
+        {
+            SetProperty(schema, "kind", StringEnum("target", "warning", "critical", "baseline"));
+            SetProperty(schema, "value", ExactDecimal());
+        }
         if (type == typeof(DashboardSalesTarget))
         {
             SetProperty(schema, "outcome", StringEnum("available", "data_unavailable"));
@@ -117,9 +127,11 @@ internal static class WebProductSchemas
         return Task.CompletedTask;
     }
 
-    private static OpenApiSchema NullableExactDecimal() => new()
+    private static OpenApiSchema NullableExactDecimal() => ExactDecimal(nullable: true);
+
+    private static OpenApiSchema ExactDecimal(bool nullable = false) => new()
     {
-        Type = JsonSchemaType.String | JsonSchemaType.Null,
+        Type = nullable ? JsonSchemaType.String | JsonSchemaType.Null : JsonSchemaType.String,
         Pattern = @"^-?(?:0|[1-9]\d*)(?:\.\d+)?$"
     };
 

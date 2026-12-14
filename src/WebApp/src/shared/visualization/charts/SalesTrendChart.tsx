@@ -148,7 +148,7 @@ export function SalesTrendPlot({ data, unit, accessibleName, compact = false, an
     }
   }, [observations, theme, compactLayout, valueAxis, currentLabel, previousLabel, unit])
   const { hasValues, ...chart } = mapped
-  return hasValues ? <LineChart name={accessibleName} animation={animation} {...chart} /> : emptyState
+  return hasValues ? <LineChart name={accessibleName} animation={animation} revealDirection="right-to-left" {...chart} /> : emptyState
 }
 
 export function SalesTrendChart({

@@ -6,6 +6,54 @@
   isolation: isolate;
 }
 
+.didrah-product-chart-luminous {
+  --didrah-chart-height: 300px;
+}
+
+.didrah-product-chart-title {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.didrah-product-chart-title:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: -2px;
+}
+
+.didrah-product-chart-unit {
+  margin-block: 0 var(--didrah-space-inset);
+  padding-inline: .65rem;
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-caption);
+}
+
+.didrah-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--didrah-space-compact) var(--didrah-space-inset);
+  margin-block: 0 var(--didrah-space-compact);
+  padding-inline: .65rem;
+  list-style: none;
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-caption);
+}
+
+.didrah-chart-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--didrah-space-compact);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.didrah-chart-legend li > span {
+  flex: 0 0 .95rem;
+  border-block-start: 2px solid;
+}
+
 .didrah-product-chart-evidence {
   max-inline-size: 100%;
   overflow-x: auto;

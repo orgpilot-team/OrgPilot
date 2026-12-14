@@ -1,8 +1,7 @@
 using System.Collections.Immutable;
-using System.Globalization;
+using System.Text.Json.Serialization;
 using OrgPilot.BackendApi.Modules.Configuration;
 using OrgPilot.BackendApi.Modules.ManagerInteraction;
-using OrgPilot.ChartPresentation.Building;
 using OrgPilot.ChartPresentation.Contracts;
 using OrgPilot.ChartPresentation.Serialization;
 using OrgPilot.ChartPresentation.Validation;
@@ -11,7 +10,11 @@ using OrgPilot.Foundation.Configuration;
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
 internal sealed record AdditionalKpiItem(NativeCatalogEntry Definition, SharedVisualizationSetting Visualization,
-    string Outcome, Guid QueryId, DashboardMetricPoint[] Points, ChartSpec[] Charts, string? ChartUnavailableCode);
+    string Outcome, Guid QueryId, DashboardMetricPoint[] Points, ChartSpec[] Charts, string? ChartUnavailableCode)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DashboardChartPresentation? ChartPresentation { get; init; }
+}
 internal sealed record AdditionalKpiPage(EvidenceSnapshot Snapshot, string ScopeId, DateOnly From, DateOnly Through,
     AdditionalKpiItem[] Items, string? NextCursor);
 
@@ -48,7 +51,7 @@ internal sealed class ProductAdditionalKpiService(AccessPolicy policy, INativeKp
         var acceptedCharts = ImmutableArray<ChartSpec>.Empty;
         foreach (var definition in definitions.Take(size))
         {
-            var display = await settings.ReadAsync(definition.KpiId, definition.DefinitionId,
+            var display = await settings.ReadAsync(definition.KpiId, definition.DefinitionId, projection.Snapshot.PolicyVersion,
                 actor.BusinessDay ?? 0, useCurrentPresentation && actor.BusinessDay is >0, token);
             var selection = new RegisteredMetricSelection(scopeId, [definition.KpiId], from, through, null, null,
                 RegisteredMetricSelection.DashboardMaximumRecords){DashboardRead = true};
@@ -65,30 +68,18 @@ internal sealed class ProductAdditionalKpiService(AccessPolicy policy, INativeKp
             {
                 throw new InvalidDataException("Additional KPI history differs from its exact definition and scope.");
             }
-            var points = metrics.Select(m => new DashboardMetricPoint(m.Id, m.ScopeId, m.KpiId, m.Period,
-                m.DimensionType, m.DimensionValue, m.Value.ToString(CultureInfo.InvariantCulture), m.QueryId,
-                m.DefinitionId, m.Unit, m.Precision, m.Label)).ToArray();
+            var points = metrics.Select(DashboardMetricPoint.FromMetric).ToArray();
             var complete = metrics.Length == through.DayNumber-from.DayNumber+1 && !read.Truncated;
             var outcome = metrics.Length == 0?"data_unavailable":complete?"available":"incomplete";
             ChartSpec[] charts = [];
+            DashboardChartPresentation? chartPresentation = null;
             string? unavailable = metrics.Length == 0?"data_unavailable":"incomplete";
             // Do not connect missing days or invent null evidence. Complete verified
             // scalar series can be a trend or explicit comparison of daily categories.
             if (complete)
             {
-                var id = "additional/"+definition.KpiId;
-                var version = AuditService.HashOf(new {projection.Snapshot.Id, definition.DefinitionId, display.Version, from, through,
-                    Points = metrics.Select(m => m.Id).ToArray()});
-                var source = new ChartSource("dashboard", id, version, scopeId, projection.Snapshot.Id);
-                string DateKey(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                var categories = metrics.Select((m, index) => new ChartCategory(DateKey(m.Period), DateKey(m.Period), index)).ToImmutableArray();
-                var values = metrics.Select(m => new ChartPointInput(DateKey(m.Period), m.Value,
-                    new ChartLineage(m.QueryId, m.Id, scopeId, projection.Snapshot.Id, version, definition.KpiId))).ToImmutableArray();
-                var shape = display.ChartType == "bar"?ChartResultShape.CategoryComparison:ChartResultShape.TimeSeries;
-                var built = ChartSpecBuilder.Build(new(display.ChartType, definition.KpiId, from, through, "date"),
-                    new(id, source, definition.KpiId, definition.Label, new(definition.Unit, definition.Precision), shape,
-                        categories, [new(definition.KpiId, definition.Label, 0, definition.Unit, values)],
-                        From:from, Through:through, Grouping:"date"), chartPolicy);
+                var built = DashboardHistoryChart.BuildAdditional(projection.Snapshot, selection, read, chartPolicy,
+                    definition, display.ChartType, display.Version);
                 unavailable = built.Code;
                 if (built.Chart is { } chart)
                 {
@@ -98,6 +89,8 @@ internal sealed class ProductAdditionalKpiService(AccessPolicy policy, INativeKp
                         charts = [chart];
                         acceptedCharts = proposed;
                         unavailable = null;
+                        chartPresentation = DashboardHistoryChart.Present(chart, null,
+                            DashboardHistoryChart.ReadAdditionalReferences(projection.Snapshot, cutoff, metrics[^1], definition));
                     }
                     else
                     {
@@ -105,7 +98,10 @@ internal sealed class ProductAdditionalKpiService(AccessPolicy policy, INativeKp
                     }
                 }
             }
-            result.Add(new(definition, display, outcome, read.QueryId, points, charts, unavailable));
+            result.Add(new(definition, display, outcome, read.QueryId, points, charts, unavailable)
+            {
+                ChartPresentation = chartPresentation
+            });
         }
         var response = new AdditionalKpiPage(projection.Snapshot, scopeId, from, through, result.ToArray(),
             definitions.Count>size?definitions[size-1].KpiId:null);

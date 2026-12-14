@@ -1,16 +1,17 @@
 import type { DashboardCatalogEntry, DashboardCatalogResponse, DashboardDatesResponse, DashboardHierarchyResponse,
   DashboardSalesTarget, DashboardWorkloadResponse, DashboardScopeResponse, DashboardScopeMetric, EvidenceSnapshot,
-  DashboardMetricPoint, DashboardHistoryResponse, ChartSpec, AdditionalKpiPage, AdditionalKpiItem } from '../../../shared/api/account-contract.ts'
+  DashboardMetricPoint, DashboardHistoryResponse, ChartSpec, AdditionalKpiPage, AdditionalKpiItem,
+  DashboardChartPresentation } from '../../../shared/api/account-contract.ts'
 import { productRequest, productUrl, ProductHttpError } from '../../../shared/api/product-http.ts'
 import { isRecord, validateComponent } from '../../../shared/api/contract-validation.ts'
 import { readDashboardDates, readDashboardHistory, readDashboardComparison, readDashboardSalesTarget } from '../../../shared/api/dashboard-validation.ts'
-import { chartMatches } from '../../../shared/api/presentation-validation.ts'
+import { chartMatches, exactChartValue, normalizedDecimal } from '../../../shared/api/presentation-validation.ts'
 import { dashboardAccessKey, fetchAccountSession } from '../../../shared/session/account-session.ts'
 import type { AccountSession } from '../../../shared/session/account-session.ts'
 import { isBusinessDate } from './dashboard-api-validation.ts'
 import type { AnalyticalSnapshot, HistoryRow, KpiResult, ScopeEntry, TrendSeries } from './dashboard-analytics-model'
 import { dashboardRanges } from './scoped-dashboard-model.ts'
-import { readAdditionalKpiPage } from '../../../shared/api/additional-kpi-validation.ts'
+import { additionalKpiEnvelope, readAdditionalKpiPage } from '../../../shared/api/additional-kpi-validation.ts'
 import type { AdditionalDashboardData, KpiEvaluation, ScopedDashboardData, ScopedDashboardRootResult, ScopedDashboardResult, ScopedMetric } from './scoped-dashboard-model'
 import type { ScopedDashboardRootRequest, ScopedDashboardRequest } from './scoped-dashboard-api'
 import type { SeniorDashboardResult } from '../senior/senior-dashboard-model'
@@ -197,7 +198,7 @@ function metric(batch: DashboardScopeMetric, pin: Pin): ScopedMetric {
   return { id:item.kpiId,label:item.label,name:item.label,unit:item.unit === '%' ? 'درصد' : item.unit,
     reference,series,window:item.window as ScopedMetric['window'],evaluation:evaluation(item), support:{numerator:number(item.numerator),population:number(item.population)},
     evidence: { snapshotId: pin.snapshot.id, scopeId: pin.scopeId, definitionId: item.definitionId,
-      sourceQueryId: item.sourceQueryId } }
+      sourceQueryId: item.sourceQueryId, unit: item.unit } }
 }
 
 async function additionalFor(pin: Pin, fence: Fence, signal: AbortSignal): Promise<AdditionalDashboardData> {
@@ -206,11 +207,13 @@ async function additionalFor(pin: Pin, fence: Fence, signal: AbortSignal): Promi
   let after: string | undefined
   try {
     do {
-      const raw = await get<AdditionalKpiPage>('GetDashboardAdditionalKpis', 'additional-kpis',
-        { ...fence, scopeId: pin.scopeId, from, through, after, limit: 5 }, signal)
+      const path = productUrl('dashboard/additional-kpis', { ...fence, scopeId: pin.scopeId, from, through, after, limit: 5 })
+      const raw = await productRequest<AdditionalKpiPage>('GetDashboardAdditionalKpis', path, signal,
+        { responseForValidation: additionalKpiEnvelope })
       const page = readAdditionalKpiPage(raw, { ...pin, from, through, after, limit: 5 })
       assert(page)
-      items.push(...page.items)
+      items.push(...page.items.map(item => ({ ...item, chartPresentation:
+        readTrendPresentation(item.chartPresentation, false, item.points, pin.snapshot.id, pin.cutoff) })))
       assert(items.length <= 256)
       after = page.nextCursor ?? undefined
     } while (after)
@@ -350,20 +353,18 @@ export async function fetchBackendSeniorDashboard(signal: AbortSignal, authoriza
   } catch(error) { const kind=failure(error,signal);return {kind:kind==='conflict'?'error':kind} }
 }
 
-// Issue #33 Stage 1. The view and history request opt in to one bounded trend.
-export const seniorTrendPilot = { measure: 'K_ORG_NET_REV', days: 7 } as const
-
-export type SeniorTrendChartRequest = Pin & {
+export type DashboardTrendChartRequest = Pin & {
   currentSnapshotId: string
-  measure: typeof seniorTrendPilot.measure
+  measure: string
   unit: string
   definitionId: string
   sourceQueryId: string
   rows: readonly HistoryRow[]
+  compare?: boolean
 }
 
-export type SeniorTrendChartResult =
-  | { kind: 'available'; chart: ChartSpec; queryId: string; rows: readonly HistoryRow[] }
+export type DashboardTrendChartResult =
+  | { kind: 'available'; chart: ChartSpec; queryId: string; rows: readonly HistoryRow[]; presentation?: DashboardChartPresentation }
   | { kind: 'unavailable'; evidence?: { queryId: string; rows: readonly HistoryRow[] } }
   | { kind: 'conflict' | 'unauthenticated' | 'forbidden' }
 
@@ -372,43 +373,82 @@ function historyEnvelope(value: unknown) {
   const envelope = { ...value }
   delete envelope.chart
   delete envelope.chartUnavailableCode
+  delete envelope.chartComparisonEvidence
+  delete envelope.chartPresentation
   return envelope
 }
 
-function normalizedDecimal(value: string) {
-  const trimmed = value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value
-  return trimmed === '-0' ? '0' : trimmed
-}
-
-function validSeniorTrendChart(chart: ChartSpec, request: SeniorTrendChartRequest, points: readonly DashboardMetricPoint[]) {
+function validTrendChart(chart: ChartSpec, request: DashboardTrendChartRequest, current: readonly DashboardMetricPoint[],
+  previous: readonly DashboardMetricPoint[]) {
   if (!validateComponent('ChartSpec', chart) || !/^[0-9a-f]{64}$/.test(chart.sourceVersion) ||
     !chartMatches(chart, { contentType: 'dashboard', contentId: 'history/' + request.measure,
     contentVersion: chart.sourceVersion, scopeRef: request.scopeId, snapshotId: request.snapshot.id }) ||
-    chart.type !== 'line' || chart.measureRef !== request.measure || chart.unit !== request.unit || chart.targetLine !== null ||
-    chart.series.length !== 1 || chart.series[0].id !== request.measure || chart.categories.length !== points.length) return false
+    chart.measureRef !== request.measure || chart.unit !== request.unit || chart.targetLine !== null ||
+    chart.categories.length !== current.length || (request.compare
+      ? !['line', 'grouped_bar'].includes(chart.type) || chart.series.length !== 2 ||
+        chart.series[0].id !== 'current' || chart.series[1].id !== 'previous' || previous.length !== current.length
+      : !['line', 'bar'].includes(chart.type) || chart.series.length !== 1 || chart.series[0].id !== request.measure)) return false
 
-  return points.every((row, i) => {
-    const point = chart.series[0].points[i]
+  return chart.series.every((series, seriesIndex) => (seriesIndex === 0 ? current : previous).every((row, i) => {
+    const point = series.points[i]
     const exact = normalizedDecimal(row.value)
-    const numeric = Number(exact)
-    const decimalIndex = exact.indexOf('.')
-    const scale = decimalIndex < 0 ? 0 : exact.length - decimalIndex - 1
-    return chart.categories[i].id === row.period && (chart.axis.displayPrecision ?? null) === row.precision &&
-      point.value !== null && normalizedDecimal(point.value) === exact && Number.isFinite(numeric) &&
-      normalizedDecimal(numeric.toFixed(scale)) === exact &&
+    return chart.categories[i].id === current[i].period && (chart.axis.displayPrecision ?? null) === row.precision &&
+      point.value !== null && normalizedDecimal(point.value) === exact && exactChartValue(row.value) !== null &&
       point.lineage.queryId === row.sourceQueryId && point.lineage.evidenceRef === row.id
-  })
+  }))
 }
 
-export async function fetchBackendSeniorTrendChart(signal: AbortSignal,
-  request: SeniorTrendChartRequest): Promise<SeniorTrendChartResult> {
+function boundPoint(point: DashboardMetricPoint, request: DashboardTrendChartRequest) {
+  return point.definitionId === request.definitionId && point.sourceQueryId === request.sourceQueryId && point.unit === request.unit
+}
+
+function readTrendComparison(raw: DashboardHistoryResponse['chartComparisonEvidence'],
+  page: DashboardHistoryResponse, request: DashboardTrendChartRequest) {
+  if (!raw || !validateComponent('DashboardChartComparisonEvidence', raw)) return null
+  const { current, previous } = raw
+  const limit = request.rows.length
+  if (current.from !== page.from || current.through !== page.through || current.queryId !== page.queryId ||
+    previous.from !== shift(page.from, -limit) || previous.through !== shift(page.from, -1) ||
+    previous.queryId === current.queryId || previous.points.length !== limit) return null
+
+  const { chart: _chart, ...envelope } = page
+  const prior = readDashboardHistory({ ...envelope, ...previous,
+    outcome: 'available', truncated: false, nextBeforePeriod: null, nextAfterDimensionValue: null },
+    { ...request, from: previous.from, through: previous.through, dimensionType: null, dimensionValue: null, limit })
+  if (!prior) return null
+  const previousRows = new Map(request.rows.map(row => [row.previousDate, row]))
+  if (prior.points.some(point => {
+    const row = previousRows.get(point.period)
+    return !boundPoint(point, request) || row?.previousEvidence?.pointId !== point.id || !decimal(row.previous) ||
+      normalizedDecimal(row.previous) !== normalizedDecimal(point.value) || row.date !== shift(point.period, limit)
+  })) return null
+  return { queryId: prior.queryId, points: [...prior.points].reverse() }
+}
+
+function readTrendPresentation(raw: DashboardChartPresentation | null | undefined, compare: boolean,
+  points: readonly DashboardMetricPoint[], snapshotId: string, cutoff: string) {
+  if (!raw || !validateComponent('DashboardChartPresentation', raw) || raw.comparison !== compare) return undefined
+  const dates = new Map(points.map(point => [point.period, point]))
+  return { ...raw, references: raw.references.filter(reference => {
+    const point = dates.get(reference.date)
+    return point && reference.date === cutoff &&
+      raw.references.filter(item => item.kind === reference.kind).length === 1 &&
+      decimal(reference.value) && reference.snapshotId === snapshotId && reference.unit === point.unit &&
+      reference.definitionId === point.definitionId && reference.sourceQueryId === point.sourceQueryId &&
+      reference.evidenceRef === point.id
+  }) }
+}
+
+export async function fetchBackendDashboardTrendChart(signal: AbortSignal,
+  request: DashboardTrendChartRequest): Promise<DashboardTrendChartResult> {
   const { snapshot, scopeId, cutoff: through, measure } = request
-  const limit = seniorTrendPilot.days
-  const from = shift(through, 1 - limit)
+  const limit = request.rows.length
+  const from = request.rows[0]?.date
+  if (!from || limit > maxDays || from !== shift(through, 1 - limit)) return { kind: 'unavailable' }
   try {
     const path = productUrl('dashboard/history', {
       ...fenceFor({ snapshotId: request.currentSnapshotId }, snapshot, through), scopeId, measure, from, through, limit,
-      includeChart: 'true',
+      includeChart: 'true', chartComparison: request.compare ? 'true' : undefined,
     })
     const raw = await productRequest<DashboardHistoryResponse>('GetDashboardMetricHistory', path, signal,
       { responseForValidation: historyEnvelope })
@@ -420,7 +460,7 @@ export async function fetchBackendSeniorTrendChart(signal: AbortSignal,
       const root = rootRows.get(point.period)
       return root?.evidence?.pointId !== point.id || root.current.value === null ||
         normalizedDecimal(root.current.value) !== normalizedDecimal(point.value) ||
-        point.definitionId !== request.definitionId || point.sourceQueryId !== request.sourceQueryId || point.unit !== request.unit
+        !boundPoint(point, request)
     })) return { kind: 'conflict' }
 
     const { chart, chartUnavailableCode } = raw
@@ -429,17 +469,22 @@ export async function fetchBackendSeniorTrendChart(signal: AbortSignal,
     const rootObservations = request.rows.filter(row => row.current.status === 'available').length
     if (page.truncated || points.length !== rootObservations) return { kind: 'unavailable' }
 
+    const comparison = request.compare ? readTrendComparison(raw.chartComparisonEvidence, page, request) : null
     const observations = new Map(points.map(point => [point.period, point]))
+    const previous = new Map(comparison?.points.map(point => [point.period, point]))
     const rows: HistoryRow[] = request.rows.map(row => {
       const point = observations.get(row.date)
+      const prior = row.previousDate ? previous.get(row.previousDate) : undefined
       const current = point ? { status: 'available' as const, value: point.value } : row.current
-      return { date: row.date, current, previous: null, previousDate: null,
+      return { date: row.date, current, previous: row.previous, previousDate: row.previousDate,
+        previousEvidence: prior && comparison ? { pointId: prior.id, readQueryId: comparison.queryId } : row.previousEvidence,
         ...(point ? { evidence: { pointId: point.id, readQueryId: queryId } } : {}) }
     })
-    if (!chart || chartUnavailableCode != null || points.length !== limit || !validSeniorTrendChart(chart, request, points)) {
+    if (!chart || chartUnavailableCode != null || !validTrendChart(chart, request, points, comparison?.points ?? [])) {
       return { kind: 'unavailable', evidence: { queryId, rows } }
     }
-    return { kind: 'available', chart, queryId, rows }
+    const presentation = readTrendPresentation(raw.chartPresentation, Boolean(request.compare), points, snapshot.id, through)
+    return { kind: 'available', chart, queryId, rows, ...(presentation ? { presentation } : {}) }
   } catch (error) {
     const kind = failure(error, signal)
     return { kind: kind === 'error' ? 'unavailable' : kind }

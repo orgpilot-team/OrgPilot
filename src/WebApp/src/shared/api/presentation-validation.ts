@@ -7,6 +7,20 @@ import { isRecord, validateComponent, validateFormalContent } from './contract-v
 const bounds = { charts: 10, series: 8, pointsPerSeries: 365, pointsPerChart: 2000,
   categories: 365, label: 256, lineage: 2000, bytes: 2 * 1024 * 1024 } as const
 
+export function normalizedDecimal(value: string) {
+  const trimmed = value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value
+  return trimmed === '-0' ? '0' : trimmed
+}
+
+export function exactChartValue(value: string | null): number | null {
+  if (value === null) return null
+  const exact = normalizedDecimal(value)
+  const numeric = Number(exact)
+  const scale = exact.split('.')[1]?.length ?? 0
+  return Number.isFinite(numeric) && scale <= 100 && normalizedDecimal(numeric.toFixed(scale)) === exact
+    ? numeric : null
+}
+
 export type PresentationExpectation = Readonly<{
   contentType: 'report' | 'answer'
   managerId: string

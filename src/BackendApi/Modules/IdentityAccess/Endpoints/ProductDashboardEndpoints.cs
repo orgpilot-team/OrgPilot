@@ -156,6 +156,7 @@ internal static class ProductDashboardEndpoints
     private static async Task<IResult> HistoryAsync(string scopeId, string measure, DateOnly from, DateOnly through,
         string? dimensionType, string? dimensionValue, int? limit, DateOnly? beforePeriod, string? afterDimensionValue,
         string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, bool? includeChart,
+        bool? chartComparison,
         HttpContext http, DecisionFollowUpService actors, IDashboardEvidencePort query, ProductDashboardService dashboard,
         CancellationToken token)
     {
@@ -176,12 +177,17 @@ internal static class ProductDashboardEndpoints
             {
                 return Results.BadRequest(new DashboardError("history_chart_requires_snapshot"));
             }
+            if (chartComparison == true && includeChart != true)
+            {
+                return Results.BadRequest(new DashboardError("comparison_requires_history_chart"));
+            }
             var selection = new RegisteredMetricSelection(scopeId, [measure], from, through,
                 dimensionType, dimensionValue, limit ?? 30)
             {
                 DashboardRead = true, BeforePeriod = beforePeriod, AfterDimensionValue = afterDimensionValue
             };
-            var response = await dashboard.ReadHistoryAsync(actor!, projection!, selection, token, includeChart == true);
+            var response = await dashboard.ReadHistoryAsync(actor!, projection!, selection, token,
+                includeChart == true, chartComparison == true);
             return response is null ? Results.StatusCode(403) : Results.Ok(response);
         }
         catch (ArgumentException)

@@ -329,8 +329,8 @@
 .senior-dashboard-compare,
 .senior-dashboard-analysis-footer,
 .senior-dashboard-analysis-actions,
-.senior-dashboard-chart-key,
-.senior-dashboard-chart-key > span {
+.senior-dashboard-chart-notices,
+.senior-dashboard-chart-notices > span {
   display: flex;
   align-items: center;
   gap: var(--didrah-space-compact);
@@ -354,13 +354,14 @@
 
 .senior-dashboard-metric-tabs {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
   gap: 0.33rem;
 }
 
 .senior-dashboard-metric-tabs .ant-radio-button-wrapper {
   display: grid;
   place-items: center;
+  min-inline-size: 0;
   block-size: 1.85rem;
   padding-inline: 0.2rem;
   border: 1px solid var(--didrah-color-border-subtle);
@@ -410,23 +411,10 @@
   font: var(--didrah-type-caption);
 }
 
-.senior-dashboard-chart-key {
+.senior-dashboard-chart-notices {
   flex-wrap: wrap;
   color: var(--didrah-color-text-secondary);
   font: var(--didrah-type-caption);
-}
-
-.senior-dashboard-chart-key i {
-  inline-size: 0.95rem;
-  border-block-start: 2px solid;
-}
-
-.senior-dashboard-chart-key .senior-dashboard-key-previous {
-  border-block-start-style: dashed;
-}
-
-[data-theme="dark"] .senior-dashboard-chart-key .senior-dashboard-key-previous {
-  border-block-start-style: solid;
 }
 
 .senior-dashboard-comparison-note {

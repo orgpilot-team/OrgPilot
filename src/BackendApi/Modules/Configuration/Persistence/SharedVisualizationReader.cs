@@ -65,16 +65,16 @@ internal sealed class SharedVisualizationReader(ConfigurationDbContext db) : ISh
         return leaves[0];
     }
 
-    public async Task<SharedVisualizationSetting> ReadAsync(string kpiId, string definitionId, int day,
-        bool useCurrent, CancellationToken token)
+    public async Task<SharedVisualizationSetting> ReadAsync(string kpiId, string definitionId, string policyVersion,
+        int day, bool useCurrent, CancellationToken token)
     {
-        if (!useCurrent)
-        {
-            return new(kpiId, definitionId, "line", null, null);
-        }
-        var latest = await LatestAsync(kpiId, day, token);
-        return latest is { } current && current.Change.DefinitionId == definitionId
+        var latest = useCurrent ? await LatestAsync(kpiId, day, token) : null;
+        return Resolve(kpiId, definitionId, policyVersion, latest);
+    }
+
+    internal static SharedVisualizationSetting Resolve(string kpiId, string definitionId, string policyVersion,
+        (string Id, SharedVisualizationChange Change)? latest) =>
+        latest is { } current && current.Change.DefinitionId == definitionId && current.Change.PolicyVersion == policyVersion
             ? new(kpiId, definitionId, current.Change.ChartType, current.Id, current.Id)
             : new(kpiId, definitionId, "line", null, latest?.Id);
-    }
 }

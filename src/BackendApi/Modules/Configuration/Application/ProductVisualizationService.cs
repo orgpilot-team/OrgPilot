@@ -19,7 +19,7 @@ internal sealed class ProductVisualizationService(IProductConfigurationPersisten
         var day = Day();
         var access = await authorization.RequireSeniorAsync(login, day, token);
         var (id, _) = await CurrentAsync(access, kpiId, entityId, day, token);
-        return await settings.ReadAsync(kpiId, id, day, true, token);
+        return await settings.ReadAsync(kpiId, id, EvidenceProjectionVersion.Current, day, true, token);
     }
 
     internal async Task<VisualizationPreviewView> PreviewAsync(VerifiedLogin? login, VisualizationPreviewCommand request,
@@ -32,7 +32,7 @@ internal sealed class ProductVisualizationService(IProductConfigurationPersisten
             throw new ArgumentException("Only compatible line or daily-comparison bar settings are supported.");
         }
         var (definition, proof) = await CurrentAsync(access, request.KpiId, request.EntityId, day, token);
-        var current = await settings.ReadAsync(request.KpiId, definition, day, true, token);
+        var current = await settings.ReadAsync(request.KpiId, definition, EvidenceProjectionVersion.Current, day, true, token);
         if (request.DefinitionId != definition || request.BaseVersion != current.BaseVersion)
         {
             throw new InvalidOperationException("Shared visualization proposal is stale.");
