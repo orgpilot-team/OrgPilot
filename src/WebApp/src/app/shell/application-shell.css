@@ -8,7 +8,6 @@
 .didrah-application-shell {
   --application-panel-surface: var(--didrah-color-surface-base);
   --application-panel-shadow: 0 2px 8px color-mix(in srgb, var(--didrah-color-text-primary) 9%, transparent);
-  --didrah-welcome-profile-shadow: 0 1px 4px color-mix(in srgb, var(--didrah-color-text-primary) 8%, transparent);
 
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -25,7 +24,6 @@
 [data-theme='dark'] .didrah-application-shell {
   --application-panel-surface: var(--didrah-color-canvas);
   --application-panel-shadow: 0 2px 8px color-mix(in srgb, var(--didrah-color-canvas) 24%, transparent);
-  --didrah-welcome-profile-shadow: 0 1px 4px color-mix(in srgb, var(--didrah-color-canvas) 18%, transparent);
 }
 
 [data-theme='light'] .didrah-application-shell {
@@ -43,43 +41,89 @@
   box-shadow: var(--application-panel-shadow);
 }
 
-@media (max-height: 44rem) {
-  .didrah-application-sidebar .didrah-primary-nav-header,
-  .didrah-application-sidebar .didrah-primary-nav-footer {
-    padding-block: var(--didrah-space-compact);
-  }
+.didrah-application-sidebar .didrah-primary-nav-sidebar {
+  min-block-size: 0;
+}
 
-  .didrah-application-sidebar .didrah-welcome-profile > .didrah-panel {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: var(--didrah-space-compact);
-    padding: var(--didrah-space-compact);
-  }
+.didrah-application-sidebar .didrah-primary-nav-sidebar[data-collapsed] {
+  --primary-nav-inset: var(--didrah-space-gap);
+  --primary-nav-row-inset: var(--primary-nav-inset);
+  --primary-nav-cutout-width: 0rem;
 
-  .didrah-application-sidebar .didrah-welcome-top {
-    grid-area: 1 / 2;
-  }
+  inline-size: 5rem;
+}
 
-  .didrah-application-sidebar .didrah-welcome-avatar,
-  .didrah-application-sidebar .didrah-welcome-heading br {
-    display: none;
-  }
+.didrah-application-sidebar [data-collapsed] .didrah-primary-nav-brand {
+  justify-content: center;
+  margin-block-end: 0;
+  visibility: visible;
+}
 
-  .didrah-application-sidebar .didrah-welcome-theme button {
-    --didrah-theme-switch-option-size: 1.75rem;
-  }
+.didrah-application-sidebar [data-collapsed] .didrah-primary-nav-brand span,
+.didrah-application-sidebar [data-collapsed] .didrah-primary-nav-active-detail {
+  display: none;
+}
 
-  .didrah-application-sidebar .didrah-welcome-date {
-    grid-area: 1 / 1;
-    margin: 0;
-    font: var(--didrah-type-caption);
-  }
+.didrah-application-sidebar [data-collapsed] .didrah-primary-nav-content::before {
+  mask-image: none;
+}
 
-  .didrah-application-sidebar .didrah-welcome-heading {
-    grid-column: 1 / -1;
-    margin: 0;
-    font: var(--didrah-type-control);
+.didrah-application-sidebar [data-collapsed] .didrah-primary-nav-row:has([aria-current='page'])::before {
+  inset-inline: var(--primary-nav-row-inset);
+  border-radius: var(--didrah-radius-control);
+}
+
+.didrah-application-theme-switch {
+  --didrah-theme-switch-compact-inset: 0.25rem;
+  --didrah-theme-switch-compact-size: 2rem;
+  --didrah-theme-switch-icon-size: 1.125rem;
+
+  inline-size: max-content;
+  margin-inline-start: calc(var(--primary-nav-inset) - var(--didrah-space-gap));
+}
+
+.didrah-application-sidebar-tools {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--didrah-space-compact);
+  padding-block-start: var(--didrah-space-compact);
+  border-block-start: 1px solid var(--didrah-color-border-subtle);
+}
+
+.didrah-application-sidebar [data-collapsed] .didrah-application-sidebar-tools {
+  flex-direction: column;
+  align-items: center;
+}
+
+.didrah-application-sidebar-tools > button {
+  display: grid;
+  place-items: center;
+  inline-size: var(--primary-nav-control);
+  block-size: var(--primary-nav-control);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--primary-nav-radius);
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.didrah-application-sidebar-tools > button:hover,
+.didrah-application-sidebar-tools > button[aria-haspopup][aria-expanded='true'],
+.didrah-application-sidebar-tools > button[data-current] {
+  background: var(--primary-nav-selected);
+  color: var(--primary-nav-ink);
+}
+
+.didrah-application-sidebar-tools > button:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  .didrah-application-sidebar-tools > button[data-current] {
+    border-color: ButtonText;
   }
 }
 
@@ -91,7 +135,7 @@
 
   .didrah-application-sidebar .didrah-primary-nav-header,
   .didrah-application-sidebar .didrah-primary-nav-footer {
-    padding-block: calc(var(--didrah-space-compact) / 2);
+    padding-block: var(--didrah-space-compact);
   }
 }
 
