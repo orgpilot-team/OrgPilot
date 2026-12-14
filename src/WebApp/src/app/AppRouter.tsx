@@ -1,4 +1,3 @@
-import { LogoutOutlined } from '@ant-design/icons'
 import { Button } from 'antd'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { ComponentType } from 'react'
@@ -155,6 +154,8 @@ function ProductShell() {
   const dashboardRoute = useMatch('/dashboard')
   const { revalidate, state } = useRevalidator()
   const retryInProgress = useRef(false)
+  const logoutForm = useRef<HTMLFormElement>(null)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [historySession, setHistorySession] = useState<ProductSessionResult | null>(null)
   const [resumeAfterRead, setResumeAfterRead] = useState<number | null>(null)
   const [suspended, setSuspended] = useState(() => document.visibilityState !== 'visible')
@@ -226,7 +227,7 @@ function ProductShell() {
     )
   }
 
-  const { managerId, displayName, canManageAccounts, antiforgeryToken, dashboard, pageAccess } = result.session
+  const { managerId, canManageAccounts, antiforgeryToken, dashboard, pageAccess } = result.session
   const allowedPages = productPages.filter(({ capability }) => capability === 'accounts' ? canManageAccounts && result.setupAccess !== true
     : capability === 'setup' ? result.setupAccess === true
     : capability === 'management' ? result.configurationAccess === true || Boolean(managerId && dashboard && pageAccess === 'authorized')
@@ -239,19 +240,17 @@ function ProductShell() {
   const scopeKey = JSON.stringify([managerId, canManageAccounts, dashboard?.managedScopeType,
     dashboard?.scopeId, dashboard?.organizationVersion, dashboard?.policyVersion, dashboard?.snapshotId,
     dashboard?.visibleScopes, capabilities, accessKey])
-  const logout = (
-    <form method="post" action={accountLogoutPath}>
-      <input type="hidden" name="__RequestVerificationToken" value={antiforgeryToken} />
-      <Button htmlType="submit" icon={<LogoutOutlined aria-hidden="true" />}>خروج از حساب</Button>
-    </form>
-  )
-
   return (
     <PresentationProvider key={scopeKey} value={{ managedScopeType: dashboard?.managedScopeType ?? null, pageAccess, capabilities,
       dashboardAccessKey: accessKey, dashboardScopeId: dashboard?.scopeId ?? null,
       readSuspended, accountSession: { managerId, dashboard } }}>
       {obscured && <RouteLoading />}
-      <ApplicationShell visiblePaths={visiblePaths} displayName={displayName} sidebarActions={logout} obscured={obscured} />
+      <form ref={logoutForm} method="post" action={accountLogoutPath} hidden>
+        <input type="hidden" name="__RequestVerificationToken" value={antiforgeryToken} />
+      </form>
+      <ApplicationShell visiblePaths={visiblePaths} obscured={obscured} collapsed={sidebarCollapsed}
+        onToggleSidebar={() => setSidebarCollapsed((previous) => !previous)}
+        onLogout={() => logoutForm.current?.requestSubmit()} />
     </PresentationProvider>
   )
 }
