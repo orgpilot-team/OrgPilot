@@ -3,7 +3,8 @@ using OrgPilot.Foundation.Replay;
 
 namespace OrgPilot.SchedulerReplay;
 
-internal sealed class ReplayCommand(RunStatusClient client, TimeProvider time, ILogger<ReplayCommand> logger)
+internal sealed class ReplayCommand(RunStatusClient client, TimeProvider time, ILogger<ReplayCommand> logger,
+    ReplayDayBudget budget)
 {
     public async Task<int> RunAsync(int first, int last, CancellationToken cancellationToken)
     {
@@ -18,7 +19,7 @@ internal sealed class ReplayCommand(RunStatusClient client, TimeProvider time, I
         {
             var cutoff = calendar.CutoffFor(day);
             using var timeout = new CancellationTokenSource(
-                TimeSpan.FromSeconds(DurableJobPolicy.DaySeconds + 2 * DurableJobPolicy.PollSeconds), time);
+                TimeSpan.FromSeconds(budget.Seconds + 2 * DurableJobPolicy.PollSeconds), time);
             using var dayCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
             var token = dayCancellation.Token;
             try

@@ -13,6 +13,18 @@ public static class DurableJobPolicy
     public const int MaximumAttempts = 2;
 }
 
+public sealed class ReplayDayBudget
+{
+    public ReplayDayBudget(int seconds)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(seconds, DurableJobPolicy.DaySeconds);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(seconds, 3600);
+        Seconds = seconds;
+    }
+
+    public int Seconds { get; }
+}
+
 public static class ReplayStages
 {
     public const string Intake = "intake";

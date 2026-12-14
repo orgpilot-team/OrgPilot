@@ -5,6 +5,52 @@ prepare_env
 load_env
 trap cleanup EXIT
 
+# TEMP: report-recovery development loop. The complete integration suite remains
+# available on pull requests, manual dispatch and other branches.
+if [[ "${ORGPILOT_CI_REPORTS_ONLY:-false}" == true && "${GITHUB_EVENT_NAME:-}" == push &&
+      "${GITHUB_REF:-}" == refs/heads/msoltani/feat/reports ]]; then
+  product config --quiet
+  product build backend-api database-migrate background-worker worker-database-migrate scheduler-replay analytics-acceptance
+  product up -d --wait --wait-timeout 240 backend-api background-worker scheduler-replay
+  product exec -T postgresql psql -U orgpilot_admin -d orgpilot -v ON_ERROR_STOP=1 < deploy/postgresql/scoped-evidence-reader.sql
+  wait_http http://127.0.0.1:5080/health/ready
+  product run --rm --no-deps scheduler-replay --check
+
+  for check in --check-migrations --check-manager-identity --check-report-writer \
+      --check-product-replay-selection --check-chart-presentation; do
+    product run --rm --no-deps analytics-acceptance "$check"
+  done
+
+  git sparse-checkout add docs/arka_dataset/output_contract
+  schema_dir="${RUNNER_TEMP}/orgpilot-report-schemas"
+  install -d -m 755 "$schema_dir" "$schema_dir/output_contract"
+  # The CI secret setup uses umask 077; the acceptance container is non-root.
+  chmod 755 "$schema_dir" "$schema_dir/output_contract"
+  install -m 644 docs/arka_dataset/output_contract/{qa_answer_schema,brief_schema}.json "$schema_dir/output_contract/"
+  product run --rm --no-deps -v "$schema_dir:/stage6-data:ro" \
+    -e DATA_DIR=/stage6-data analytics-acceptance --check-report-escalation
+
+  # The publication/restatement and authorization checks share this database fixture.
+  # Keep its complete execution rather than skipping prerequisite fixture assertions.
+  contract_file="$schema_dir/web-v1.openapi.json"
+  install -m 644 src/WebApp/src/shared/api/web-v1.openapi.json "$contract_file"
+  product run --rm --no-deps -v "$schema_dir:/stage6-data:ro" \
+    -v "$contract_file:/stage7-web-v1.openapi.json:ro" \
+    -e WEB_API_CONTRACT_PATH=/stage7-web-v1.openapi.json \
+    -e DATA_DIR=/stage6-data \
+    -e "Backend__BaseUrl=http://backend-api:8080" \
+    -e "ConnectionStrings__EvidenceFixture=Host=postgresql;Database=orgpilot;Username=orgpilot_admin;Password=$ORGPILOT_POSTGRES_PASSWORD;Timeout=5;GSS Encryption Mode=Disable" \
+    analytics-acceptance --check-extended-evidence
+
+  {
+    echo '## Focused report recovery integration (temporary)'
+    echo '- Backend, Worker, Scheduler and acceptance build; fresh database migration checks.'
+    echo '- Report writer, escalation, access, chart, selected replay and extended evidence/publication checks.'
+    echo '- Full product, browser and first-install suites are deferred on this feature-branch push only.'
+  } >> "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
+
 product config --quiet
 identity config --quiet
 # Validate the login redirect and generated visual assets before the integration build.
@@ -59,6 +105,7 @@ acceptance --check-account-provisioning
 
 # Stage 6 deterministic component gates. No model endpoint or credentials are required.
 acceptance --check-report-writer
+acceptance --check-product-replay-selection
 acceptance --check-chart-presentation
 acceptance --check-decision-review
 acceptance --check-decision-effects
@@ -70,7 +117,7 @@ test -f docs/arka_dataset/output_contract/brief_schema.json
 schema_dir="${RUNNER_TEMP}/orgpilot-stage6-schemas"
 install -d -m 755 "$schema_dir" "$schema_dir/output_contract"
 install -m 644 docs/arka_dataset/output_contract/{qa_answer_schema,brief_schema}.json "$schema_dir/output_contract/"
-for check in --check-question-answer --check-submission-export; do
+for check in --check-question-answer --check-submission-export --check-report-escalation; do
   product run --rm --no-deps -v "$schema_dir:/stage6-data:ro" \
     -e DATA_DIR=/stage6-data analytics-acceptance "$check"
 done

@@ -36,9 +36,13 @@ jobs:
           bash -n deploy/ci/integration.sh
           bash -n deploy/ci/preview.sh
       - name: Build, deploy and verify disposable product stack
+        env:
+          # TEMP: focused report recovery checks on feature-branch pushes only.
+          ORGPILOT_CI_REPORTS_ONLY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/msoltani/feat/reports' }}
         run: bash deploy/ci/integration.sh
 
   bootstrap-http:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/msoltani/feat/reports'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -63,6 +67,7 @@ jobs:
         run: bash deploy/ci/bootstrap-http.sh
 
   preview-gateway:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/msoltani/feat/reports'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:

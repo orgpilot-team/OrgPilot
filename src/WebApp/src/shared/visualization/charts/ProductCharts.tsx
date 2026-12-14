@@ -28,34 +28,45 @@ function ExactPlotUnavailable() {
   return <p role="status">نمایش دقیق نمودار ممکن نیست. مقدارهای دقیق در جدول داده‌ها آمده‌اند.</p>
 }
 
-function ProductChart({chart}:{chart:ChartSpec}) {
+function ProductChart({ chart, requireExactPlot, formatCategory }: {
+  chart: ChartSpec; requireExactPlot: boolean; formatCategory?: ProductChartFormat['formatCategory']
+}) {
+  const format = { formatCategory }
   const series: (BarSeriesOption|PieSeriesOption)[]=chart.type==='donut' ?
-    [{type:'pie',radius:['42%','70%'],data:chart.categories.map((cat,i)=>({name:cat.labelFa,value:exactChartValue(chart.series[0].points[i].value)!}))}]
+    [{type:'pie',radius:['42%','70%'],data:chart.categories.map((cat,i)=>({name:categoryText(cat, format),value:exactChartValue(chart.series[0].points[i].value)!}))}]
     : chart.series.map((s) => ({ type: 'bar', stack: 'total', name: s.labelFa, data: s.points.map(p => exactChartValue(p.value)) }))
   const formatter: TooltipFormatter = (params) => {
     const index = (Array.isArray(params) ? params[0] : params)?.dataIndex
     const category = chart.categories[index]
-    return category ? tooltipContent(`${category.labelFa} · ${chart.unit}`, chart.series.map((entry) => ({
-      label: entry.labelFa, value: pointText(entry.points[index]),
-    }))) : ''
+    if (!category) return ''
+    const rows = chart.series.map((entry) => ({ label: entry.labelFa, value: pointText(entry.points[index]) }))
+    if (requireExactPlot && chart.targetLine) rows.push({ label: chart.targetLine.labelFa,
+      value: chart.targetLine.displayText ?? chart.targetLine.value })
+    return tooltipContent(`${categoryText(category, format)} · ${chart.unit}`, rows)
+  }
+  if (requireExactPlot && chart.type !== 'donut' && chart.targetLine &&
+      exactChartValue(chart.targetLine.value) !== null && series[0]?.type === 'bar') {
+    series[0].markLine = { symbol: 'none', data: [{ name: chart.targetLine.labelFa,
+      yAxis: exactChartValue(chart.targetLine.value)!, label: { formatter: chart.targetLine.displayText ?? chart.targetLine.value } }] }
   }
   const option:ChartOption={
     animation:false,tooltip:{trigger:chart.type==='donut'?'item':'axis',renderMode:'html',confine:true,formatter},
     legend:{show:chart.series.length>1||chart.type==='donut'},
     ...(chart.type==='donut'?{}:{grid:{left:12,right:16,top:36,bottom:22,outerBoundsMode:'same' as const},
-      xAxis:{type:'category' as const,data:chart.categories.map(c=>c.labelFa),axisLabel:{hideOverlap:true}},
+      xAxis:{type:'category' as const,data:chart.categories.map(c=>categoryText(c, format)),axisLabel:{hideOverlap:true}},
       yAxis:{type:'value' as const,name:chart.unit}}),series,
   }
   return <section className="didrah-assistant-analysis-chart didrah-product-chart" aria-label={chart.titleFa}>
     <ProductChartTitle title={chart.titleFa} />
-    {canPlot(chart) ? <ChartHost name={chart.titleFa} option={option} deferUntilVisible /> : <ExactPlotUnavailable />}
+    {canPlot(chart) && (!requireExactPlot || !chart.targetLine || exactChartValue(chart.targetLine.value) !== null) ? <ChartHost name={chart.titleFa} option={option} deferUntilVisible /> : <ExactPlotUnavailable />}
     <details className="didrah-product-chart-evidence didrah-scrollbar"><summary>داده‌ها و شواهد نمودار</summary>
       <table><caption>{chart.titleFa} · {chart.unit}</caption>
         <thead><tr><th scope="col">دسته</th>{chart.series.map(s=><th scope="col" key={s.id}>{s.labelFa}</th>)}</tr></thead>
-        <tbody>{chart.categories.map((c,i)=><tr key={c.id}><th scope="row">{c.labelFa}</th>
+        <tbody>{chart.categories.map((c,i)=><tr key={c.id}><th scope="row">{categoryText(c, format)}</th>
           {chart.series.map(s=><td key={s.id}><bdi>{s.points[i].value??'ثبت نشده'}</bdi>
             <small> · <bdi>{s.points[i].lineage.queryId}</bdi></small></td>)}</tr>)}</tbody>
       </table>
+      {requireExactPlot && <ProductChartReferenceEvidence chart={chart} />}
       <p>نسخهٔ داده: <bdi>{chart.snapshotId}</bdi></p>
     </details>
   </section>
@@ -274,7 +285,9 @@ export function ProductChartReferenceEvidence({ chart, references, formatDate }:
   </>
 }
 
-function ProductLuminousChart({ chart, presentation }: { chart: ChartSpec; presentation: ProductChartPresentation }) {
+function ProductLuminousChart({ chart, presentation, requireExactPlot = false }: {
+  chart: ChartSpec; presentation: ProductChartPresentation; requireExactPlot?: boolean
+}) {
   const { theme } = useDidrahTheme()
   const option = useMemo(() => createProductChartOption(chart, theme, presentation), [chart, theme, presentation])
   const { references } = presentation
@@ -304,7 +317,7 @@ function ProductLuminousChart({ chart, presentation }: { chart: ChartSpec; prese
         [id, labelFa, points.map(({ value }) => value === null)])]),
   }), [chart, option.yAxis, presentation, references])
 
-  const plottable = canPlot(chart)
+  const plottable = canPlot(chart) && (!requireExactPlot || !chart.targetLine || exactChartValue(chart.targetLine.value) !== null)
   return <section className="didrah-product-chart didrah-product-chart-luminous" aria-label={chart.titleFa}>
     {presentation.showTitle !== false && <ProductChartTitle title={chart.titleFa} />}
     <p className="didrah-product-chart-unit">{chart.unit}</p>
@@ -331,15 +344,19 @@ function ProductLuminousChart({ chart, presentation }: { chart: ChartSpec; prese
   </section>
 }
 
-export function ProductCharts({ charts, unavailable, presentation }: {
+export function ProductCharts({ charts, unavailable, presentation, requireExactPlot = false, formatCategory }: {
   charts: readonly ChartSpec[]; unavailable: readonly ChartUnavailable[]; presentation?: ProductChartPresentation
+  requireExactPlot?: boolean; formatCategory?: ProductChartFormat['formatCategory']
 }) {
+  const format = <T extends ProductChartPresentation>(value: T): T =>
+    formatCategory ? { ...value, formatCategory } : value
   return <>{charts.map(chart => {
-    if (chart.type === 'line') return <ProductLuminousChart key={chart.chartId} chart={chart}
-      presentation={presentation?.kind === 'luminous-line' ? presentation : defaultLine} />
-    if (chart.type === 'bar' || chart.type === 'grouped_bar') return <ProductLuminousChart key={chart.chartId} chart={chart}
-      presentation={presentation?.kind === 'luminous-column' ? presentation : defaultColumn} />
-    return <ProductChart key={chart.chartId} chart={chart} />
+    if (chart.type === 'line') return <ProductLuminousChart key={chart.chartId} chart={chart} requireExactPlot={requireExactPlot}
+      presentation={format(presentation?.kind === 'luminous-line' ? presentation : defaultLine)} />
+    if (chart.type === 'bar' || chart.type === 'grouped_bar') return <ProductLuminousChart key={chart.chartId} chart={chart} requireExactPlot={requireExactPlot}
+      presentation={format(presentation?.kind === 'luminous-column' ? presentation : defaultColumn)} />
+    return <ProductChart key={chart.chartId} chart={chart} requireExactPlot={requireExactPlot}
+      formatCategory={formatCategory ?? presentation?.formatCategory} />
   })}
     {unavailable.map(chart=><p role="status" key={chart.chartId}>{chart.messageFa}</p>)}</>
 }

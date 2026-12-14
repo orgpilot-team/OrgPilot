@@ -435,6 +435,59 @@ namespace OrgPilot.BackendApi.Modules.PublicationDelivery.InsightBriefMigrations
                         });
                 });
 
+            modelBuilder.Entity("OrgPilot.BackendApi.Modules.PublicationDelivery.Persistence.Models.ReportPublicationValidationReceiptsRow", b =>
+                {
+                    b.Property<string>("ReceiptId")
+                        .HasColumnType("text")
+                        .HasColumnName("receipt_id");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("content_hash");
+
+                    b.Property<string>("EvidenceId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("evidence_id");
+
+                    b.Property<string>("PublicationReason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("publication_reason");
+
+                    b.Property<DateTimeOffset>("ValidatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("validated_at")
+                        .HasDefaultValueSql("clock_timestamp()");
+
+                    b.Property<string>("ValidatorVersion")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("validator_version");
+
+                    b.Property<string>("VersionRef")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("version_ref");
+
+                    b.HasKey("ReceiptId")
+                        .HasName("publication_validation_receipts_pkey");
+
+                    b.HasAlternateKey("VersionRef")
+                        .HasName("publication_validation_receipts_version_ref_key");
+
+                    b.ToTable("publication_validation_receipts", "report_analysis", t =>
+                        {
+                            t.HasCheckConstraint("publication_validation_receipts_evidence_id_check", "btrim(evidence_id) <> ''");
+
+                            t.HasCheckConstraint("publication_validation_receipts_publication_reason_check", "publication_reason IN ('scheduled','publication-deadline-expired')");
+
+                            t.HasCheckConstraint("publication_validation_receipts_validator_version_check", "btrim(validator_version) <> ''");
+                        });
+                });
+
             modelBuilder.Entity("OrgPilot.BackendApi.Modules.PublicationDelivery.Persistence.Models.ReportPublishedVersionsRow", b =>
                 {
                     b.Property<string>("VersionRef")
@@ -550,6 +603,9 @@ namespace OrgPilot.BackendApi.Modules.PublicationDelivery.InsightBriefMigrations
 
                     b.HasAlternateKey("ValidationReceiptRef")
                         .HasName("published_versions_validation_receipt_ref_key");
+
+                    b.HasAlternateKey("VersionRef", "ValidationReceiptRef", "ContentHash")
+                        .HasName("published_versions_final_validation_binding");
 
                     b.HasAlternateKey("ReplayId", "ReportDay", "ManagerId", "SnapshotId")
                         .HasName("published_versions_replay_id_report_day_manager_id_snapshot_key");
@@ -897,6 +953,17 @@ namespace OrgPilot.BackendApi.Modules.PublicationDelivery.InsightBriefMigrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("insight_briefs_result_id_episode_id_fkey");
+                });
+
+            modelBuilder.Entity("OrgPilot.BackendApi.Modules.PublicationDelivery.Persistence.Models.ReportPublicationValidationReceiptsRow", b =>
+                {
+                    b.HasOne("OrgPilot.BackendApi.Modules.PublicationDelivery.Persistence.Models.ReportPublishedVersionsRow", null)
+                        .WithMany()
+                        .HasForeignKey("VersionRef", "ReceiptId", "ContentHash")
+                        .HasPrincipalKey("VersionRef", "ValidationReceiptRef", "ContentHash")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("publication_validation_version_fkey");
                 });
 
             modelBuilder.Entity("OrgPilot.BackendApi.Modules.PublicationDelivery.Persistence.Models.ReportPublishedVersionsRow", b =>

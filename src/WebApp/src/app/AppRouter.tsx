@@ -78,6 +78,11 @@ const productPages: readonly ProductPage[] = [
     load: async () => (await import('../features/dashboard/DashboardPage')).DashboardPage,
   },
   {
+    path: '/reports',
+    capability: 'dashboard',
+    load: async () => (await import('../features/reports/ReportsPage')).ReportsPage,
+  },
+  {
     path: '/management',
     capability: 'management',
     load: async () => (await import('../features/management/ManagementPage')).ManagementPage,
@@ -152,6 +157,7 @@ function ProductShell() {
   const result = useLoaderData<ProductSessionResult>()
   const workflowRoute = useMatch('/workflow-control')
   const dashboardRoute = useMatch('/dashboard')
+  const reportsRoute = useMatch('/reports')
   const { revalidate, state } = useRevalidator()
   const retryInProgress = useRef(false)
   const logoutForm = useRef<HTMLFormElement>(null)
@@ -162,7 +168,7 @@ function ProductShell() {
   const authenticated = result.kind === 'authenticated'
   const awaitingResume = resumeAfterRead !== null && result.readId <= resumeAfterRead
   const watchSession = authenticated || awaitingResume
-  const hasCachedPage = Boolean(workflowRoute ||
+  const hasCachedPage = Boolean(workflowRoute || reportsRoute ||
     (dashboardRoute && authenticated && result.session.dashboard?.managedScopeType === 'organization'))
   if (historySession && historySession !== result) setHistorySession(null)
   if (resumeAfterRead !== null && !awaitingResume) setResumeAfterRead(null)
@@ -232,7 +238,7 @@ function ProductShell() {
     : capability === 'setup' ? result.setupAccess === true
     : capability === 'management' ? result.configurationAccess === true || Boolean(managerId && dashboard && pageAccess === 'authorized')
       : result.session.capabilities.includes(capability))
-  const capabilities = allowedPages.map(({ capability }) => capability)
+  const capabilities = [...new Set(allowedPages.map(({ capability }) => capability))]
   const visiblePaths = allowedPages.map(({ path }) => path)
   const accessKey = dashboardAccessKey(result.session)
   const readSuspended = suspended || awaitingResume
@@ -275,7 +281,7 @@ function createProductRoute({ path, capability, load }: ProductPage): RouteObjec
           description="در حال حاضر دسترسی به صفحات قابل بررسی نیست." />
       }
       if (!capabilities.includes(capability)) return <ForbiddenState />
-      if (capability === 'dashboard' && managedScopeType === null) return <MissingDashboardContext />
+      if (path === '/dashboard' && managedScopeType === null) return <MissingDashboardContext />
       return <Page />
     }
 

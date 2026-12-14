@@ -9,7 +9,7 @@ using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
-internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHocEvidenceQueryPort, IReportEvidencePort,
+internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource, ProductReplayContext? replay = null) : IAdHocEvidenceQueryPort, IReportEvidencePort,
     ICommandReceiptPort, IPinnedArchivePort, INativeKpiEvidencePort, IQuestionEvidencePort, IDashboardEvidencePort, IPublishedReportReadPort
 {
     private const int MaximumRows = 256;
@@ -17,6 +17,8 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
 
     public async Task<EvidenceProjection?> ReadLatestProjectionAsync(CancellationToken cancellationToken)
     {
+        if (replay is not null) return (await replay.ReadAsync(cancellationToken))?.Projection;
+
         await using var command = dataSource.CreateCommand("""
             WITH latest AS (
                 SELECT snapshot_id, cutoff FROM scoped_evidence.projections ORDER BY cutoff DESC LIMIT 2
@@ -32,6 +34,13 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
 
     public async Task<EvidenceProjection?> ReadProjectionAtCutoffAsync(DateOnly cutoff, CancellationToken token)
     {
+        if (replay is not null)
+        {
+            var rows = await ReadReplayDatesAsync(cutoff, cutoff, token);
+            return rows.SingleOrDefault(row => row.Preferred) is { } row
+                ? await ReadProjectionAsync(row.SnapshotId, token) : null;
+        }
+
         await using var command = dataSource.CreateCommand("""
             SELECT scoped_evidence.resolve_dashboard_snapshot(@cutoff)
             """);
@@ -47,6 +56,12 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         {
             return [];
         }
+        if (replay is not null)
+        {
+            return (await ReadReplayDatesAsync(from, through, token)).Where(row => row.Preferred)
+                .Select(row => (row.Date, row.SnapshotId, row.Reason)).ToArray();
+        }
+
         await using var command = dataSource.CreateCommand("""
             SELECT * FROM scoped_evidence.read_dashboard_dates(@from,@through)
             """);
@@ -66,6 +81,11 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         DateOnly from, DateOnly through, CancellationToken token)
     {
         if (from > through || through.DayNumber - from.DayNumber > 30) return [];
+        if (replay is not null)
+        {
+            return (await ReadReplayDatesAsync(from, through, token)).Select(row => (row.Date, row.SnapshotId)).ToArray();
+        }
+
         // The existing resolver fails closed on an ambiguous or incomplete restatement chain.
         // Only dates with a valid resolution can expose any revision; no raw business data is read.
         await using var command = dataSource.CreateCommand("""
@@ -90,6 +110,36 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
             rows.Add((reader.GetFieldValue<DateOnly>(0), reader.GetString(1)));
         }
         return rows;
+    }
+
+    private sealed record ReplayDate(DateOnly Date, string SnapshotId, string? Reason, bool Preferred);
+
+    private async Task<IReadOnlyList<ReplayDate>> ReadReplayDatesAsync(DateOnly from, DateOnly through,
+        CancellationToken token)
+    {
+        if (replay is null || await replay.ReadAsync(token) is not { } active || from > active.Run.Cutoff) return [];
+
+        await using var command = dataSource.CreateCommand("""
+            SELECT * FROM scoped_evidence.read_product_replay_dates(@replay,@drop,@from,@through)
+            """);
+        AddReplaySelection(command, replay.Selection);
+        command.Parameters.AddWithValue("from", from);
+        command.Parameters.AddWithValue("through", through > active.Run.Cutoff ? active.Run.Cutoff : through);
+        var rows = new List<ReplayDate>();
+        await using var reader = await command.ExecuteReaderAsync(token);
+        while (await reader.ReadAsync(token))
+        {
+            if (rows.Count == MaximumRows) throw new InvalidDataException("Replay revision discovery exceeds its bound.");
+            rows.Add(new(reader.GetFieldValue<DateOnly>(0), reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetBoolean(3)));
+        }
+        return rows;
+    }
+
+    private static void AddReplaySelection(NpgsqlCommand command, ProductReplaySelection selection)
+    {
+        command.Parameters.AddWithValue("replay", selection.ReplayId);
+        command.Parameters.AddWithValue("drop", selection.LastDropDay);
     }
 
     public async Task<DateOnly?> ReadCutoffAsync(string snapshotId, CancellationToken cancellationToken)
@@ -368,10 +418,12 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource) : IAdHo
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await BindGrantAsync(connection, transaction, grant, useReaderRole: false, cancellationToken);
         var versions = new List<ScopedPublishedReportVersion>();
-        await using (var command = new NpgsqlCommand("""
-            SELECT * FROM report_analysis.read_product_report_versions(@version,@before,@limit)
-            """, connection, transaction))
+        var sql = replay is null
+            ? "SELECT * FROM report_analysis.read_product_report_versions(@version,@before,@limit)"
+            : "SELECT * FROM report_analysis.read_product_replay_report_versions(@replay,@drop,@version,@before,@limit)";
+        await using (var command = new NpgsqlCommand(sql, connection, transaction))
         {
+            if (replay is not null) AddReplaySelection(command, replay.Selection);
             command.Parameters.AddWithValue("version", NpgsqlDbType.Text, (object?)versionRef ?? DBNull.Value);
             command.Parameters.AddWithValue("before", NpgsqlDbType.Text, (object?)beforeVersionRef ?? DBNull.Value);
             command.Parameters.AddWithValue("limit", limit);

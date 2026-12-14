@@ -2,9 +2,10 @@ import type { AccountSession } from '../../shared/session/account-session.ts'
 import { dashboardAccessKey, fetchAccountSession } from '../../shared/session/account-session.ts'
 import { productRequest, productUrl, ProductHttpError } from '../../shared/api/product-http.ts'
 import type { QuestionHistoryItem, QuestionHistoryPage, QuestionStatusView, QuestionAdmissionView, ManagerQuestionRequest,
-  ReportVersionPage, ReportVersionView, ScopedPublishedReportVersion, DocumentAdmission, DocumentStatusView,
+  ScopedPublishedReportVersion, DocumentAdmission, DocumentStatusView,
   DecisionWorklistResponse } from '../../shared/api/account-contract.ts'
-import { readQuestionStatus, readReportVersion } from '../../shared/api/presentation-validation.ts'
+import { readQuestionStatus } from '../../shared/api/presentation-validation.ts'
+export { reportVersion, reportVersions } from '../../shared/api/published-report-api.ts'
 
 export type AssistantSession = AccountSession & { managerId: string; dashboard: NonNullable<AccountSession['dashboard']> }
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
@@ -30,25 +31,6 @@ export async function questionHistory(s: AssistantSession, signal: AbortSignal,
     value.items.every(x=>[x.jobId,x.questionId,x.conversationId,x.text,x.scopeId,x.snapshotId].every(text) &&
       Number.isFinite(Date.parse(x.createdAt)) && ['metrics','workflow','workload','workload-totals','sales-target','decision-effects'].includes(x.resource)) &&
     (value.nextBeforeCreatedAt === null) === (value.nextBeforeJobId === null))
-  return value
-}
-export async function reportVersions(s: AssistantSession, signal: AbortSignal, beforeVersionRef?: string) {
-  const value=await productRequest<ReportVersionPage>('GetReportVersions',
-    productUrl('reports',{expectedSnapshotId:s.dashboard.snapshotId,limit:20,beforeVersionRef}),signal)
-  assert(value.snapshotId===s.dashboard.snapshotId && value.scopeId===s.dashboard.scopeId &&
-    value.items.length<=20 && new Set(value.items.map(x=>x.versionRef)).size===value.items.length &&
-    value.items.every(x=>x.scopeId===s.dashboard.scopeId && x.policyVersion===s.dashboard.policyVersion &&
-      x.organizationVersion===s.dashboard.organizationVersion &&
-      [x.versionRef,x.reportId,x.snapshotId,x.dataThrough,x.publishedAt].every(text)))
-  return value
-}
-export async function reportVersion(s: AssistantSession, item: ScopedPublishedReportVersion, signal: AbortSignal) {
-  const raw=await productRequest<ReportVersionView>('GetReportVersion',
-    productUrl('reports/version',{expectedSnapshotId:s.dashboard.snapshotId,versionRef:item.versionRef}),signal)
-  const value=readReportVersion(raw,{contentType:'report',managerId:s.managerId,contentId:item.reportId,
-    contentVersion:item.versionRef,scopeRef:item.scopeId,snapshotId:item.snapshotId,
-    reportDay:Number(item.reportDay),organizationVersion:item.organizationVersion,policyVersion:item.policyVersion})
-  assert(value)
   return value
 }
 export async function submitQuestion(s: AssistantSession, request: ManagerQuestionRequest, signal: AbortSignal) {

@@ -14,6 +14,14 @@ internal sealed record SettledWriter(string State, string? Input, string? Narrat
 
 internal sealed class PostgreSqlScheduledReportStore(NpgsqlDataSource source)
 {
+    internal async Task<string?> ReadRecoveryRunAsync(string replayId, int drop, CancellationToken token)
+    {
+        await using var command = source.CreateCommand("SELECT report_analysis.read_report_recovery_run(@replay,@drop)");
+        command.Parameters.AddWithValue("replay", replayId);
+        command.Parameters.AddWithValue("drop", drop);
+        return await command.ExecuteScalarAsync(token) as string;
+    }
+
     internal async Task<IReadOnlyList<ScheduledReport>> ReadReportsAsync(string runId, CancellationToken token)
     {
         await using var command = source.CreateCommand("""

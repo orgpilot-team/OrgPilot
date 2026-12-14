@@ -88,6 +88,8 @@ internal static class DecisionFollowUpEndpoints
         {
             return Results.StatusCode(403);
         }
+        if (actors.IsReplayPinned) return Results.NotFound();
+
         if (assessmentId is not null && (!DecisionFollowUpPolicy.HasText(assessmentId, 100) || expectedSnapshotId is null))
         {
             return Results.BadRequest(new ProductCommandError("assessment_requires_snapshot"));
@@ -105,7 +107,7 @@ internal static class DecisionFollowUpEndpoints
         DecisionFollowUpService service, Func<DecisionActor, Task> apply, CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (!await antiforgery.IsRequestValidAsync(http) ||
+        if (service.IsReplayPinned || !await antiforgery.IsRequestValidAsync(http) ||
             await service.ResolveActorAsync(ProductLogin.ReadLogin(http.User), cancellationToken) is not { } actor)
         {
             return Results.StatusCode(403);

@@ -99,6 +99,8 @@ internal static class RestatementPublicationChecks
                 "Publication rejects a selected source outside the accepted writer insights and saves no report.");
             var published = await publisher.PublishAsync(originalRun, original, originalPayload, trace,
                 projection.Evidence.Numbers, default, selectedOptions: rendered.SelectedOptions);
+            check(await HasFinalValidationAsync(published, original, "scheduled"),
+                "Normal publication atomically saves the final validation receipt bound to the durable version and pinned evidence.");
             var after = await proposals.ReadAsync(actor, default, includePublication: true);
             check(after.Count == 2 && after.Single(proposal => proposal.SourceRef == selectedRef).ReportVersionRef == published.VersionRef &&
                 after.Single(proposal => proposal.SourceRef == otherRef).ReportVersionRef is null &&
@@ -263,6 +265,9 @@ internal static class RestatementPublicationChecks
                     expiredRow.Report, Brief(expiredNumber), trace, [expiredNumber], default, expiredRow.PreviousRef)) &&
                 !(await store.ReadRestatementsAsync(expired.Run, default)).Single().Report.Exported,
                 "An expired unpublished correction cannot satisfy restatement coverage");
+            check(await RejectPostgresAsync("42501", () => publisher.PublishAsync(expired.Run,
+                    expiredRow.Report, Brief(expiredNumber), trace, [expiredNumber], default, expiredRow.PreviousRef,
+                    recovery: true)), "Deadline recovery is denied without its explicit development grant.");
 
             // Publish a separate legacy original with the same visible decision card and no stored source.
             var legacyRun = replay + "-legacy";
@@ -303,6 +308,75 @@ internal static class RestatementPublicationChecks
                 (await proposals.ReadAsync(actor, default, includePublication: true))
                     .Single(proposal => proposal.ReportId == legacy.Id).ReportVersionRef is null,
                 "A readable legacy original with the same decision card remains unbound after a provenance-aware retry.");
+
+            var late = await SeedCorrectionAsync(4, 29m);
+            var lateRow = (await store.ReadRestatementsAsync(late.Run, default)).Single();
+            var lateNumber = await ReadCorrectionAsync(late);
+            await using (var expire = fixture.CreateCommand("""
+                UPDATE run_control.runs SET due_at=clock_timestamp()-interval '1 second' WHERE id=@run
+                """))
+            {
+                expire.Parameters.AddWithValue("run", late.Run);
+                await expire.ExecuteNonQueryAsync();
+            }
+            // Exercise the same role and narrow development grants used by the recovery endpoint.
+            // This fixture runs only on the disposable acceptance database.
+            await using (var grant = fixture.CreateCommand("""
+                GRANT EXECUTE ON FUNCTION report_analysis.read_report_recovery_run(text,int),
+                    report_analysis.read_existing_recovery_version(text,text),
+                    report_analysis.recover_validated_report(text,text,text,text,text,text,text,text,jsonb,jsonb)
+                    TO orgpilot_api
+                """))
+            {
+                await grant.ExecuteNonQueryAsync();
+            }
+
+            try
+            {
+                check(await store.ReadRecoveryRunAsync(replay, 4, default) == late.Run &&
+                    await store.ReadRecoveryRunAsync(replay + "-missing", 4, default) is null &&
+                    await publisher.ReadExistingRecoveryAsync(late.Run, lateRow.Report.Id, default) is null,
+                    "Recovery is restricted to an existing completed and closed run.");
+                check(await RejectPostgresAsync("22023", () => publisher.PublishAsync(late.Run,
+                        lateRow.Report with { ConfigurationVersion = "wrong-configuration" }, Brief(lateNumber), trace,
+                        [lateNumber], default, lateRow.PreviousRef, recovery: true)),
+                    "A final validation receipt cannot be committed against a different pinned configuration.");
+                var recovered = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ =>
+                    publisher.PublishAsync(late.Run, lateRow.Report, Brief(lateNumber), trace,
+                        [lateNumber], default, lateRow.PreviousRef, recovery: true)));
+                check(recovered.All(version => version == recovered[0]) &&
+                    await HasFinalValidationAsync(recovered[0], lateRow.Report, "publication-deadline-expired") &&
+                    await publisher.ReadExistingRecoveryAsync(late.Run, lateRow.Report.Id, default) == recovered[0] &&
+                    !(await store.ReadRestatementsAsync(late.Run, default)).Single().Report.Exported,
+                    "Concurrent deadline recovery commits one immutable version and one receipt without certifying on-time coverage.");
+            }
+            finally
+            {
+                await using var revoke = fixture.CreateCommand("""
+                    REVOKE EXECUTE ON FUNCTION report_analysis.read_report_recovery_run(text,int),
+                        report_analysis.read_existing_recovery_version(text,text),
+                        report_analysis.recover_validated_report(text,text,text,text,text,text,text,text,jsonb,jsonb)
+                        FROM orgpilot_api
+                    """);
+                await revoke.ExecuteNonQueryAsync();
+            }
+
+            async Task<bool> HasFinalValidationAsync(PublishedReportVersion version, ScheduledReport source, string reason)
+            {
+                await using var command = fixture.CreateCommand("""
+                    SELECT count(*)=1 FROM report_analysis.publication_validation_receipts r
+                    JOIN report_analysis.published_versions v
+                        ON (v.version_ref,v.validation_receipt_ref,v.content_hash)=(r.version_ref,r.receipt_id,r.content_hash)
+                    JOIN report_evidence.internal_reports i ON i."ReportId"=v.report_id AND i."EvidenceId"=r.evidence_id
+                    WHERE v.version_ref=@version AND v.snapshot_id=@snapshot AND v.manager_id=@manager
+                        AND r.publication_reason=@reason AND r.validator_version='formal-brief-v1'
+                    """);
+                command.Parameters.AddWithValue("version", version.VersionRef);
+                command.Parameters.AddWithValue("snapshot", source.Snapshot.Id);
+                command.Parameters.AddWithValue("manager", source.ActorId);
+                command.Parameters.AddWithValue("reason", reason);
+                return await command.ExecuteScalarAsync() is true;
+            }
 
             async Task<string?> ReadPublishedChartsAsync(string version)
             {

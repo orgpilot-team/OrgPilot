@@ -227,8 +227,35 @@ internal static class ReportSchemaMapping
             entity.Property(row => row.ChartBundleHash).HasColumnName("chart_bundle_hash").HasColumnType("text").IsRequired(false);
             entity.HasKey("VersionRef").HasName("published_versions_pkey");
             entity.HasAlternateKey("ValidationReceiptRef").HasName("published_versions_validation_receipt_ref_key");
+            entity.HasAlternateKey("VersionRef", "ValidationReceiptRef", "ContentHash")
+                .HasName("published_versions_final_validation_binding");
             entity.HasAlternateKey("ReplayId", "ReportDay", "ManagerId", "SnapshotId").HasName("published_versions_replay_id_report_day_manager_id_snapshot_key");
             entity.HasIndex(new[] { "ReplayId", "ReportDay", "ManagerId" }).HasDatabaseName("one_original_report_version").IsUnique().HasFilter("version_kind = 'as_reported'");
+        });
+
+        modelBuilder.Entity<ReportPublicationValidationReceiptsRow>(entity =>
+        {
+            entity.ToTable("publication_validation_receipts", "report_analysis", table =>
+            {
+                table.HasCheckConstraint("publication_validation_receipts_evidence_id_check", "btrim(evidence_id) <> ''");
+                table.HasCheckConstraint("publication_validation_receipts_validator_version_check", "btrim(validator_version) <> ''");
+                table.HasCheckConstraint("publication_validation_receipts_publication_reason_check",
+                    "publication_reason IN ('scheduled','publication-deadline-expired')");
+            });
+            entity.Property(row => row.ReceiptId).HasColumnName("receipt_id").HasColumnType("text").IsRequired().ValueGeneratedNever();
+            entity.Property(row => row.VersionRef).HasColumnName("version_ref").HasColumnType("text").IsRequired();
+            entity.Property(row => row.ContentHash).HasColumnName("content_hash").HasColumnType("text").IsRequired();
+            entity.Property(row => row.EvidenceId).HasColumnName("evidence_id").HasColumnType("text").IsRequired();
+            entity.Property(row => row.ValidatorVersion).HasColumnName("validator_version").HasColumnType("text").IsRequired();
+            entity.Property(row => row.PublicationReason).HasColumnName("publication_reason").HasColumnType("text").IsRequired();
+            entity.Property(row => row.ValidatedAt).HasColumnName("validated_at").HasColumnType("timestamp with time zone")
+                .IsRequired().HasDefaultValueSql("clock_timestamp()");
+            entity.HasKey("ReceiptId").HasName("publication_validation_receipts_pkey");
+            entity.HasAlternateKey("VersionRef").HasName("publication_validation_receipts_version_ref_key");
+            entity.HasOne<ReportPublishedVersionsRow>().WithMany()
+                .HasForeignKey("VersionRef", "ReceiptId", "ContentHash")
+                .HasPrincipalKey("VersionRef", "ValidationReceiptRef", "ContentHash")
+                .OnDelete(DeleteBehavior.NoAction).HasConstraintName("publication_validation_version_fkey");
         });
 
         modelBuilder.Entity<ReportAgentJobs_JobsKeyRow>(entity =>

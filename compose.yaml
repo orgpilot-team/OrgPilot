@@ -65,15 +65,19 @@ services:
       ProductLogin__ClientSecret: ${ORGPILOT_OIDC_CLIENT_SECRET:-}
       ProductLogin__ProvisioningClientId: orgpilot-provision
       ProductLogin__ProvisioningClientSecret: ${ORGPILOT_OIDC_PROVISION_SECRET:-}
+      ProductApi__ReplayId: ${ORGPILOT_PRODUCT_REPLAY_ID:-}
+      ProductApi__ReplayLastDropDay: ${ORGPILOT_PRODUCT_REPLAY_LAST_DROP_DAY:-}
       ConnectionStrings__Product: "Host=postgresql;Database=orgpilot;Username=orgpilot_api;Password=${ORGPILOT_API_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"
       DecisionFollowUp__FirstBusinessDay: ${ORGPILOT_FIRST_BUSINESS_DAY:-}
       AgentReports__Enabled: ${ORGPILOT_ENABLE_REPORT_PUBLICATION:-false}
       AgentReports__ModelEnabled: ${ORGPILOT_ENABLE_REPORT_MODEL:-false}
+      AgentReports__RecoveryEnabled: ${ORGPILOT_ENABLE_REPORT_RECOVERY:-false}
       AgentReports__PublicationReserveSeconds: ${ORGPILOT_REPORT_PUBLICATION_RESERVE_SECONDS:-0}
       OUTPUT_DIR: /submission
       Archive__RootPath: /archive
       DATA_DIR: /data
       Replay__ControlKey: ${ORGPILOT_REPLAY_CONTROL_KEY:-}
+      Replay__DevelopmentDaySeconds: ${ORGPILOT_DEVELOPMENT_REPLAY_DAY_SECONDS:-300}
       Replay__CommandProfile: ${ORGPILOT_REPLAY_COMMAND_PROFILE:-}
       Observability__ExportEnabled: ${ORGPILOT_OTLP_EXPORT_ENABLED:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${ORGPILOT_OTLP_ENDPOINT:-http://otel-collector:4317}
@@ -229,6 +233,7 @@ services:
       DOTNET_ENVIRONMENT: Development
       Backend__BaseUrl: http://backend-api:8080
       Replay__ControlKey: ${ORGPILOT_REPLAY_CONTROL_KEY:-}
+      Replay__DevelopmentDaySeconds: ${ORGPILOT_DEVELOPMENT_REPLAY_DAY_SECONDS:-300}
       Observability__ExportEnabled: ${ORGPILOT_OTLP_EXPORT_ENABLED:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${ORGPILOT_OTLP_ENDPOINT:-http://otel-collector:4317}
     depends_on:

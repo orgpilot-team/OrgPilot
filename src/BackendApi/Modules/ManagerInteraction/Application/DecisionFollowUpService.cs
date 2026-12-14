@@ -46,13 +46,24 @@ internal sealed record DecisionActor(string Id, string ScopeId, OrganizationRevi
 
 internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore store, IManagerIdentityResolver identities,
     ConfigurationVersionReader versions, IKpiVersionCatalog catalog, IConfiguration configuration, TimeProvider time,
-    IReportDecisionProposals reportProposals)
+    IReportDecisionProposals reportProposals, ProductReplayContext? replay = null)
 {
+    internal bool IsReplayPinned => replay is not null;
+
     internal async Task<DecisionActor?> ResolveActorAsync(VerifiedLogin? login, CancellationToken cancellationToken)
     {
         if (await identities.ResolveAsync(login, cancellationToken) is not { } actor)
         {
             return null;
+        }
+
+        if (replay is not null)
+        {
+            if (await replay.ReadAsync(cancellationToken) is not { } selected) return null;
+
+            var snapshot = selected.Projection.Snapshot;
+            return ResolveAssignment(actor, selected.Projection.Organization, snapshot.OrganizationVersion,
+                selected.Run.Configuration.BusinessDay, selected.Run.BusinessDate, selected.Now);
         }
 
         var (now, today, day) = ProductBusinessCalendar.Resolve(configuration, time);
@@ -64,9 +75,15 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
 
         var organization = JsonSerializer.Deserialize<OrganizationRevision>(revision.PayloadJson)
             ?? throw new InvalidDataException("Missing approved organization.");
+        return ResolveAssignment(actor, organization, revision.Id, day, today, now);
+    }
+
+    private static DecisionActor? ResolveAssignment(AuthenticatedManager actor, OrganizationRevision organization,
+        string organizationVersion, int? day, DateOnly today, DateTimeOffset now)
+    {
         var assignment = organization.Managers.FirstOrDefault(manager => manager.Id == actor.Id);
         return assignment is not null && DecisionFollowUpPolicy.HasAssignment(organization, actor.Id, assignment.ScopeId)
-            ? new(actor.Id, assignment.ScopeId, organization, revision.Id, day, today, now)
+            ? new(actor.Id, assignment.ScopeId, organization, organizationVersion, day, today, now)
             : null;
     }
 
@@ -77,6 +94,9 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
         var visible = organization.Units.Select(unit => unit.Id).Concat(organization.Teams.Select(team => team.Id))
             .Where(scope => DecisionFollowUpPolicy.Covers(organization, actor.ScopeId, scope))
             .Order(StringComparer.Ordinal).ToArray();
+        var assignable = organization.Managers.Where(manager => visible.Contains(manager.ScopeId)).ToArray();
+        if (IsReplayPinned) return new([], visible, assignable, false, []);
+
         var decisions = await store.ReadAsync(actor.Id, visible, cancellationToken);
         var projected = decisions.Select(decision => (Decision: decision, View: Project(actor, decision))).ToArray();
         var keys = projected.Where(item => item.View?.MeasurementStartsAt is not null)
@@ -97,15 +117,15 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
                 .Where(item => !existing.Contains(item.DecisionId))
                 .Select(ReportProposalView.FromProposal).ToArray()
             : [];
-        return new(rows, visible, organization.Managers.Where(manager => visible.Contains(manager.ScopeId)).ToArray(),
-            actor.BusinessDay is > 0, proposals);
+        return new(rows, visible, assignable, actor.BusinessDay is > 0, proposals);
     }
 
     internal async Task<DecisionDetailsResponse?> ReadDetailsAsync(DecisionActor actor, Guid id,
         Func<DecisionActor, Guid, string, CancellationToken, Task<DecisionSourceDetails>> readDocumentSource,
         CancellationToken token)
     {
-        if (await store.ReadDecisionAsync(id, token) is not { } decision || Project(actor, decision) is not { } item)
+        if (IsReplayPinned || await store.ReadDecisionAsync(id, token) is not { } decision ||
+            Project(actor, decision) is not { } item)
         {
             return null;
         }
@@ -164,6 +184,8 @@ internal sealed class DecisionFollowUpService(PostgreSqlDecisionFollowUpStore st
     internal async Task ProposeAsync(DecisionActor actor, DecisionDraft draft, CancellationToken cancellationToken,
         string? reportValidation = null)
     {
+        if (IsReplayPinned) throw new UnauthorizedAccessException();
+
         var organization = actor.Organization;
         if (draft.Id == Guid.Empty || draft.ExpectedCardVersion is < 1 or >= int.MaxValue ||
             !DecisionFollowUpPolicy.HasText(draft.Action, 2000) ||
