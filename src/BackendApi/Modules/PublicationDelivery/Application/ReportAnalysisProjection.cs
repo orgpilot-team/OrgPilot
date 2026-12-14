@@ -46,18 +46,23 @@ internal static class ReportAnalysisProjection
 
         var source = canonical.Report;
         var scope = source.Candidate.GetProperty("Scope");
+        var signals = source.Evidence.GetProperty("Signals").EnumerateArray().ToArray();
+        var visibleEpisodes = signals.Where(item => item.GetProperty("Condition").GetProperty("ScopeId")
+                .GetString() is { } signalScope && canonical.VisibleScopeIds.Contains(signalScope))
+            .Select(item => item.GetProperty("EpisodeId").GetString()).ToHashSet(StringComparer.Ordinal);
         if (scope.GetProperty("ManagerId").GetString() != job.Context.ActorId ||
             scope.GetProperty("EntityId").GetString() != job.Context.ScopeId ||
             scope.GetProperty("OrganizationVersion").GetString() != job.Context.OrganizationVersion ||
             source.Evidence.GetProperty("Versions").GetProperty("Configuration").GetString() !=
                 job.Context.ConfigurationVersion ||
             !source.Candidate.GetProperty("Items").EnumerateArray().Any(item =>
+                visibleEpisodes.Contains(episodeId) &&
                 item.GetProperty("EpisodeIds").EnumerateArray().Any(id => id.GetString() == episodeId)))
         {
             return null;
         }
 
-        var occurrences = source.Evidence.GetProperty("Signals").EnumerateArray()
+        var occurrences = signals
             .Where(item => item.GetProperty("EpisodeId").GetString() == episodeId).ToArray();
         if (occurrences.Length != 1)
         {

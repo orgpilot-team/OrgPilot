@@ -26,6 +26,11 @@ const navigationItems = [
     icon: <NavigationIcon path="M4.5 2.5h4.4a2 2 0 0 1 2 2v4.4a2 2 0 0 1-2 2H4.5a2 2 0 0 1-2-2V4.5a2 2 0 0 1 2-2Zm10.6 0h4.4a2 2 0 0 1 2 2v4.4a2 2 0 0 1-2 2h-4.4a2 2 0 0 1-2-2V4.5a2 2 0 0 1 2-2ZM4.5 13.1h4.4a2 2 0 0 1 2 2v4.4a2 2 0 0 1-2 2H4.5a2 2 0 0 1-2-2v-4.4a2 2 0 0 1 2-2Zm10.6 0h4.4a2 2 0 0 1 2 2v4.4a2 2 0 0 1-2 2h-4.4a2 2 0 0 1-2-2v-4.4a2 2 0 0 1 2-2Z" />,
   },
   {
+    id: '/reports',
+    label: 'گزارش‌ها',
+    icon: <NavigationIcon path="M5 2.5h9l5 5v14H5v-19ZM14 2.5v5h5M8.5 12h7M8.5 16h7" />,
+  },
+  {
     id: '/workflow-control',
     label: 'اتاق کنترل گردش کار',
     icon: <NavigationIcon path="M9 2.5h6v6H9zM2.5 15.5h6v6h-6zM15.5 15.5h6v6h-6zM12 8.5v3.5M5.5 15.5V12h13v3.5" />,

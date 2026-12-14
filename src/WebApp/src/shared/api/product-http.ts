@@ -9,7 +9,8 @@ export class ProductHttpError extends Error {
 }
 
 export async function productRequest<T>(operation: string, path: string, signal: AbortSignal,
-  options: { body?: unknown; token?: string; accept?: readonly number[]; responseForValidation?: (value: unknown) => unknown } = {}): Promise<T> {
+  options: { body?: unknown; token?: string; accept?: readonly number[]; parseJson?: (json: string) => unknown;
+    responseForValidation?: (value: unknown) => unknown } = {}): Promise<T> {
   if (!path.startsWith('/api/account/') || path.startsWith('//')) throw new Error('Invalid product path')
   const write = options.body !== undefined
   if (write && !options.token) throw new Error('Missing anti-forgery token')
@@ -26,7 +27,8 @@ export async function productRequest<T>(operation: string, path: string, signal:
   })
   signal.throwIfAborted()
   if (!response.ok && !options.accept?.includes(response.status)) throw new ProductHttpError(response.status)
-  const value: unknown = response.status === 204 ? undefined : await response.json()
+  const value: unknown = response.status === 204 ? undefined
+    : options.parseJson ? options.parseJson(await response.text()) : await response.json()
   signal.throwIfAborted()
   const validationValue = options.responseForValidation ? options.responseForValidation(value) : value
   if (!validateOperationResponse(operation, response.status, validationValue)) throw new Error('Invalid product response')

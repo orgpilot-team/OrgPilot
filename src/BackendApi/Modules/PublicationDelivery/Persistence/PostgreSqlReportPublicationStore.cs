@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -7,6 +8,8 @@ namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
 internal sealed class PostgreSqlReportPublicationStore(NpgsqlDataSource source) : IReportPublicationStore
 {
+    private static readonly JsonSerializerOptions ValidationJson = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+
     public async Task<PublishedReportVersion?> ReadAsync(string runId, string reportId,
         CancellationToken token)
     {
@@ -18,29 +21,31 @@ internal sealed class PostgreSqlReportPublicationStore(NpgsqlDataSource source) 
         return await ReadAsync(command, token);
     }
 
-    public async Task<PublishedReportVersion> PublishAsync(string runId, string reportId, string payload,
-        string traceId, string? predecessorRef, string? chartJson, string? chartHash, string? selectedOptions,
+    public async Task<PublishedReportVersion?> ReadExistingRecoveryAsync(string runId, string reportId,
         CancellationToken token)
     {
-        if (selectedOptions is not null && predecessorRef is not null)
-        {
-            throw new InvalidDataException("Restatement publication does not accept selected proposal sources.");
-        }
-
-        var function = predecessorRef is null ? "publish_report_version" : "publish_restated_report";
-        await using var command = source.CreateCommand(selectedOptions is null
-            ? $"SELECT * FROM report_analysis.{function}(@run,@report,@previous,@payload,@hash,@trace,@chart_json,@chart_hash)"
-            : "SELECT * FROM report_analysis.publish_report_with_proposal_sources(@run,@report,@payload,@hash,@trace,@chart_json,@chart_hash,@options)");
+        await using var command = source.CreateCommand("""
+            SELECT * FROM report_analysis.read_existing_recovery_version(@run,@report)
+            """);
         command.Parameters.AddWithValue("run", runId);
         command.Parameters.AddWithValue("report", reportId);
-        if (selectedOptions is null)
-        {
-            command.Parameters.AddWithValue("previous", NpgsqlDbType.Text, (object?)predecessorRef ?? DBNull.Value);
-        }
-        else
-        {
-            command.Parameters.AddWithValue("options", NpgsqlDbType.Jsonb, selectedOptions);
-        }
+        return await ReadAsync(command, token);
+    }
+
+    public async Task<PublishedReportVersion> PublishAsync(string runId, string reportId, string payload,
+        string traceId, FinalReportValidation validation, string? predecessorRef, string? chartJson, string? chartHash, string? selectedOptions,
+        CancellationToken token, bool recovery = false)
+    {
+        var function = recovery ? "recover_validated_report" : "publish_validated_report";
+        await using var command = source.CreateCommand($"""
+            SELECT * FROM report_analysis.{function}(@run,@report,@previous,@payload,@hash,@trace,
+                @chart_json,@chart_hash,@options,@validation)
+            """);
+        command.Parameters.AddWithValue("run", runId);
+        command.Parameters.AddWithValue("report", reportId);
+        command.Parameters.AddWithValue("previous", NpgsqlDbType.Text, (object?)predecessorRef ?? DBNull.Value);
+        command.Parameters.AddWithValue("options", NpgsqlDbType.Jsonb, (object?)selectedOptions ?? DBNull.Value);
+        command.Parameters.AddWithValue("validation", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(validation, ValidationJson));
         command.Parameters.AddWithValue("payload", payload);
         command.Parameters.AddWithValue("hash", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload))));
         command.Parameters.AddWithValue("trace", traceId);

@@ -14,6 +14,9 @@ internal static class ReplayEndpoints
     {
         builder.Services.AddSingleton(new ReplayControlSignature(key));
         builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(new ReplayDayBudget(builder.Environment.IsDevelopment()
+            ? builder.Configuration.GetValue("Replay:DevelopmentDaySeconds", DurableJobPolicy.DaySeconds)
+            : DurableJobPolicy.DaySeconds));
         builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(productConnection));
         builder.Services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, ReplayAuthenticationHandler>(
             ReplayAuthenticationHandler.SchemeName, _ => { });
@@ -41,7 +44,41 @@ internal static class ReplayEndpoints
             (await dataset.ReadAsync(cancellationToken)).Calendar);
         group.MapGet("/{replayId}/days/{day:int}", ReadAsync);
         group.MapPost("/{replayId}/days/{day:int}", StartAsync);
+        if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("AgentReports:RecoveryEnabled"))
+        {
+            group.MapPost("/{replayId}/reports/{drop:int}/recover/{manager}/{kind}", RecoverReportAsync);
+            group.MapPost("/{replayId}/reports/{drop:int}/preview/{manager}/{kind}", PreviewReportAsync);
+        }
     }
+
+    private static async Task<IResult> RecoverReportAsync(string replayId, int drop, string manager, string kind,
+        ScheduledReportRecovery recovery, CancellationToken cancellationToken)
+    {
+        if (!ValidReportRecoveryRequest(replayId, drop, manager, kind))
+        {
+            return Results.BadRequest();
+        }
+
+        var result = await recovery.RecoverAsync(replayId, drop, manager, kind == "restated", cancellationToken);
+        return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+
+    private static async Task<IResult> PreviewReportAsync(string replayId, int drop, string manager, string kind,
+        ScheduledReportRecovery recovery, CancellationToken cancellationToken)
+    {
+        if (!ValidReportRecoveryRequest(replayId, drop, manager, kind))
+        {
+            return Results.BadRequest();
+        }
+
+        var result = await recovery.PreviewAsync(replayId, drop, manager, kind == "restated", cancellationToken);
+        return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+
+    private static bool ValidReportRecoveryRequest(string replayId, int drop, string manager, string kind) =>
+        replayId.Length == 64 && replayId.All(char.IsAsciiHexDigitLower) && drop >= 0 &&
+        manager.Length is >= 1 and <= 100 && manager.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') &&
+        kind is "original" or "restated";
 
     private static async Task<IResult> ReadAsync(string replayId, int day, ReplayDataset dataset,
         IReplayRunStore store, HttpContext http, IConfiguration configuration, CancellationToken cancellationToken)

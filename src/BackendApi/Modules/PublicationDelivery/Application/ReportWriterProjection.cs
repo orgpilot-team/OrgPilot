@@ -61,37 +61,38 @@ internal static class ReportWriterProjection
         var metrics = canonicalMetrics.Concat(additionalNumbers ?? []).OrderBy(metric => metric.Id, StringComparer.Ordinal)
             .ToArray();
 
-        var occurrences = source.Evidence.GetProperty("Signals").EnumerateArray().ToDictionary(
-            item => Text(item, "EpisodeId")!, item => item.GetProperty("Condition"), StringComparer.Ordinal);
-        if (occurrences.Values.Any(item => !canonical.VisibleScopeIds.Contains(Text(item, "ScopeId") ?? "")))
-        {
-            return null;
-        }
+        // Metric grants and recipient-bound escalation summaries are distinct. Only the
+        // former may contribute measurements, team details or analysis anchors.
+        var occurrences = source.Evidence.GetProperty("Signals").EnumerateArray()
+            .ToDictionary(item => Text(item, "EpisodeId")!, item => item.GetProperty("Condition"), StringComparer.Ordinal);
+        var visibleOccurrences = occurrences.Where(item =>
+                canonical.VisibleScopeIds.Contains(Text(item.Value, "ScopeId") ?? ""))
+            .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal);
+        var isSenior = recipient is { } seniorContext && Text(seniorContext, "ManagementLevel") == "organization";
 
-        var items = source.Candidate.GetProperty("Items").EnumerateArray().Select(ProjectItem).ToArray();
-        var openItems = source.Candidate.GetProperty("OpenItems").EnumerateArray().Select(ProjectItem).ToArray();
+        var items = ProjectItems("Items");
+        var openItems = ProjectItems("OpenItems");
         var approvedNumberIds = metrics.Select(metric => metric.Id).ToHashSet(StringComparer.Ordinal);
-        var blocks = insights.Where(insight => InspectsApprovedNumbers(insight.Output, approvedNumberIds)).Select(insight => new
-        {
-            analysis_block_id = insight.BlockId,
-            analysis_output = insight.Output,
-            related_item_ids = items.Where(item => item.episode_refs.Contains(insight.EpisodeId, StringComparer.Ordinal))
-                .Select(item => item.item_id).ToArray()
-        }).ToArray();
-        if (items.Concat(openItems).Any(item => !canonical.VisibleScopeIds.Contains(item.entity_id)) ||
-            blocks.Any(block => block.related_item_ids.Length == 0))
-        {
-            return null;
-        }
+        var blocks = insights.Where(insight => visibleOccurrences.ContainsKey(insight.EpisodeId) &&
+                InspectsApprovedNumbers(insight.Output, approvedNumberIds))
+            .Select(insight => new
+            {
+                analysis_block_id = insight.BlockId,
+                analysis_output = insight.Output,
+                related_item_ids = items.Where(item => item.episode_refs.Contains(insight.EpisodeId, StringComparer.Ordinal))
+                    .Select(item => item.item_id).ToArray()
+            })
+            .Where(block => block.related_item_ids.Length > 0).ToArray();
 
         var followups = source.Evidence.GetProperty("FollowUps").EnumerateArray()
+            .Where(item => canonical.VisibleScopeIds.Contains(Text(item, "ScopeId") ?? "") &&
+                canonical.VisibleScopeIds.Contains(FollowUpScope(item) ?? ""))
             .Select(item => new
             {
                 decision_id = Text(item, "DecisionId"),
                 followup_ref = Text(item, "Id"),
                 kpi_id = Text(item, "KpiId"),
-                entity_id = item.TryGetProperty("TargetScopeId", out var scope)
-                    ? scope.GetString() ?? Text(item, "ScopeId") : Text(item, "ScopeId"),
+                entity_id = FollowUpScope(item),
                 assessment_status = Text(item, "AssessmentStatus"),
                 detail_fa = (item.TryGetProperty("ExecutionRef", out var execution) &&
                     execution.GetString()?.StartsWith("synthetic-fixture/", StringComparison.Ordinal) == true
@@ -99,11 +100,6 @@ internal static class ReportWriterProjection
                     FollowUpText(Text(item, "AssessmentStatus")),
                 number_refs = Array.Empty<string>()
             }).ToArray();
-        if (followups.Any(item => item.entity_id is null || !canonical.VisibleScopeIds.Contains(item.entity_id)))
-        {
-            return null;
-        }
-
         var json = JsonSerializer.Serialize(new
         {
             schema_version = "1.0",
@@ -154,10 +150,55 @@ internal static class ReportWriterProjection
         };
         return ReportMessageSchema.IsValid("WriterInput", json) ? new(json, approved, metrics) : null;
 
-        WriterItem ProjectItem(JsonElement item)
+        string? EscalationFor(string episode)
         {
-            var episodeIds = item.GetProperty("EpisodeIds").EnumerateArray().Select(id => id.GetString()!).ToArray();
-            var condition = occurrences[episodeIds[0]];
+            var context = signalContext.GetValueOrDefault(episode);
+            if (context.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            var reference = Text(context, "EscalationRef");
+            return reference == source.ResultId + "/" + episode + "/" + job.Context.ActorId + "/escalation"
+                ? reference : null;
+        }
+
+        bool CanSummarize(string episode) => isSenior && occurrences.ContainsKey(episode) &&
+            EscalationFor(episode) is not null;
+
+        WriterItem[] ProjectItems(string property) => source.Candidate.GetProperty(property).EnumerateArray()
+            .Select(ProjectItem).OfType<WriterItem>().ToArray();
+
+        WriterItem? ProjectItem(JsonElement item)
+        {
+            var episodeIds = item.GetProperty("EpisodeIds").EnumerateArray().Select(id => id.GetString()!)
+                .Where(episode => visibleOccurrences.ContainsKey(episode) || CanSummarize(episode))
+                .Distinct(StringComparer.Ordinal).ToArray();
+            if (episodeIds.Length == 0)
+            {
+                return null;
+            }
+
+            var status = Text(item, "Status")!;
+            var evidenceContext = episodeIds.Select(id => signalContext.GetValueOrDefault(id))
+                .Where(value => value.ValueKind == JsonValueKind.Object).ToArray();
+            var escalationRefs = episodeIds.Select(EscalationFor).OfType<string>().ToArray();
+            var narrativeEligible = status is "new" or "escalated" ||
+                evidenceContext.Any(row => row.GetProperty("NarrativeEligible").GetBoolean());
+            var occurrenceRefs = episodeIds.Select(id => source.ResultId + "/" + id).ToArray();
+            var historyRefs = evidenceContext.Select(row => Text(row, "EpisodeId")!).ToArray();
+
+            // A routed-only item stays visible as an organization-level summary. It
+            // intentionally carries no restricted KPI, value, dimension, query or owner.
+            var anchor = episodeIds.FirstOrDefault(visibleOccurrences.ContainsKey);
+            if (anchor is null)
+            {
+                return new(Text(item, "Id")!, episodeIds, occurrenceRefs, status, null,
+                    job.Context.ScopeId, null, source.Cutoff, null, "هشدار ارجاع‌شده به مدیر ارشد",
+                    null, null, [], escalationRefs, historyRefs, narrativeEligible);
+            }
+
+            var condition = visibleOccurrences[anchor];
             var kpi = Text(condition, "KpiId");
             var scope = Text(condition, "ScopeId")!;
             var dimension = Text(condition, "Dimension");
@@ -166,22 +207,15 @@ internal static class ReportWriterProjection
             var value = condition.GetProperty("Value").GetDecimal();
             var number = canonicalMetrics.SingleOrDefault(metric => metric.ScopeId == scope && metric.KpiId == kpi &&
                 metric.DimensionValue == dimension && metric.QueryId == query && metric.Value == value);
-            var status = Text(item, "Status")!;
-            var evidenceContext = episodeIds.Select(id => signalContext.GetValueOrDefault(id))
-                .Where(value => value.ValueKind == JsonValueKind.Object).ToArray();
             var comparisons = metrics.Where(metric => metric.ScopeId == scope && metric.KpiId == kpi &&
                 metric.DimensionValue == dimension && metric.Period < source.Cutoff)
                 .Select(metric => metric.Id).ToArray();
             var observedOn = Text(lineage, "ObservedOn") is { } measured
                 ? DateOnly.ParseExact(measured, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
                 : source.Cutoff;
-            return new(Text(item, "Id")!, episodeIds,
-                episodeIds.Select(id => source.ResultId + "/" + id).ToArray(), status, kpi, scope, dimension,
+            return new(Text(item, "Id")!, episodeIds, occurrenceRefs, status, kpi, scope, dimension,
                 observedOn, Text(condition, "OwnerId"), number?.Label ?? "نشانهٔ مدیریتی", number?.Id,
-                null, comparisons, evidenceContext.Select(row => Text(row, "EscalationRef")).OfType<string>().ToArray(),
-                evidenceContext.Select(row => Text(row, "EpisodeId")!).ToArray(),
-                status is "new" or "escalated" ||
-                    evidenceContext.Any(row => row.GetProperty("NarrativeEligible").GetBoolean()));
+                null, comparisons, escalationRefs, historyRefs, narrativeEligible);
         }
     }
 
@@ -196,6 +230,10 @@ internal static class ReportWriterProjection
     };
 
     private static string? Text(JsonElement value, string key) => value.GetProperty(key).GetString();
+
+    private static string? FollowUpScope(JsonElement item) =>
+        item.TryGetProperty("TargetScopeId", out var scope) && scope.GetString() is { } target
+            ? target : Text(item, "ScopeId");
 
     // Keep the whole accepted block or omit it. The Writer cannot reproduce
     // numbers from an Analyzer-only history query without the applicable proof.

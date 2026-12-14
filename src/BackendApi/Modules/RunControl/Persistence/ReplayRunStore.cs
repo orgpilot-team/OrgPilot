@@ -9,7 +9,7 @@ using OrgPilot.Foundation.Replay;
 
 namespace OrgPilot.BackendApi.Modules.RunControl;
 
-internal sealed class ReplayRunStore(ConfigurationDbContext db) : IReplayRunStore
+internal sealed class ReplayRunStore(ConfigurationDbContext db, ReplayDayBudget? budget = null) : IReplayRunStore
 {
     public async Task<ReplayStatus> ExecuteStartAsync(string replayId, Func<CancellationToken, Task<ReplayStatus>> start,
         CancellationToken cancellationToken)
@@ -121,7 +121,7 @@ internal sealed class ReplayRunStore(ConfigurationDbContext db) : IReplayRunStor
         command.Parameters.AddWithValue("id", run.Id);
         command.Parameters.AddWithValue("day", run.DropDay);
         command.Parameters.AddWithValue("plan", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(run));
-        command.Parameters.AddWithValue("budget", DurableJobPolicy.DaySeconds);
+        command.Parameters.AddWithValue("budget", budget?.Seconds ?? DurableJobPolicy.DaySeconds);
         command.Parameters.AddWithValue("trace", Activity.Current?.Id ?? "");
         command.Parameters.AddWithValue("intake", ReplayStages.Intake);
         command.Parameters.AddWithValue("snapshot", ReplayStages.Snapshot);

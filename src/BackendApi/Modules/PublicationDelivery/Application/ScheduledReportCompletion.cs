@@ -7,12 +7,15 @@ using OrgPilot.Foundation.Replay;
 
 namespace OrgPilot.BackendApi.Modules.PublicationDelivery;
 
+internal sealed record ScheduledReportArtifact(RenderedReport Rendered, string TraceId,
+    IReadOnlyList<ReportEvidenceNumber> Numbers);
+
 // The signed replay status path is the durable handoff from the fixed Worker's
 // report-evidence receipt. Repeated polling can recover a missed enqueue or export.
 internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore store,
     ReportEvidenceService evidence, AgentRuntimeGateway gateway, SubmissionExporter exporter,
     IConfiguration configuration, TimeProvider time, ILogger<ScheduledReportCompletion> logger,
-    WriterEvidenceAuthorization writerEvidence, ReportPublisher publisher)
+    WriterEvidenceAuthorization writerEvidence, ReportPublisher publisher, ReplayDayBudget? dayBudget = null)
 {
     internal async Task<ReplayStatus> ApplyAsync(ReplayStatus status, CancellationToken cancellationToken)
     {
@@ -28,7 +31,7 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
         }
 
         var reserve = configuration.GetValue<int>("AgentReports:PublicationReserveSeconds");
-        if (reserve is <= 0 or >= DurableJobPolicy.DaySeconds)
+        if (reserve <= 0 || reserve >= (dayBudget?.Seconds ?? DurableJobPolicy.DaySeconds))
         {
             throw new InvalidOperationException("Scheduled reports require a publication reserve within the run budget.");
         }
@@ -84,49 +87,33 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
             return false;
         }
 
-        var read = await evidence.ReadForActorAsync(new(report.ActorId), report.Snapshot, report.ScopeId,
-            report.Id, null, cancellationToken, includeCanonical: true);
-        if (read.Canonical is not { } source)
+        var deadline = new DateTimeOffset(report.Deadline, TimeSpan.Zero).AddSeconds(-reserve);
+        var input = await PrepareAsync(runId, report, deadline, readWriter: true, cancellationToken);
+        if (input is null)
         {
             return false;
         }
 
-        var context = new TrustedAgentJobContext(report.ActorId, "report-package", "monitor-performance",
-            report.ScopeId, ReportAnalysisProjection.ScopeFingerprint(report.Snapshot, report.ScopeId,
-                source.VisibleScopeIds), report.Snapshot.Id, report.Snapshot.OrganizationVersion,
-            report.Snapshot.PolicyVersion, report.ConfigurationVersion, "1.0", "report-v1", [report.Id], report.Id);
-        var deadline = new DateTimeOffset(report.Deadline, TimeSpan.Zero).AddSeconds(-reserve);
-        var writer = MakeJob("WriteManagerReport", runId, report.Id, context, deadline, []);
-        var writerId = AgentRuntimeGateway.GetJobId(writer);
-        var current = await store.ReadWriterAsync(runId, writerId, cancellationToken);
-        var job = new LeasedAgentContext(writerId, writer.JobType, writer.InputContextRef, context,
-            Activity.Current?.TraceId.ToHexString() ?? ActivityTraceId.CreateRandom().ToHexString());
-        if (current is null && time.GetUtcNow() < deadline)
+        if (input.Writer is null && time.GetUtcNow() < deadline)
         {
             if (configuration.GetValue<bool>("AgentReports:ModelEnabled"))
             {
-                var plan = BuildPlan(runId, report.Id, context, deadline, read, writer);
+                var plan = BuildPlan(runId, report.Id, input.Job.Context, deadline, input.Evidence, input.Request);
                 await gateway.CommitAsync(plan, cancellationToken);
                 return false;
             }
         }
-        else if (current is { State: "ready" or "leased" })
+        else if (input.Writer is { State: "ready" or "leased" })
         {
             return false;
         }
 
-        var authorizedEvidence = await writerEvidence.VerifyAsync(context, read, current?.Insights ?? [], null,
-            cancellationToken);
-        var projection = ReportWriterProjection.Build(job, read, authorizedEvidence.Insights,
-            authorizedEvidence.AdditionalNumbers);
-        if (projection is null || !await VerifyNumbersAsync(report, projection, cancellationToken))
+        var artifact = await RenderAsync(report, input, cancellationToken);
+        if (artifact is null)
         {
             return false;
         }
 
-        var accepted = current is { State: "succeeded", Input: not null, Narrative: not null }
-            && SameJson(current.Input, projection.InputJson) ? current.Narrative : null;
-        var brief = FormalReportRenderer.Render(projection, accepted);
         var remaining = new DateTimeOffset(report.Deadline, TimeSpan.Zero) - time.GetUtcNow();
         if (remaining <= TimeSpan.Zero)
         {
@@ -138,10 +125,10 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
         try
         {
             var published = await publisher.ReadAsync(runId, report.Id, delivery.Token)
-                ?? await publisher.PublishAsync(runId, report, brief.Payload, job.TraceId, projection.Evidence.Numbers,
-                    delivery.Token, selectedOptions: brief.SelectedOptions);
+                ?? await publisher.PublishAsync(runId, report, artifact.Rendered.Payload, artifact.TraceId, artifact.Numbers,
+                    delivery.Token, selectedOptions: artifact.Rendered.SelectedOptions);
             _ = await exporter.ExportBriefAsync("canonical-report/" + report.Id, report.ReportDay, report.ActorId,
-                published.Payload, published.TraceId, projection.Evidence.Numbers, delivery.Token);
+                published.Payload, published.TraceId, artifact.Numbers, delivery.Token);
             return time.GetUtcNow() <= report.Deadline;
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
@@ -154,23 +141,58 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
     {
         var report = historical.Report;
         if (time.GetUtcNow() >= report.Deadline) return false;
-        var read = await evidence.ReadForActorAsync(new(report.ActorId),report.Snapshot,report.ScopeId,
-            report.Id,null,token,includeCanonical:true);
-        if (read.Canonical is not { } source) return false;
-        var context = new TrustedAgentJobContext(report.ActorId,"report-package","monitor-performance",report.ScopeId,
-            ReportAnalysisProjection.ScopeFingerprint(report.Snapshot,report.ScopeId,source.VisibleScopeIds),
-            report.Snapshot.Id,report.Snapshot.OrganizationVersion,report.Snapshot.PolicyVersion,
-            report.ConfigurationVersion,"1.0","report-v1",[report.Id],report.Id);
-        var request = MakeJob("WriteManagerReport",runId,report.Id,context,new DateTimeOffset(report.Deadline,TimeSpan.Zero),[]);
-        var job = new LeasedAgentContext(AgentRuntimeGateway.GetJobId(request),request.JobType,request.InputContextRef,
-            context,Activity.Current?.TraceId.ToHexString() ?? ActivityTraceId.CreateRandom().ToHexString());
-        var projection = ReportWriterProjection.Build(job,read,[]);
-        if (projection is null || !await VerifyNumbersAsync(report,projection,token)) return false;
-        // A rebuilt report has fresh validated deterministic evidence. An earlier narrative
-        // is not automatically transferred, and the original formal export is never overwritten.
-        var brief = FormalReportRenderer.Render(projection,null);
-        await publisher.PublishAsync(runId,report,brief.Payload,job.TraceId,projection.Evidence.Numbers,token,historical.PreviousRef);
+        var artifact = await RenderExistingAsync(runId, report, restatement: true, token);
+        if (artifact is null) return false;
+        await publisher.PublishAsync(runId, report, artifact.Rendered.Payload, artifact.TraceId, artifact.Numbers,
+            token, historical.PreviousRef);
         return time.GetUtcNow() <= report.Deadline;
+    }
+
+    internal async Task<ScheduledReportArtifact?> RenderExistingAsync(string runId, ScheduledReport report,
+        bool restatement, CancellationToken token)
+    {
+        // Restatements have their own canonical evidence. A Writer for an earlier snapshot is ineligible.
+        var input = await PrepareAsync(runId, report, new DateTimeOffset(report.Deadline, TimeSpan.Zero),
+            readWriter: !restatement, token);
+        return input is null ? null : await RenderAsync(report, input, token);
+    }
+
+    private async Task<ReportAssemblyInput?> PrepareAsync(string runId, ScheduledReport report, DateTimeOffset deadline,
+        bool readWriter, CancellationToken token)
+    {
+        var read = await evidence.ReadForActorAsync(new(report.ActorId), report.Snapshot, report.ScopeId,
+            report.Id, null, token, includeCanonical: true);
+        if (read.Canonical is not { } source)
+        {
+            return null;
+        }
+
+        var context = new TrustedAgentJobContext(report.ActorId, "report-package", "monitor-performance",
+            report.ScopeId, ReportAnalysisProjection.ScopeFingerprint(report.Snapshot, report.ScopeId,
+                source.VisibleScopeIds), report.Snapshot.Id, report.Snapshot.OrganizationVersion,
+            report.Snapshot.PolicyVersion, report.ConfigurationVersion, "1.0", "report-v1", [report.Id], report.Id);
+        var request = MakeJob("WriteManagerReport", runId, report.Id, context, deadline, []);
+        var job = new LeasedAgentContext(AgentRuntimeGateway.GetJobId(request), request.JobType, request.InputContextRef,
+            context, Activity.Current?.TraceId.ToHexString() ?? ActivityTraceId.CreateRandom().ToHexString());
+        var writer = readWriter ? await store.ReadWriterAsync(runId, job.JobId, token) : null;
+        return new(read, request, job, writer);
+    }
+
+    private async Task<ScheduledReportArtifact?> RenderAsync(ScheduledReport report, ReportAssemblyInput input,
+        CancellationToken token)
+    {
+        var authorized = await writerEvidence.VerifyAsync(input.Job.Context, input.Evidence,
+            input.Writer?.Insights ?? [], null, token);
+        var projection = ReportWriterProjection.Build(input.Job, input.Evidence, authorized.Insights,
+            authorized.AdditionalNumbers);
+        if (projection is null || !await VerifyNumbersAsync(report, projection, token))
+        {
+            return null;
+        }
+
+        var accepted = input.Writer is { State: "succeeded", Input: not null, Narrative: not null } writer &&
+            SameJson(writer.Input, projection.InputJson) ? writer.Narrative : null;
+        return new(FormalReportRenderer.Render(projection, accepted), input.Job.TraceId, projection.Evidence.Numbers);
     }
 
     private async Task<bool> VerifyNumbersAsync(ScheduledReport report, PreparedWriterInput projection,
@@ -200,7 +222,7 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
         return [.. analyzers, writer with { Dependencies = dependencies }];
     }
 
-    private static AgentJobRequest MakeJob(string type, string runId, string reportId, TrustedAgentJobContext context,
+    internal static AgentJobRequest MakeJob(string type, string runId, string reportId, TrustedAgentJobContext context,
         DateTimeOffset deadline, IReadOnlyList<AgentJobDependency> dependencies) =>
         new(type, reportId, runId, "report-context/" + ConfigurationFingerprint.Of(new { type, runId, context }),
             context, deadline, dependencies);
@@ -211,6 +233,9 @@ internal sealed class ScheduledReportCompletion(PostgreSqlScheduledReportStore s
         using var second = JsonDocument.Parse(right);
         return JsonElement.DeepEquals(first.RootElement, second.RootElement);
     }
+
+    private sealed record ReportAssemblyInput(ReportEvidenceRead Evidence, AgentJobRequest Request, LeasedAgentContext Job,
+        SettledWriter? Writer);
 
     private static ReplayStatus WithPublicationStatus(ReplayStatus status, string state, string? failure) =>
         status with

@@ -118,6 +118,13 @@ builder.Services.AddScoped<ArchivedDocumentParser>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AccessPolicy>();
 builder.Services.AddKeyedSingleton("scoped-evidence", (_, _) => NpgsqlDataSource.Create(productConnection));
+if (ProductReplaySelection.Bind(builder.Configuration, builder.Environment.IsDevelopment()) is { } productReplay)
+{
+    builder.Services.AddScoped(services => new ProductReplayContext(
+        services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence"), productReplay,
+        services.GetRequiredService<ConfigurationVersionReader>(), builder.Configuration,
+        services.GetRequiredService<TimeProvider>()));
+}
 builder.Services.AddScoped(services => new PostgreSqlDecisionFollowUpStore(
     services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
 builder.Services.AddScoped<DecisionFollowUpService>();
@@ -137,7 +144,8 @@ builder.Services.AddScoped<IReportDecisionProposals>(services => new ReportDecis
     services.GetRequiredService<ReportEvidenceService>(), services.GetRequiredService<IPublishedReportReadPort>(),
     services.GetRequiredService<ReportPresentationService>()));
 builder.Services.AddScoped(services =>
-    new PostgreSqlScopedQuery(services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence")));
+    new PostgreSqlScopedQuery(services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence"),
+        services.GetService<ProductReplayContext>()));
 builder.Services.AddScoped<IScopedQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<IAdHocEvidenceQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<INativeKpiEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
@@ -181,6 +189,7 @@ builder.Services.AddScoped<IReportPublicationStore>(services => new PostgreSqlRe
     services.GetRequiredKeyedService<NpgsqlDataSource>("agent-jobs")));
 builder.Services.AddScoped<ReportPublisher>();
 builder.Services.AddScoped<ScheduledReportCompletion>();
+builder.Services.AddScoped<ScheduledReportRecovery>();
 builder.Services.AddSingleton<SubmissionSchemas>(_ => new(builder.Configuration["DATA_DIR"]
     ?? throw new InvalidOperationException("DATA_DIR is required for submission export.")));
 builder.Services.AddSingleton<SubmissionDirectory>(_ => new(builder.Configuration["OUTPUT_DIR"]

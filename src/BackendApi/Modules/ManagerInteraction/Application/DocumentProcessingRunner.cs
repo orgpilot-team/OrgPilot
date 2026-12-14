@@ -29,7 +29,8 @@ internal sealed record DocumentMetric(string Ref, string KpiId, string ScopeId, 
 internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, ArchivedDocumentParser parser,
     PostgreSqlDocumentStore store, AgentRuntimeGateway gateway, IAgentJobRepository jobs,
     PostgreSqlScopedQuery query, ReportEvidenceService evidence, AccessPolicy policy,
-    ConfigurationVersionReader versions, IConfiguration configuration, TimeProvider time)
+    ConfigurationVersionReader versions, IConfiguration configuration, TimeProvider time,
+    ProductReplayContext? replay = null)
 {
     internal const string JobType = "AnalyzeDocument";
     private const string PromptVersion = "document-selection-v1";
@@ -208,7 +209,8 @@ internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, Ar
         }
 
         if (runId is null &&
-            (await query.ReadProjectionAsync(saved.Receipt.Snapshot.Id, token) is not { } source ||
+            (replay is not null && !await IsSelectedReplaySnapshotAsync(saved.Receipt.Snapshot, token) ||
+                await query.ReadProjectionAsync(saved.Receipt.Snapshot.Id, token) is not { } source ||
                 source.Snapshot != saved.Receipt.Snapshot || policy.DescribeDashboardAccess(actor, source)?.ScopeId != scope))
         {
             return null;
@@ -265,7 +267,7 @@ internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, Ar
             await query.ReadProjectionAsync(receipt.Snapshot.Id, token) is not { } projection ||
             projection.Snapshot != receipt.Snapshot ||
             policy.DescribeDashboardAccess(new(receipt.ActorId), projection)?.ScopeId != receipt.ScopeId ||
-            receipt.RunId is null && !await CurrentOrganizationAsync(receipt.Snapshot.OrganizationVersion, token))
+            receipt.RunId is null && !await IsCurrentProductSnapshotAsync(receipt.Snapshot, token))
         {
             return null;
         }
@@ -312,6 +314,7 @@ internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, Ar
         if (!DecisionFollowUpPolicy.HasText(jobId, 200) ||
             await store.ReadStatusAsync(jobId, actor.Id, actor.OrganizationVersion, EvidenceProjectionVersion.Current,
                 null, token) is not { } saved || saved.Receipt.ScopeId != actor.ScopeId ||
+            replay is not null && !await IsSelectedReplaySnapshotAsync(saved.Receipt.Snapshot, token) ||
             await query.ReadProjectionAsync(saved.Receipt.Snapshot.Id, token) is not { } projection ||
             projection.Snapshot != saved.Receipt.Snapshot ||
             policy.DescribeDashboardAccess(new(actor.Id), projection)?.ScopeId != actor.ScopeId)
@@ -332,6 +335,9 @@ internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, Ar
 
     private async Task<string> ProductConfigurationAsync(DecisionActor actor, CancellationToken token)
     {
+        if (replay is not null)
+            return (await replay.ReadAsync(token))?.Run.Configuration.Version ?? throw new UnauthorizedAccessException();
+
         if (actor.BusinessDay is not { } day)
         {
             throw new InvalidOperationException("A trusted business calendar is required for document proposals.");
@@ -340,14 +346,17 @@ internal sealed class DocumentProcessingRunner(IProtectedFileArchive archive, Ar
         return (await versions.ResolveAsync(day, token)).Version;
     }
 
-    private async Task<bool> CurrentOrganizationAsync(string version, CancellationToken token)
+    private async Task<bool> IsCurrentProductSnapshotAsync(EvidenceSnapshot snapshot, CancellationToken token)
     {
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(configuration["DecisionFollowUp:TimeZone"] ?? "Asia/Tehran");
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
-        var day = configuration.GetValue<DateOnly?>("DecisionFollowUp:FirstBusinessDay") is { } first
-            ? today.DayNumber - first.DayNumber + 1 : (int?)null;
-        return (await versions.ReadCurrentOrganizationAsync(day, token))?.Id == version;
+        if (replay is not null)
+            return await IsSelectedReplaySnapshotAsync(snapshot, token);
+
+        var (_, _, day) = ProductBusinessCalendar.Resolve(configuration, time);
+        return (await versions.ReadCurrentOrganizationAsync(day, token))?.Id == snapshot.OrganizationVersion;
     }
+
+    private async Task<bool> IsSelectedReplaySnapshotAsync(EvidenceSnapshot snapshot, CancellationToken token) =>
+        replay is not null && (await replay.ReadAsync(token))?.Projection.Snapshot == snapshot;
 
     private async Task RequireReportAsync(AuthenticatedManager actor, EvidenceProjection projection, string scope,
         string reportId, CancellationToken token)

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -16,6 +17,11 @@ if (!Uri.TryCreate(backendUrl, UriKind.Absolute, out var backendUri) ||
 {
     throw new InvalidOperationException("Backend:BaseUrl must be an absolute HTTP or HTTPS URL.");
 }
+
+var dayBudget = new ReplayDayBudget(builder.Environment.IsDevelopment()
+    ? builder.Configuration.GetValue("Replay:DevelopmentDaySeconds", DurableJobPolicy.DaySeconds)
+    : DurableJobPolicy.DaySeconds);
+builder.Services.AddSingleton(dayBudget);
 
 builder.Services.AddHttpClient("backend", client =>
 {
@@ -72,7 +78,7 @@ using (var activity = FoundationObservability.Activities.StartActivity("schedule
     using var response = await client.GetAsync("/health/ready");
     response.EnsureSuccessStatusCode();
     host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("SchedulerStartup")
-        .LogInformation("Scheduler foundation ready: Backend API readiness check passed.");
+        .LogInformation("Scheduler foundation ready. Replay day budget is {DaySeconds} seconds.", dayBudget.Seconds);
 }
 
 if (checkOnly)

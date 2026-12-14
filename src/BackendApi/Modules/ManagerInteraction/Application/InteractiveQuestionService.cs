@@ -35,7 +35,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
     IQuestionStore store, IQuestionEvidencePort query, AccessPolicy policy,
     IConfigurationVersionReader versions, IConfiguration configuration, TimeProvider time,
     ScopedEvidenceService registered, AdHocEvidenceService adHoc, SubmissionSchemas schemas,
-    SubmissionExporter exporter, DocumentProcessingRunner documents)
+    SubmissionExporter exporter, DocumentProcessingRunner documents, ProductReplayContext? replay = null)
 {
     internal const string JobType = "AnswerManagerQuestion";
     private const string LegacyPromptVersion = "interactive-question-v1";
@@ -82,7 +82,9 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             projection = historical;
         }
 
-        var configurationVersion = actor.BusinessDay is { } day
+        var configurationVersion = replay is not null
+            ? (await replay.ReadAsync(cancellationToken))?.Run.Configuration.Version ?? throw new UnauthorizedAccessException()
+            : actor.BusinessDay is { } day
             ? (await versions.ResolveAsync(day, cancellationToken)).Version
             : ConfigurationFingerprint.Of(new[] { actor.OrganizationVersion });
         // Operational deadline only. Business evidence remains pinned to the snapshot.
@@ -630,6 +632,12 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         {
             return null;
         }
+        if (replay is not null && ctx.QuestionRunId is null &&
+            (await query.ReadCutoffAsync(snapshotId, cancellationToken) is not { } cutoff ||
+                (await query.ReadProjectionAtCutoffAsync(cutoff, cancellationToken))?.Snapshot != projection.Snapshot))
+        {
+            return null;
+        }
 
         if (ctx.QuestionAuthorityOrganizationVersion is { } authority &&
             (ctx.QuestionRunId is not null || ctx.Resource != "metrics" ||
@@ -676,10 +684,10 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
 
     private async Task<bool> IsCurrentProductOrganizationAsync(string version, CancellationToken cancellationToken)
     {
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(configuration["DecisionFollowUp:TimeZone"] ?? "Asia/Tehran");
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone).DateTime);
-        var day = configuration.GetValue<DateOnly?>("DecisionFollowUp:FirstBusinessDay") is { } first
-            ? today.DayNumber - first.DayNumber + 1 : (int?)null;
+        if (replay is not null)
+            return (await replay.ReadAsync(cancellationToken))?.Projection.Snapshot.OrganizationVersion == version;
+
+        var (_, _, day) = ProductBusinessCalendar.Resolve(configuration, time);
         return (await versions.ReadCurrentOrganizationAsync(day, cancellationToken))?.Id == version;
     }
 
