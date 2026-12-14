@@ -35,11 +35,13 @@
 .workflow-overview__header-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: end;
   gap: var(--didrah-space-compact);
+  margin-inline-start: auto;
 }
 
-.workflow-overview__header .didrah-ant-button {
+.workflow-overview__header .workflow-overview__return {
   min-inline-size: 202px;
   margin-block-start: 9px;
 }

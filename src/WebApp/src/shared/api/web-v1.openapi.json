@@ -1428,6 +1428,13 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "includeChart",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -3692,6 +3699,22 @@
             "format": "date"
           },
           "nextAfterDimensionValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChartSpec"
+              }
+            ]
+          },
+          "chartUnavailableCode": {
             "type": [
               "null",
               "string"

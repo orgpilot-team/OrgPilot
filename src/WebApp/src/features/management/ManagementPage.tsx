@@ -1,3 +1,4 @@
+import { ReloadOutlined } from '@ant-design/icons'
 import { Button, Input, Select, Space, Tag } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -226,12 +227,15 @@ export function ManagementPage(){
   const metricKey=(m:Metric)=>m.scopeId+'|'+m.definition.kpiId
   const threshold=metrics.find(m=>metricKey(m)===thresholdKey)
   return <section className="management-page">
-    <h1>مرکز مدیریت</h1>
+    <header className="management-page__header">
+      <h1>مرکز مدیریت</h1>
+      <Button size="small" icon={<ReloadOutlined aria-hidden />} aria-label="بارگیری دوباره" title="بارگیری دوباره"
+        onClick={()=>{setCandidate(undefined);setReload(n=>n+1)}} disabled={busy||loading}/>
+    </header>
     {loading&&<PanelState kind="loading" title="در حال بررسی مجوز تنظیمات"/>}
     {!loading&&!session&&<PanelState kind="warning" title="اطلاعات مدیریتی در دسترس نیست"/>}
     {analyticsUnavailable&&<PanelState kind="warning" title="فهرست تحلیلی در دسترس نیست" description="تنظیمات مستقل سازمان همچنان قابل استفاده است."/>}
     {notice&&<p role="status">{notice}</p>}
-    <Button onClick={()=>{setCandidate(undefined);setReload(n=>n+1)}} disabled={busy}>بارگیری دوباره</Button>
     {candidate&&<Panel surface="raised"><SectionHeader level={2} title="پیش‌نمایش معتبر برای تأیید"/>
       <p>تغییر فقط با تأیید همین شناسه ثبت می‌شود. هیچ داده‌ای در این مرحله فعال نشده است.</p>
       <pre>{JSON.stringify(candidate.value,null,2)}</pre>

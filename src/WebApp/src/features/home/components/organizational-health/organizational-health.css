@@ -2,7 +2,6 @@
   --health-connector: var(--didrah-color-border-control);
   --health-node-inset: calc(var(--didrah-space-compact) / 2);
   --health-branch-gap: var(--health-node-inset);
-  --health-team-ring: min(clamp(4.5rem, calc(16dvh - 32px), 8rem), max(4.5rem, calc((100cqi - 5rem) / 7.5)));
 
   min-inline-size: 0;
 }
@@ -47,8 +46,16 @@
 }
 
 .organizational-health-map__viewport {
+  --health-unit-inset: min(var(--didrah-space-compact), 1cqi);
+  --health-team-ring-min: 3.75rem;
+  --health-branch-insets: calc(2 * var(--health-unit-inset) * var(--health-unit-count) +
+    var(--health-node-inset) * var(--health-leaf-count));
+  --health-team-ring: min(clamp(var(--health-team-ring-min), calc(16dvh - 32px), 8rem),
+    max(var(--health-team-ring-min), calc((100cqi - var(--health-branch-insets)) / (1.25 * var(--health-leaf-count)))));
+
   container-type: inline-size;
   overflow-x: auto;
+  overscroll-behavior-inline: contain;
 }
 
 .organizational-health-map__viewport:focus-visible {
@@ -110,7 +117,7 @@
 
 .organizational-health-branches[data-depth='1'] > .organizational-health-branch {
   flex: 1 0 auto;
-  padding-inline: var(--didrah-space-compact);
+  padding-inline: var(--health-unit-inset);
 }
 
 /* Each child draws its half of the sibling line and the drop to its node. */
@@ -154,7 +161,7 @@
   display: grid;
   justify-items: center;
   gap: var(--health-node-inset);
-  inline-size: max(5.5rem, calc(var(--health-ring-size) * 1.25));
+  inline-size: max(4.625rem, calc(var(--health-ring-size) * 1.25));
   color: var(--didrah-color-text-primary);
   text-align: center;
 }
@@ -182,6 +189,7 @@
 .organizational-health-map [data-status='healthy'] { --health-status: var(--didrah-color-status-success); }
 
 .organizational-health-ring {
+  container: health-ring / inline-size;
   position: relative;
   display: grid;
   place-items: center;
@@ -289,6 +297,14 @@
 
 .organizational-health-node__counts li[data-quiet='true'] .anticon {
   opacity: .55;
+}
+
+@container health-ring (max-width: 4.5rem) {
+  .organizational-health-ring > bdi {
+    max-inline-size: 82%;
+    font: var(--didrah-type-caption);
+    line-height: 1.2;
+  }
 }
 
 @media (max-height: 700px) {

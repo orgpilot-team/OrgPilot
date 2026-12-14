@@ -189,6 +189,8 @@ export type DashboardHistoryResponse = {
   readonly "points": ReadonlyArray<DashboardMetricPoint>
   readonly "nextBeforePeriod": null | string
   readonly "nextAfterDimensionValue": null | string
+  readonly "chart"?: null | ChartSpec
+  readonly "chartUnavailableCode"?: null | string
 }
 
 export type DashboardMetricPoint = {
