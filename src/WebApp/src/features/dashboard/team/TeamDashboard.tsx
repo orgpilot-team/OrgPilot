@@ -3,6 +3,7 @@ import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Pan
 import { PanelState } from '../../../shared/design-system/patterns/PanelState'
 import { KpiCard } from '../../../shared/design-system/patterns/kpi/KpiCard'
 import { KpiCardRow } from '../../../shared/design-system/patterns/kpi/KpiCardRow'
+import { usePresentationContext } from '../../../shared/session/PresentationContext'
 import { ScopedDashboardHeader } from '../components/ScopedDashboardHeader'
 import { ScopedDashboardStatus } from '../components/ScopedDashboardStatus'
 import { ScopedTrendAnalysis } from '../components/ScopedTrendAnalysis'
@@ -18,12 +19,14 @@ import './team-dashboard.css'
 const emptyMetrics: readonly ScopedMetric[] = []
 
 export function TeamDashboard(options: ScopedDashboardRootOptions) {
-  const read = useScopedDashboardRoot(options)
+  const { readSuspended } = usePresentationContext()
+  const read = useScopedDashboardRoot(options, readSuspended)
   return <TeamDashboardContent read={read} />
 }
 
 export function TeamDashboardContent({ read }: {
-  read: Omit<ReturnType<typeof useScopedDashboardRoot>, 'onAccessLost'>
+  read: Omit<ReturnType<typeof useScopedDashboardRoot>, 'onAccessLost'> &
+    Partial<Pick<ReturnType<typeof useScopedDashboardRoot>, 'onAccessLost'>>
 }) {
   const { root, date, scope, kind, selectDate, refresh, canRead } = read
   const [trend, setTrend] = useState<TrendSelection>({ range: 30 })
@@ -45,7 +48,8 @@ export function TeamDashboardContent({ read }: {
         </section>
       ) : <Panel><ScopedDashboardStatus kind={kind} onRetry={canRead ? refresh : undefined} /></Panel>}
 
-      <ScopedTrendAnalysis metrics={metrics} selection={trend} onSelectionChange={setTrend} headingLevel={2} />
+      <ScopedTrendAnalysis metrics={metrics} selection={trend} onSelectionChange={setTrend} headingLevel={2}
+        snapshot={root?.snapshot} onAccessLost={read.onAccessLost} />
       <TeamWorkload workload={root?.workload} loading={kind === 'loading'} />
       <AdditionalKpiSection data={root?.data.additional} />
     </div>

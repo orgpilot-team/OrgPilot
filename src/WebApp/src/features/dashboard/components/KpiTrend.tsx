@@ -1,11 +1,13 @@
 import type { LineSeriesOption } from 'echarts/charts'
 import type { TooltipComponentOption } from 'echarts/components'
 import { useMemo } from 'react'
+import { exactChartValue } from '../../../shared/api/presentation-validation'
 import { useDidrahTheme } from '../../../shared/design-system/theme/DidrahThemeProvider'
 import type { ChartOption } from '../../../shared/visualization/charts/echarts-runtime'
 import { LineChart } from '../../../shared/visualization/charts/LineChart'
+import { ChartLegend } from '../../../shared/visualization/charts/ProductCharts'
 import { lineChartColors } from '../../../shared/visualization/charts/line-chart-option'
-import { axisRange, chartValue, tooltipContent } from '../../../shared/visualization/charts/SalesChartPresentation'
+import { axisRange, tooltipContent } from '../../../shared/visualization/charts/SalesChartPresentation'
 import type { TooltipRow } from '../../../shared/visualization/charts/SalesChartPresentation'
 import { amount, missingKpiLabel, shortDate } from '../analytics/dashboard-format'
 import type { HistoryRow, TrendMetric } from '../analytics/dashboard-analytics-model'
@@ -14,18 +16,20 @@ import './dashboard-trend.css'
 export const currentLabel = 'دورهٔ انتخاب‌شده'
 export const previousLabel = 'دورهٔ قبل'
 
-type TrendProps = { metric: Pick<TrendMetric, 'id' | 'name' | 'unit'>; rows: readonly HistoryRow[]; hasPrevious: boolean }
+type TrendProps = { metric: Pick<TrendMetric, 'id' | 'name' | 'unit'>; rows: readonly HistoryRow[]; hasPrevious: boolean; senior?: boolean }
 type TooltipFormatter = Exclude<NonNullable<TooltipComponentOption['formatter']>, string>
-export function KpiTrend({ metric: { id, name, unit }, rows, hasPrevious }: TrendProps) {
+export function KpiTrend({ metric: { id, name, unit }, rows, hasPrevious, senior = false }: TrendProps) {
   const { theme } = useDidrahTheme()
 
   const model = useMemo(() => {
     const colors = lineChartColors(theme)
     const observations = rows.map((row) => ({ ...row, id: row.date, day: shortDate(row.date) }))
     const accepted = {
-      current: rows.map((row) => chartValue(row.current.value)),
-      previous: rows.map((row) => chartValue(row.previous)),
+      current: rows.map((row) => exactChartValue(row.current.value)),
+      previous: hasPrevious ? rows.map((row) => exactChartValue(row.previous)) : [],
     }
+    const precise = rows.every((row, index) => (row.current.value === null || accepted.current[index] !== null) &&
+      (!hasPrevious || row.previous === null || accepted.previous[index] !== null))
     const range = axisRange([...accepted.current, ...accepted.previous])
     const formatter: TooltipFormatter = (params) => {
       const point = Array.isArray(params) ? params[0] : params
@@ -60,7 +64,7 @@ export function KpiTrend({ metric: { id, name, unit }, rows, hasPrevious }: Tren
       grid,
       tooltip: { formatter },
       xAxis: {
-        type: 'category', boundaryGap: false, data: observations.map((row) => row.id),
+        type: 'category', inverse: senior, boundaryGap: false, data: observations.map((row) => row.id),
         axisLabel: {
           formatter: (_date: string, index: number) => observations[index].day,
           interval: Math.max(0, Math.ceil((observations.length - 1) / 9) - 1),
@@ -76,14 +80,26 @@ export function KpiTrend({ metric: { id, name, unit }, rows, hasPrevious }: Tren
     return {
       option,
       accepted,
+      precise,
+      legend: [
+        { label: currentLabel, color: colors.current },
+        ...(hasPrevious ? [{ label: previousLabel, color: colors.previous,
+          stroke: theme === 'light' ? 'dashed' as const : undefined }] : []),
+      ],
       identity: JSON.stringify(rows),
       structure: JSON.stringify([id, range, hasPrevious, rows.map((row) => [row.date, row.current.value === null, row.previous === null])]),
     }
-  }, [id, name, unit, rows, hasPrevious, theme])
+  }, [id, name, unit, rows, hasPrevious, senior, theme])
 
+  const { precise, legend, ...chart } = model
+  if (!precise) return <p role="status">نمایش دقیق نمودار ممکن نیست. مقدارهای دقیق در جدول داده‌ها آمده‌اند.</p>
   return (
-    <LineChart className="dashboard-kpi-trend" name={'روند ' + name + '، ' + unit} {...model}>
-      <div className="dashboard-chart-unit">{unit}</div>
-    </LineChart>
+    <div className="dashboard-kpi-trend">
+      <LineChart name={'روند ' + name + '، ' + unit}
+        revealDirection={senior ? 'right-to-left' : 'left-to-right'} {...chart}>
+        <div className="dashboard-chart-unit">{unit}</div>
+      </LineChart>
+      <ChartLegend items={legend} />
+    </div>
   )
 }

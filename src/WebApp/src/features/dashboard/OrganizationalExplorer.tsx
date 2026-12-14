@@ -1,5 +1,6 @@
 import { useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { usePresentationContext } from '../../shared/session/PresentationContext'
 import { ExpandedScopeSection } from './components/ExpandedScopeSection'
 import { childTriggerId, OrganizationalChildNavigation, scopeSectionId } from './components/OrganizationalChildNavigation'
 import type { TrendSelection } from './components/ScopedTrendAnalysis'
@@ -33,6 +34,7 @@ function layerPrefix(prefix: string, depth: number) {
 
 function ExpandedLayer({ depth, path, parentNames, siblings, snapshot, authorizationKey, beforeArrival, readScope,
   prefix, onOpen, onClose, onAccessLost, onRefresh }: LayerProps) {
+  const { readSuspended } = usePresentationContext()
   const scopeId = path[depth]
   const scope = selectedChild(path, depth, siblings)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -42,12 +44,12 @@ function ExpandedLayer({ depth, path, parentNames, siblings, snapshot, authoriza
   const [retry, setRetry] = useState(0)
   const [read, setRead] = useState<ScopedDashboardRead>()
   const allowed = scope !== undefined
-  const request = useMemo((): ScopedDashboardRequest | undefined => allowed && snapshot && authorizationKey
+  const request = useMemo((): ScopedDashboardRequest | undefined => !readSuspended && allowed && snapshot && authorizationKey
     ? { scopeId, snapshot, authorizationKey, beforeArrival } : undefined,
-  [allowed, scopeId, snapshot, authorizationKey, beforeArrival])
+  [readSuspended, allowed, scopeId, snapshot, authorizationKey, beforeArrival])
   const result = currentScopedResult(request, retry, read)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!request || !readScope) return
     const pending = new AbortController()
     void readScope(pending.signal, request).then((nextResult) => {
@@ -79,7 +81,7 @@ function ExpandedLayer({ depth, path, parentNames, siblings, snapshot, authoriza
 
   return (
     <>
-      {scope && snapshot && <ExpandedScopeSection id={panelId} scope={scope} path={scopePath}
+      {scope && snapshot && <ExpandedScopeSection id={panelId} scope={scope} path={scopePath} snapshot={snapshot} onAccessLost={onAccessLost}
         date={snapshot.referenceDate} headingRef={heading} result={result} selection={selection} onSelectionChange={setSelection}
         onClose={() => onClose(depth, scopeId, true)} onRetry={() => {
           if (result?.kind === 'conflict') onRefresh()

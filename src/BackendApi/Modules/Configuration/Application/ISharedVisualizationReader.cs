@@ -6,6 +6,6 @@ internal sealed record SharedVisualizationSetting(string KpiId, string Definitio
 internal interface ISharedVisualizationReader
 {
     Task<(string Id, SharedVisualizationChange Change)?> LatestAsync(string kpiId, int day, CancellationToken token);
-    Task<SharedVisualizationSetting> ReadAsync(string kpiId, string definitionId, int day, bool useCurrent,
+    Task<SharedVisualizationSetting> ReadAsync(string kpiId, string definitionId, string policyVersion, int day, bool useCurrent,
         CancellationToken token);
 }

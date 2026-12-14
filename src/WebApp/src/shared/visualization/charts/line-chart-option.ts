@@ -11,9 +11,15 @@ type Stops = ReadonlyArray<readonly [number, string]>
 type Plot = { x: number; y: number; width: number; height: number }
 type Point = { x: number; y: number }
 type RenderItem = NonNullable<CustomSeriesOption['renderItem']>
-export type TrendValues = { current: (number | null)[]; previous: (number | null)[] }
+export type TrendValues = Record<string, (number | null)[]>
 export type TrendFrame = { reveal: number; values?: TrendValues }
-const periodSymbolSizes = { current: 8, previous: 5 }
+export type TrendRevealDirection = 'left-to-right' | 'right-to-left'
+export type TrendLineAppearance = { fill: 'none' | 'area'; interpolation: 'linear' | 'monotone' | 'step' }
+
+export function trendRevealBounds(plot: Plot, progress: number, direction: TrendRevealDirection): Plot {
+  const width = plot.width * progress
+  return { ...plot, x: direction === 'right-to-left' ? plot.x + plot.width - width : plot.x, width }
+}
 
 // Scale the approved NeuroAI stroke and blur dimensions to the live plot width.
 const referencePlotWidth = 1376
@@ -136,31 +142,35 @@ function tangent(points: Point[], index: number) {
   return Math.sign(incoming) * Math.min(Math.abs(incoming), Math.abs(outgoing))
 }
 
-function drawSeries(data: (number | null)[], id: keyof TrendValues, inverse: boolean, frame?: TrendFrame): RenderItem {
-  const isCurrent = id === 'current'
-  const lighting = isCurrent ? darkCurrent : darkPrevious
-  let cached: { area: NonNullable<ReturnType<typeof layer>>; stroke: NonNullable<ReturnType<typeof layer>> } | undefined
+function drawSeries(line: PeriodLine, position: number, direction: TrendRevealDirection, appearance: TrendLineAppearance, frame: TrendFrame): RenderItem {
+  const isCurrent = position === 0
+  const color = trendSeriesColor('dark', position)
+  const lighting = position < 2 ? (isCurrent ? darkCurrent : darkPrevious) : {
+    area: [[0, `${color}70`], [1, `${color}00`]] satisfies Stops,
+    halo: color,
+    highlight: [[0, color], [1, `${color}7f`]] satisfies Stops,
+  }
+  let cached: { area: ReturnType<typeof layer>; stroke: NonNullable<ReturnType<typeof layer>> } | undefined
   let lastLayout = ''
-  let lastValues: typeof data
+  let lastValues: PeriodLine['data']
   return ({ coordSys }, api) => {
     const plot = plotBounds(coordSys)
     if (!plot) return
     const { x, y, width, height } = plot
     const dpr = api.getDevicePixelRatio()
-    const values = frame?.values?.[id] ?? data
-    const reveal = frame?.reveal ?? 1
-    const visibleWidth = width * reveal
-    const clipPath = reveal < 1 ? {
+    const values = frame.values?.[line.id] ?? line.data
+    const clipPath = frame.reveal < 1 ? {
       type: 'rect' as const,
-      shape: { x: inverse ? x + width - visibleWidth : x, y, width: visibleWidth, height },
+      shape: trendRevealBounds(plot, frame.reveal, direction),
     } : false
     const layout = JSON.stringify([x, y, width, height, dpr])
     if (cached && layout === lastLayout && values === lastValues) {
-      return { type: 'group', clipPath, children: [cached.area.element, cached.stroke.element] }
+      const { area, stroke } = cached
+      return { type: 'group', clipPath, children: area ? [area.element, stroke.element] : [stroke.element] }
     }
-    const area = layer(plot, dpr, isCurrent ? 0 : 1, cached?.area.element.style.image)
+    const area = appearance.fill === 'area' ? layer(plot, dpr, isCurrent ? 0 : 1, cached?.area?.element.style.image) : undefined
     const stroke = layer(plot, dpr, isCurrent ? 5 : 4, cached?.stroke.element.style.image)
-    if (!area || !stroke) return
+    if (!stroke || (appearance.fill === 'area' && !area)) return
     cached = { area, stroke }
     lastLayout = layout
     lastValues = values
@@ -195,22 +205,28 @@ function drawSeries(data: (number | null)[], id: keyof TrendValues, inverse: boo
       for (let index = 1; index < points.length; index++) {
         const before = points[index - 1]
         const after = points[index]
-        const handle = (after.x - before.x) / 3
-        // Keep both control points between the observations to prevent overshoot.
-        curve.bezierCurveTo(
-          before.x + handle, before.y + tangent(points, index - 1) / 3,
-          after.x - handle, after.y - tangent(points, index) / 3,
-          after.x, after.y,
-        )
+        if (appearance.interpolation === 'monotone') {
+          const handle = (after.x - before.x) / 3
+          // Keep both control points between the observations to prevent overshoot.
+          curve.bezierCurveTo(
+            before.x + handle, before.y + tangent(points, index - 1) / 3,
+            after.x - handle, after.y - tangent(points, index) / 3,
+            after.x, after.y,
+          )
+        } else {
+          if (appearance.interpolation === 'step') curve.lineTo(after.x, before.y)
+          curve.lineTo(after.x, after.y)
+        }
       }
       linePath.addPath(curve)
+      if (!area) continue
       curve.lineTo(last.x, baseline)
       curve.lineTo(first.x, baseline)
       curve.closePath()
       areaPath.addPath(curve)
     }
 
-    if (top < baseline) {
+    if (area && top < baseline) {
       const crossesZero = bottom > baseline
       if (crossesZero) {
         area.context.save()
@@ -222,7 +238,7 @@ function drawSeries(data: (number | null)[], id: keyof TrendValues, inverse: boo
       area.context.fill(areaPath)
       if (crossesZero) area.context.restore()
     }
-    if (bottom > baseline) {
+    if (area && bottom > baseline) {
       area.context.save()
       area.context.beginPath()
       area.context.rect(0, baseline, width, height - baseline)
@@ -243,11 +259,11 @@ function drawSeries(data: (number | null)[], id: keyof TrendValues, inverse: boo
     context.stroke(linePath)
     context.filter = 'none'
     context.globalAlpha = 1
-    context.strokeStyle = darkLineColors[id]
+    context.strokeStyle = color
     context.lineWidth = darkLineStyle.strokeWidth
     context.stroke(linePath)
 
-    context.fillStyle = darkLineColors[id]
+    context.fillStyle = color
     for (const points of segments) {
       if (points.length !== 1) continue
       context.beginPath()
@@ -261,7 +277,7 @@ function drawSeries(data: (number | null)[], id: keyof TrendValues, inverse: boo
     context.strokeStyle = addStops(context.createLinearGradient(0, highlightStart, 0, baseline), lighting.highlight)
     context.stroke(linePath)
 
-    return { type: 'group', clipPath, children: [area.element, stroke.element] }
+    return { type: 'group', clipPath, children: area ? [area.element, stroke.element] : [stroke.element] }
   }
 }
 
@@ -280,22 +296,30 @@ function visualLayer(id: string, name: string, renderItem: RenderItem): CustomSe
   }
 }
 
-type PeriodLine = LineSeriesOption & { id: keyof TrendValues; data: (number | null)[] }
+type PeriodLine = LineSeriesOption & { id: string; data: (number | null)[] }
 
 export function lineChartColors(theme: ThemeName) {
   const { primary, comparison } = chartThemes.light
   return theme === 'dark' ? darkLineColors : { current: primary, previous: comparison }
 }
 
-function isPeriodLine(series: LineSeriesOption | CustomSeriesOption | BarSeriesOption | PieSeriesOption | undefined): series is PeriodLine {
-  return series?.type === 'line' && (series.id === 'current' || series.id === 'previous')
+export function trendSeriesColor(theme: ThemeName, index: number) {
+  const { current, previous } = lineChartColors(theme)
+  const colors = chartThemes[theme].colors
+  return [current, previous, colors['brand-primary'], colors['accent-cyan-content']][index % 4]
+}
+
+function isPeriodLine(series: LineSeriesOption | CustomSeriesOption | BarSeriesOption | PieSeriesOption | undefined,
+  presentation?: TrendLineAppearance): series is PeriodLine {
+  return series?.type === 'line' && typeof series.id === 'string' && (presentation !== undefined || series.id === 'current' || series.id === 'previous')
     && (series.xAxisIndex ?? 0) === 0 && (series.yAxisIndex ?? 0) === 0
     && Array.isArray(series.data)
     && series.data.every((value) => value === null || (typeof value === 'number' && Number.isFinite(value)))
 }
 
 /** Style numeric period series on one category axis and one value axis. Keep other series native. */
-export function createLineChartOption(option: ChartOption, theme: ThemeName, frame: TrendFrame): ChartOption {
+export function createLineChartOption(option: ChartOption, theme: ThemeName, frame: TrendFrame,
+  direction: TrendRevealDirection = 'left-to-right', appearance?: TrendLineAppearance): ChartOption {
   const xAxis = Array.isArray(option.xAxis) ? option.xAxis[0] : option.xAxis
   const yAxis = Array.isArray(option.yAxis) ? option.yAxis[0] : option.yAxis
   if (xAxis?.type !== 'category' || yAxis?.type !== 'value') return option
@@ -304,20 +328,22 @@ export function createLineChartOption(option: ChartOption, theme: ThemeName, fra
   if (typeof min !== 'number' || typeof max !== 'number' || typeof interval !== 'number'
     || ![min, max, interval].every(Number.isFinite) || max <= min || interval <= 0) return option
   const series = Array.isArray(option.series) ? option.series : [option.series]
-  const lines = series.filter(isPeriodLine)
+  const lines = series.filter((item): item is PeriodLine => isPeriodLine(item, appearance))
   if (!lines.length) return option
 
   const dark = theme === 'dark'
-  const colors = lineChartColors(theme)
+  const position = (line: PeriodLine) => appearance ? lines.indexOf(line) : Number(line.id === 'previous')
   const visualLines = dark ? lines.map((line) => visualLayer(
     `${line.id}-lighting`, String(line.name),
-    drawSeries(line.data, line.id, xAxis.inverse === true, frame),
+    drawSeries(line, position(line), direction, appearance ?? { fill: 'area', interpolation: 'monotone' }, frame),
   )) : []
   const labelInterval = xAxis.axisLabel?.interval
   const categoryStep = typeof labelInterval === 'number' ? Math.max(1, labelInterval + 1) : 1
   const styledSeries = series.filter((item) => item !== undefined).map((line) => {
-    if (!isPeriodLine(line)) return line
-    const color = colors[line.id]
+    if (!isPeriodLine(line, appearance)) return line
+    const current = position(line) === 0
+    const color = trendSeriesColor(theme, position(line))
+    const symbolSize = current ? 8 : 5
     const base: LineSeriesOption = {
       ...line,
       connectNulls: false,
@@ -330,18 +356,17 @@ export function createLineChartOption(option: ChartOption, theme: ThemeName, fra
         lineStyle: { opacity: 0 },
         areaStyle: undefined,
         emphasis: { ...line.emphasis, lineStyle: { opacity: 0 } },
-        symbolSize: periodSymbolSizes[line.id],
+        symbolSize,
       } satisfies LineSeriesOption
     }
     const isolated = line.data.map((value, index) => value !== null && line.data[index - 1] == null && line.data[index + 1] == null)
     const showSymbol = isolated.some(Boolean)
-    const current = line.id === 'current'
     return {
       ...base,
       showSymbol,
-      symbolSize: showSymbol ? (_value, point) => isolated[point.dataIndex] ? 5 : 0 : periodSymbolSizes[line.id],
+      symbolSize: showSymbol ? (_value, point) => isolated[point.dataIndex] ? 5 : 0 : symbolSize,
       lineStyle: current ? { color, width: 1.65 } : { color, width: 2, type: 'dashed' },
-      areaStyle: current ? {
+      areaStyle: (appearance ? appearance.fill === 'area' : current) ? {
         color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [
           { offset: 0, color: `${color}29` }, { offset: 1, color: `${color}00` },
         ] },

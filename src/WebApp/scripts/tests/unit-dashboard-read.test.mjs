@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clearScopedDashboardRead, finishScopedDashboardRead, startScopedDashboardRead }
+import { clearScopedDashboardRead, finishScopedDashboardRead, startScopedDashboardRead, suspendScopedDashboardRead }
   from '../../src/features/dashboard/scoped-dashboard-read.ts'
 
 function resultFor(referenceDate, revisionMorning) {
@@ -47,4 +47,23 @@ test('root or child access loss clears scope metadata and invalidates pending re
     assert.deepEqual(invalidated, { selection: null, scope: null, result: { kind } })
     assert.equal(finishScopedDashboardRead(invalidated, pending.selection, latest), invalidated)
   }
+})
+
+test('a same-session resume keeps the selected date and rejects a pre-suspension dashboard response', () => {
+  const date = '2026-10-05'
+  const pending = startScopedDashboardRead({ name: 'Unit', dates: [date] }, date)
+  const result = resultFor(date, '2026-10-06')
+  const settled = finishScopedDashboardRead(pending, pending.selection, result)
+
+  for (const before of [pending, settled]) {
+    const suspended = suspendScopedDashboardRead(before)
+    assert.equal(suspended.scope, before.scope)
+    assert.equal(suspended.selection.date, date)
+    assert.equal(suspended.result.kind, 'loading')
+    assert.equal(finishScopedDashboardRead(suspended, before.selection, result), suspended)
+    assert.equal(finishScopedDashboardRead(suspended, suspended.selection, result).result, result)
+  }
+
+  const denied = clearScopedDashboardRead('forbidden')
+  assert.equal(suspendScopedDashboardRead(denied), denied)
 })

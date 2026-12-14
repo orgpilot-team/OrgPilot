@@ -1,29 +1,25 @@
 import { ExportOutlined, FileSearchOutlined, InfoCircleOutlined } from '@ant-design/icons'
 import { Button, Modal, Radio, Select, Skeleton, Switch } from 'antd'
 import { useReducedMotion } from 'motion/react'
-import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
-import { PanelState } from '../../../shared/design-system/patterns/PanelState'
-import { useDidrahTheme } from '../../../shared/design-system/theme/DidrahThemeProvider'
-import { usePresentationContext, usePresentationReadScope } from '../../../shared/session/PresentationContext'
-import { ProductCharts } from '../../../shared/visualization/charts/ProductCharts'
-import { lineChartColors } from '../../../shared/visualization/charts/line-chart-option'
+import { ProductChartReferenceEvidence } from '../../../shared/visualization/charts/ProductCharts'
 import { currentLabel, previousLabel } from '../components/KpiTrend'
-import { TrendPlot } from '../components/TrendPlot'
-import { fetchBackendSeniorTrendChart, seniorTrendPilot } from '../analytics/dashboard-backend-api'
-import type { SeniorTrendChartRequest, SeniorTrendChartResult } from '../analytics/dashboard-backend-api'
+import { TrendMetricButton, TrendPlot } from '../components/TrendPlot'
+import { DashboardTrendPresentation, useDashboardTrendChart } from '../components/DashboardTrendPresentation'
 import type { HistoryRow, TrendMetric } from '../analytics/dashboard-analytics-model'
-import { amount, fullDate, missingKpiLabel, shortDate } from '../analytics/dashboard-format'
+import { amount, fullDate, missingKpiLabel } from '../analytics/dashboard-format'
 import type { SeniorDashboardData } from './senior-dashboard-model'
 
-function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel, queryId }: {
+function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel, queryId, referenceEvidence }: {
   metric: TrendMetric
   rows: readonly HistoryRow[]
   hasPrevious: boolean
   snapshot: SeniorDashboardData
   rangeLabel: string | undefined
   queryId?: string
+  referenceEvidence?: ReactNode
 }) {
   const { name, unit, reference } = metric
   const { referenceDate, dataCutoff, revisionMorning, snapshotId, correction, trend: { evidenceScope, evidenceSource } } = snapshot
@@ -74,11 +70,15 @@ function EvidenceTable({ metric, rows, hasPrevious, snapshot, rangeLabel, queryI
                 {metric.evidence && <td><bdi dir="ltr">{row.evidence?.pointId ?? '—'}</bdi></td>}
                 {hasPrevious && <td>{row.previousDate && fullDate(row.previousDate)}</td>}
                 {hasPrevious && <td>{row.previous !== null && <bdi dir="ltr">{amount(row.previous)}</bdi>}</td>}
-                {hasPrevious && metric.evidence && <td><bdi dir="ltr">{row.previousEvidence?.pointId ?? '—'}</bdi></td>}
+                {hasPrevious && metric.evidence && <td>
+                  <bdi dir="ltr">{row.previousEvidence?.pointId ?? '—'}</bdi>
+                  {row.previousEvidence && <small> · <bdi dir="ltr">{row.previousEvidence.readQueryId}</bdi></small>}
+                </td>}
               </tr>
             ))}
           </tbody>
         </table>
+        {referenceEvidence}
       </div>
     </div>
   )
@@ -92,10 +92,6 @@ export function TrendAnalysis({ snapshot, loading, isReading, onAccessLost }: {
 }) {
   const navigate = useNavigate()
   const reducedMotion = useReducedMotion()
-  const { theme } = useDidrahTheme()
-  const { readSuspended, accountSession, dashboardAccessKey } = usePresentationContext()
-  const readScope = usePresentationReadScope()
-  const legendColors = lineChartColors(theme)
   const [metricId, setMetricId] = useState<string>()
   const [selectedRange, setSelectedRange] = useState<number>()
   const [compare, setCompare] = useState(true)
@@ -113,74 +109,14 @@ export function TrendAnalysis({ snapshot, loading, isReading, onAccessLost }: {
     return compare || !series.hasPrevious ? series.rows
       : series.rows.map((row) => ({ ...row, previous: null, previousDate: null }))
   }, [series, compare])
-  const dashboard = accountSession?.dashboard
-  const scopeId = dashboard?.scopeId
-  const currentSnapshotId = dashboard?.snapshotId
-  const evidenceSnapshot = snapshot?.evidenceSnapshot
-  const pilotSelected = Boolean(dashboardAccessKey && dashboard?.managedScopeType === 'organization' && evidenceSnapshot &&
-    metric?.id === seniorTrendPilot.measure && range === seniorTrendPilot.days && !compare)
-  const pilotMetric = data?.metrics.find(item => item.id === seniorTrendPilot.measure)
-  const pilotRows = pilotMetric?.series.find(item => item.range === seniorTrendPilot.days)?.rows
-  const pilotRequest = useMemo<SeniorTrendChartRequest | null>(() => {
-    if (!scopeId || !currentSnapshotId || !snapshot || !evidenceSnapshot || !pilotRows || !pilotMetric?.evidence ||
-      pilotMetric.evidence.scopeId !== scopeId || pilotMetric.evidence.snapshotId !== evidenceSnapshot.id) return null
-    return { snapshot: evidenceSnapshot, scopeId, cutoff: snapshot.dataCutoff,
-      currentSnapshotId, measure: seniorTrendPilot.measure, unit: pilotMetric.unit,
-      definitionId: pilotMetric.evidence.definitionId, sourceQueryId: pilotMetric.evidence.sourceQueryId, rows: pilotRows }
-  }, [scopeId, currentSnapshotId, snapshot, evidenceSnapshot, pilotMetric, pilotRows])
-  const [pilotRead, setPilotRead] = useState<{
-    request: SeniorTrendChartRequest; authorizationKey: string; revision: number; cacheRevision: number
-    result: SeniorTrendChartResult
-  }>()
-  const settled = pilotRead?.request === pilotRequest && pilotRead.authorizationKey === dashboardAccessKey &&
-    pilotRead.revision === readScope?.revision && pilotRead.cacheRevision === readScope.cacheRevision ? pilotRead.result : undefined
-  const canReadPilot = pilotSelected && !isReading && !readSuspended
-  const pilotResult = canReadPilot ? settled : undefined
-  const pilotEvidence = pilotResult?.kind === 'available' ? pilotResult :
-    pilotResult?.kind === 'unavailable' ? pilotResult.evidence : undefined
-
-  useLayoutEffect(() => {
-    if (readSuspended) {
-      setPilotRead(undefined)
-      return
-    }
-    if (!canReadPilot || !pilotRequest || !dashboardAccessKey || !readScope || settled) return
-    const request = new AbortController()
-    const revision = readScope.revision
-    const cacheRevision = readScope.cacheRevision
-    const finish = (result: SeniorTrendChartResult) => {
-      if (request.signal.aborted || revision !== readScope.revision || cacheRevision !== readScope.cacheRevision) return
-      if (result.kind === 'unauthenticated' || result.kind === 'forbidden') {
-        onAccessLost(result.kind)
-      } else {
-        setPilotRead({ request: pilotRequest, authorizationKey: dashboardAccessKey, revision, cacheRevision, result })
-      }
-    }
-    void fetchBackendSeniorTrendChart(request.signal, pilotRequest).then(finish, () => finish({ kind: 'unavailable' }))
-    return () => request.abort()
-  }, [readSuspended, canReadPilot, pilotRequest, dashboardAccessKey, readScope, settled, onAccessLost])
-
   const hasPrevious = compare && Boolean(series?.hasPrevious)
+  const { selected, result, readSuspended } = useDashboardTrendChart(snapshot, metric, rows, range, hasPrevious, isReading, onAccessLost)
+  const evidence = result?.kind === 'available' ? result : result?.kind === 'unavailable' ? result.evidence : undefined
   const comparisonNotice = compare ? series?.comparisonNotice : null
   const coverageNotice = series?.coverageNotice ?? (!series ? 'دادهٔ این بازه در دسترس نیست' : null)
   const assistant = dialog?.kind === 'assistant'
-  const pilotEvidenceSuspended = pilotSelected && readSuspended && !assistant
-  if (pilotEvidenceSuspended && dialog) setDialog(null)
-  let presentation: ReactNode
-  if (pilotResult?.kind === 'available') {
-    presentation = (
-      <div className="dashboard-kpi-trend">
-        <div className="dashboard-chart-unit">{pilotResult.chart.unit}</div>
-        <ProductCharts charts={[pilotResult.chart]} unavailable={[]} luminousArea={{
-          seriesLabel: currentLabel, formatCategory: ({ id }) => shortDate(id),
-        }} />
-      </div>
-    )
-  } else if (pilotSelected) {
-    presentation = pilotResult || !pilotRequest
-      ? <PanelState kind="empty" title="نمودار این بازه در دسترس نیست" />
-      : <PanelState kind="loading" title="در حال دریافت نمودار" />
-  }
+  const evidenceSuspended = selected && readSuspended && !assistant
+  if (evidenceSuspended && dialog) setDialog(null)
 
   return (
     <section className="senior-dashboard-analysis" aria-labelledby="senior-dashboard-analysis-heading">
@@ -202,10 +138,10 @@ export function TrendAnalysis({ snapshot, loading, isReading, onAccessLost }: {
             value={metric.id}
             onChange={(event) => setMetricId(event.target.value)}
           >
-            {data.metrics.map(({ id, label }) => <Radio.Button key={id} value={id}>{label}</Radio.Button>)}
+            {data.metrics.map((entry) => <TrendMetricButton key={entry.id} metric={entry} />)}
           </Radio.Group>
           <TrendPlot key={snapshot.snapshotId} metric={metric} rows={rows} hasPrevious={hasPrevious} senior
-            presentation={presentation} />
+            presentation={selected ? <DashboardTrendPresentation result={result} showEvidence={false} /> : undefined} />
           {metric.reference.status !== 'available' && (
             <p className="senior-dashboard-reference-note" role="status">
               <InfoCircleOutlined aria-hidden="true" />{' '}
@@ -218,9 +154,7 @@ export function TrendAnalysis({ snapshot, loading, isReading, onAccessLost }: {
               <Button type="primary" icon={<ExportOutlined aria-hidden="true" />} onClick={() => setDialog({ kind: 'assistant', snapshotId: snapshot.snapshotId })}>تحلیل با دستیار</Button>
               <Button icon={<FileSearchOutlined aria-hidden="true" />} onClick={() => setDialog({ kind: 'evidence', snapshotId: snapshot.snapshotId })}>جزئیات و شواهد</Button>
             </div>
-            <div className="senior-dashboard-chart-key" aria-live="polite">
-              <span><i style={{ borderColor: legendColors.current }} aria-hidden="true" />{currentLabel}</span>
-              {hasPrevious && <span><i className="senior-dashboard-key-previous" style={{ borderColor: legendColors.previous }} aria-hidden="true" />{previousLabel}</span>}
+            <div className="senior-dashboard-chart-notices" aria-live="polite">
               {coverageNotice && <span className="senior-dashboard-comparison-note"><InfoCircleOutlined aria-hidden="true" />{coverageNotice}</span>}
               {comparisonNotice && <span className="senior-dashboard-comparison-note"><InfoCircleOutlined aria-hidden="true" />{comparisonNotice}</span>}
             </div>
@@ -237,7 +171,7 @@ export function TrendAnalysis({ snapshot, loading, isReading, onAccessLost }: {
           </>
         ) : <p>داده‌ای برای نمایش وجود ندارد.</p>}
       </Panel>
-      {snapshot && metric && !pilotEvidenceSuspended && <Modal
+      {snapshot && metric && !evidenceSuspended && <Modal
         title={assistant ? 'تحلیل با دستیار' : 'جزئیات و شواهد · ' + metric.name}
         open={dialogOpen}
         onCancel={() => setDialog(null)}
@@ -250,11 +184,12 @@ export function TrendAnalysis({ snapshot, loading, isReading, onAccessLost }: {
           <Button type="primary" onClick={() => void navigate('/assistant?' + new URLSearchParams({
             measure: metric.id, snapshot: snapshot.snapshotId, date: snapshot.referenceDate,
           }))}>تحلیل شاخص «{metric.name}» با دستیار</Button>
-        ) : pilotResult?.kind === 'conflict' ? (
+        ) : result?.kind === 'conflict' ? (
           <p role="status">نسخهٔ شواهد تغییر کرده است. داشبورد را دوباره بارگیری کنید.</p>
-        ) : <EvidenceTable metric={metric} rows={pilotEvidence?.rows ?? rows}
+        ) : <EvidenceTable metric={metric} rows={evidence?.rows ?? rows}
           hasPrevious={hasPrevious} snapshot={snapshot} rangeLabel={rangeLabel}
-          queryId={pilotEvidence?.queryId} />}
+          queryId={evidence?.queryId} referenceEvidence={result?.kind === 'available' &&
+            <ProductChartReferenceEvidence chart={result.chart} references={result.presentation?.references} formatDate={fullDate} />} />}
       </Modal>}
     </section>
   )

@@ -5,7 +5,7 @@ import { Panel } from '../../../shared/design-system/patterns/Panel'
 import { PanelState } from '../../../shared/design-system/patterns/PanelState'
 import { KpiCard } from '../../../shared/design-system/patterns/kpi/KpiCard'
 import { KpiCardRow } from '../../../shared/design-system/patterns/kpi/KpiCardRow'
-import type { ScopeEntry } from '../analytics/dashboard-analytics-model'
+import type { AnalyticalSnapshot, ScopeEntry } from '../analytics/dashboard-analytics-model'
 import type { ScopedDashboardResult } from '../analytics/scoped-dashboard-model'
 import { toScopedKpiCard } from '../scoped-kpi-card'
 import { fullDate } from '../analytics/dashboard-format'
@@ -14,12 +14,14 @@ import { AdditionalKpiSection } from './AdditionalKpiSection'
 import type { TrendSelection } from './ScopedTrendAnalysis'
 import './organizational-explorer.css'
 
-export function ExpandedScopeSection({ id, scope, path, date, headingRef, result, selection, onSelectionChange,
+export function ExpandedScopeSection({ id, scope, path, date, headingRef, result, selection, onSelectionChange, snapshot, onAccessLost,
   onClose, onRetry, navigation }: {
   id: string
   scope: ScopeEntry
   path: readonly string[]
   date: string
+  snapshot: AnalyticalSnapshot
+  onAccessLost?: (kind: 'unauthenticated' | 'forbidden') => void
   headingRef: Ref<HTMLHeadingElement>
   result: ScopedDashboardResult | undefined
   selection: TrendSelection
@@ -61,7 +63,8 @@ export function ExpandedScopeSection({ id, scope, path, date, headingRef, result
             <KpiCard key={metric.id} {...toScopedKpiCard(metric, data.correctedMetricIds.includes(metric.id))} />
           ))}
         </KpiCardRow>
-        <ScopedTrendAnalysis metrics={data.metrics} selection={selection} onSelectionChange={onSelectionChange} />
+        <ScopedTrendAnalysis metrics={data.metrics} selection={selection} onSelectionChange={onSelectionChange}
+          snapshot={snapshot} onAccessLost={onAccessLost} />
       </> : <PanelState kind="empty" title="شاخصی برای نمایش در این حوزه در دسترس نیست" />)}
       <AdditionalKpiSection data={data?.additional} headingLevel={3} />
       {navigation}

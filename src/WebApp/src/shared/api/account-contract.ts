@@ -18,6 +18,7 @@ export type AdditionalKpiItem = {
   readonly "points": ReadonlyArray<DashboardMetricPoint>
   readonly "charts": ReadonlyArray<ChartSpec>
   readonly "chartUnavailableCode": null | string
+  readonly "chartPresentation"?: null | DashboardChartPresentation
 }
 
 export type AdditionalKpiPage = {
@@ -145,6 +146,42 @@ export type DashboardCatalogResponse = {
   readonly "items": ReadonlyArray<DashboardCatalogEntry>
 }
 
+export type DashboardChartComparisonEvidence = {
+  readonly "current": DashboardChartWindow
+  readonly "previous": DashboardChartPreviousWindow
+}
+
+export type DashboardChartPresentation = {
+  readonly "comparison": boolean
+  readonly "interpolation": "linear" | "monotone" | "step"
+  readonly "fill": "none" | "area"
+  readonly "references": ReadonlyArray<DashboardChartReference>
+}
+
+export type DashboardChartPreviousWindow = {
+  readonly "from": string
+  readonly "through": string
+  readonly "queryId": string
+  readonly "points": ReadonlyArray<DashboardMetricPoint>
+}
+
+export type DashboardChartReference = {
+  readonly "kind": "target" | "warning" | "critical" | "baseline"
+  readonly "date": string
+  readonly "value": string
+  readonly "unit": string
+  readonly "definitionId": string
+  readonly "sourceQueryId": string
+  readonly "snapshotId": string
+  readonly "evidenceRef": string
+}
+
+export type DashboardChartWindow = {
+  readonly "from": string
+  readonly "through": string
+  readonly "queryId": string
+}
+
 export type DashboardDateEntry = {
   readonly "dataThrough": string
   readonly "snapshot": EvidenceSnapshot
@@ -191,6 +228,8 @@ export type DashboardHistoryResponse = {
   readonly "nextAfterDimensionValue": null | string
   readonly "chart"?: null | ChartSpec
   readonly "chartUnavailableCode"?: null | string
+  readonly "chartComparisonEvidence"?: null | DashboardChartComparisonEvidence
+  readonly "chartPresentation"?: null | DashboardChartPresentation
 }
 
 export type DashboardMetricPoint = {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useLayoutEffect, useState } from 'react'
 import type { fetchScopedDashboardRoot } from './analytics/scoped-dashboard-api'
 import type { ScopedDashboardRootResult } from './analytics/scoped-dashboard-model'
 
@@ -19,6 +19,10 @@ export function startScopedDashboardRead(scope: ScopedDashboardRead['scope'], da
   return { selection: { date }, scope, result: { kind: 'loading' } }
 }
 
+export function suspendScopedDashboardRead(read: ScopedDashboardRead): ScopedDashboardRead {
+  return read.selection ? startScopedDashboardRead(read.scope, read.selection.date) : read
+}
+
 export function finishScopedDashboardRead(current: ScopedDashboardRead, selection: DateSelection,
   result: ScopedDashboardRootResult): ScopedDashboardRead {
   if (current.selection !== selection) return current
@@ -34,13 +38,18 @@ export type ScopedDashboardRootOptions = {
   readRoot: typeof fetchScopedDashboardRoot | undefined
 }
 
-export function useScopedDashboardRoot({ scopeId, authorizationKey, beforeArrival, readRoot }: ScopedDashboardRootOptions) {
+export function useScopedDashboardRoot({ scopeId, authorizationKey, beforeArrival, readRoot }: ScopedDashboardRootOptions,
+  readSuspended: boolean) {
   const canRead = Boolean(scopeId && authorizationKey && readRoot)
   const [read, setRead] = useState(() => canRead ? startScopedDashboardRead(null) : clearScopedDashboardRead('unavailable'))
   const { selection, scope, result } = read
 
-  useEffect(() => {
-    if (!scopeId || !authorizationKey || !selection || !readRoot) return
+  useLayoutEffect(() => {
+    if (readSuspended) setRead(suspendScopedDashboardRead)
+  }, [readSuspended])
+
+  useLayoutEffect(() => {
+    if (readSuspended || !scopeId || !authorizationKey || !selection || !readRoot) return
 
     const request = new AbortController()
     const finish = (nextResult: ScopedDashboardRootResult) => {
@@ -49,7 +58,7 @@ export function useScopedDashboardRoot({ scopeId, authorizationKey, beforeArriva
     void readRoot(request.signal, { scopeId, authorizationKey, beforeArrival, date: selection.date }).then(finish,
       () => finish({ kind: 'error' }))
     return () => request.abort()
-  }, [scopeId, authorizationKey, beforeArrival, selection, readRoot])
+  }, [readSuspended, scopeId, authorizationKey, beforeArrival, selection, readRoot])
 
   const onAccessLost = useCallback((kind: AccessLost) => {
     setRead(clearScopedDashboardRead(kind))

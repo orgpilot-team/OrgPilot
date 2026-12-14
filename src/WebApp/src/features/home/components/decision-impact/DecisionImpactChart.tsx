@@ -7,6 +7,7 @@ import { ChartHost } from '../../../../shared/visualization/charts/ChartHost'
 import { chartThemes } from '../../../../shared/visualization/charts/chart-theme'
 import { tooltipContent } from '../../../../shared/visualization/charts/chart-tooltip'
 import { axisRange } from '../../../../shared/visualization/charts/chart-value-axis'
+import { luminousColumn } from '../../../../shared/visualization/charts/luminous-branch-sales'
 import type { ChartOption } from '../../../../shared/visualization/charts/echarts-runtime'
 import { formatHomeNumber } from '../../home-format'
 import { chartNumber, impactChartData } from '../../senior/home-impact'
@@ -62,11 +63,8 @@ function createChart(kpi: TargetKpi, measurementStart: string | null, theme: key
     itemStyle: { color: style.primary },
     markLine: reference,
   } : {
-    type: 'bar',
+    ...luminousColumn(rows.map(({ value }) => value), theme, style.primary, false),
     name: observedLabel,
-    data: rows.map(({ value }) => value),
-    barMaxWidth: 48,
-    itemStyle: { color: style.primary },
     markLine: reference,
   }
   const option: ChartOption = {

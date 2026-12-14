@@ -12,7 +12,13 @@ namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 internal sealed record DashboardHierarchyResponse(EvidenceSnapshot Snapshot, string ScopeId, DashboardHierarchyView Hierarchy);
 internal sealed record DashboardMetricPoint(string Id, string ScopeId, string Measure, DateOnly Period,
     string? DimensionType, string? DimensionValue, string Value, string SourceQueryId, string DefinitionId,
-    string Unit, int? Precision, string Label);
+    string Unit, int? Precision, string Label)
+{
+    internal static DashboardMetricPoint FromMetric(AuthorizedReportMetric metric) =>
+        new(metric.Id, metric.ScopeId, metric.KpiId, metric.Period, metric.DimensionType, metric.DimensionValue,
+            metric.Value.ToString(CultureInfo.InvariantCulture), metric.QueryId, metric.DefinitionId,
+            metric.Unit, metric.Precision, metric.Label);
+}
 internal sealed record DashboardHistoryResponse(EvidenceSnapshot Snapshot, string ScopeId, DateOnly Cutoff,
     DateOnly From, DateOnly Through, Guid QueryId, string Outcome, bool Truncated,
     IReadOnlyList<DashboardMetricPoint> Points, DateOnly? NextBeforePeriod, string? NextAfterDimensionValue)
@@ -22,6 +28,12 @@ internal sealed record DashboardHistoryResponse(EvidenceSnapshot Snapshot, strin
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ChartUnavailableCode { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DashboardChartComparisonEvidence? ChartComparisonEvidence { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DashboardChartPresentation? ChartPresentation { get; init; }
 }
 internal sealed record DashboardDateEntry(DateOnly DataThrough, EvidenceSnapshot Snapshot,
     string VersionKind, string? RestatementReason);
@@ -205,7 +217,7 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
     }
 
     internal async Task<DashboardHistoryResponse?> ReadHistoryAsync(DecisionActor actor, EvidenceProjection projection,
-        RegisteredMetricSelection selection, CancellationToken token, bool includeChart = false)
+        RegisteredMetricSelection selection, CancellationToken token, bool includeChart = false, bool chartComparison = false)
     {
         if (Access(actor, projection) is not { } access || !CurrentlyAuthorized(actor, projection,
                 new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, selection.ScopeId)))
@@ -217,6 +229,14 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
         {
             throw new ArgumentException("Invalid registered metric history selection.");
         }
+        var manager = new AuthenticatedManager(actor.Id);
+        var measure = selection.Measures[0];
+        var measureRequest = new EvidenceRequest(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance,
+            selection.ScopeId, measure);
+        if (includeChart && !CurrentlyAuthorized(actor, projection, measureRequest))
+        {
+            return null;
+        }
         if (await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff)
         {
             return null;
@@ -225,13 +245,13 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
         {
             throw new ArgumentException("A history selection cannot extend beyond its pinned cutoff.");
         }
-        var result = await reports.ReadRegisteredMetricsForActorAsync(new(actor.Id), projection.Snapshot,
+        var result = await reports.ReadRegisteredMetricsForActorAsync(manager, projection.Snapshot,
             selection, null, token);
         if (result.Outcome == "refused_out_of_scope")
         {
             return null;
         }
-        var points = result.Rows.Select(row => ToPoint(row.Metric)).ToArray();
+        var points = result.Rows.Select(row => DashboardMetricPoint.FromMetric(row.Metric)).ToArray();
         var cursor = result.Truncated && points.Length > 0 ? points[^1] : null;
         var response = new DashboardHistoryResponse(projection.Snapshot, selection.ScopeId, cutoff,
             selection.PeriodStart, selection.PeriodEnd, result.QueryId, result.Outcome, result.Truncated,
@@ -240,8 +260,55 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
         {
             return response;
         }
-        var chart = DashboardHistoryChart.Build(access, cutoff, selection, result, chartPolicy);
-        return response with { Chart = chart.Chart, ChartUnavailableCode = chart.Code };
+        var days = selection.PeriodEnd.DayNumber - selection.PeriodStart.DayNumber + 1;
+        if (!DashboardHistoryChart.SupportsHistory(access, cutoff, selection) ||
+            chartComparison && selection.PeriodStart.DayNumber < days)
+        {
+            return response with { ChartUnavailableCode = "incompatible_shape" };
+        }
+        var catalogRequest = measureRequest with { Measure = null };
+        if (policy.Authorize(manager, projection, catalogRequest) is not { } catalogGrant ||
+            policy.Authorize(manager, projection, measureRequest) is not { } measureGrant)
+        {
+            return null;
+        }
+        var catalog = (await ReadCatalogEntriesAsync(catalogGrant, token)).SingleOrDefault(item => item.KpiId == measure);
+        if (catalog is null)
+        {
+            return response with { ChartUnavailableCode = "incompatible_shape" };
+        }
+        RegisteredMetricSelection? priorSelection = null;
+        RegisteredMetricRead? prior = null;
+        if (chartComparison)
+        {
+            priorSelection = DashboardPeriodComparison.PreviousWindow(selection);
+            prior = await reports.ReadRegisteredMetricsForActorAsync(manager, projection.Snapshot,
+                priorSelection, null, token);
+            if (prior.Outcome == "refused_out_of_scope")
+            {
+                return null;
+            }
+        }
+        var queryIds = result.Rows.Concat(prior?.Rows ?? []).Select(row => row.Metric.QueryId)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var method = queryIds.Length == 0 ? null : await query.ReadPeriodAggregationAsync(measureGrant, queryIds, token);
+        var built = DashboardHistoryChart.Build(access, cutoff, selection, result, chartPolicy, catalog, method,
+            priorSelection, prior);
+        if (built.Chart is not { } chart)
+        {
+            return response with { ChartUnavailableCode = built.Code };
+        }
+        var anchor = result.Rows.Single(row => row.Metric.Period == cutoff).Metric;
+        return response with
+        {
+            Chart = chart,
+            ChartPresentation = DashboardHistoryChart.Present(chart, method,
+                DashboardHistoryChart.ReadReferences(projection.Snapshot, cutoff, anchor, catalog)),
+            ChartComparisonEvidence = priorSelection is null || prior is null ? null : new(
+                new(selection.PeriodStart, selection.PeriodEnd, result.QueryId),
+                new(priorSelection.PeriodStart, priorSelection.PeriodEnd, prior.QueryId,
+                    prior.Rows.Select(row => DashboardMetricPoint.FromMetric(row.Metric)).ToArray()))
+        };
     }
 
     internal async Task<DashboardPeriodComparison?> ReadComparisonAsync(DecisionActor actor,
@@ -275,11 +342,7 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
         }
 
         var currentSelection = selection with { Limit = RegisteredMetricSelection.DashboardMaximumRecords };
-        var previousSelection = currentSelection with
-        {
-            PeriodStart = selection.PeriodStart.AddDays(-days),
-            PeriodEnd = selection.PeriodStart.AddDays(-1)
-        };
+        var previousSelection = DashboardPeriodComparison.PreviousWindow(currentSelection);
         var current = await reports.ReadRegisteredMetricsForActorAsync(new(actor.Id), projection.Snapshot,
             currentSelection, null, token);
         if (current.Outcome == "refused_out_of_scope")
@@ -485,11 +548,6 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
             }
         };
     }
-
-    private static DashboardMetricPoint ToPoint(AuthorizedReportMetric metric) =>
-        new(metric.Id, metric.ScopeId, metric.KpiId, metric.Period, metric.DimensionType, metric.DimensionValue,
-            metric.Value.ToString(CultureInfo.InvariantCulture), metric.QueryId, metric.DefinitionId,
-            metric.Unit, metric.Precision, metric.Label);
 
     private static WorkflowStageView ToStage(JsonElement row)
     {

@@ -11,6 +11,14 @@
   min-inline-size: 0;
 }
 
+:is(.senior-dashboard-metric-tabs, .dashboard-scoped-trend-metric-buttons) .ant-radio-button-label {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dashboard-chart-unit {
   padding: 0.16rem 0.65rem 0;
   color: var(--didrah-color-text-secondary);

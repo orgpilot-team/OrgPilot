@@ -31,33 +31,12 @@ internal sealed record DashboardPeriodComparison(EvidenceSnapshot Snapshot, stri
                 currentValue is { } c && previousValue is { } p ? (c - p).ToString(CultureInfo.InvariantCulture) : null,
                 definitionId, unit);
 
-        if (expected <= 0 || previousSelection.PeriodEnd.DayNumber - previousSelection.PeriodStart.DayNumber + 1 != expected ||
-            previousSelection.PeriodEnd.DayNumber != currentSelection.PeriodStart.DayNumber - 1 ||
-            currentSelection.PeriodEnd > cutoff || currentSelection.ScopeId != previousSelection.ScopeId ||
-            !currentSelection.Measures.SequenceEqual(previousSelection.Measures) ||
-            currentSelection.DimensionType != previousSelection.DimensionType ||
-            currentSelection.DimensionValue != previousSelection.DimensionValue)
+        if (VerifyWindows(cutoff, currentSelection, previousSelection, current, previous) is { } error)
         {
-            return Result("non_comparable");
+            return Result(error);
         }
-        if (current.Rows.Count == 0 || previous.Rows.Count == 0)
-        {
-            return Result("data_unavailable");
-        }
-        if (current.Truncated || previous.Truncated || current.Rows.Count != expected || previous.Rows.Count != expected ||
-            !Covers(currentSelection, current, expected) || !Covers(previousSelection, previous, expected))
-        {
-            return Result("incomplete");
-        }
-
         var all = current.Rows.Concat(previous.Rows).ToArray();
         var first = all[0];
-        if (all.Any(row => row.Metric.DefinitionId != first.Metric.DefinitionId ||
-            row.Metric.Unit != first.Metric.Unit || row.Metric.Precision != first.Metric.Precision ||
-            !row.Dependencies.Order(StringComparer.Ordinal).SequenceEqual(first.Dependencies.Order(StringComparer.Ordinal))))
-        {
-            return Result("non_comparable");
-        }
 
         // Counts are exact and additive; backlog is a point-in-time observation.
         // Never average percentages/medians or sum rolling, MTD or rounded currency points.
@@ -105,6 +84,46 @@ internal sealed record DashboardPeriodComparison(EvidenceSnapshot Snapshot, stri
         {
             return Result("non_comparable");
         }
+    }
+
+    internal static RegisteredMetricSelection PreviousWindow(RegisteredMetricSelection current)
+    {
+        var days = current.PeriodEnd.DayNumber - current.PeriodStart.DayNumber + 1;
+        return current with
+        {
+            PeriodStart = current.PeriodStart.AddDays(-days),
+            PeriodEnd = current.PeriodStart.AddDays(-1)
+        };
+    }
+
+    internal static string? VerifyWindows(DateOnly cutoff, RegisteredMetricSelection currentSelection,
+        RegisteredMetricSelection previousSelection, RegisteredMetricRead current, RegisteredMetricRead previous)
+    {
+        var expected = currentSelection.PeriodEnd.DayNumber - currentSelection.PeriodStart.DayNumber + 1;
+        if (expected <= 0 || previousSelection.PeriodEnd.DayNumber - previousSelection.PeriodStart.DayNumber + 1 != expected ||
+            previousSelection.PeriodEnd.DayNumber != currentSelection.PeriodStart.DayNumber - 1 ||
+            currentSelection.PeriodEnd > cutoff || currentSelection.ScopeId != previousSelection.ScopeId ||
+            !currentSelection.Measures.SequenceEqual(previousSelection.Measures) ||
+            currentSelection.DimensionType != previousSelection.DimensionType ||
+            currentSelection.DimensionValue != previousSelection.DimensionValue)
+        {
+            return "non_comparable";
+        }
+        if (current.Outcome != "available" || previous.Outcome != "available" ||
+            current.Rows.Count == 0 || previous.Rows.Count == 0)
+        {
+            return "data_unavailable";
+        }
+        if (current.Truncated || previous.Truncated || current.Rows.Count != expected || previous.Rows.Count != expected ||
+            !Covers(currentSelection, current, expected) || !Covers(previousSelection, previous, expected))
+        {
+            return "incomplete";
+        }
+        var first = current.Rows[0];
+        return current.Rows.Concat(previous.Rows).Any(row => row.Metric.DefinitionId != first.Metric.DefinitionId ||
+            row.Metric.Unit != first.Metric.Unit || row.Metric.Precision != first.Metric.Precision ||
+            !row.Dependencies.Order(StringComparer.Ordinal).SequenceEqual(first.Dependencies.Order(StringComparer.Ordinal)))
+            ? "non_comparable" : null;
     }
 
     private static bool Covers(RegisteredMetricSelection selection, RegisteredMetricRead read, int expected) =>

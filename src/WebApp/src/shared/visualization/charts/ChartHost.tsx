@@ -13,6 +13,7 @@ type ChartHostProps = {
   name: string
   option: ChartOption
   connect?: (chart: EChartsType, reportFailure: () => void) => ChartConnection
+  deferUntilVisible?: boolean
 }
 
 export type ChartConnection = { setOption: (option: ChartOption) => void; dispose: () => void }
@@ -20,7 +21,7 @@ export type ChartConnection = { setOption: (option: ChartOption) => void; dispos
 type LegendSelection = Record<string, boolean>
 type SeriesSelection = SelectChangedEvent['selected']
 
-export function ChartHost({ name, option, connect }: ChartHostProps) {
+export function ChartHost({ name, option, connect, deferUntilVisible = false }: ChartHostProps) {
   const { theme } = useDidrahTheme()
   const container = useRef<HTMLDivElement>(null)
   const latestOption = useRef(option)
@@ -39,6 +40,7 @@ export function ChartHost({ name, option, connect }: ChartHostProps) {
 
     let active = true
     let fontsReady = false
+    let hasEnteredViewport = !deferUntilVisible || typeof IntersectionObserver !== 'function'
     let instance: EChartsType | undefined
     let connection: ChartConnection | undefined
     let renderedOption: ChartOption | undefined
@@ -62,7 +64,7 @@ export function ChartHost({ name, option, connect }: ChartHostProps) {
     }
 
     function synchronize() {
-      if (!active || !fontsReady || !element) return
+      if (!active || !fontsReady || !hasEnteredViewport || !element) return
       const nextWidth = element.clientWidth
       const nextHeight = element.clientHeight
       const nextOption = latestOption.current
@@ -133,6 +135,13 @@ export function ChartHost({ name, option, connect }: ChartHostProps) {
 
     const observer = new ResizeObserver(synchronize)
     observer.observe(element)
+    const intersection = hasEnteredViewport ? undefined : new IntersectionObserver((entries) => {
+      if (!entries.some(entry => entry.isIntersecting)) return
+      hasEnteredViewport = true
+      intersection?.disconnect()
+      synchronize()
+    })
+    intersection?.observe(element)
     syncChart.current = synchronize
     void Promise.all([
       document.fonts.load(chartCanvasFont, 'فروش خالص 123'),
@@ -148,9 +157,10 @@ export function ChartHost({ name, option, connect }: ChartHostProps) {
       active = false
       syncChart.current = null
       observer.disconnect()
+      intersection?.disconnect()
       disposeChart()
     }
-  }, [connect, theme])
+  }, [connect, deferUntilVisible, theme])
 
   useEffect(() => {
     syncChart.current?.()

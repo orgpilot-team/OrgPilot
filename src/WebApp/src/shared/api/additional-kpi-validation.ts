@@ -1,6 +1,6 @@
 import type { AdditionalKpiPage, AdditionalKpiItem, ChartSpec, EvidenceSnapshot } from './account-contract.ts'
-import { validateComponent } from './contract-validation.ts'
-import { chartMatches } from './presentation-validation.ts'
+import { isRecord, validateComponent } from './contract-validation.ts'
+import { chartMatches, normalizedDecimal } from './presentation-validation.ts'
 
 type Expectation = {
   snapshot: EvidenceSnapshot
@@ -14,11 +14,16 @@ type Expectation = {
 
 const text = (value: string) => value.trim().length > 0
 const decimal = (value: string) => /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.length <= 64
-const canonical = (value: string) => {
-  const trimmed = value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value
-  return trimmed === '-0' ? '0' : trimmed
-}
 const day = (value: string) => Date.parse(value + 'T00:00:00Z') / 86_400_000
+
+export function additionalKpiEnvelope(value: unknown): unknown {
+  if (!isRecord(value) || !Array.isArray(value.items)) return value
+  return { ...value, items: value.items.map(item => {
+    if (!isRecord(item)) return item
+    const { chartPresentation: _chartPresentation, ...envelope } = item
+    return envelope
+  }) }
+}
 
 function validChart(chart: ChartSpec, item: AdditionalKpiItem, expected: Expectation): boolean {
   const { definition, visualization, points } = item
@@ -30,7 +35,8 @@ function validChart(chart: ChartSpec, item: AdditionalKpiItem, expected: Expecta
     chart.categories.length === points.length && chart.categories.every((category, i) => {
       const row = points[i], point = chart.series[0].points[i]
       return category.id === row.period && category.labelFa === row.period && point.value !== null &&
-        canonical(point.value) === canonical(row.value) && point.lineage.queryId === row.sourceQueryId &&
+        normalizedDecimal(point.value) === normalizedDecimal(row.value) &&
+        point.lineage.queryId === row.sourceQueryId &&
         point.lineage.evidenceRef === row.id
     })
 }
@@ -38,7 +44,7 @@ function validChart(chart: ChartSpec, item: AdditionalKpiItem, expected: Expecta
 /** Bind the native KPI page and its exact evidence to the selected scope and snapshot.
  * Independent semantic chart failures do not replace the validated observations. */
 export function readAdditionalKpiPage(value: unknown, expected: Expectation): AdditionalKpiPage | null {
-  if (!validateComponent('AdditionalKpiPage', value)) return null
+  if (!validateComponent('AdditionalKpiPage', additionalKpiEnvelope(value))) return null
   const result = value as AdditionalKpiPage
   const count = day(expected.through) - day(expected.from) + 1
   if (result.snapshot.id !== expected.snapshot.id || result.snapshot.organizationVersion !== expected.snapshot.organizationVersion ||

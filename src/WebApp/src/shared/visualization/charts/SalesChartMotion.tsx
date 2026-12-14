@@ -36,6 +36,7 @@ type TrendMotion = {
   accepted: TrendValues
   frame: TrendFrame
   events?: NonNullable<LineSeriesOption['markPoint']>['data']
+  startAtLastCategory: boolean
 }
 
 type ChartMotionRequest = {
@@ -62,13 +63,13 @@ function withSelection(option: ChartOption, selection?: ChartOption): ChartOptio
 }
 
 function blend(from: TrendValues, to: TrendValues, progress: number): TrendValues {
-  function interpolate(before: (number | null)[], after: (number | null)[]) {
+  function interpolate(before: (number | null)[] | undefined, after: (number | null)[]) {
     return after.map((value, index) => {
-      const start = before[index]
-      return start === null || value === null ? value : start * (1 - progress) + value * progress
+      const start = before?.[index]
+      return start == null || value === null ? value : start * (1 - progress) + value * progress
     })
   }
-  return { current: interpolate(from.current, to.current), previous: interpolate(from.previous, to.previous) }
+  return Object.fromEntries(Object.entries(to).map(([id, values]) => [id, interpolate(from[id], values)]))
 }
 
 export function trendAnomalyPoints(rows: readonly TrendObservation[], values: (number | null)[]) {
@@ -81,10 +82,13 @@ export function trendAnomalyPoints(rows: readonly TrendObservation[], values: (n
 function trendSeries(trend: TrendMotion, lines: LineSeriesOption[]): LineSeriesOption[] {
   const values = trend.frame.values ?? trend.accepted
   const reveal = trend.frame.reveal
-  const count = values.current.length
-  const reached = (index: number) => (count === 1 ? .5 : index / Math.max(1, count - 1)) <= reveal
   return lines.map((line) => {
-    const id = line.id === 'current' ? 'current' : 'previous'
+    const id = String(line.id)
+    const count = values[id].length
+    const reached = (index: number) => {
+      const revealedIndex = trend.startAtLastCategory ? count - 1 - index : index
+      return (count === 1 ? .5 : revealedIndex / Math.max(1, count - 1)) <= reveal
+    }
     const size = typeof line.symbolSize === 'number' ? line.symbolSize : 0
     const patch: LineSeriesOption = {
       id,
@@ -260,7 +264,7 @@ export function useSalesChartMotion(request: ChartMotionRequest) {
 
         const configuredSeries = Array.isArray(selected.series) ? selected.series : [selected.series]
         const lines = configuredSeries.filter((item): item is LineSeriesOption => item?.type === 'line'
-          && (item.id === 'current' || item.id === 'previous') && configuredSeries.some(({ id } = {}) => id === `${item.id}-lighting`))
+          && configuredSeries.some(({ id } = {}) => id === `${item.id}-lighting`))
         chart.setOption(applyTrendFrame(selected, trendSeries(trend, lines)), { notMerge: replace, silent: true })
         const duration = entrance ? trendDuration : updateDuration
         const startReveal = entrance ? 0 : revealFrom

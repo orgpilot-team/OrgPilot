@@ -238,7 +238,8 @@ internal static class ProductThresholdLifecycleChecks
             BaseVersion = bar.BaseVersion, ChartType = "line"}, ct);
         await visualization.ConfirmAsync(login, new(line.CandidateId, true), ct);
         Check((await visualization.ReadAsync(login, "P_TICKETS", teamId, ct)).Version == line.CandidateId &&
-            (await visualizationReader.ReadAsync("P_TICKETS", finalNative.DefinitionId, day+9, false, ct)).Version is null,
+            (await visualizationReader.ReadAsync("P_TICKETS", finalNative.DefinitionId, EvidenceProjectionVersion.Current,
+                day+9, false, ct)).Version is null,
             "Multiple same-day presentation approvals follow the exact predecessor chain; historical reads use defaults");
         Check((await versions.ResolveAsync(day+10, ct)).Version == (await versions.ResolveAsync(day+9, ct)).Version,
             "Presentation changes do not enter future analytical configuration");
