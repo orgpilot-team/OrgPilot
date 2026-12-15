@@ -31,7 +31,11 @@ internal sealed record TrustedAgentJobContext(string ActorId, string Resource, s
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     DateOnly? QuestionReferenceDate = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    QuestionDateBounds? QuestionUnavailablePeriod = null);
+    QuestionDateBounds? QuestionUnavailablePeriod = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? QuestionReportVersionRef = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? QuestionReportSelectedText = null);
 
 internal sealed record QuestionDateBounds(DateOnly From, DateOnly Through);
 

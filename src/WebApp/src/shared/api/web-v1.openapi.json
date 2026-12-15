@@ -7113,6 +7113,18 @@
               "null",
               "string"
             ]
+          },
+          "reportVersionRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportSelectedText": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -8048,6 +8060,18 @@
           },
           "resource": {
             "type": "string"
+          },
+          "reportVersionRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportSelectedText": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

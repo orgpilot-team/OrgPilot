@@ -89,6 +89,9 @@ class InteractiveQuestionGraph:
                 and (question.reference_date == context.question_reference_date or
                      (context.prompt_version == PROMPT_VERSION and claim.run_id is not None))
                 and context.evidence_refs == ([question.document.job_id] if question.document else [])
+                and (question.report.version_ref if question.report else None) == context.question_report_version_ref
+                and (question.report.selected_text if question.report else None) == context.question_report_selected_text
+                and (question.report is None or question.report.data_through == question.cutoff)
                 and (question.document is None or
                      (question.mode == "adhoc" and (claim.run_id is not None or
                       (context.prompt_version == PROMPT_VERSION and question.resource == "metrics"))))

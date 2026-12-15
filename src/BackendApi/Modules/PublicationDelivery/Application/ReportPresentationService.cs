@@ -87,10 +87,64 @@ internal sealed class ReportPresentationService(IPublishedReportReadPort query, 
         return (authorized.Version.VersionRef, JsonSerializer.Deserialize<PublishedProposalSource[]>(json) ?? []);
     }
 
-    private async Task<AuthorizedVersion?> ReadAuthorizedVersionAsync(DecisionActor actor, EvidenceProjection current,
-        string versionRef, CancellationToken token)
+    private Task<AuthorizedVersion?> ReadAuthorizedVersionAsync(DecisionActor actor, EvidenceProjection current,
+        string versionRef, CancellationToken token) =>
+        ReadAuthorizedVersionAsync(actor.Id, actor.ScopeId, actor.OrganizationVersion, current, versionRef, token);
+
+    // Resolve a published edition under both the current and pinned report grants.
+    internal async Task<ScopedPublishedReportVersion?> ResolveQuestionVersionAsync(string actorId, string scopeId,
+        EvidenceProjection current, string versionRef, CancellationToken token)
     {
-        if (!ValidVersionRef(versionRef) || CurrentGrant(actor, current) is not { } currentGrant)
+        if (!ValidVersionRef(versionRef) || current.Snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
+            access.DescribeDashboardAccess(new(actorId), current)?.ScopeId != scopeId ||
+            access.AuthorizeReport(new(actorId), current, scopeId) is not { } currentGrant)
+        {
+            return null;
+        }
+
+        var versions = await query.ReadPublishedReportVersionsAsync(currentGrant, versionRef, null, 1, token);
+        if (versions is not [var version] || version.VersionRef != versionRef || version.ScopeId != scopeId ||
+            version.OrganizationVersion != current.Snapshot.OrganizationVersion ||
+            version.PolicyVersion != current.Snapshot.PolicyVersion ||
+            await query.ReadProjectionAsync(version.SnapshotId, token) is not { } pinned ||
+            pinned.Snapshot != new EvidenceSnapshot(version.SnapshotId, version.OrganizationVersion, version.PolicyVersion) ||
+            access.AuthorizeReport(new(actorId), pinned, scopeId) is null)
+        {
+            return null;
+        }
+
+        return version;
+    }
+
+    internal async Task<QuestionReportContext?> ReadQuestionContextAsync(string actorId, string scopeId,
+        EvidenceProjection current, string versionRef, string expectedSnapshotId, string? selectedText,
+        CancellationToken token)
+    {
+        var authorized = await ReadAuthorizedVersionAsync(actorId, scopeId, current.Snapshot.OrganizationVersion,
+            current, versionRef, token);
+        if (authorized is null || authorized.Snapshot.Id != expectedSnapshotId)
+        {
+            return null;
+        }
+
+        // Only validated publication content crosses the model boundary; selected text is an untrusted hint.
+        static string Bound(string value, int limit) =>
+            value.Length <= limit ? value : value[..(char.IsHighSurrogate(value[limit - 1]) ? limit - 1 : limit)];
+        var content = authorized.Content;
+        var summary = Bound(content.GetProperty("text_fa").GetString() ?? "", 6000);
+        var findings = content.GetProperty("items").EnumerateArray().Take(5)
+            .Select(item => Bound(item.GetRawText(), 1800)).ToArray();
+        return new(authorized.Version.VersionRef,
+            authorized.Version.DataThrough.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            summary, findings, selectedText);
+    }
+
+    private async Task<AuthorizedVersion?> ReadAuthorizedVersionAsync(string actorId, string scopeId,
+        string organizationVersion, EvidenceProjection current, string versionRef, CancellationToken token)
+    {
+        if (!ValidVersionRef(versionRef) || current.Snapshot.OrganizationVersion != organizationVersion ||
+            current.Snapshot.PolicyVersion != EvidenceProjectionVersion.Current ||
+            access.AuthorizeReport(new(actorId), current, scopeId) is not { } currentGrant)
         {
             return null;
         }
@@ -98,9 +152,9 @@ internal sealed class ReportPresentationService(IPublishedReportReadPort query, 
         if (versions is not [var version] ||
             await query.ReadProjectionAsync(version.SnapshotId, token) is not { } pinned ||
             pinned.Snapshot != new EvidenceSnapshot(version.SnapshotId, version.OrganizationVersion, version.PolicyVersion) ||
-            version.ScopeId != actor.ScopeId || version.OrganizationVersion != actor.OrganizationVersion ||
+            version.ScopeId != scopeId || version.OrganizationVersion != organizationVersion ||
             version.PolicyVersion != EvidenceProjectionVersion.Current ||
-            access.AuthorizeReport(new(actor.Id), pinned, actor.ScopeId) is not { } historicalGrant ||
+            access.AuthorizeReport(new(actorId), pinned, scopeId) is not { } historicalGrant ||
             await query.ReadPublishedReportAsync(historicalGrant, versionRef, token) is not { } stored ||
             !HashMatches(stored.PayloadJson, stored.ContentHash))
         {
@@ -109,12 +163,12 @@ internal sealed class ReportPresentationService(IPublishedReportReadPort query, 
 
         var content = JsonSerializer.Deserialize<JsonElement>(stored.PayloadJson);
         if (!schemas.IsValid("brief_schema.json", content) ||
-            content.GetProperty("manager_id").GetString() != actor.Id ||
+            content.GetProperty("manager_id").GetString() != actorId ||
             content.GetProperty("report_day").GetInt32() != version.ReportDay)
         {
             return null;
         }
-        var read = await evidence.ReadForActorAsync(new(actor.Id), pinned.Snapshot, actor.ScopeId,
+        var read = await evidence.ReadForActorAsync(new(actorId), pinned.Snapshot, scopeId,
             version.ReportId, null, token);
         if (read.Evidence is not { } proven || !FormalBriefNumbers.Matches(content, proven.Numbers))
         {

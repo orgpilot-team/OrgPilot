@@ -79,9 +79,19 @@ class TrustedContext(StoredContract):
     question_calendar_date: NonEmpty | None = None
     question_reference_date: NonEmpty | None = None
     question_unavailable_period: QuestionDateBounds | None = None
+    question_report_version_ref: Annotated[str, Field(min_length=16, max_length=420)] | None = None
+    question_report_selected_text: Annotated[str, Field(min_length=1, max_length=1200)] | None = None
 
     @model_validator(mode="after")
     def chart_context_is_paired(self) -> "TrustedContext":
+        if self.question_report_version_ref is not None:
+            if (not self.question_report_version_ref.startswith("report-version/")
+                    or self.question_run_id is not None or self.resource != "metrics"
+                    or self.question_mode != "adhoc" or self.question_measure is not None
+                    or self.question_chart_intent is not None):
+                raise ValueError("Invalid published report question context")
+        elif self.question_report_selected_text is not None:
+            raise ValueError("Selected text requires a published report")
         if self.question_chart_intent is not None and self.question_chart_policy is None:
             raise ValueError("Chart intent requires a pinned effective policy")
         if (self.question_chart_intent is None and self.question_chart_policy is not None

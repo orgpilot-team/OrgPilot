@@ -305,3 +305,16 @@ test('document selection follows the approved Markdown and CSV parser contract',
   assert.notEqual(documentAttachmentIssue([]),null)
   assert.notEqual(documentAttachmentIssue([{name:'a.md',size:1},{name:'b.csv',size:1}]),null)
 })
+
+test('report handoff carries the exact immutable edition and optional bounded selection', async () => {
+  const { reportAssistantParams } = await import('../../src/features/reports/report-assistant-context.ts')
+  const edition = { versionRef: 'report-version/first', scopeId: 'ORG', snapshotId: 'original-snapshot' }
+  const whole = reportAssistantParams(edition)
+  assert.equal(whole.get('reportVersion'), edition.versionRef)
+  assert.equal(whole.get('scope'), edition.scopeId)
+  assert.equal(whole.get('snapshot'), edition.snapshotId)
+  assert.equal(whole.has('reportSelection'), false)
+  const part = reportAssistantParams(edition, '  بخشی از گزارش  ')
+  assert.equal(part.get('reportSelection'), 'بخشی از گزارش')
+  assert.equal(reportAssistantParams(edition, 'x'.repeat(1201)).has('reportSelection'), false)
+})

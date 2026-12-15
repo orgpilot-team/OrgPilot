@@ -40,6 +40,14 @@ class QuestionMetricCatalog(StoredContract):
     dimensions: QuestionDimensionCatalog | None = None
 
 
+class QuestionReportContext(StoredContract):
+    version_ref: Annotated[str, Field(min_length=16, max_length=420)]
+    data_through: NonEmpty
+    summary: Annotated[str, Field(max_length=6000)]
+    findings: Annotated[list[Annotated[str, Field(max_length=1800)]], Field(max_length=5)]
+    selected_text: Annotated[str, Field(min_length=1, max_length=1200)] | None = None
+
+
 class QuestionInput(StoredContract):
     question_id: NonEmpty
     text: NonEmpty
@@ -52,6 +60,7 @@ class QuestionInput(StoredContract):
     chart_intent: QuestionChartIntent | None = None
     registered_metrics: QuestionMetricCatalog | None = None
     reference_date: NonEmpty | None = None
+    report: QuestionReportContext | None = None
 
 
 class AcceptedQuestion(StoredContract):

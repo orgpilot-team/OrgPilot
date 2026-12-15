@@ -416,3 +416,15 @@
 .didrah-morning-report__evidence[open] > :not(summary) {
   margin-block-start: var(--didrah-space-compact);
 }
+
+.didrah-morning-report__header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--didrah-space-compact);
+}
+
+.didrah-report-selection-action {
+  position: fixed;
+  z-index: 20;
+}

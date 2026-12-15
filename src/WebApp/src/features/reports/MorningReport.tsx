@@ -1,4 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Button } from 'antd'
+import { CommentOutlined } from '@ant-design/icons'
+import { useAssistantPanel } from '../../app/shell/assistant-panel-context'
+import { usePresentationContext } from '../../shared/session/PresentationContext'
+import { maxReportSelectedText, reportAssistantParams } from './report-assistant-context'
 import type { ChartSpec } from '../../shared/api/account-contract'
 import type { PublishedReport, ReportReadAccess } from '../../shared/api/published-report-api'
 import { chartCategoryDate, fullDate } from '../../shared/design-system/patterns/reference-date-format'
@@ -48,6 +53,45 @@ const windowLabel: Readonly<Record<string, string>> = {
 
 export function MorningReport({ report, date, access }: { report: PublishedReport; date: string; access: ReportReadAccess }) {
   const { version, presentation: { content, charts, unavailableCharts } } = report.view
+  const { openAssistant } = useAssistantPanel()
+  const { capabilities, readSuspended } = usePresentationContext()
+  const canAnalyze = capabilities.includes('assistant') && !readSuspended
+  const article = useRef<HTMLElement>(null)
+  const [selection, setSelection] = useState<{ text: string; left: number; top: number }>()
+  useEffect(() => {
+    function readSelection() {
+      const selected = window.getSelection()
+      const root = article.current
+      const text = selected?.toString().trim()
+      if (!canAnalyze || !root || !selected || selected.isCollapsed || !text || text.length > maxReportSelectedText ||
+        !root.contains(selected.anchorNode) || !root.contains(selected.focusNode)) {
+        setSelection(undefined)
+        return
+      }
+      const rect = selected.getRangeAt(0).getBoundingClientRect()
+      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        setSelection(undefined)
+        return
+      }
+      setSelection({ text, left: Math.max(8, Math.min(rect.left, window.innerWidth - 190)),
+        top: Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 44)) })
+    }
+    document.addEventListener('selectionchange', readSelection)
+    window.addEventListener('scroll', readSelection, true)
+    window.addEventListener('resize', readSelection)
+    return () => {
+      document.removeEventListener('selectionchange', readSelection)
+      window.removeEventListener('scroll', readSelection, true)
+      window.removeEventListener('resize', readSelection)
+    }
+  }, [canAnalyze, version.versionRef])
+
+  function analyze(text?: string) {
+    if (!canAnalyze) return
+    openAssistant(reportAssistantParams(version, text))
+    window.getSelection()?.removeAllRanges()
+    setSelection(undefined)
+  }
   const [catalogRead, setCatalogRead] = useState<{ report: PublishedReport; access: ReportReadAccess; value: ReportCatalog }>()
   useEffect(() => {
     const controller = new AbortController()
@@ -69,7 +113,14 @@ export function MorningReport({ report, date, access }: { report: PublishedRepor
   const prose = content.text_fa.trim()
   const openItems = content.open_items ?? []
   const followups = content.decision_followups ?? []
-  return <article className="didrah-morning-report" aria-labelledby="didrah-morning-report-title">
+  return <article ref={article} className="didrah-morning-report" aria-labelledby="didrah-morning-report-title">
+    {canAnalyze && selection && <div className="didrah-report-selection-action"
+      style={{ left: selection.left, top: selection.top }}>
+      <Button type="primary" size="small" icon={<CommentOutlined aria-hidden />}
+        onMouseDown={event => event.preventDefault()} onClick={() => analyze(selection.text)}>
+        تحلیل با دستیار
+      </Button>
+    </div>}
     <header className="didrah-morning-report__section didrah-morning-report__opening">
       <div className="didrah-morning-report__masthead">
         <div>
@@ -77,9 +128,14 @@ export function MorningReport({ report, date, access }: { report: PublishedRepor
           <h2 id="didrah-morning-report-title">گزارش صبحگاهی</h2>
           <time className="didrah-morning-report__date" dateTime={date}>{fullDate(date)}</time>
         </div>
-        <span className="didrah-morning-report__version" data-version={version.versionKind}>
-          {versionLabel(version.versionKind)}
-        </span>
+        <div className="didrah-morning-report__header-actions">
+          <span className="didrah-morning-report__version" data-version={version.versionKind}>
+            {versionLabel(version.versionKind)}
+          </span>
+          {canAnalyze && <Button icon={<CommentOutlined aria-hidden />} onClick={() => analyze()}>
+            گفت‌وگو دربارهٔ گزارش
+          </Button>}
+        </div>
       </div>
       <dl className="didrah-morning-report__meta">
         <div><dt>زمان انتشار</dt><dd><time dateTime={version.publishedAt}>{publicationDate(version.publishedAt)}</time></dd></div>

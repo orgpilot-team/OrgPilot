@@ -15,13 +15,18 @@ namespace OrgPilot.BackendApi.Modules.ManagerInteraction;
 
 internal sealed record ManagerQuestionRequest(string? QuestionId, string? ConversationId,
     string? Text, string? ScopeId, string? Resource, string? Mode, string? Measure, ChartIntent? ChartIntent = null,
-    string? ExpectedSnapshotId = null, string? ExpectedHistoricalSnapshotId = null, string? DocumentJobId = null);
+    string? ExpectedSnapshotId = null, string? ExpectedHistoricalSnapshotId = null, string? DocumentJobId = null,
+    string? ReportVersionRef = null, string? ReportSelectedText = null);
 
 internal sealed record QuestionInput(string QuestionId, string Text, string Mode, string Resource,
     string ScopeId, string? Measure, string Cutoff, QuestionDocumentContext? Document = null,
     ChartIntent? ChartIntent = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] QuestionMetricCatalog? RegisteredMetrics = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReferenceDate = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReferenceDate = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] QuestionReportContext? Report = null);
+
+internal sealed record QuestionReportContext(string VersionRef, string DataThrough, string Summary,
+    IReadOnlyList<string> Findings, string? SelectedText);
 
 internal sealed record QuestionDocumentContext(string JobId, string ReceiptRef, string ValidationReceiptRef,
     IReadOnlyList<string> Fragments);
@@ -35,7 +40,8 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
     IQuestionStore store, IQuestionEvidencePort query, AccessPolicy policy,
     IConfigurationVersionReader versions, IConfiguration configuration, TimeProvider time,
     ScopedEvidenceService registered, AdHocEvidenceService adHoc, SubmissionSchemas schemas,
-    SubmissionExporter exporter, DocumentProcessingRunner documents, ProductReplayContext? replay = null)
+    SubmissionExporter exporter, DocumentProcessingRunner documents, ProductReplayContext? replay = null,
+    ReportPresentationService? reports = null)
 {
     internal const string JobType = "AnswerManagerQuestion";
     private const string LegacyPromptVersion = "interactive-question-v1";
@@ -58,7 +64,33 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         string? authorityOrganizationVersion = null;
         // A historical product request must name both the current authority fence and
         // the preferred immutable dashboard revision; never fall back to current data.
-        if (request.ExpectedHistoricalSnapshotId is { } historicalId)
+        if (request.ReportVersionRef is { } reportRef)
+        {
+            if (!ValidReportRequest(request) || request.ExpectedSnapshotId is null ||
+                request.ScopeId != actor.ScopeId || reports is null ||
+                await reports.ResolveQuestionVersionAsync(actor.Id, actor.ScopeId, projection, reportRef,
+                    cancellationToken) is not { } version ||
+                (version.SnapshotId == projection.Snapshot.Id
+                    ? request.ExpectedHistoricalSnapshotId is not null
+                    : request.ExpectedHistoricalSnapshotId != version.SnapshotId) ||
+                await query.ReadProjectionAsync(version.SnapshotId, cancellationToken) is not { } pinned ||
+                pinned.Snapshot != new EvidenceSnapshot(version.SnapshotId, version.OrganizationVersion, version.PolicyVersion) ||
+                await query.ReadCutoffAsync(projection.Snapshot.Id, cancellationToken) is not { } reportCurrentCutoff ||
+                version.DataThrough > reportCurrentCutoff ||
+                await query.ReadCutoffAsync(pinned.Snapshot.Id, cancellationToken) != version.DataThrough ||
+                await reports.ReadQuestionContextAsync(actor.Id, actor.ScopeId, projection, reportRef,
+                    pinned.Snapshot.Id, request.ReportSelectedText, cancellationToken) is null)
+            {
+                throw new UnauthorizedAccessException("The published report is not available in the authorized scope.");
+            }
+
+            projection = pinned;
+        }
+        else if (request.ReportSelectedText is not null)
+        {
+            throw new InvalidOperationException("Selected text requires a published report.");
+        }
+        else if (request.ExpectedHistoricalSnapshotId is { } historicalId)
         {
             if (request.ExpectedSnapshotId is null || request.Resource != "metrics" ||
                 !DecisionFollowUpPolicy.HasText(historicalId, 200) ||
@@ -90,10 +122,11 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         // Operational deadline only. Business evidence remains pinned to the snapshot.
         return await AdmitAsync(new(actor.Id), projection, request, null, configurationVersion,
             time.GetUtcNow().AddMinutes(5), cancellationToken, authorityOrganizationVersion: authorityOrganizationVersion,
-            calendarDate: request is { DocumentJobId: null, ChartIntent: null,
+            calendarDate: request is { DocumentJobId: null, ChartIntent: null, ReportVersionRef: null,
                 Measure: null, Mode: null or "adhoc", Resource: null or "metrics" }
                 ? CalendarWeekTargetQuestion.ResolveAnchor(request.Text, actor.Today) : null,
-            referenceDate: actor.Today);
+            referenceDate: request.ReportVersionRef is null ? actor.Today :
+                (await query.ReadCutoffAsync(projection.Snapshot.Id, cancellationToken))?.AddDays(1));
     }
 
     // Trusted replay callers can supply the actual run, pinned projection and day deadline.
@@ -114,6 +147,13 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         if (policy.DescribeDashboardAccess(actor, projection) is not { } access)
         {
             throw new UnauthorizedAccessException();
+        }
+
+        if ((request.ReportVersionRef is not null &&
+            (runId is not null || !ValidReportRequest(request) || request.ScopeId != access.ScopeId)) ||
+            (request.ReportVersionRef is null && request.ReportSelectedText is not null))
+        {
+            throw new InvalidOperationException("Invalid published report question context.");
         }
 
         var mode = request.Mode ?? (request.Measure is null ? "adhoc" : "registered");
@@ -154,7 +194,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
 
         QuestionDateBounds? unavailablePeriod = null;
         if (runId is null && referenceDate is { } today && mode == "adhoc" && resource == "metrics" &&
-            request is { DocumentJobId: null, ChartIntent: null } &&
+            request is { DocumentJobId: null, ChartIntent: null, ReportVersionRef: null } &&
             ExplicitQuestionPeriod.Resolve(request.Text!, today) is { } interval &&
             await query.ReadCutoffAsync(projection.Snapshot.Id, cancellationToken) is { } evidenceCutoff &&
             interval.From > evidenceCutoff)
@@ -212,12 +252,14 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         if (authorityOrganizationVersion is not null &&
             (runId is not null || resource != "metrics" || mode is not ("registered" or "adhoc")))
             throw new UnauthorizedAccessException();
-        var fingerprint = Fingerprint(actor.Id, snapshot, scope, resource, purpose, runId, mode, authorityOrganizationVersion);
+        var fingerprint = Fingerprint(actor.Id, snapshot, scope, resource, purpose, runId, mode, authorityOrganizationVersion,
+            request.ReportVersionRef);
         var context = new TrustedAgentJobContext(actor.Id, resource, purpose, scope, fingerprint,
             snapshot.Id, snapshot.OrganizationVersion, snapshot.PolicyVersion, configurationVersion,
             ContractVersion, LegacyPromptVersion, evidenceRefs, request.QuestionId, request.ConversationId, request.Text,
             mode, measure, runId, intent, chartPolicy, authorityOrganizationVersion, calendarDate,
-            QuestionUnavailablePeriod: unavailablePeriod);
+            QuestionUnavailablePeriod: unavailablePeriod, QuestionReportVersionRef: request.ReportVersionRef,
+            QuestionReportSelectedText: request.ReportSelectedText);
         AgentJobRequest Job(TrustedAgentJobContext input) => new(JobType, request.QuestionId!, runId,
             "question/" + ConfigurationFingerprint.Of(input), input, deadline, dependencies);
 
@@ -300,12 +342,24 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
                 return null;
             }
         }
+        QuestionReportContext? report = null;
+        if (ctx.QuestionReportVersionRef is { } reportRef)
+        {
+            if (reports is null || await query.ReadLatestProjectionAsync(cancellationToken) is not { } current ||
+                await reports.ReadQuestionContextAsync(ctx.ActorId, ctx.ScopeId, current, reportRef, ctx.SnapshotId!,
+                    ctx.QuestionReportSelectedText, cancellationToken) is not { } attached ||
+                await jobs.ReadLeasedContextAsync(fence, cancellationToken) is null)
+            {
+                return null;
+            }
+            report = attached;
+        }
         return new(ctx.SubjectRef!, ctx.QuestionText!, ctx.QuestionMode!, ctx.Resource, ctx.ScopeId,
             ctx.QuestionMeasure, cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), authorized.Document,
             ctx.QuestionChartIntent, discovered,
             // Replay admission verifies that the pinned cutoff is the day before the scripted request.
             (ctx.PromptVersion == PromptVersion && ctx.QuestionRunId is not null
-                ? cutoff.AddDays(1) : ctx.QuestionReferenceDate)?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                ? cutoff.AddDays(1) : ctx.QuestionReferenceDate)?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), report);
     }
 
     internal async Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef,
@@ -433,7 +487,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
                 policy.DescribeDashboardAccess(new(actor.Id), allowed.Projection)?.ScopeId != actor.ScopeId)
                 continue;
             items.Add(new(row.JobId, ctx.SubjectRef!, ctx.ConversationRef!, ctx.QuestionText!, ctx.ScopeId,
-                ctx.SnapshotId!, row.CreatedAt, ctx.Resource));
+                ctx.SnapshotId!, row.CreatedAt, ctx.Resource, ctx.QuestionReportVersionRef, ctx.QuestionReportSelectedText));
         }
         var cursor = saved.Count > limit ? page[^1] : null;
         return new(actor.Id, actor.OrganizationVersion, EvidenceProjectionVersion.Current, items,
@@ -669,7 +723,8 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             Request(ctx.Resource, ctx.ScopeId, ctx.QuestionMeasure) is not { } request ||
             ctx.Purpose != Purpose(request.Resource) ||
             ctx.ScopeFingerprint != Fingerprint(ctx.ActorId, projection.Snapshot, ctx.ScopeId,
-                ctx.Resource, ctx.Purpose, ctx.QuestionRunId, ctx.QuestionMode, ctx.QuestionAuthorityOrganizationVersion))
+                ctx.Resource, ctx.Purpose, ctx.QuestionRunId, ctx.QuestionMode, ctx.QuestionAuthorityOrganizationVersion,
+                ctx.QuestionReportVersionRef))
         {
             return null;
         }
@@ -681,7 +736,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         {
             return null;
         }
-        if (replay is not null && ctx.QuestionRunId is null &&
+        if (replay is not null && ctx.QuestionRunId is null && ctx.QuestionReportVersionRef is null &&
             (await query.ReadCutoffAsync(snapshotId, cancellationToken) is not { } cutoff ||
                 (await query.ReadProjectionAtCutoffAsync(cutoff, cancellationToken))?.Snapshot != projection.Snapshot))
         {
@@ -698,6 +753,24 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
                 currentAccess.ScopeId != access.ScopeId || currentAccess.Role != access.Role ||
                 policy.Authorize(actor, current, request) is null))
             return null;
+
+        if (ctx.QuestionReportVersionRef is { } reportRef)
+        {
+            if (ctx.QuestionRunId is not null || ctx.QuestionMode != "adhoc" || ctx.Resource != "metrics" ||
+                ctx.QuestionMeasure is not null || ctx.ScopeId != access.ScopeId ||
+                !ValidSelectedText(ctx.QuestionReportSelectedText) || reports is null ||
+                await query.ReadLatestProjectionAsync(cancellationToken) is not { } live ||
+                await reports.ResolveQuestionVersionAsync(ctx.ActorId, ctx.ScopeId, live, reportRef,
+                    cancellationToken) is not { } version || version.SnapshotId != snapshotId ||
+                version.OrganizationVersion != ctx.OrganizationVersion || version.PolicyVersion != ctx.PolicyVersion)
+            {
+                return null;
+            }
+        }
+        else if (ctx.QuestionReportSelectedText is not null)
+        {
+            return null;
+        }
 
         var grant = policy.Authorize(actor, projection, request);
         var authorized = ctx.QuestionMode switch
@@ -739,6 +812,15 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         var (_, _, day) = ProductBusinessCalendar.Resolve(configuration, time);
         return (await versions.ReadCurrentOrganizationAsync(day, cancellationToken))?.Id == version;
     }
+
+    private static bool ValidSelectedText(string? text) => text is null ||
+        text.Length is > 0 and <= 1200 && !string.IsNullOrWhiteSpace(text) && !text.Contains('\0');
+
+    private static bool ValidReportRequest(ManagerQuestionRequest request) =>
+        request.ReportVersionRef is { Length: > 15 and <= 420 } version &&
+        version.StartsWith("report-version/", StringComparison.Ordinal) && !version.Any(char.IsControl) &&
+        request.Resource == "metrics" && request.Mode is null or "adhoc" && request.Measure is null &&
+        request.ChartIntent is null && ValidSelectedText(request.ReportSelectedText);
 
     internal static bool ValidChartIntent(ChartIntent intent) =>
         DecisionFollowUpPolicy.HasText(intent.Type, 50) && !intent.Type.Any(char.IsControl) &&
@@ -806,14 +888,16 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
     }
 
     private static string Fingerprint(string actor, EvidenceSnapshot snapshot, string scope, string resource,
-        string purpose, string? runId, string mode, string? authorityOrganizationVersion = null)
+        string purpose, string? runId, string mode, string? authorityOrganizationVersion = null,
+        string? reportVersionRef = null)
     {
         var baseline = ConfigurationFingerprint.Of(new
         {
             actor, scope, resource, purpose, snapshot.OrganizationVersion, snapshot.PolicyVersion, runId,
             Access = mode.StartsWith("refused", StringComparison.Ordinal) ? mode : "authorized"
         });
-        return authorityOrganizationVersion is null ? baseline :
+        var authority = authorityOrganizationVersion is null ? baseline :
             ConfigurationFingerprint.Of(new { baseline, authorityOrganizationVersion });
+        return reportVersionRef is null ? authority : ConfigurationFingerprint.Of(new { authority, reportVersionRef });
     }
 }
