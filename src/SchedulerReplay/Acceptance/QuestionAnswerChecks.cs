@@ -67,6 +67,16 @@ internal static class QuestionAnswerChecks
                 "Non-answer state remains distinct without evidence rows: " + state);
         }
 
+        var recordClarification = ScopedQuestionAnswerService.Clarification("record-list", actor, hasDocument: false,
+            productQuestion: "کدام سفارش‌ها تا الان بیشتر از حد انتظار تأخیر داشته‌اند؟");
+        Check(recordClarification is { AnswerStatus: "clarification_requested", Rows: null } &&
+            recordClarification.AnswerFa.Contains("فهرست تک‌تک سفارش‌ها قابل ارائه نیست", StringComparison.Ordinal),
+            "Record-level order questions explain the current aggregate-only projection instead of asking for dates");
+        var aggregateClarification = ScopedQuestionAnswerService.Clarification("aggregate", actor, hasDocument: false,
+            productQuestion: "تعداد سفارش‌ها به تفکیک شهر چقدر است؟");
+        Check(aggregateClarification.AnswerFa.Contains("کدام شاخص یا بازه", StringComparison.Ordinal),
+            "Aggregate questions retain the existing clarification behavior");
+
         var clarification = ScopedQuestionAnswerService.Clarification("Q09", actor, hasDocument: true);
         var documentAnswer = ScopedQuestionAnswerService.FromDocumentRead("Q09", actor,
             new(query, "available", [evidence.RootElement]));

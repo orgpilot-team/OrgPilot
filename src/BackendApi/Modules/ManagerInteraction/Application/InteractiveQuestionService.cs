@@ -334,7 +334,8 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         ScopedQuestionAnswer answer;
         if (candidate.Kind == "clarification")
         {
-            answer = ScopedQuestionAnswerService.Clarification(ctx.SubjectRef!, actor, authorized.Document is not null);
+            answer = ScopedQuestionAnswerService.Clarification(ctx.SubjectRef!, actor, authorized.Document is not null,
+                ctx.QuestionRunId is null ? ctx.QuestionText : null);
         }
         else if (candidate.Kind == "refused-individual")
         {

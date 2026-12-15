@@ -223,10 +223,32 @@ internal sealed class ScopedQuestionAnswerService(IManagerIdentityResolver ident
         _ => $"{Format(number)} {unit}"
     };
 
-    internal static ScopedQuestionAnswer Clarification(string questionId, AuthenticatedManager actor, bool hasDocument) =>
+    internal static ScopedQuestionAnswer Clarification(string questionId, AuthenticatedManager actor, bool hasDocument,
+        string? productQuestion = null) =>
         new(questionId, actor.Id, "clarification_requested", hasDocument
             ? "برای مقایسه با سند پیوست، تاریخ دقیق بازه‌ها و تعریف شاخص گزارش بیرونی را مشخص کنید."
-            : "لطفاً مشخص کنید منظورتان کدام شاخص یا بازهٔ زمانی است.", null);
+            : IsOrderRecordQuestion(productQuestion)
+                ? "دستیار در نسخهٔ فعلی فقط به شاخص‌ها و آمار تجمیعی سفارش‌ها دسترسی دارد؛ " +
+                    "فهرست تک‌تک سفارش‌ها قابل ارائه نیست. می‌توانم شاخص تحویل به‌موقع را در آخرین روز دارای داده بررسی کنم."
+                : "لطفاً مشخص کنید منظورتان کدام شاخص یا بازهٔ زمانی است.", null);
+
+    // This only chooses an explanatory clarification message; it cannot grant record access,
+    // select evidence, or turn a rejected route into an answered query.
+    private static bool IsOrderRecordQuestion(string? question)
+    {
+        if (question is null)
+        {
+            return false;
+        }
+
+        var text = question.Replace('ي', 'ی').Replace('ك', 'ک').Replace('‌', ' ');
+        return text.Contains("سفارش", StringComparison.Ordinal) &&
+            new[] { "کدام سفارش", "چه سفارش", "فهرست سفارش", "لیست سفارش", "شناسه سفارش", "شماره سفارش",
+                "فهرست تک تک سفارش", "لیست تک تک سفارش" }
+                .Any(term => text.Contains(term, StringComparison.Ordinal)) &&
+            !new[] { "تعداد", "درصد", "میانگین", "میانه", "به تفکیک" }
+                .Any(term => text.Contains(term, StringComparison.Ordinal));
+    }
 
     internal static ScopedQuestionAnswer FromDocumentRead(string questionId, AuthenticatedManager actor, EvidenceRead read)
     {
