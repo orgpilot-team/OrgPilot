@@ -65,6 +65,7 @@ services:
       ProductLogin__ClientSecret: ${ORGPILOT_OIDC_CLIENT_SECRET:-}
       ProductLogin__ProvisioningClientId: orgpilot-provision
       ProductLogin__ProvisioningClientSecret: ${ORGPILOT_OIDC_PROVISION_SECRET:-}
+      ScopedQuery__MaximumAdHocPlanCost: ${ORGPILOT_MAX_ADHOC_PLAN_COST:-50000}
       ProductApi__ReplayId: ${ORGPILOT_PRODUCT_REPLAY_ID:-}
       ProductApi__ReplayLastDropDay: ${ORGPILOT_PRODUCT_REPLAY_LAST_DROP_DAY:-}
       ConnectionStrings__Product: "Host=postgresql;Database=orgpilot;Username=orgpilot_api;Password=${ORGPILOT_API_PASSWORD};Timeout=5;GSS Encryption Mode=Disable"

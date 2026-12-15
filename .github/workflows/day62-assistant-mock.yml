@@ -49,6 +49,7 @@ jobs:
           test -n "$replay"
           echo "ProductApi__ReplayId=$replay" >> "$GITHUB_ENV"
           echo "ProductApi__ReplayLastDropDay=61" >> "$GITHUB_ENV"
+          echo "ScopedQuery__MaximumAdHocPlanCost=50000" >> "$GITHUB_ENV"
           docker exec day62-chat-db psql -X -qAt -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot -c "SELECT json_build_object('count',count(*),'value',max((n->>'value')::numeric)) FROM report_analysis.published_versions v CROSS JOIN LATERAL jsonb_array_elements(v.payload_json::jsonb->'numbers') n WHERE v.report_day=62 AND v.manager_id='M01' AND v.version_kind='as_reported' AND n->>'kpi_id'='K_ORG_ONTIME' AND n->>'entity_id'='ORG' AND n->>'kpi_date'='2026-09-21' AND n->>'dim'='';" > "$root/oracle.json"
           if [[ -f "$root/archive.tar" ]]; then mkdir -p "$root/archive"; tar -xf "$root/archive.tar" -C "$root/archive"; fi
           test -d "$root/archive"
