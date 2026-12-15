@@ -52,6 +52,20 @@ jobs:
           docker exec day62-chat-db psql -X -qAt -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot -c "SELECT json_build_object('count',count(*),'value',max((n->>'value')::numeric)) FROM report_analysis.published_versions v CROSS JOIN LATERAL jsonb_array_elements(v.payload_json::jsonb->'numbers') n WHERE v.report_day=62 AND v.manager_id='M01' AND v.version_kind='as_reported' AND n->>'kpi_id'='K_ORG_ONTIME' AND n->>'entity_id'='ORG' AND n->>'kpi_date'='2026-09-21' AND n->>'dim'='';" > "$root/oracle.json"
           if [[ -f "$root/archive.tar" ]]; then mkdir -p "$root/archive"; tar -xf "$root/archive.tar" -C "$root/archive"; fi
           test -d "$root/archive"
+          # Read-only inventory: distinguish historical replay versions from approved product versions.
+          docker exec -i day62-chat-db psql -X -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot <<'SQL'
+          SELECT c."Kind", CASE WHEN c."CommandId" LIKE 'replay:%' THEN 'replay' ELSE 'product' END AS version_origin,
+                 c."EffectiveDay", a."ApprovedDay", count(*) AS revision_count
+          FROM configuration.candidates c
+          LEFT JOIN configuration.approvals a ON a."CandidateId" = c."Id"
+          WHERE c."Key" = 'ORG'
+          GROUP BY 1,2,3,4 ORDER BY 2,3,4;
+          SELECT count(*) AS install_rows, count(completed_at) AS completed_installs,
+                 count(*) FILTER (WHERE completed_at IS NULL) AS incomplete_installs
+          FROM configuration.first_install;
+          SELECT count(*) AS evidence_projections
+          FROM scoped_evidence.projections;
+          SQL
       - name: Build disposable Backend with local-only test admission bridge
         shell: bash
         run: |
