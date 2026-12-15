@@ -1,0 +1,100 @@
+name: Assistant UI review
+
+on:
+  pull_request:
+    paths:
+      - 'src/WebApp/src/app/shell/**'
+      - 'src/WebApp/src/app/AppRouter.tsx'
+      - 'src/WebApp/src/features/assistant/**'
+      - 'src/WebApp/src/features/dashboard/**'
+      - 'src/WebApp/src/features/home/components/decision-worklist/**'
+      - 'src/WebApp/src/shared/design-system/patterns/NavigationHistorySidebar.tsx'
+      - 'src/WebApp/src/shared/design-system/patterns/navigation-history-sidebar.css'
+      - 'src/WebApp/src/shared/design-system/patterns/DecisionComposer.tsx'
+      - 'src/WebApp/src/shared/design-system/patterns/LuminousChatComposer.tsx'
+      - 'src/WebApp/src/shared/design-system/theme/**'
+      - 'src/WebApp/scripts/tests/**'
+      - 'src/WebApp/package.json'
+      - 'src/WebApp/package-lock.json'
+      - 'deploy/ci/assistant-ui-review.py'
+      - 'docs/Analytics/docs/09-web-application-components.md'
+      - 'docs/Analytics/docs/18-ux-and-design-system.md'
+      - 'docs/FRONTEND_DEVELOPMENT_STAGES.md'
+      - '.github/workflows/assistant-ui-review.yml'
+  push:
+    paths:
+      - 'src/WebApp/src/app/shell/**'
+      - 'src/WebApp/src/app/AppRouter.tsx'
+      - 'src/WebApp/src/features/assistant/**'
+      - 'src/WebApp/src/features/dashboard/**'
+      - 'src/WebApp/src/features/home/components/decision-worklist/**'
+      - 'src/WebApp/src/shared/design-system/patterns/NavigationHistorySidebar.tsx'
+      - 'src/WebApp/src/shared/design-system/patterns/navigation-history-sidebar.css'
+      - 'src/WebApp/src/shared/design-system/patterns/DecisionComposer.tsx'
+      - 'src/WebApp/src/shared/design-system/patterns/LuminousChatComposer.tsx'
+      - 'src/WebApp/src/shared/design-system/theme/**'
+      - 'src/WebApp/scripts/tests/**'
+      - 'src/WebApp/package.json'
+      - 'src/WebApp/package-lock.json'
+      - 'deploy/ci/assistant-ui-review.py'
+      - 'docs/Analytics/docs/09-web-application-components.md'
+      - 'docs/Analytics/docs/18-ux-and-design-system.md'
+      - 'docs/FRONTEND_DEVELOPMENT_STAGES.md'
+      - '.github/workflows/assistant-ui-review.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: assistant-ui-review-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  assistant-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.20.0
+          cache: npm
+          cache-dependency-path: src/WebApp/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install WebApp dependencies
+        working-directory: src/WebApp
+        run: npm ci
+      - name: Type check and production build
+        working-directory: src/WebApp
+        run: |
+          npm run typecheck
+          npm run build
+      - name: Run existing Assistant integration contracts
+        working-directory: src/WebApp
+        run: >-
+          node --experimental-strip-types --test
+          scripts/tests/product-contract.test.mjs
+          scripts/tests/product-frontend-wiring.test.mjs
+          scripts/tests/product-session-lifecycle.test.mjs
+          scripts/tests/home-integration.test.mjs
+      - name: Install Chromium browser test dependencies
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+      - name: Review Assistant shell interactions in Chromium
+        env:
+          ASSISTANT_UI_ARTIFACTS: ${{ runner.temp }}/assistant-ui-review
+        run: python deploy/ci/assistant-ui-review.py
+      - name: Upload screenshots and browser trace
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: assistant-ui-review-${{ github.run_number }}
+          path: ${{ runner.temp }}/assistant-ui-review
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,0 +1,103 @@
+.didrah-assistant-persona {
+  position: fixed;
+  z-index: 30;
+  left: 0;
+  inset-block-start: 19dvh;
+  display: grid;
+  place-items: center;
+  inline-size: clamp(8.75rem, 11vw, 13rem);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+  animation: didrah-assistant-float 6.5s ease-in-out infinite;
+}
+
+.didrah-assistant-persona:disabled {
+  animation-play-state: paused;
+}
+
+.didrah-assistant-persona svg {
+  display: block;
+  inline-size: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0.5rem 1rem color-mix(in srgb, #1195b8 24%, transparent));
+}
+
+.didrah-assistant-persona-cloud {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.didrah-assistant-persona-eyes {
+  transition: transform 160ms ease-out;
+}
+
+.didrah-assistant-persona-oval-eyes {
+  animation: didrah-assistant-blink 7s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.didrah-assistant-persona[data-activity='processing'] .didrah-assistant-persona-cloud {
+  animation: didrah-assistant-processing 2.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.didrah-assistant-persona[data-activity='processing'] .didrah-assistant-persona-eyes {
+  animation: didrah-assistant-processing-eyes 2.4s ease-in-out infinite;
+}
+
+.didrah-assistant-persona[data-activity='ready'] {
+  animation: didrah-assistant-float 6.5s ease-in-out infinite, didrah-assistant-ready 560ms ease-out 1;
+}
+
+.didrah-assistant-persona:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: -0.5rem;
+}
+
+@keyframes didrah-assistant-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+@keyframes didrah-assistant-blink {
+  0%, 94%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.1); }
+}
+
+@keyframes didrah-assistant-processing {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-1px) scale(1.004); }
+}
+
+@keyframes didrah-assistant-processing-eyes {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(1px); }
+}
+
+@keyframes didrah-assistant-ready {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.035); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .didrah-assistant-persona,
+  .didrah-assistant-persona[data-activity='ready'],
+  .didrah-assistant-persona[data-activity='processing'],
+  .didrah-assistant-persona-cloud,
+  .didrah-assistant-persona-oval-eyes,
+  .didrah-assistant-persona-eyes {
+    animation: none;
+    transition: none;
+  }
+
+  .didrah-assistant-persona[data-activity='processing'] .didrah-assistant-persona-cloud,
+  .didrah-assistant-persona[data-activity='processing'] .didrah-assistant-persona-eyes {
+    animation: none;
+  }
+}

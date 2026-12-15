@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { productRequest, productUrl, ProductHttpError } from '../../src/shared/api/product-http.ts'
 import { validateOperationResponse } from '../../src/shared/api/contract-validation.ts'
 import { pollJob } from '../../src/features/assistant/assistant-backend-api.ts'
@@ -31,6 +34,22 @@ const trendRequest = { snapshot, scopeId, cutoff: through, currentSnapshotId: 'c
   definitionId: 'revenue-v1', sourceQueryId: 'published-query',
   rows: points.map(point => ({ date: point.period, current: { status: 'available', value: point.value },
     previous: null, previousDate: null, evidence: { pointId: point.id, readQueryId: 'scope-receipt' } })) }
+
+test('dashboard trend handoffs open the global Assistant without replacing the host route', async () => {
+  const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+  const [scoped, senior] = await Promise.all([
+    readFile(path.join(webRoot, 'src/features/dashboard/components/ScopedTrendAnalysis.tsx'), 'utf8'),
+    readFile(path.join(webRoot, 'src/features/dashboard/senior/TrendAnalysis.tsx'), 'utf8'),
+  ])
+  assert.match(scoped, /useAssistantPanel/)
+  assert.match(scoped, /openAssistant\(new URLSearchParams/)
+  assert.match(scoped, /scope:metric\.evidence!\.scopeId,snapshot:metric\.evidence!\.snapshotId/)
+  assert.doesNotMatch(scoped, /<Link[^>]+\/assistant/)
+  assert.match(senior, /useAssistantPanel/)
+  assert.match(senior, /openAssistant\(params\)/)
+  assert.match(senior, /if\s*\(metric\.evidence\?\.scopeId\)\s*params\.set\('scope',\s*metric\.evidence\.scopeId\)/)
+  assert.doesNotMatch(senior, /navigate\(['"]\/assistant/)
+})
 
 test('Senior Area keeps exact values and uses one history receipt with the historical and current snapshot fences', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async (path, request) => {

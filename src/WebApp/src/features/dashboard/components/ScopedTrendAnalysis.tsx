@@ -1,6 +1,6 @@
-import { Radio, Select, Switch } from 'antd'
-import { Link } from 'react-router'
+import { Button, Radio, Select, Switch } from 'antd'
 import { useId, useMemo, useState } from 'react'
+import { useAssistantPanel } from '../../../app/shell/assistant-panel-context'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
 import { dashboardRanges } from '../analytics/scoped-dashboard-model'
 import type { ScopedMetric } from '../analytics/scoped-dashboard-model'
@@ -21,6 +21,7 @@ export function ScopedTrendAnalysis({ metrics, selection, onSelectionChange, sna
   onAccessLost?: (kind: 'unauthenticated' | 'forbidden') => void
   headingLevel?: 2 | 3
 }) {
+  const { openAssistant } = useAssistantPanel()
   const headingId = useId()
   const [compare, setCompare] = useState(true)
   const [showTable, setShowTable] = useState(false)
@@ -61,8 +62,9 @@ export function ScopedTrendAnalysis({ metrics, selection, onSelectionChange, sna
           {series.coverageNotice && <span>{series.coverageNotice}</span>}
           {compare && series.comparisonNotice && <span>{series.comparisonNotice}</span>}
         </div>
-        {metric.evidence && <Link to={'/assistant?' + new URLSearchParams({measure:metric.id,
-          scope:metric.evidence.scopeId,snapshot:metric.evidence.snapshotId})}>تحلیل با دستیار</Link>}
+        {metric.evidence && <Button type="link" onClick={() => openAssistant(new URLSearchParams({
+          measure:metric.id,scope:metric.evidence!.scopeId,snapshot:metric.evidence!.snapshotId,
+        }))}>تحلیل با دستیار</Button>}
         <details open={showTable} onToggle={(event) => setShowTable(event.currentTarget.open)}>
           <summary>جدول داده‌های روند</summary>
           {showTable && <div className="dashboard-trend-table didrah-scrollbar" role="region" tabIndex={0} aria-label="جدول داده‌های روند">

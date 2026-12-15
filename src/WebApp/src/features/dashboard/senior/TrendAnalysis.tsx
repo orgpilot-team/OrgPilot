@@ -2,9 +2,9 @@ import { ExportOutlined, FileSearchOutlined, InfoCircleOutlined } from '@ant-des
 import { Button, Modal, Radio, Select, Skeleton, Switch } from 'antd'
 import { useReducedMotion } from 'motion/react'
 import { useMemo, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
 import { Panel, SectionHeader } from '../../../shared/design-system/patterns/Panel'
 import { ProductChartReferenceEvidence } from '../../../shared/visualization/charts/ProductCharts'
+import { useAssistantPanel } from '../../../app/shell/assistant-panel-context'
 import { currentLabel, previousLabel } from '../components/KpiTrend'
 import { TrendMetricButton, TrendPlot } from '../components/TrendPlot'
 import { DashboardTrendPresentation, useDashboardTrendChart } from '../components/DashboardTrendPresentation'
@@ -90,7 +90,7 @@ export function TrendAnalysis({ snapshot, loading, isReading, onAccessLost }: {
   isReading: boolean
   onAccessLost: (kind: 'unauthenticated' | 'forbidden') => void
 }) {
-  const navigate = useNavigate()
+  const { openAssistant } = useAssistantPanel()
   const reducedMotion = useReducedMotion()
   const [metricId, setMetricId] = useState<string>()
   const [selectedRange, setSelectedRange] = useState<number>()
@@ -181,9 +181,12 @@ export function TrendAnalysis({ snapshot, loading, isReading, onAccessLost }: {
         maskTransitionName={reducedMotion ? '' : undefined}
       >
         {assistant ? (
-          <Button type="primary" onClick={() => void navigate('/assistant?' + new URLSearchParams({
-            measure: metric.id, snapshot: snapshot.snapshotId, date: snapshot.referenceDate,
-          }))}>تحلیل شاخص «{metric.name}» با دستیار</Button>
+          <Button type="primary" onClick={() => {
+            setDialog(null)
+            const params = new URLSearchParams({ measure: metric.id, snapshot: snapshot.snapshotId })
+            if (metric.evidence?.scopeId) params.set('scope', metric.evidence.scopeId)
+            openAssistant(params)
+          }}>تحلیل شاخص «{metric.name}» با دستیار</Button>
         ) : result?.kind === 'conflict' ? (
           <p role="status">نسخهٔ شواهد تغییر کرده است. داشبورد را دوباره بارگیری کنید.</p>
         ) : <EvidenceTable metric={metric} rows={evidence?.rows ?? rows}

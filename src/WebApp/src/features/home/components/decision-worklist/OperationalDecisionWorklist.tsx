@@ -1,9 +1,9 @@
 import { Button, Card, Space, Tag } from 'antd'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
 import type { FormEvent } from 'react'
 import { PanelState } from '../../../../shared/design-system/patterns/PanelState'
 import { usePresentationContext } from '../../../../shared/session/PresentationContext'
+import { useAssistantPanel } from '../../../../app/shell/assistant-panel-context'
 import { DecisionDraftForm, DecisionReviewForm, ReportProposalForm } from './DecisionForms'
 import type { SubmitDecision } from './DecisionForms'
 import { readWorklist, writeDecision } from './decision-worklist'
@@ -78,7 +78,8 @@ function TaskRow({ decision, task, submit, busy }: {
 }
 
 export function OperationalDecisionWorklist() {
-  const { dashboardAccessKey } = usePresentationContext()
+  const { dashboardAccessKey, capabilities } = usePresentationContext()
+  const { openAssistant } = useAssistantPanel()
   const [result, setResult] = useState<{ key: string | null; value: Worklist }>()
   const [loadError, setLoadError] = useState<string | null>()
   const [writeError, setWriteError] = useState(false)
@@ -121,7 +122,7 @@ export function OperationalDecisionWorklist() {
   return (
     <section className="decision-worklist" aria-label="کارتابل پیگیری">
       <h1>کارتابل پیگیری</h1>
-      <Link to="/assistant?view=morning-brief">مشاهدهٔ گزارش صبحگاهی و دستیار</Link>
+      {capabilities.includes('assistant') && <Button onClick={() => openAssistant()}>پرسش از دستیار</Button>}
       {loadError === dashboardAccessKey && (
         <>
           <PanelState kind="error" title="کارتابل در دسترس نیست" />

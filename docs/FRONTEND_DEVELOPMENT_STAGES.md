@@ -252,6 +252,12 @@ CA-01 through CA-07 are complete and visually approved by the project lead withi
 
 **Assistant resume point.** Review CA-10 and remaining CA-09 gates; do not repeat already verified CA-08 wiring or infer full live-model acceptance.
 
+#### CA-10-R1 — Global Assistant panel redesign checkpoint (2026-12-15)
+
+The 2026-12-15 Assistant UI/UX redesign implements a Shell-owned global persona entry with closed, docked, floating, and modal states. It removes Morning Brief, places conversation history inside the panel, preserves drafts and panel state during host-route navigation, retains `/assistant` as a capability-guarded compatibility route, and limits report-version selection to document analysis. This presentation supersedes the earlier CA-D01, CA-D03, and CA-D09 decisions for Assistant entry, history placement, and layout; the verified CA-08 Backend integration remains unchanged. Current interaction and ownership rules are in [Doc 09](Analytics/docs/09-web-application-components.md#conversational-assistant-ui) and [Doc 18](Analytics/docs/18-ux-and-design-system.md#current-assistant-panel-redesign--2026-12-15).
+
+Type checking, the production build, four focused Assistant and product integration checks, and Git whitespace validation passed. Live Chromium review covered the closed, docked, floating, modal, and history states, draft retention, resizing and focus behavior, and the 1920 × 1080, 1440 × 900, 1280 × 720, and 1024 × 768 layouts. The path-filtered workflow adds repeatable Playwright checks and saves screenshots and a trace as run artifacts; the Python Playwright harness could not be run locally because Playwright was unavailable in the environment, and the workflow has not yet run. Final project-lead visual approval remains open.
+
 ### Management Dashboard MD-01
 
 **MD-D01 is approved.** Use one Dashboard feature at `/dashboard` with Senior, Unit, and Team compositions. Select the composition from the trusted Backend classification under Doc 09. Reuse components and develop new components in their owning modules. The Lab is optional. [Dashboard architecture](Analytics/docs/09-web-application-components.md#role-based-dashboard-ui) · [Direct component workflow](../.agents/skills/didrah-component-workflow/SKILL.md#product-component-development)
