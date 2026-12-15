@@ -110,13 +110,6 @@
   inline-size: 5rem;
 }
 
-.didrah-application-sidebar [data-collapsed] .didrah-primary-nav-brand {
-  justify-content: center;
-  margin-block-end: 0;
-  visibility: visible;
-}
-
-.didrah-application-sidebar [data-collapsed] .didrah-primary-nav-brand span,
 .didrah-application-sidebar [data-collapsed] .didrah-primary-nav-active-detail {
   display: none;
 }

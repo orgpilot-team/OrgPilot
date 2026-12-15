@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
+import { DidrahLogo } from './DidrahLogo'
 import './primary-navigation-menu.css'
 
 export type PrimaryNavigationItem = Readonly<{
@@ -71,7 +72,10 @@ export function PrimaryNavigationMenu({
   return (
     <nav className="didrah-primary-nav-sidebar" data-collapsed={collapsed ? '' : undefined} dir="rtl" lang="fa" aria-label={ariaLabel}>
       <header className="didrah-primary-nav-header">
-        <p className="didrah-primary-nav-brand">دیدراه <span>هوش مصنوعی</span></p>
+        <p className="didrah-primary-nav-brand">
+          <DidrahLogo />
+          {!collapsed && <span>دستیار هوشمند</span>}
+        </p>
         {headerContent && !collapsed && <div className="didrah-primary-nav-header-content">{headerContent}</div>}
       </header>
 

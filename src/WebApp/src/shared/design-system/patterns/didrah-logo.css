@@ -1,0 +1,44 @@
+.didrah-logo {
+  --logo-start: #92aaff;
+  --logo-middle: var(--didrah-color-brand-indigo);
+  --logo-end: var(--didrah-color-brand-primary);
+
+  position: relative;
+  display: block;
+  flex: none;
+  inline-size: 2.125rem;
+  block-size: 2.125rem;
+}
+
+[data-theme='light'] .didrah-logo {
+  --logo-start: var(--didrah-color-brand-indigo);
+  --logo-middle: var(--didrah-color-brand-primary);
+  --logo-end: #1934ad;
+}
+
+.didrah-logo > svg {
+  display: block;
+}
+
+@supports (mask-image: linear-gradient(white, white)) {
+  @media (prefers-reduced-motion: no-preference) {
+    .didrah-logo-mask {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      mask: url('/favicon.svg') center / contain no-repeat;
+    }
+
+    .didrah-logo-light {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 23%) 50%, transparent 70%);
+      animation: didrah-logo-highlight 10s ease-in-out infinite;
+    }
+  }
+}
+
+@keyframes didrah-logo-highlight {
+  0%, 15% { transform: translateX(-100%); }
+  65%, 100% { transform: translateX(100%); }
+}
