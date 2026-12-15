@@ -36,14 +36,14 @@
   list-style: none;
 }
 
-.health-summary li {
+.health-summary li:not(.health-summary__label) {
   padding: 4px 14px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--health-status) 7%, var(--didrah-color-surface-overlay));
   border: 1px solid color-mix(in srgb, var(--health-status) 22%, transparent);
 }
 
-.health-summary li::before {
+.health-summary li:not(.health-summary__label)::before {
   content: '';
   width: 7px;
   height: 7px;
@@ -221,6 +221,26 @@
 .organizational-health-node > span {
   font: var(--didrah-type-caption);
   color: color-mix(in srgb, var(--health-status) 60%, var(--didrah-color-text-primary));
+}
+
+.organizational-health-node > span[data-status='unavailable'] {
+  color: var(--didrah-color-text-secondary);
+}
+
+.organizational-health-node > .health-coverage {
+  position: absolute;
+  top: calc(100% - 10px);
+  padding: 0 8px;
+  border: 1px solid var(--didrah-color-border-control);
+  border-radius: 999px;
+  background: var(--didrah-color-surface-overlay);
+  color: var(--didrah-color-text-secondary);
+}
+
+.health-details__method {
+  margin: 0 0 4px;
+  font: var(--didrah-type-caption);
+  color: var(--didrah-color-text-secondary);
 }
 
 .health-details {

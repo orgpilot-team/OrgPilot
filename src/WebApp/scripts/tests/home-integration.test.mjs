@@ -8,6 +8,7 @@ import { filterDecisions, mapDecision, mapDecisionDetails } from '../../src/feat
 import { impactChartData, mapImpactCard, mapImpactDetails } from '../../src/features/home/senior/home-impact.ts'
 import { mapHealth, mapSignals } from '../../src/features/home/senior/home-monitoring.ts'
 import { layoutHealth } from '../../src/features/home/components/organizational-health/health-layout.ts'
+import { summarizeHealth } from '../../src/features/home/components/organizational-health/health-summary.ts'
 import { formatHomeNumber } from '../../src/features/home/home-format.ts'
 
 const id = '10000000-0000-0000-0000-000000000000'
@@ -92,6 +93,42 @@ test('health maps newly authorized descendants and keeps the recorded classifica
     classification: null, healthyCount: 3, evaluableCount: 6, warningCount: 0, criticalCount: 0, children: undefined }])
   assert.throws(() => mapHealth({ ...health, nodes: [...health.nodes, { ...newTeam, parentId: 'UNKNOWN' }] }),
     /Disconnected Home health hierarchy/)
+})
+
+test('health averages the ten authorized nodes on 2 Mordad 1405 with equal weight', () => {
+  const rows = [
+    ['ORG', null], ['U_SAL', 'ORG'], ['T_DIG', 'U_SAL'], ['T_ENT', 'U_SAL'],
+    ['U_OPS', 'ORG'], ['T_WH', 'U_OPS'], ['T_SHP', 'U_OPS'],
+    ['U_SUP', 'ORG'], ['T_CMP', 'U_SUP'], ['T_RSP', 'U_SUP'],
+  ]
+  const nodes = rows.map(([id, parentId]) => ({ id, parentId, evidence: {
+    ...healthEvidence, score: id === 'T_DIG' ? 75 : 100, classification: id === 'T_DIG' ? 'warning' : 'healthy',
+  } }))
+  const [root] = mapHealth({ ...health, nodes })
+  const summaries = summarizeHealth(root)
+  assert.equal(root.score, 100)
+  assert.equal(root.classification, 'healthy')
+  for (const [id, average, count, warnings] of [['T_DIG', 75, 1, 0], ['U_SAL', 91.67, 3, 1], ['ORG', 97.5, 10, 1]]) {
+    const summary = summaries.get(id)
+    assert.equal(Number(summary.average.toFixed(2)), average)
+    assert.deepEqual([summary.evaluated, summary.total, summary.warnings, summary.critical, summary.attention],
+      [count, count, warnings, 0, 'warning'])
+  }
+})
+
+test('health excludes missing scores, includes zero and counts only direct descendant classifications', () => {
+  const [root] = mapHealth({ ...health, nodes: [...health.nodes, newTeam] })
+  const empty = summarizeHealth(root).get('UNIT')
+  assert.deepEqual([empty.average, empty.attention, empty.evaluated, empty.total], [null, null, 0, 2])
+  const team = root.children[0].children[0]
+  team.score = 0
+  team.classification = 'critical'
+  const summaries = summarizeHealth(root)
+  assert.deepEqual(summaries.get('ORG'), {
+    average: root.score / 2, evaluated: 2, total: 3, warnings: 0, critical: 1, attention: 'critical',
+  })
+  assert.equal(summaries.get('UNIT').average, 0)
+  assert.equal(summaries.get('TEAM').critical, 0)
 })
 
 test('health layout preserves parent links, spacing and positions across readings and input order', () => {

@@ -1,6 +1,7 @@
 import { Modal } from 'antd'
 import { useReducedMotion } from 'motion/react'
 import type { CSSProperties } from 'react'
+import type { HealthSummary } from './health-summary'
 
 export type OrganizationalHealthNodeData = {
   id: string
@@ -15,6 +16,7 @@ export type OrganizationalHealthNodeData = {
 }
 
 const numbers = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 })
+const averages = new Intl.NumberFormat('fa-IR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export const unavailable = 'در دسترس نیست'
 export const healthStatusLabels = {
   healthy: 'سالم',
@@ -30,8 +32,13 @@ function statusLabel({ classification }: OrganizationalHealthNodeData) {
   return classification ? healthStatusLabels[classification] : unavailable
 }
 
-export function OrganizationalHealthNode({ node, style, onOpen, parentName, level, onHover, onNodeFocus }: {
+function averageLabel({ average }: HealthSummary) {
+  return average === null ? '—' : averages.format(average)
+}
+
+export function OrganizationalHealthNode({ node, summary, style, onOpen, parentName, level, onHover, onNodeFocus }: {
   node: OrganizationalHealthNodeData
+  summary: HealthSummary
   style: CSSProperties
   onOpen: () => void
   parentName?: string
@@ -39,21 +46,30 @@ export function OrganizationalHealthNode({ node, style, onOpen, parentName, leve
   onHover: (id?: string) => void
   onNodeFocus: (id?: string) => void
 }) {
+  const inherited = summary.critical ? 'critical' : summary.warnings ? 'warning' : null
   return (
-    <button type="button" className="organizational-health-node" data-status={node.classification}
+    <button type="button" className="organizational-health-node" data-status={summary.attention}
       style={style} onClick={onOpen} aria-haspopup="dialog" title={node.name} data-level={level}
       onPointerEnter={() => onHover(node.id)} onPointerLeave={() => onHover()}
       onFocus={() => onNodeFocus(node.id)} onBlur={() => onNodeFocus()}>
       <bdi>{node.name}</bdi>
-      <strong>{scoreLabel(node)}</strong>
-      <span>{statusLabel(node)}</span>
+      <strong><span className="didrah-home__visually-hidden">میانگین سلامت گره‌ها </span>{averageLabel(summary)}</strong>
+      <span data-status={node.classification ?? 'unavailable'}>
+        {summary.total > 1 ? 'مستقیم · ' : ''}{statusLabel(node)}
+      </span>
+      {inherited && <span data-status={inherited}>
+        {inherited === 'critical' ? 'بحران در زیرمجموعه' : 'هشدار در زیرمجموعه'}
+      </span>}
+      {summary.evaluated > 0 && summary.evaluated < summary.total &&
+        <span className="health-coverage">پوشش ناقص</span>}
       {parentName && <span className="didrah-home__visually-hidden">زیرمجموعهٔ {parentName}</span>}
     </button>
   )
 }
 
-export function HealthDetails({ node, parentName, open, onClose, afterClose }: {
+export function HealthDetails({ node, summary, parentName, open, onClose, afterClose }: {
   node?: OrganizationalHealthNodeData
+  summary?: HealthSummary
   parentName?: string
   onClose: () => void
   open: boolean
@@ -71,17 +87,33 @@ export function HealthDetails({ node, parentName, open, onClose, afterClose }: {
     <Modal open={open && !!node} title={<bdi>{node?.name}</bdi>} footer={null} onCancel={onClose}
       afterClose={afterClose} width={460}
       transitionName={reducedMotion ? '' : undefined} maskTransitionName={reducedMotion ? '' : undefined}>
-      {node && <div className="health-details" dir="rtl">
+      {node && summary && <div className="health-details" dir="rtl">
         <div className="health-details__hero" data-status={node.classification}>
           <strong>{scoreLabel(node)}</strong>
           <div>
-            <span>امتیاز سلامت از ۱۰۰</span>
+            <span>سلامت مستقیم از ۱۰۰</span>
             <b>{statusLabel(node)}</b>
             {parentName && <div>زیرمجموعهٔ <bdi>{parentName}</bdi></div>}
           </div>
         </div>
         <div className="health-details__row">
-          <strong>توزیع شاخص‌های قابل ارزیابی</strong>
+          <strong>میانگین سلامت گره و زیرمجموعه‌ها</strong>
+          <bdi>{summary.average === null ? unavailable : averageLabel(summary)}</bdi>
+        </div>
+        <div className="health-details__row">
+          <span>پوشش ارزیابی{summary.evaluated < summary.total && ' (ناقص)'}</span>
+          <span>{numbers.format(summary.evaluated)} از {numbers.format(summary.total)} گره</span>
+        </div>
+        <div className="health-details__row">
+          <span>وضعیت مستقیم زیرمجموعه‌ها</span>
+          <span>هشدار {numbers.format(summary.warnings)} · بحرانی {numbers.format(summary.critical)}</span>
+        </div>
+        <p className="health-details__method">
+          امتیاز مستقیم هر گرهٔ دارای داده یک بار و با وزن برابر در میانگین محاسبه می‌شود.
+          شاخص‌های مشترک بین گره‌ها حذف نمی‌شوند.
+        </p>
+        <div className="health-details__row">
+          <strong>توزیع شاخص‌های مستقیم قابل ارزیابی</strong>
           <bdi>{total == null ? unavailable : numbers.format(total)}</bdi>
         </div>
         {groups.map(([status, count]) => (
