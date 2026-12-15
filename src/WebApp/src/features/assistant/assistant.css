@@ -1,22 +1,146 @@
-.didrah-application-content:has(> .didrah-application-page-scroll > .didrah-assistant) {
-  overflow: visible;
-}
-
-.didrah-application-page-scroll:has(> .didrah-assistant) {
-  margin: 0;
-  padding: 0;
-  overflow: visible;
-}
-
 .didrah-assistant {
   --didrah-history-height: 100%;
   --didrah-history-panel-surface: var(--application-panel-surface);
 
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--didrah-space-gap);
+  grid-template-rows: auto minmax(0, 1fr);
+  inline-size: 100%;
   block-size: 100%;
-  grid-template-rows: minmax(0, 1fr);
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  border-radius: var(--didrah-radius-panel);
+  background-color: var(--assistant-panel-surface);
+  direction: rtl;
+}
+
+.didrah-assistant-panel-header {
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--didrah-space-compact);
+  min-block-size: 3.5rem;
+  padding-inline: var(--didrah-space-compact);
+  border-block-end: 1px solid var(--didrah-color-border-subtle);
+  background: var(--assistant-panel-surface);
+  cursor: grab;
+  user-select: none;
+}
+
+.didrah-assistant-panel-header:active {
+  cursor: grabbing;
+}
+
+.didrah-assistant-header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+.didrah-assistant-header-actions .ant-btn {
+  inline-size: 2rem;
+  min-inline-size: 2rem;
+  block-size: 2rem;
+  padding: 0;
+  color: var(--didrah-color-text-primary);
+}
+
+.didrah-assistant-header-actions .ant-btn:hover,
+.didrah-assistant-header-actions .ant-btn[aria-pressed='true'] {
+  background: var(--didrah-color-surface-raised);
+  color: var(--didrah-color-brand-primary);
+}
+
+.didrah-assistant-panel-title {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--didrah-color-text-primary);
+  font: var(--didrah-type-label);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.didrah-assistant-resize-handle {
+  position: absolute;
+  z-index: 6;
+  inset-block-start: 50%;
+  right: 0;
+  inline-size: 1rem;
+  block-size: 3.5rem;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 1px solid var(--didrah-color-border-control);
+  border-radius: 999px;
+  background: var(--didrah-color-surface-raised);
+  box-shadow: var(--application-panel-shadow);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.didrah-assistant-resize-handle::after {
+  position: absolute;
+  inset: 0.875rem auto;
+  left: 50%;
+  inline-size: 2px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--didrah-color-text-secondary);
+  content: '';
+}
+
+.didrah-assistant-resize-handle:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.didrah-assistant-shell-panel[data-assistant-mode='modal'] .didrah-assistant-resize-handle {
+  right: 0.25rem;
+}
+
+.didrah-assistant-history-overlay {
+  position: absolute;
+  z-index: 5;
+  inset-block: 3.5rem 0;
+  left: 0;
+  inline-size: min(20rem, 88%);
+  overflow: hidden;
+  border-right: 1px solid var(--didrah-color-border-subtle);
+  background: var(--assistant-panel-surface);
+  box-shadow: 0.5rem 0 1.5rem color-mix(in srgb, var(--didrah-color-text-primary) 14%, transparent);
+}
+
+.didrah-assistant-history-overlay[hidden] {
+  display: none;
+}
+
+.didrah-assistant-history-close {
+  position: absolute;
+  z-index: 1;
+  top: 0.5rem;
+  left: 0.5rem;
+}
+
+.didrah-assistant-session-check {
+  display: grid;
+  grid-row: 2;
+  place-items: center;
+  min-block-size: 0;
+  padding: var(--didrah-space-inset);
+  color: var(--didrah-color-text-secondary);
+  text-align: center;
+}
+
+.didrah-assistant-history-overlay > .didrah-history-sidebar {
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  border-radius: 0;
 }
 
 .didrah-assistant-conversation {
@@ -24,11 +148,8 @@
   --assistant-panel-padding-inline: 27px;
   --assistant-panel-padding-top: var(--didrah-space-gap);
   --assistant-panel-padding-bottom: var(--didrah-space-gap);
-  --assistant-content-width: 95cqi;
-  --assistant-content-max-width: none;
-  --assistant-header-padding-block: 0px;
-  --assistant-header-title-size: 1em; /* Relative to the shared heading-1 size. */
-  --assistant-header-title-divider-gap: var(--didrah-space-compact);
+  --assistant-content-width: 100cqi;
+  --assistant-content-max-width: 72ch;
   --assistant-transcript-padding-top: var(--didrah-space-gap);
   --assistant-transcript-padding-bottom: var(--didrah-space-gap);
   --assistant-message-gap: var(--didrah-space-panel);
@@ -47,10 +168,10 @@
 
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  container-type: inline-size;
+  grid-template-rows: minmax(0, 1fr) auto;
   min-block-size: 0;
   min-inline-size: 0;
+  container-type: inline-size;
   padding-inline: var(--assistant-panel-padding-inline);
   padding-block: var(--assistant-panel-padding-top) var(--assistant-panel-padding-bottom);
   border-radius: var(--didrah-radius-panel);
@@ -63,12 +184,8 @@
   --assistant-divider-glow-intensity: 68%;
 }
 
-.didrah-assistant-refresh {
-  justify-self: end;
-}
-
 .didrah-assistant-conversation:has(> .didrah-assistant-composer[data-decision-open="true"]) {
-  grid-template-rows: auto minmax(8rem, 1fr) minmax(0, auto);
+  grid-template-rows: minmax(8rem, 1fr) minmax(0, auto);
 }
 
 .didrah-assistant-body {
@@ -101,7 +218,7 @@
   margin-block: auto;
 }
 
-.didrah-assistant-entry h1,
+.didrah-assistant-entry h2,
 .didrah-assistant-transcript-title {
   margin: 0;
   overflow-wrap: anywhere;
@@ -450,6 +567,24 @@
   margin-block-start: var(--assistant-transcript-composer-gap);
 }
 
+.didrah-assistant-document-reference {
+  margin-block-end: var(--didrah-space-compact);
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-secondary);
+}
+
+.didrah-assistant-document-reference summary {
+  inline-size: fit-content;
+  color: var(--didrah-color-accent-cyan-content);
+  cursor: pointer;
+}
+
+.didrah-assistant-document-reference .ant-select {
+  display: block;
+  inline-size: 100%;
+  margin-block-start: var(--didrah-space-compact);
+}
+
 .didrah-assistant-composer > p {
   margin-block-start: var(--assistant-composer-note-gap);
 }
@@ -491,7 +626,7 @@
   position: absolute;
 }
 
-.didrah-assistant > .didrah-history-sidebar {
+.didrah-assistant-history-overlay > .didrah-history-sidebar {
   min-block-size: 0;
   border-radius: var(--didrah-radius-panel);
   box-shadow: var(--application-panel-shadow);

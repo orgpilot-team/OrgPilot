@@ -21,6 +21,63 @@
   background-color: var(--didrah-color-surface-raised);
 }
 
+.didrah-application-shell[data-assistant-mode='docked'] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.didrah-application-viewport[data-assistant-mode='floating'],
+.didrah-application-viewport[data-assistant-mode='modal'],
+.didrah-application-shell[data-assistant-mode='floating'],
+.didrah-application-shell[data-assistant-mode='modal'] {
+  overflow: visible;
+}
+
+.didrah-assistant-shell-panel {
+  --assistant-panel-surface: var(--application-panel-surface);
+
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  min-block-size: 0;
+  min-inline-size: 0;
+  inline-size: var(--assistant-panel-width);
+  overflow: visible;
+  border-radius: var(--didrah-radius-panel);
+  background: var(--assistant-panel-surface);
+  box-shadow: var(--application-panel-shadow);
+}
+
+.didrah-assistant-shell-panel[hidden] {
+  display: none;
+}
+
+.didrah-assistant-shell-panel[data-assistant-mode='floating'] {
+  position: fixed;
+  z-index: 50;
+  block-size: min(78dvh, 52rem);
+  max-block-size: calc(100dvh - 1rem);
+}
+
+.didrah-assistant-shell-panel[data-assistant-mode='modal'] {
+  position: fixed;
+  z-index: 41;
+  inset-block-start: 50%;
+  left: 50%;
+  right: auto;
+  inline-size: min(max(64rem, var(--assistant-panel-width)), calc(100vw - 2rem));
+  block-size: calc(100dvh - 2rem);
+  transform: translate(-50%, -50%);
+}
+
+.didrah-assistant-modal-backdrop {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  background: color-mix(in srgb, var(--didrah-color-canvas) 58%, transparent);
+  backdrop-filter: blur(2px);
+}
+
 [data-theme='dark'] .didrah-application-shell {
   --application-panel-surface: var(--didrah-color-canvas);
   --application-panel-shadow: 0 2px 8px color-mix(in srgb, var(--didrah-color-canvas) 24%, transparent);

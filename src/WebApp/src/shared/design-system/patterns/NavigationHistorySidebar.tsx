@@ -239,7 +239,7 @@ export function NavigationHistorySidebar({
   }
 
   return (
-    <aside className="didrah-history-sidebar" dir="rtl" lang="fa" aria-label="دستیار دیدراه">
+    <aside className="didrah-history-sidebar" dir="rtl" lang="fa" aria-label="تاریخچهٔ گفت‌وگوها">
       <header className="didrah-history-header">
         <p className="didrah-history-brand">دیدراه <span>هوش مصنوعی</span></p>
         <div className="didrah-history-actions">

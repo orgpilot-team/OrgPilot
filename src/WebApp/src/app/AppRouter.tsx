@@ -2,7 +2,8 @@ import { Button } from 'antd'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { ComponentType } from 'react'
 import { flushSync } from 'react-dom'
-import { createBrowserRouter, isRouteErrorResponse, useLoaderData, useMatch, useRevalidator, useRouteError } from 'react-router'
+import { createBrowserRouter, isRouteErrorResponse, useLoaderData, useLocation, useMatch, useNavigate,
+  useRevalidator, useRouteError, useSearchParams } from 'react-router'
 import type { LoaderFunctionArgs, RouteObject } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { PanelState } from '../shared/design-system/patterns/PanelState'
@@ -15,6 +16,7 @@ import { PresentationProvider, usePresentationContext } from '../shared/session/
 import type { PresentationCapability } from '../shared/session/PresentationContext'
 import { SessionRecoveryPage } from './pages/SessionRecoveryPage'
 import { ApplicationShell } from './shell/ApplicationShell'
+import { useAssistantPanel } from './shell/assistant-panel-context'
 import { watchProductSessionLifecycle } from './product-session-lifecycle'
 
 const routeViewStyle = { padding: 'var(--didrah-space-panel)' }
@@ -55,6 +57,31 @@ function AppRouteErrorBoundary() {
   )
 }
 
+function AssistantCompatibilityRoute() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const { openAssistant } = useAssistantPanel()
+  const redirected = useRef(false)
+
+  useEffect(() => {
+    if (redirected.current) return
+    redirected.current = true
+    const conversationParams = new URLSearchParams()
+    for (const key of ['conversation', 'measure', 'snapshot', 'scope', 'document']) {
+      const value = searchParams.get(key)
+      if (value) conversationParams.set(key, value)
+    }
+    openAssistant(conversationParams)
+    const returnTo = (location.state as { returnTo?: unknown } | null)?.returnTo
+    const destination = typeof returnTo === 'string' && returnTo.startsWith('/') && !returnTo.startsWith('//') &&
+      !returnTo.startsWith('/assistant') ? returnTo : '/'
+    void navigate(destination, { replace: true })
+  }, [location.state, navigate, openAssistant, searchParams])
+
+  return <PanelState kind="loading" title="دستیار در حال باز شدن است" />
+}
+
 type ProductPage = {
   path: `/${string}`
   capability: PresentationCapability
@@ -70,7 +97,7 @@ const productPages: readonly ProductPage[] = [
   {
     path: '/assistant',
     capability: 'assistant',
-    load: async () => (await import('../features/assistant/AssistantPage')).AssistantPage,
+    load: async () => AssistantCompatibilityRoute,
   },
   {
     path: '/dashboard',
@@ -254,7 +281,7 @@ function ProductShell() {
       <form ref={logoutForm} method="post" action={accountLogoutPath} hidden>
         <input type="hidden" name="__RequestVerificationToken" value={antiforgeryToken} />
       </form>
-      <ApplicationShell visiblePaths={visiblePaths} obscured={obscured} collapsed={sidebarCollapsed}
+      <ApplicationShell visiblePaths={visiblePaths} obscured={obscured} assistantSuspended={readSuspended} collapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((previous) => !previous)}
         onLogout={() => logoutForm.current?.requestSubmit()} />
     </PresentationProvider>

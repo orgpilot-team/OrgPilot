@@ -26,6 +26,8 @@ The Account Session parser accepts `organization`, `unit`, and `team` managed sc
 
 The Application Shell owns application composition, provider setup, routing, the shared layout, and primary navigation. Each feature owns its page header (AS-D07). Features own their presentation state and the effects of user actions. Reusable components receive typed inputs from their callers. The application layer supplies route state and capability decisions to navigation. [Application Shell](../../../src/WebApp/src/app/shell/ApplicationShell.tsx) · [Shell design](18-ux-and-design-system.md#approved-application-shell-design)
 
+The Shell also owns the global Assistant panel's `closed`, `docked`, `floating`, and `modal` presentation state, width, position, and in-memory route context. Keep the Assistant feature mounted as a sibling of the route outlet after first open so navigation and presentation changes preserve the active conversation, draft, attachments, and observed job state. The Assistant feature continues to own conversation behavior, Backend requests, and sensitive-state invalidation. Do not persist conversation state in browser storage. The `/assistant` route is a capability-guarded compatibility entry; it transfers only the supported conversation context into the Shell and redirects to a safe in-app return route or Home. Opening the panel or changing its mode must leave the current host path and query untouched. [Panel state](../../../src/WebApp/src/app/shell/assistant-panel-context.tsx) · [Assistant design](18-ux-and-design-system.md#conversational-assistant-design)
+
 | Owner | Responsibility |
 |---|---|
 | Shared Design System | Tokens, theme adapters, generic UI, Ant Design variants, and shared interaction styling. [Shared Design System](../../../src/WebApp/src/shared/design-system/) · [Doc 18](18-ux-and-design-system.md) |
@@ -94,7 +96,7 @@ Display briefs, bounded answers, and associated authorized charts. Collect scope
 
 Assistant owns decision creation, review, approval, rejection, revision, execution planning, and action execution reporting. Keep decision and action worklists in Home. Associate a report proposal with a published report only when the Backend supplies the exact publication identity. [Backend decision read contract](10-backend-api-components.md#decision-and-follow-up)
 
-Load the Assistant as one feature in the existing Shell. The feature owns Hybrid Entry, Morning Brief, the transcript, analytical response composition, and the presentation state for history, drafts, attachments, and decision review. Use native React state and typed presentation models. Keep static fixtures in the feature and separate from renderers. Use them only for local presentation previews. The integrated feature consumes the authenticated Backend contract and persisted content; mock data is not production evidence. Keep job, API, and session simulations out of the Assistant. [Assistant entry](../../../src/WebApp/src/features/assistant/AssistantPage.tsx) · [Backend integration and trust](#backend-integration-and-trust)
+Load the Assistant as one feature in the existing Shell. The feature owns the new-conversation entry, transcript, analytical response composition, history selection, drafts, attachments, and decision review. The Morning Brief and main report selector are not part of the chat entry; report-version selection remains available only as a limited prerequisite for validated document analysis. Use native React state and typed presentation models. Keep static fixtures in the feature and separate from renderers. Use them only for local presentation previews. The integrated feature consumes the authenticated Backend contract and persisted content; mock data is not production evidence. Keep job, API, and session simulations out of the Assistant. [Assistant entry](../../../src/WebApp/src/features/assistant/AssistantPage.tsx) · [Backend integration and trust](#backend-integration-and-trust)
 
 #### Shared presentation components
 
@@ -109,7 +111,7 @@ Keep the revision reference in the conversation draft as a separate context item
 
 #### Assistant conversations
 
-Use `/assistant?conversation=<id>` to select a conversation by its opaque identifier. Create a conversation after the first submission is accepted. The Backend issues production conversation identifiers and authorizes each conversation read. Support reopening, browser Back and Forward, and refresh recovery against the authorized Backend contract. Persisted question history is manager-owned; rename/delete policy remains separate.
+Use the capability-guarded `/assistant?conversation=<id>` compatibility entry to open a selected conversation by its opaque identifier. Create a conversation after the first submission is accepted. The Backend issues production conversation identifiers and authorizes each conversation read. Keep host route and query state independent from Assistant selection and panel presentation. Persisted question history is manager-owned; rename/delete policy remains separate.
 
 Keep a separate draft in memory for each conversation and for the new conversation entry. Keep drafts out of `localStorage`. Conversation removal must preserve Decision Records, Evidence, and organizational audit history. [Browser scope rules](04-security-and-trust.md#browser-session-and-scope-isolation)
 
