@@ -90,12 +90,16 @@ async def main():
                 "FROM scoped_evidence.metric_history_points "
                 f"WHERE snapshot_id='{snapshot}' AND scope_id='ORG' AND measure='K_ORG_ONTIME' "
                 "AND period BETWEEN DATE '2026-09-20' AND DATE '2026-09-21' "
-                "AND dimension_type IS NULL"
+                "AND dimension_type = '' AND dimension_value = ''"
             )
             expected_rows = json.loads(subprocess.check_output(
                 ["docker", "exec", "day62-chat-db", "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
                  "-U", "orgpilot_admin", "-d", "orgpilot", "-c", oracle_sql], text=True))
-            assert len(expected_rows) == 2 and all(row["value"] is not None for row in expected_rows)
+            # Physical history rows use empty strings for the undimensioned series;
+            # only the scoped SQL view maps those strings to NULL.
+            assert len(expected_rows) == 2 and all(row["value"] is not None for row in expected_rows), (
+                "Expected two consecutive persisted KPI observations; found periods: "
+                + repr([row["period"] for row in expected_rows]))
             expected = {row["period"]: Decimal(str(row["value"])) for row in expected_rows}
             assert expected["2026-09-21"] == Decimal(str(oracle["value"]))
 
