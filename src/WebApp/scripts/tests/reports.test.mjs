@@ -117,3 +117,24 @@ test('keeps numeric wire values in engines without JSON reviver source metadata'
   assert.equal(exactValues.get(items[0]), '-0.0004')
   assert.equal(exactValues.get(items[0].evidence[0]), '1.275e+5')
 })
+
+ 
+test('report indicator grouping requires matching scope, query, date and dimension', async () => {
+  const { reportIndicatorGroups } = await import('../../src/features/reports/report-indicators.ts')
+  const scalar = { kpi_id: 'KPI', entity_id: 'ORG', dim: '', kpi_date: '2026-03-31', value: 4, query_id: 'q' }
+  const otherScope = { ...scalar, entity_id: 'UNIT' }
+  const otherQuery = { ...scalar, query_id: 'different' }
+  const otherDate = { ...scalar, kpi_date: '2026-03-30' }
+  const dimension = { ...scalar, dim: 'app' }
+  const lineage = { queryId: 'q', measureRef: 'KPI', scopeRef: 'ORG', snapshotId: 'snap', sourceVersion: 'v' }
+  const chart = { type: 'line', measureRef: 'KPI', scopeRef: 'ORG', snapshotId: 'snap', sourceVersion: 'v',
+    categories: [{ id: scalar.kpi_date }], series: [{ points: [{ categoryId: scalar.kpi_date, lineage }] }] }
+  const bars = { ...chart, type: 'bar', categories: [{ id: 'app' }],
+    series: [{ points: [{ categoryId: 'app', lineage }] }] }
+  const chartOnly = { ...chart, measureRef: 'OTHER' }
+  const groups = reportIndicatorGroups([scalar, otherScope, otherQuery, otherDate, dimension],
+    [chart, bars, chartOnly], scalar.kpi_date)
+  assert.deepEqual(groups.map(group => group.metrics), [[scalar], [dimension], [], [otherScope], [otherQuery, otherDate]])
+  assert.equal(groups[2].chart, chartOnly)
+  assert.equal(groups[3].chart, undefined)
+})

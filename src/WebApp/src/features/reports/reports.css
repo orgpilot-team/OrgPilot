@@ -334,3 +334,85 @@
 .didrah-morning-report__table td:nth-child(4) {
   font-variant-numeric: tabular-nums;
 }
+
+.didrah-morning-report__indicator-list {
+  display: grid;
+  gap: var(--didrah-space-inset);
+}
+
+.didrah-morning-report__indicator {
+  display: grid;
+  gap: var(--didrah-space-inset);
+  min-inline-size: 0;
+  padding: var(--didrah-space-inset);
+  border: 1px solid var(--didrah-color-border-subtle);
+  border-radius: var(--didrah-radius-panel);
+}
+
+.didrah-morning-report__indicator > h4 {
+  font: var(--didrah-type-heading-3);
+  overflow-wrap: anywhere;
+}
+
+.didrah-morning-report__indicator-content {
+  display: grid;
+  align-items: start;
+  gap: var(--didrah-space-gap);
+  min-inline-size: 0;
+}
+
+.didrah-morning-report__indicator-content[data-with-chart='true'] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+}
+
+.didrah-morning-report__indicator-summary,
+.didrah-morning-report__indicator-chart {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--didrah-space-compact);
+  overflow-wrap: anywhere;
+}
+
+.didrah-morning-report__observations {
+  display: grid;
+  gap: var(--didrah-space-compact);
+  list-style: none;
+  padding: 0;
+}
+
+.didrah-morning-report__observations li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--didrah-space-compact);
+}
+
+.didrah-morning-report__observations strong {
+  font: var(--didrah-type-heading-2);
+}
+
+.didrah-morning-report__observations li > span {
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-caption);
+}
+
+.didrah-morning-report__evidence {
+  min-inline-size: 0;
+  border-block-start: 1px solid var(--didrah-color-border-subtle);
+  padding-block-start: var(--didrah-space-compact);
+}
+
+.didrah-morning-report__evidence > summary {
+  cursor: pointer;
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-action);
+}
+
+.didrah-morning-report__evidence > summary:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.didrah-morning-report__evidence[open] > :not(summary) {
+  margin-block-start: var(--didrah-space-compact);
+}
