@@ -89,6 +89,42 @@ jobs:
           export AGENT_DATABASE_DSN="host=127.0.0.1 port=5432 dbname=orgpilot user=orgpilot_agent_login password=$DAY62_PASSWORD"
           export PYTHONPATH="$GITHUB_WORKSPACE/src/AgentRuntime"
           python test-fixtures/day62-assistant/mock_question.py
+      - name: Diagnose backend failure (redacted)
+        if: failure()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, re
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          log = root / "day62-api.log"
+          out = root / "day62-chat-results"
+          out.mkdir(exist_ok=True)
+          raw = log.read_text(errors="replace") if log.exists() else ""
+          # Extract exception class, SQLSTATE, and code locations, never raw request or log payloads.
+          types = sorted(set(re.findall(r'\b(?:[A-Za-z_]\w*\.)+[A-Za-z_]\w*Exception\b', raw)))
+          states = sorted(set(re.findall(r'\b(?:SqlState:\s*|PostgresException:\s*)([0-9A-Z]{5})\b', raw)))
+          frames = sorted(set(re.findall(r'\bat (OrgPilot\.[\w.$+<>]+)\(', raw)))
+          reasons = []
+          for known in ("Replay pin unavailable", "Unexpected replay day",
+                        "No current authorized evidence projection is available.",
+                        "A question needs a bounded text and valid question and session references.",
+                        "Invalid question scope or query mode.", "Unsupported evidence resource."):
+              if known in raw:
+                  reasons.append(known)
+          for label, pattern in (
+              ("missing_relation", r'relation "([A-Za-z_][A-Za-z0-9_.]*)" does not exist'),
+              ("missing_column", r'column "([A-Za-z_][A-Za-z0-9_.]*)" does not exist'),
+              ("denied_table", r'permission denied for table ([A-Za-z_][A-Za-z0-9_.]*)'),
+              ("denied_schema", r'permission denied for schema ([A-Za-z_][A-Za-z0-9_.]*)'),
+              ("missing_service", r'Unable to resolve service for type \x27([A-Za-z_][A-Za-z0-9_.+`]*)\x27'),
+          ):
+              reasons.extend(label + ": " + match for match in sorted(set(re.findall(pattern, raw))))
+          diagnostic = {"backend_log_present": log.exists(), "exception_types": types,
+                        "sqlstates": states, "application_frames": frames[:60], "known_reasons": reasons}
+          payload = json.dumps(diagnostic, indent=2)
+          (out / "backend-diagnostic.json").write_text(payload)
+          print(payload)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
