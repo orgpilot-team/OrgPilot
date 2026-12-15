@@ -1,0 +1,103 @@
+name: Day 62 assistant mock provider scenario
+on:
+  push:
+    branches: ['msoltani/fix/assist-performance']
+    paths: ['.github/workflows/day62-assistant-mock.yml', 'test-fixtures/day62-assistant/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mock-question:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore checkpoint preserving database roles and ACL
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/day62"
+          mkdir -p "$root" "$RUNNER_TEMP/day62-chat-results"
+          unzip -q test-fixtures/day62.zip -d "$root"
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          echo "DAY62_PASSWORD=$password" >> "$GITHUB_ENV"
+          docker run -d --name day62-chat-db -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=orgpilot_admin -e POSTGRES_DB=orgpilot -e POSTGRES_PASSWORD="$password" \
+            -e ORGPILOT_MIGRATOR_PASSWORD="$password" -e ORGPILOT_API_PASSWORD="$password" \
+            -e ORGPILOT_WORKER_PASSWORD="$password" -e ORGPILOT_AGENT_RUNTIME_PASSWORD="$password" postgres:18
+          for i in $(seq 1 60); do
+            if docker exec day62-chat-db pg_isready -h 127.0.0.1 -U orgpilot_admin -d orgpilot >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          for file in 10-roles.sql agent-runtime-role.sql agent-runtime-login.sql; do
+            docker exec -i day62-chat-db psql -X -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot < "deploy/postgresql/$file"
+          done
+          docker exec day62-chat-db psql -X -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot -c 'DROP SCHEMA foundation; CREATE ROLE orgpilot_scoped_evidence_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;'
+          docker cp "$root/orgpilot.dump" day62-chat-db:/tmp/orgpilot.dump
+          docker exec day62-chat-db pg_restore --exit-on-error -U orgpilot_admin -d orgpilot /tmp/orgpilot.dump
+          docker exec -i day62-chat-db psql -X -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot < deploy/postgresql/scoped-evidence-reader.sql
+          replay=$(docker exec day62-chat-db psql -X -qAt -U orgpilot_admin -d orgpilot -c "SELECT replay_id FROM report_analysis.published_versions WHERE report_day=62 AND manager_id='M01' AND version_kind='as_reported';")
+          test -n "$replay"
+          echo "ProductApi__ReplayId=$replay" >> "$GITHUB_ENV"
+          echo "ProductApi__ReplayLastDropDay=61" >> "$GITHUB_ENV"
+          docker exec day62-chat-db psql -X -qAt -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot -c "SELECT json_build_object('count',count(*),'value',max((n->>'value')::numeric)) FROM report_analysis.published_versions v CROSS JOIN LATERAL jsonb_array_elements(v.payload_json::jsonb->'numbers') n WHERE v.report_day=62 AND v.manager_id='M01' AND v.version_kind='as_reported' AND n->>'kpi_id'='K_ORG_ONTIME' AND n->>'entity_id'='ORG' AND n->>'kpi_date'='2026-09-21' AND n->>'dim'='';" > "$root/oracle.json"
+          if [[ -f "$root/archive.tar" ]]; then mkdir -p "$root/archive"; tar -xf "$root/archive.tar" -C "$root/archive"; fi
+          test -d "$root/archive"
+      - name: Build disposable Backend with local-only test admission bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp test-fixtures/day62-assistant/Day62TestBridge.cs src/BackendApi/Day62TestBridge.cs
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('src/BackendApi/Program.cs')
+          s=p.read_text()
+          anchor='app.MapQuestionRuntime();'
+          assert s.count(anchor)==1
+          p.write_text(s.replace(anchor,anchor+'\nDay62TestBridge.Map(app);'))
+          PY
+          dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$RUNNER_TEMP/day62-api"
+          export ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=http://127.0.0.1:5080
+          export ProductLogin__Enabled=false DAY62_TEST_BRIDGE=1
+          export ConnectionStrings__Product="Host=127.0.0.1;Database=orgpilot;Username=orgpilot_api;Password=$DAY62_PASSWORD;Timeout=5;GSS Encryption Mode=Disable"
+          export Archive__RootPath="$RUNNER_TEMP/day62/archive" DATA_DIR="$GITHUB_WORKSPACE/docs/arka_dataset"
+          export OUTPUT_DIR="$RUNNER_TEMP/day62-output"
+          mkdir -p "$OUTPUT_DIR"
+          export DecisionFollowUp__FirstBusinessDay="$(TZ=Asia/Tehran date -d '61 days ago' +%F)"
+          dotnet "$RUNNER_TEMP/day62-api/OrgPilot.BackendApi.dll" > "$RUNNER_TEMP/day62-api.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/day62-api.pid"
+          for i in $(seq 1 60); do
+            if curl -fsS --max-time 2 http://127.0.0.1:5080/health/ready >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          echo "::error::Backend readiness failed"
+          exit 1
+      - name: Real question graph with simulated provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -r src/AgentRuntime/requirements.txt
+          export AGENT_DATABASE_DSN="host=127.0.0.1 port=5432 dbname=orgpilot user=orgpilot_agent_login password=$DAY62_PASSWORD"
+          export PYTHONPATH="$GITHUB_WORKSPACE/src/AgentRuntime"
+          python test-fixtures/day62-assistant/mock_question.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: day62-assistant-mock-results
+          path: ${{ runner.temp }}/day62-chat-results/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Cleanup
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/day62-api.pid" ]]; then kill "$(cat "$RUNNER_TEMP/day62-api.pid")" || true; fi
+          docker rm -f -v day62-chat-db || true
