@@ -35,7 +35,7 @@ function AnswerDetail({status}:{status:QuestionStatusView}) {
       <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(answer.rows,null,2)}</pre></details>}
     {status.presentation&&<div className="didrah-assistant-answer-charts">
       <ProductCharts charts={status.presentation.charts} unavailable={status.presentation.unavailableCharts}
-        requireExactPlot formatCategory={chartCategoryDate}/>
+        requireExactPlot formatCategory={chartCategoryDate} adaptiveLineAxis/>
     </div>}
   </>
 }

@@ -2,8 +2,8 @@ import { use } from 'echarts/core'
 import { PieChart } from 'echarts/charts'
 import type { BarSeriesOption, CustomSeriesOption, LineSeriesOption, PieSeriesOption } from 'echarts/charts'
 import type { TooltipComponentOption } from 'echarts/components'
-import { Tooltip } from 'antd'
-import { useMemo } from 'react'
+import { Button, Tooltip } from 'antd'
+import { useMemo, useState } from 'react'
 import type { ChartCategory, ChartPoint, ChartSeries, ChartSpec, ChartUnavailable } from '../../api/account-contract'
 import { exactChartValue } from '../../api/presentation-validation'
 import { useDidrahTheme } from '../../design-system/theme/DidrahThemeProvider'
@@ -11,7 +11,8 @@ import type { ThemeName } from '../../design-system/tokens/theme-contract'
 import { ChartHost } from './ChartHost'
 import { chartThemes, luminousChartAxisLabel } from './chart-theme'
 import { tooltipContent } from './chart-tooltip'
-import { axisRange } from './chart-value-axis'
+import { axisRange, lineAxisRanges } from './chart-value-axis'
+import type { SalesChartValueAxis } from './chart-value-axis'
 import { LineChart } from './LineChart'
 import { trendSeriesColor } from './line-chart-option'
 import type { TrendLineAppearance, TrendRevealDirection } from './line-chart-option'
@@ -155,7 +156,8 @@ function ProductChartTitle({ title }: { title: string }) {
   </Tooltip>
 }
 
-export function createProductChartOption(chart: ChartSpec, theme: ThemeName, presentation: ProductChartPresentation): ChartOption {
+export function createProductChartOption(chart: ChartSpec, theme: ThemeName, presentation: ProductChartPresentation,
+  valueAxis?: SalesChartValueAxis): ChartOption {
   const column = presentation.kind === 'luminous-column'
   const style = chartThemes[theme]
   const labels = chart.categories.map((category) => categoryText(category, presentation))
@@ -250,7 +252,8 @@ export function createProductChartOption(chart: ChartSpec, theme: ThemeName, pre
       },
     },
     yAxis: {
-      type: 'value', position: 'right', ...axisRange([...values.flat(), target, ...references.map(({ numeric }) => numeric)]),
+      type: 'value', position: 'right', ...(!column && valueAxis ? valueAxis :
+        axisRange([...values.flat(), target ?? null, ...references.map(({ numeric }) => numeric)])),
       axisLabel: { formatter: (value: number) => axisFormatter.format(value) },
       ...(column && theme === 'dark' ? {
         axisLabel: { color: luminousChartAxisLabel, formatter: (value: number) => axisFormatter.format(value) },
@@ -285,11 +288,22 @@ export function ProductChartReferenceEvidence({ chart, references, formatDate }:
   </>
 }
 
-function ProductLuminousChart({ chart, presentation, requireExactPlot = false }: {
-  chart: ChartSpec; presentation: ProductChartPresentation; requireExactPlot?: boolean
+function ProductLuminousChart({ chart, presentation, requireExactPlot = false, adaptiveLineAxis = false }: {
+  chart: ChartSpec; presentation: ProductChartPresentation; requireExactPlot?: boolean; adaptiveLineAxis?: boolean
 }) {
   const { theme } = useDidrahTheme()
-  const option = useMemo(() => createProductChartOption(chart, theme, presentation), [chart, theme, presentation])
+  const [focused, setFocused] = useState(true)
+  const ranges = useMemo(() => {
+    if (!adaptiveLineAxis || presentation.kind !== 'luminous-line') return null
+    const values = chart.series.flatMap(({ points }) => points.map(({ value }) => exactChartValue(value)))
+    const target = chart.targetLine ? exactChartValue(chart.targetLine.value) : null
+    const references = datedReferences(chart, presentation.references).map(({ numeric }) => numeric)
+    return lineAxisRanges([...values, target, ...references], chart.unit)
+  }, [adaptiveLineAxis, chart, presentation])
+  const range = ranges ? (focused ? ranges.focused : ranges.full) : undefined
+  const canFocus = ranges !== null && ranges.focused !== ranges.full
+  const option = useMemo(() => createProductChartOption(chart, theme, presentation, range),
+    [chart, theme, presentation, range])
   const { references } = presentation
   const legend: LegendItem[] = chart.series.map(({ labelFa }, index) => ({
     label: labelFa, color: trendSeriesColor(theme, index),
@@ -321,6 +335,13 @@ function ProductLuminousChart({ chart, presentation, requireExactPlot = false }:
   return <section className="didrah-product-chart didrah-product-chart-luminous" aria-label={chart.titleFa}>
     {presentation.showTitle !== false && <ProductChartTitle title={chart.titleFa} />}
     <p className="didrah-product-chart-unit">{chart.unit}</p>
+    {plottable && range && <div className="didrah-product-chart-scale">
+      <span>مقیاس {canFocus && focused ? 'متمرکز' : 'کامل'} محور عمودی: <bdi>{axisFormatter.format(range.min)}</bdi>
+        {' تا '}<bdi>{axisFormatter.format(range.max)}</bdi> {chart.unit}</span>
+      {canFocus && <Button size="small" onClick={() => setFocused(current => !current)}>
+        {focused ? 'مقیاس کامل' : 'مقیاس متمرکز'}
+      </Button>}
+    </div>}
     {!plottable ? <ExactPlotUnavailable /> : presentation.kind === 'luminous-line'
       ? <LineChart name={chart.titleFa} option={option} {...trend} appearance={presentation}
         revealDirection={presentation.revealDirection ?? 'left-to-right'} deferUntilVisible />
@@ -344,15 +365,16 @@ function ProductLuminousChart({ chart, presentation, requireExactPlot = false }:
   </section>
 }
 
-export function ProductCharts({ charts, unavailable, presentation, requireExactPlot = false, formatCategory }: {
+export function ProductCharts({ charts, unavailable, presentation, requireExactPlot = false, formatCategory,
+  adaptiveLineAxis = false }: {
   charts: readonly ChartSpec[]; unavailable: readonly ChartUnavailable[]; presentation?: ProductChartPresentation
-  requireExactPlot?: boolean; formatCategory?: ProductChartFormat['formatCategory']
+  requireExactPlot?: boolean; formatCategory?: ProductChartFormat['formatCategory']; adaptiveLineAxis?: boolean
 }) {
   const format = <T extends ProductChartPresentation>(value: T): T =>
     formatCategory ? { ...value, formatCategory } : value
   return <>{charts.map(chart => {
     if (chart.type === 'line') return <ProductLuminousChart key={chart.chartId} chart={chart} requireExactPlot={requireExactPlot}
-      presentation={format(presentation?.kind === 'luminous-line' ? presentation : defaultLine)} />
+      adaptiveLineAxis={adaptiveLineAxis} presentation={format(presentation?.kind === 'luminous-line' ? presentation : defaultLine)} />
     if (chart.type === 'bar' || chart.type === 'grouped_bar') return <ProductLuminousChart key={chart.chartId} chart={chart} requireExactPlot={requireExactPlot}
       presentation={format(presentation?.kind === 'luminous-column' ? presentation : defaultColumn)} />
     return <ProductChart key={chart.chartId} chart={chart} requireExactPlot={requireExactPlot}
