@@ -1,90 +1,131 @@
-import { ExclamationCircleOutlined } from '@ant-design/icons'
-import { useId } from 'react'
+import { Modal } from 'antd'
+import { useReducedMotion } from 'motion/react'
+import type { CSSProperties } from 'react'
+import type { HealthSummary } from './health-summary'
 
 export type OrganizationalHealthNodeData = {
   id: string
   name: string
   score: number | null
   classification: keyof typeof healthStatusLabels | null
+  healthyCount?: number | null
+  evaluableCount?: number | null
   warningCount: number | null
   criticalCount: number | null
   children?: readonly OrganizationalHealthNodeData[]
 }
 
 const numbers = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 })
-const unavailable = 'در دسترس نیست'
+const averages = new Intl.NumberFormat('fa-IR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+export const unavailable = 'در دسترس نیست'
 export const healthStatusLabels = {
   healthy: 'سالم',
   warning: 'هشدار',
   critical: 'بحرانی',
 }
 
-function OrganizationalHealthRing({ name, score }: { name: string; score: number | null }) {
+function scoreLabel({ score }: OrganizationalHealthNodeData) {
+  return score !== null && score >= 0 && score <= 100 ? numbers.format(score) : '—'
+}
+
+function statusLabel({ classification }: OrganizationalHealthNodeData) {
+  return classification ? healthStatusLabels[classification] : unavailable
+}
+
+function averageLabel({ average }: HealthSummary) {
+  return average === null ? '—' : averages.format(average)
+}
+
+export function OrganizationalHealthNode({ node, summary, style, onOpen, parentName, level, onHover, onNodeFocus }: {
+  node: OrganizationalHealthNodeData
+  summary: HealthSummary
+  style: CSSProperties
+  onOpen: () => void
+  parentName?: string
+  level: 'root' | 'unit' | 'team'
+  onHover: (id?: string) => void
+  onNodeFocus: (id?: string) => void
+}) {
+  const inherited = summary.critical ? 'critical' : summary.warnings ? 'warning' : null
   return (
-    <div className="organizational-health-ring">
-      <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-        <circle className="organizational-health-ring__track" cx="50" cy="50" r="41" strokeWidth="6.875" />
-        {score !== null && score > 0 && (
-          <circle className="organizational-health-ring__arc" cx="50" cy="50" r="41" pathLength="100"
-            strokeWidth="6.25" strokeDasharray={score === 100 ? undefined : `${score} ${100 - score}`}
-            transform="rotate(-90 50 50)" />
-        )}
-      </svg>
-      <bdi>{name}</bdi>
-    </div>
+    <button type="button" className="organizational-health-node" data-status={summary.attention}
+      style={style} onClick={onOpen} aria-haspopup="dialog" title={node.name} data-level={level}
+      onPointerEnter={() => onHover(node.id)} onPointerLeave={() => onHover()}
+      onFocus={() => onNodeFocus(node.id)} onBlur={() => onNodeFocus()}>
+      <bdi>{node.name}</bdi>
+      <strong><span className="didrah-home__visually-hidden">میانگین سلامت گره‌ها </span>{averageLabel(summary)}</strong>
+      <span data-status={node.classification ?? 'unavailable'}>
+        {summary.total > 1 ? 'مستقیم · ' : ''}{statusLabel(node)}
+      </span>
+      {inherited && <span data-status={inherited}>
+        {inherited === 'critical' ? 'بحران در زیرمجموعه' : 'هشدار در زیرمجموعه'}
+      </span>}
+      {summary.evaluated > 0 && summary.evaluated < summary.total &&
+        <span className="health-coverage">پوشش ناقص</span>}
+      {parentName && <span className="didrah-home__visually-hidden">زیرمجموعهٔ {parentName}</span>}
+    </button>
   )
 }
 
-export function OrganizationalHealthNode({ node }: { node: OrganizationalHealthNodeData }) {
-  const separatorGradient = useId()
-  const separatorShape = `${separatorGradient}-shape`
-  const score = node.score !== null && node.score >= 0 && node.score <= 100 ? node.score : null
-  const status = node.classification ?? undefined
-  const counts = [
-    { status: 'warning', count: node.warningCount },
-    { status: 'critical', count: node.criticalCount },
+export function HealthDetails({ node, summary, parentName, open, onClose, afterClose }: {
+  node?: OrganizationalHealthNodeData
+  summary?: HealthSummary
+  parentName?: string
+  onClose: () => void
+  open: boolean
+  afterClose: () => void
+}) {
+  const reducedMotion = useReducedMotion()
+  const total = node?.evaluableCount
+  const groups = [
+    ['healthy', node?.healthyCount],
+    ['warning', node?.warningCount],
+    ['critical', node?.criticalCount],
   ] as const
 
   return (
-    <div className="organizational-health-node" data-status={status}>
-      <OrganizationalHealthRing name={node.name} score={score} />
-      <p className="organizational-health-node__score">
-        {score === null ? unavailable : <bdi>{numbers.format(score)}</bdi>}
-        {status && <span className="didrah-home__visually-hidden">، {healthStatusLabels[status]}</span>}
-      </p>
-      <div className="organizational-health-node__meta">
-        <svg className="organizational-health-node__separator" viewBox="0 0 200 2" preserveAspectRatio="none"
-          aria-hidden="true" focusable="false">
-          <defs>
-            <linearGradient id={separatorGradient} x1="0%" x2="100%" y1="0%" y2="0%">
-              <stop stopColor="currentColor" stopOpacity="0" />
-              <stop stopColor="currentColor" stopOpacity=".58" offset=".5" />
-              <stop stopColor="currentColor" stopOpacity="0" offset="1" />
-            </linearGradient>
-            <path id={separatorShape} d="M0 1 Q100 -1 200 1 Q100 3 0 1Z" fill={`url(#${separatorGradient})`} />
-          </defs>
-          <use href={`#${separatorShape}`} />
-        </svg>
-        <ul className="organizational-health-node__counts" aria-label="شاخص‌های سلامت" role="list">
-          {counts.map(({ status, count }) => (
-            <li key={status} data-status={status} data-quiet={count === null || count === 0}>
-              <ExclamationCircleOutlined aria-hidden="true" />
-              <span className="didrah-home__visually-hidden">{healthStatusLabels[status]} </span>
-              <span aria-hidden="true">:</span>
-              {count === null ? (
-                <>
-                  <span aria-hidden="true">—</span>
-                  <span className="didrah-home__visually-hidden">{unavailable}</span>
-                </>
-              ) : <bdi>{numbers.format(count)}</bdi>}
-            </li>
-          ))}
-        </ul>
-        <svg className="organizational-health-node__separator" viewBox="0 0 200 2" preserveAspectRatio="none"
-          aria-hidden="true" focusable="false">
-          <use href={`#${separatorShape}`} />
-        </svg>
-      </div>
-    </div>
+    <Modal open={open && !!node} title={<bdi>{node?.name}</bdi>} footer={null} onCancel={onClose}
+      afterClose={afterClose} width={460}
+      transitionName={reducedMotion ? '' : undefined} maskTransitionName={reducedMotion ? '' : undefined}>
+      {node && summary && <div className="health-details" dir="rtl">
+        <div className="health-details__hero" data-status={node.classification}>
+          <strong>{scoreLabel(node)}</strong>
+          <div>
+            <span>سلامت مستقیم از ۱۰۰</span>
+            <b>{statusLabel(node)}</b>
+            {parentName && <div>زیرمجموعهٔ <bdi>{parentName}</bdi></div>}
+          </div>
+        </div>
+        <div className="health-details__row">
+          <strong>میانگین سلامت گره و زیرمجموعه‌ها</strong>
+          <bdi>{summary.average === null ? unavailable : averageLabel(summary)}</bdi>
+        </div>
+        <div className="health-details__row">
+          <span>پوشش ارزیابی{summary.evaluated < summary.total && ' (ناقص)'}</span>
+          <span>{numbers.format(summary.evaluated)} از {numbers.format(summary.total)} گره</span>
+        </div>
+        <div className="health-details__row">
+          <span>وضعیت مستقیم زیرمجموعه‌ها</span>
+          <span>هشدار {numbers.format(summary.warnings)} · بحرانی {numbers.format(summary.critical)}</span>
+        </div>
+        <p className="health-details__method">
+          امتیاز مستقیم هر گرهٔ دارای داده یک بار و با وزن برابر در میانگین محاسبه می‌شود.
+          شاخص‌های مشترک بین گره‌ها حذف نمی‌شوند.
+        </p>
+        <div className="health-details__row">
+          <strong>توزیع شاخص‌های مستقیم قابل ارزیابی</strong>
+          <bdi>{total == null ? unavailable : numbers.format(total)}</bdi>
+        </div>
+        {groups.map(([status, count]) => (
+          <div className="health-details__row" key={status} data-status={status}>
+            <span>{healthStatusLabels[status]}</span>
+            <div className="health-details__track" aria-hidden="true">
+              {total != null && total > 0 && count != null && <div style={{ width: `${100 * count / total}%` }} />}
+            </div>
+            <bdi>{count == null ? unavailable : numbers.format(count)}</bdi>
+          </div>
+        ))}
+      </div>}
+    </Modal>
   )
 }

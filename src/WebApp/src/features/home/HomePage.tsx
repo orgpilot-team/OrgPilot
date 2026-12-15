@@ -5,7 +5,7 @@ import { OrganizationHome } from './senior/OrganizationHome'
 import './home.css'
 
 export function HomePage() {
-  const { accountSession, dashboardAccessKey } = usePresentationContext()
+  const { accountSession, dashboardAccessKey, readSuspended } = usePresentationContext()
   const [params] = useSearchParams()
   const managerId = accountSession?.managerId
   const dashboard = accountSession?.dashboard
@@ -16,5 +16,6 @@ export function HomePage() {
     <Link to="/">بازگشت به نمای پایش خانه</Link>
     <OperationalDecisionWorklist />
   </>
-  return <OrganizationHome key={dashboardAccessKey} dashboard={dashboard} managerId={managerId} />
+  return <OrganizationHome key={dashboardAccessKey} dashboard={dashboard} managerId={managerId}
+    readSuspended={readSuspended} />
 }

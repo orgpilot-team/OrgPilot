@@ -28,7 +28,7 @@ internal static class DecisionFollowUpEndpoints
             }
             return Results.Ok(new DecisionWorklistResponse(
                 await service.ReadAsync(actor, cancellationToken, includeHomeImpact == true ? impact : null, projection),
-                antiforgery.GetAndStoreTokens(http).RequestToken));
+                antiforgery.GetAndStoreTokens(http).RequestToken, !service.IsReplayPinned));
         }).WithName("GetDecisionWorklist").Produces<DecisionWorklistResponse>().Produces(401).Produces(403)
             .Produces<ProductCommandError>(409);
         group.MapGet("/{id:guid}", async (Guid id, HttpContext http, DecisionFollowUpService service,

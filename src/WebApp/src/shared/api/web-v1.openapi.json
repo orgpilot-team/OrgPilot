@@ -1866,6 +1866,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "dataThrough",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "expectedHistoricalSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1875,6 +1890,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HomeHealthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardError"
                 }
               }
             }
@@ -1907,6 +1932,21 @@
         "parameters": [
           {
             "name": "expectedSnapshotId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dataThrough",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "expectedHistoricalSnapshotId",
             "in": "query",
             "schema": {
               "type": "string"
@@ -5820,6 +5860,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "operationalDataAvailable": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }

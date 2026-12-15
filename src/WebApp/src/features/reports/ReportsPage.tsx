@@ -7,10 +7,10 @@ import { ProductHttpError } from '../../shared/api/product-http'
 import { readPublishedReport, readReportDirectory } from '../../shared/api/published-report-api'
 import type { PublishedReport, ReportReadAccess } from '../../shared/api/published-report-api'
 import { PanelState } from '../../shared/design-system/patterns/PanelState'
+import { PersianDatePicker } from '../../shared/design-system/patterns/PersianDatePicker'
 import { accountLoginPath } from '../../shared/session/account-session'
 import { usePresentationContext } from '../../shared/session/PresentationContext'
 import { MorningReport } from './MorningReport'
-import { ReportDatePicker } from './ReportDatePicker'
 import { reportDates } from './report-dates'
 import { publicationDate, versionLabel } from './report-format'
 import './reports.css'
@@ -18,6 +18,14 @@ import './reports.css'
 type ReadFailure = 'forbidden' | 'unauthenticated' | 'conflict' | 'missing' | 'error'
 type Read<T> = { kind: 'loading' } | { kind: 'available'; value: T } | { kind: ReadFailure }
 type Selection = { date: string; versionRef?: string }
+
+const reportCalendarLabels = {
+  trigger: 'تاریخ گزارش',
+  dialog: 'تقویم گزارش‌ها',
+  available: 'روز دارای گزارش',
+  unavailable: 'روز بدون گزارش',
+  emptyMonth: 'در این ماه گزارشی منتشر نشده است.',
+}
 
 function failure(error: unknown): ReadFailure {
   if (!(error instanceof ProductHttpError)) return 'error'
@@ -103,7 +111,7 @@ function Reports({ access, suspended }: { access: ReportReadAccess; suspended: b
         <div className="didrah-reports__dates" role="group" aria-label="انتخاب روز گزارش">
           <Button aria-label="گزارش قبلی" title="گزارش قبلی" icon={<RightOutlined aria-hidden />}
             disabled={!older} onClick={() => setSelection({ date: older })} />
-          <ReportDatePicker dates={dates} date={date}
+          <PersianDatePicker dates={dates} date={date} labels={reportCalendarLabels}
             onChange={selected => { if (selected !== date) setSelection({ date: selected }) }} />
           <Button aria-label="گزارش بعدی" title="گزارش بعدی" icon={<LeftOutlined aria-hidden />}
             disabled={!newer} onClick={() => setSelection({ date: newer })} />

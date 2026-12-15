@@ -120,6 +120,12 @@ async function readDates(d: Session, current: DashboardCatalogResponse, signal: 
   return entries
 }
 
+export async function readDashboardReferenceDates(dashboard: Session, signal: AbortSignal) {
+  const current = await catalog(dashboard, dashboard.scopeId, snapshotOf(dashboard), signal,
+    { expectedSnapshotId: dashboard.snapshotId })
+  return { cutoff: current.cutoff, dates: await readDates(dashboard, current, signal) }
+}
+
 function evaluation(item: DashboardCatalogEntry): KpiEvaluation {
   const direction = item.direction === -1 ? -1 : 1
   const target = number(item.target), warning = number(item.warn), critical = number(item.crit)

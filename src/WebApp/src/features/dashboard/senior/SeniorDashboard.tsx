@@ -1,8 +1,8 @@
 import { Button } from 'antd'
 import { ApartmentOutlined } from '@ant-design/icons'
 import { Alert } from '../../../shared/design-system/patterns/Alert'
+import { PersianDatePicker } from '../../../shared/design-system/patterns/PersianDatePicker'
 import { OrganizationalExplorer } from '../OrganizationalExplorer'
-import { ReferenceDateControl } from '../components/ReferenceDateControl'
 import type { ScopedDashboardReader } from '../analytics/scoped-dashboard-api'
 import { PerformanceSummary } from './PerformanceSummary'
 import { TrendAnalysis } from './TrendAnalysis'
@@ -48,7 +48,7 @@ export function SeniorDashboard({ result, isReading, referenceDates, selectedDat
           </p>
         </div>
         {selectedDate && referenceDates.length > 0 && (
-          <ReferenceDateControl dates={referenceDates} date={selectedDate} onChange={onReferenceDateChange} />
+          <PersianDatePicker dates={referenceDates} date={selectedDate} onChange={onReferenceDateChange} />
         )}
       </header>
       {data && missingMetrics.length > 0 && <Alert type="warning" title={

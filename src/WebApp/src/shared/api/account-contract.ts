@@ -619,6 +619,7 @@ export type DecisionWorklist = {
 export type DecisionWorklistResponse = {
   readonly "worklist": DecisionWorklist
   readonly "antiforgeryToken": null | string
+  readonly "operationalDataAvailable"?: null | boolean
 }
 
 export type DocumentAdmission = {

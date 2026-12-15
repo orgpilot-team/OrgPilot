@@ -1,8 +1,8 @@
 import { ApartmentOutlined } from '@ant-design/icons'
 import { Alert } from '../../../shared/design-system/patterns/Alert'
+import { PersianDatePicker } from '../../../shared/design-system/patterns/PersianDatePicker'
 import type { ScopedDashboardRootResult } from '../analytics/scoped-dashboard-model'
 import { fullDate } from '../analytics/dashboard-format'
-import { ReferenceDateControl } from './ReferenceDateControl'
 import './scoped-dashboard-header.css'
 
 export function ScopedDashboardHeader({ titleId, scope, date, onDateChange, root }: {
@@ -25,7 +25,7 @@ export function ScopedDashboardHeader({ titleId, scope, date, onDateChange, root
             {root?.mocked !== false && root && <><span aria-hidden="true">·</span><span>دادهٔ آزمایشی توسعه</span></>}
           </p>}
         </div>
-        {scope && date && <ReferenceDateControl dates={scope.dates} date={date} onChange={onDateChange} />}
+        {scope && date && <PersianDatePicker dates={scope.dates} date={date} onChange={onDateChange} />}
       </header>
 
       {root && missingNames.length > 0 && <Alert type="warning" title={

@@ -30,6 +30,28 @@
   white-space: nowrap;
 }
 
+.didrah-home__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--didrah-space-gap);
+}
+
+.didrah-home__header h1 {
+  margin: 0;
+  font: var(--didrah-type-heading-1);
+}
+
+.didrah-home__header p {
+  margin: 0;
+  color: var(--didrah-color-text-secondary);
+}
+
+.didrah-home__header .didrah-persian-date-picker {
+  margin-inline-start: auto;
+}
+
 .didrah-home__health-loading {
   --home-health-placeholder-team-size: clamp(3.75rem, min(calc(16dvh - 32px), 9cqi), 8rem);
 

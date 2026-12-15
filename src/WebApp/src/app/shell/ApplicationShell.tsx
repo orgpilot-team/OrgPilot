@@ -9,7 +9,7 @@ import { PrimaryNavigationMenu } from '../../shared/design-system/patterns/Prima
 import type { PrimaryNavigationItem } from '../../shared/design-system/patterns/PrimaryNavigationMenu'
 import { ThemeSwitch } from '../../shared/design-system/theme/ThemeSwitch'
 import { AssistantPersona } from '../../features/assistant/AssistantPersona'
-import type { AssistantActivity } from '../../features/assistant/AssistantPersona'
+import type { AssistantActivity, PersonaPosition } from '../../features/assistant/AssistantPersona'
 import { PanelState } from '../../shared/design-system/patterns/PanelState'
 import { AssistantPanelProvider } from './assistant-panel-context'
 import type { AssistantPanelMode } from './assistant-panel-context'
@@ -87,6 +87,7 @@ export function ApplicationShell({ visiblePaths, obscured, assistantSuspended, c
   const [assistantWidth, setAssistantWidth] = useState(assistantInitialWidth)
   const [assistantPosition, setAssistantPosition] = useState<AssistantPosition>({ left: 24, top: 96 })
   const [assistantParams, setAssistantParams] = useState(() => new URLSearchParams())
+  const [personaPosition, setPersonaPosition] = useState<PersonaPosition>()
   const [assistantActivity, setAssistantActivity] = useState<AssistantActivity>('idle')
   const reducedMotion = useReducedMotion()
   const { pathname } = useLocation()
@@ -437,7 +438,8 @@ export function ApplicationShell({ visiblePaths, obscured, assistantSuspended, c
         </div>
         {assistantMode === 'modal' && <div className="didrah-assistant-modal-backdrop" aria-hidden="true" />}
         {canOpenAssistant && assistantMode === 'closed' && (
-          <AssistantPersona ref={assistantAvatarRef} activity={assistantActivity} disabled={assistantSuspended}
+          <AssistantPersona position={personaPosition} onPositionChange={setPersonaPosition}
+            ref={assistantAvatarRef} activity={assistantActivity} disabled={assistantSuspended}
             onOpen={() => openAssistant()} />
         )}
       </div>
