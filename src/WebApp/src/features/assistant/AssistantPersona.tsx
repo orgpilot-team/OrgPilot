@@ -1,88 +1,206 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { Ref } from 'react'
+import type { PointerEvent, Ref } from 'react'
+import { primitiveColors as color } from '../../shared/design-system/tokens/primitives'
 import './assistant-persona.css'
 
 export type AssistantActivity = 'idle' | 'processing' | 'ready'
+export type PersonaPosition = Readonly<{ x: number | null; y: number }>
 
 type AssistantPersonaProps = Readonly<{
   ref?: Ref<HTMLButtonElement>
   activity: AssistantActivity
   disabled?: boolean
+  position?: PersonaPosition
+  onPositionChange: (position: PersonaPosition | undefined) => void
   onOpen: () => void
 }>
 
-function limit(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value))
+type Point = { x: number; y: number }
+type Grab = { id: number; start: Point; center: Point; moved: boolean }
+
+const radius = 40
+const expandedRadius = radius * 1.35
+const peek = radius * 0.2
+const margin = expandedRadius + 8
+
+function constrain(value: number, size: number) {
+  return size < margin * 2 ? size / 2 : Math.max(margin, Math.min(size - margin, value))
 }
 
-export function AssistantPersona({ ref: buttonRef, activity, disabled = false, onOpen }: AssistantPersonaProps) {
-  const [eyeOffset, setEyeOffset] = useState({ x: 0, y: 0 })
-  const id = useId().replace(/:/g, '')
-  const svg = useRef<SVGSVGElement>(null)
+function viewport() {
+  return { width: window.innerWidth, height: window.innerHeight }
+}
+
+function placement(position: PersonaPosition | undefined, { width, height }: ReturnType<typeof viewport>) {
+  return {
+    x: position?.x == null ? null : constrain(position.x, width),
+    y: constrain(position?.y ?? height * 0.19 + radius, height),
+  }
+}
+
+function dragPoint(grab: Grab, x: number, y: number) {
+  const dx = x - grab.start.x
+  const dy = y - grab.start.y
+  if (!grab.moved && Math.hypot(dx, dy) < 6) return
+  return { x: grab.center.x + dx, y: grab.center.y + dy }
+}
+
+function released(point: Point) {
+  return { x: point.x <= margin + 22 ? null : point.x, y: point.y }
+}
+
+export function AssistantPersona({ ref, activity, disabled = false, position, onPositionChange, onOpen }: AssistantPersonaProps) {
+  const id = useId()
+  const body = useRef<HTMLSpanElement>(null)
+  const grab = useRef<Grab | null>(null)
+  const suppressClick = useRef(false)
+  const [size, setSize] = useState(viewport)
+  const [preview, setPreview] = useState<Point>()
+  const [justDocked, setJustDocked] = useState(false)
+  const { x, y } = placement(preview ?? position, size)
 
   useEffect(() => {
-    function followPointer(event: PointerEvent) {
-      if (event.pointerType !== 'mouse' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-      const bounds = svg.current?.getBoundingClientRect()
-      if (!bounds) return
-      setEyeOffset({
-        x: limit(((event.clientX - (bounds.left + bounds.width / 2)) / bounds.width) * 8, -4, 4),
-        y: limit(((event.clientY - (bounds.top + bounds.height / 2)) / bounds.height) * 6, -3, 3),
-      })
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    function resetCore() {
+      body.current?.style.removeProperty('--look-x')
+      body.current?.style.removeProperty('--look-y')
     }
-    function resetEyeOffset() {
-      setEyeOffset({ x: 0, y: 0 })
+    function followPointer(event: globalThis.PointerEvent) {
+      if (event.pointerType !== 'mouse' || motion.matches || !body.current) return
+      const bounds = body.current.getBoundingClientRect()
+      const dx = event.clientX - bounds.left - bounds.width / 2
+      const dy = event.clientY - bounds.top - bounds.height / 2
+      const distance = Math.hypot(dx, dy, 180)
+      body.current.style.setProperty('--look-x', String(dx / distance))
+      body.current.style.setProperty('--look-y', String(dy / distance))
     }
-
+    function resize() {
+      setSize(viewport())
+    }
+    function syncVisibility() {
+      body.current?.toggleAttribute('data-paused', document.hidden)
+    }
+    syncVisibility()
+    document.addEventListener('visibilitychange', syncVisibility)
+    motion.addEventListener('change', resetCore)
+    window.addEventListener('resize', resize)
     window.addEventListener('pointermove', followPointer, { passive: true })
-    window.addEventListener('blur', resetEyeOffset)
-    document.addEventListener('mouseleave', resetEyeOffset)
+    window.addEventListener('blur', resetCore)
+    document.addEventListener('mouseleave', resetCore)
     return () => {
+      document.removeEventListener('visibilitychange', syncVisibility)
+      motion.removeEventListener('change', resetCore)
+      window.removeEventListener('resize', resize)
       window.removeEventListener('pointermove', followPointer)
-      window.removeEventListener('blur', resetEyeOffset)
-      document.removeEventListener('mouseleave', resetEyeOffset)
+      window.removeEventListener('blur', resetCore)
+      document.removeEventListener('mouseleave', resetCore)
     }
   }, [])
 
+  function start(event: PointerEvent<HTMLButtonElement>) {
+    if (disabled || grab.current || !event.isPrimary || event.button !== 0) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    suppressClick.current = false
+    grab.current = {
+      id: event.pointerId, moved: false,
+      start: { x: event.clientX, y: event.clientY },
+      center: { x: x ?? margin, y },
+    }
+  }
+
+  function move(event: PointerEvent<HTMLButtonElement>) {
+    const current = grab.current
+    if (!current || current.id !== event.pointerId) return
+    const point = dragPoint(current, event.clientX, event.clientY)
+    if (!point) return
+    current.moved = true
+    suppressClick.current = true
+    setPreview(point)
+  }
+
+  function finish(event: PointerEvent<HTMLButtonElement>) {
+    const current = grab.current
+    if (!current || current.id !== event.pointerId) return
+    grab.current = null
+    setPreview(undefined)
+    const point = dragPoint(current, event.clientX, event.clientY)
+    if (event.type !== 'pointerup' || disabled) {
+      suppressClick.current = true
+      return
+    }
+    if (!point) return
+    suppressClick.current = true
+    const next = placement(released(point), size)
+    setJustDocked(next.x === null)
+    onPositionChange(next)
+  }
+
   return (
-    <button ref={buttonRef} className="didrah-assistant-persona" type="button" disabled={disabled}
-      aria-label="باز کردن دستیار هوشمند دیدراه"
-      onClick={onOpen} data-activity={activity}>
-      <svg ref={svg} viewBox="0 0 230 150" role="img" aria-hidden="true" focusable="false">
-        <defs>
-          <linearGradient id={`didrah-assistant-cloud-${id}`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#7ee9ea" />
-            <stop offset="52%" stopColor="#29c5d5" />
-            <stop offset="100%" stopColor="#1195b8" />
-          </linearGradient>
-        </defs>
-        <path className="didrah-assistant-persona-cloud" fill={`url(#didrah-assistant-cloud-${id})`} d="M37 106 C12 106 5 88 13 71
-C17 58 28 51 41 50
-C36 31 55 18 73 24
-C84 5 114 4 131 24
-C149 13 173 25 176 44
-C193 41 207 55 209 71
-C224 87 209 108 191 109
-C184 123 166 124 155 115
-C144 129 125 129 114 117
-C101 130 81 126 73 116
-C60 126 45 122 39 113
-Q23 128 8 123
-Q25 117 28 107 Z" />
-        <g className="didrah-assistant-persona-eyes" transform={`translate(${eyeOffset.x} ${eyeOffset.y})`}>
-          {activity === 'ready' ? (
-            <g className="didrah-assistant-persona-smile-eyes" fill="none" stroke="#000000" strokeWidth="6" strokeLinecap="round">
-              <path d="M78 75 Q87 64 96 75" />
-              <path d="M130 75 Q139 64 148 75" />
+    <button ref={ref} className="didrah-assistant-persona" type="button" disabled={disabled}
+      style={{ left: x === null ? 0 : x - radius, top: y - radius,
+        width: x === null ? radius + peek : radius * 2, height: radius * 2 }}
+      data-activity={activity} data-docked={x === null} data-dragging={!!preview} data-resting={justDocked}
+      aria-label="باز کردن دستیار هوشمند دیدراه" aria-keyshortcuts="Home"
+      aria-description="برای بازگرداندن دستیار به جای اولیه، کلید Home را فشار دهید."
+      onPointerDown={start} onPointerMove={move} onPointerUp={finish}
+      onPointerCancel={finish} onLostPointerCapture={finish} onPointerLeave={() => setJustDocked(false)}
+      onKeyDown={event => {
+        if (event.key !== 'Home' || grab.current) return
+        event.preventDefault()
+        onPositionChange(undefined)
+      }}
+      onClick={event => {
+        if (event.detail === 0 || !suppressClick.current) onOpen()
+      }}>
+      <span ref={body} className="didrah-assistant-glass" aria-hidden="true"
+        style={{ left: x === null ? margin - radius : 0, width: radius * 2 }}>
+        <span className="didrah-assistant-rotation">
+          <svg className="didrah-assistant-reflection" viewBox="0 0 80 80" focusable="false">
+            <defs>
+              <linearGradient id={id} x1="0" y1="0" x2="1" y2=".35">
+                <stop stopColor={color.indigo} stopOpacity=".4" />
+                <stop offset=".36" stopColor={color.sky} />
+                <stop offset=".56" stopColor={color.ice} />
+                <stop offset=".78" stopColor={color.brightCyan} />
+                <stop offset="1" stopColor={color.indigo} stopOpacity=".5" />
+              </linearGradient>
+            </defs>
+            <g fill="none" strokeLinecap="round">
+              <path d="M12 19 A35 35 0 0 1 50 6" stroke={color.lavender} strokeOpacity=".32" />
+              <path d="M33 77 A38 38 0 0 0 76 51" stroke={`url(#${id})`} strokeOpacity=".65" />
             </g>
-          ) : (
-            <g className="didrah-assistant-persona-oval-eyes" fill="#000000">
-              <ellipse cx="87" cy="72" rx="9" ry="13" />
-              <ellipse cx="139" cy="72" rx="9" ry="13" />
+          </svg>
+          <svg className="didrah-assistant-surface" viewBox="0 0 80 80" focusable="false">
+            <defs>
+              <radialGradient id={`iris-${id}`} fx=".42" fy=".3">
+                <stop offset=".32" stopColor={color.deepNavy} />
+                <stop offset=".68" stopColor={color.indigo} />
+                <stop offset=".9" stopColor={color.brightCyan} />
+                <stop offset="1" stopColor={color.deepNavy} />
+              </radialGradient>
+              <clipPath id={`lid-${id}`}>
+                <rect className="didrah-assistant-lid" x="23" y="23" width="34" height="34" />
+              </clipPath>
+            </defs>
+            <g className="didrah-assistant-eye">
+              <g clipPath={`url(#lid-${id})`}>
+                <circle cx="40" cy="40" r="15" fill={color.midnight} fillOpacity=".75"
+                  stroke={`url(#${id})`} strokeOpacity={activity === 'ready' ? 1 : .28} />
+                <g className="didrah-assistant-gaze">
+                  <circle cx="40" cy="40" r={activity === 'ready' ? 12.5 : 11.5} fill={`url(#iris-${id})`} />
+                  <circle cx="40" cy="40" r={activity === 'processing' ? 4.5 : 6} fill={color.midnight} />
+                  <path d="M34 36 Q36 33 40 33" fill="none" stroke={color.ice} strokeWidth="1.6" strokeLinecap="round" />
+                </g>
+                {activity === 'processing' && (
+                  <circle className="didrah-assistant-scan" cx="40" cy="40" r="15" fill="none"
+                    stroke={color.brightCyan} strokeWidth="1.5" strokeDasharray="15 32.12" strokeLinecap="round" />
+                )}
+              </g>
+              <path className="didrah-assistant-lid-edge" d="M26 40 Q40 44 54 40" fill="none" stroke={`url(#${id})`} strokeWidth="1.5" />
             </g>
-          )}
-        </g>
-      </svg>
+          </svg>
+        </span>
+      </span>
     </button>
   )
 }
