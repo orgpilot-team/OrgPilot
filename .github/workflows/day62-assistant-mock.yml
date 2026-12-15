@@ -119,7 +119,7 @@ jobs:
           export Archive__RootPath="$RUNNER_TEMP/day62/archive" DATA_DIR="$GITHUB_WORKSPACE/docs/arka_dataset"
           export OUTPUT_DIR="$RUNNER_TEMP/day62-output"
           mkdir -p "$OUTPUT_DIR"
-          export DecisionFollowUp__FirstBusinessDay="$(TZ=Asia/Tehran date -d '61 days ago' +%F)"
+          export DecisionFollowUp__FirstBusinessDay="$(TZ=Asia/Tehran date -d '75 days ago' +%F)"
           dotnet "$RUNNER_TEMP/day62-api/OrgPilot.BackendApi.dll" > "$RUNNER_TEMP/day62-api.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/day62-api.pid"
           for i in $(seq 1 60); do
