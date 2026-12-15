@@ -64,6 +64,39 @@ jobs:
           anchor='app.MapQuestionRuntime();'
           assert s.count(anchor)==1
           p.write_text(s.replace(anchor,anchor+'\nDay62TestBridge.Map(app);'))
+
+          # Instrument only the disposable source tree; never bypass replay or authorization checks.
+          p=Path('src/BackendApi/Modules/IdentityAccess/Persistence/ProductReplayContext.cs')
+          s=p.read_text()
+          def replace_once(old,new):
+              global s
+              assert s.count(old)==1, old
+              s=s.replace(old,new)
+          replace_once('if (await versions.ReadCurrentOrganizationAsync(currentProductDay, token) is not { } approved)\n        {\n            return null;', 'if (await versions.ReadCurrentOrganizationAsync(currentProductDay, token) is not { } approved)\n        {\n            Console.WriteLine("DAY62_PIN_CHECK current_organization_missing");\n            return null;')
+          replace_once('if (!await reader.ReadAsync(token)) return null;', 'if (!await reader.ReadAsync(token))\n        {\n            Console.WriteLine("DAY62_PIN_CHECK pinned_run_projection_missing");\n            return null;\n        }')
+          replace_once('        if (run is null || organization is null || current is null || run.ReplayId != selection.ReplayId ||', '''        Console.WriteLine($"DAY62_PIN_CHECK run_present={run is not null}");
+                  Console.WriteLine($"DAY62_PIN_CHECK organization_present={organization is not null}");
+                  Console.WriteLine($"DAY62_PIN_CHECK current_present={current is not null}");
+                  if (run is not null)
+                  {
+                      Console.WriteLine($"DAY62_PIN_CHECK replay_matches={run.ReplayId == selection.ReplayId}");
+                      Console.WriteLine($"DAY62_PIN_CHECK drop_matches={run.DropDay == selection.LastDropDay}");
+                      Console.WriteLine($"DAY62_PIN_CHECK cutoff_matches={run.Cutoff == reader.GetFieldValue<DateOnly>(2)}");
+                      Console.WriteLine($"DAY62_PIN_CHECK business_date_matches={run.BusinessDate == run.Cutoff.AddDays(1)}");
+                      Console.WriteLine($"DAY62_PIN_CHECK business_ordinal_matches={run.Configuration.BusinessDay == run.DropDay + 1}");
+                      Console.WriteLine($"DAY62_PIN_CHECK organization_version_matches={(run.Configuration.OrganizationRevisionId ?? run.Sources.OrganizationHash()) == reader.GetString(3)}");
+                  }
+                  Console.WriteLine($"DAY62_PIN_CHECK policy_matches={reader.GetString(4) == EvidenceProjectionVersion.Current}");
+                  if (organization is not null && current is not null)
+                      Console.WriteLine($"DAY62_PIN_CHECK scope_covered={ProductReplaySelection.IsCoveredByCurrentOrganization(organization, current)}");
+                  if (run is null || organization is null || current is null || run.ReplayId != selection.ReplayId ||''')
+          p.write_text(s)
+          p=Path('src/BackendApi/Modules/Configuration/Persistence/ConfigurationVersionReader.cs')
+          s=p.read_text()
+          replace_once('if (incomplete)\n        {\n            return null;', 'if (incomplete)\n        {\n            Console.WriteLine("DAY62_PIN_CHECK first_install_incomplete");\n            return null;')
+          replace_once('if (candidateId is null)\n        {\n            return null;', 'if (candidateId is null)\n        {\n            Console.WriteLine("DAY62_PIN_CHECK approved_product_revision_missing");\n            return null;')
+          replace_once('""").SingleAsync(cancellationToken))\n        {\n            return null;', '""").SingleAsync(cancellationToken))\n        {\n            Console.WriteLine("DAY62_PIN_CHECK first_install_receipt_missing");\n            return null;')
+          p.write_text(s)
           PY
           dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$RUNNER_TEMP/day62-api"
           export ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=http://127.0.0.1:5080
@@ -119,7 +152,8 @@ jobs:
               ("missing_service", r'Unable to resolve service for type \x27([A-Za-z_][A-Za-z0-9_.+`]*)\x27'),
           ):
               reasons.extend(label + ": " + match for match in sorted(set(re.findall(pattern, raw))))
-          diagnostic = {"backend_log_present": log.exists(), "exception_types": types,
+          pins = sorted(set(re.findall(r"DAY62_PIN_CHECK ([a-z_]+(?:=(?:True|False))?)", raw)))
+          diagnostic = {"replay_pin_checks": pins, "backend_log_present": log.exists(), "exception_types": types,
                         "sqlstates": states, "application_frames": frames[:60], "known_reasons": reasons}
           payload = json.dumps(diagnostic, indent=2)
           (out / "backend-diagnostic.json").write_text(payload)
