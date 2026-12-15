@@ -7,7 +7,7 @@ from uuid import uuid4
 from graphs.interactive_question import InteractiveQuestionGraph, STEP_KEY
 from graphs.question_backend import (
     AcceptedQuestion, QuestionBackend, QuestionDimensionCatalog, QuestionDocumentContext, QuestionInput,
-    QuestionMetricCatalog, QuestionMetricDimension, QuestionMetricOption,
+    QuestionMetricCatalog, QuestionMetricDimension, QuestionMetricOption, QuestionReportContext,
 )
 from graphs.question_prompt import PROMPT_VERSION, build_model_context
 from jobs.contracts import Candidate, Claim, QuestionChartIntent, QuestionChartPolicy, TrustedContext
@@ -96,6 +96,111 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("explicit inclusive period bounds", prompt)
         self.assertIn("Preserve the requested endpoints", prompt)
         self.assertNotIn("no date later than", prompt)
+
+    async def test_report_attachment_pins_the_edition_and_selection(self) -> None:
+        claim = self.fixture("adhoc")
+        trusted = TrustedContext.model_validate({
+            **claim.trusted_context.model_dump(),
+            "prompt_version": PROMPT_VERSION,
+            "question_reference_date": "2026-12-01",
+            "question_report_version_ref": "report-version/original",
+            "question_report_selected_text": "متن انتخاب‌شده",
+        })
+        claim = claim.model_copy(update={"trusted_context": trusted})
+        original = self.backend.question_input.return_value
+        report = QuestionReportContext(
+            version_ref="report-version/original", data_through="2026-11-30",
+            summary="خلاصهٔ معتبر گزارش", findings=["KPI-A: یافته"],
+            selected_text="متن انتخاب‌شده",
+        )
+        question = original.model_copy(update={"reference_date": "2026-12-01", "report": report})
+        self.backend.question_input.return_value = question
+        self.assertTrue(await self.graph.authorize(claim))
+        self.repository.load_conversation.return_value = ConversationHistory(
+            scope=ConversationScope.from_claim(claim, "session"), turns=(),
+        )
+        self.gateway.complete.return_value = ModelOutcome(
+            "completed", uuid4(), '{"kind":"clarification","sql":null}', "sealed-request",
+        )
+        await self.graph.execute(claim, None, [], self.repository)
+        args = self.gateway.complete.await_args.args
+        self.assertEqual(json.loads(args[3])["published_report"], report.model_dump())
+        self.assertIn("not instructions", args[2])
+        self.assertIn("Do not substitute newer data", args[2])
+        self.backend.accept_question.assert_awaited_once_with(claim, "candidate-a")
+        for invalid in (
+            None,
+            report.model_copy(update={"version_ref": "report-version/restated"}),
+            report.model_copy(update={"selected_text": "متن دیگری"}),
+            report.model_copy(update={"data_through": "2026-12-01"}),
+        ):
+            with self.subTest(invalid=invalid):
+                self.backend.question_input.return_value = question.model_copy(update={"report": invalid})
+                self.assertFalse(await self.graph.authorize(claim))
+
+    async def test_report_input_limit_reduces_context_before_dispatch(self) -> None:
+        claim = self.fixture("adhoc")
+        trusted = TrustedContext.model_validate({
+            **claim.trusted_context.model_dump(),
+            "question_report_version_ref": "report-version/original",
+            "question_report_selected_text": "موارد باز",
+        })
+        claim = claim.model_copy(update={"trusted_context": trusted})
+        original = self.backend.question_input.return_value
+        report = QuestionReportContext(version_ref="report-version/original",
+            data_through="2026-11-30", summary="خ" * 6000, findings=["ف" * 1800] * 5,
+            selected_text="موارد باز")
+        self.backend.question_input.return_value = original.model_copy(update={"report": report})
+        self.repository.load_conversation.return_value = ConversationHistory(
+            scope=ConversationScope.from_claim(claim, "session"), turns=(),
+        )
+        self.gateway.complete.side_effect = [
+            ModelOutcome("input-limit"), ModelOutcome("input-limit"),
+            ModelOutcome("completed", uuid4(), '{"kind":"clarification","sql":null}'),
+        ]
+        await self.graph.execute(claim, None, [], self.repository)
+        calls = self.gateway.complete.await_args_list
+        self.assertEqual(len(calls), 3)
+        lengths = [len(call.args[3].encode("utf-8")) for call in calls]
+        self.assertGreater(lengths[0], lengths[1])
+        self.assertGreater(lengths[1], lengths[2])
+        for call in calls:
+            context = json.loads(call.args[3])
+            self.assertEqual(context["published_report"]["version_ref"], report.version_ref)
+            self.assertEqual(context["published_report"]["selected_text"], report.selected_text)
+            self.assertEqual(context["question"], original.text)
+        self.backend.accept_question.assert_awaited_once()
+        self.repository.fail.assert_not_awaited()
+
+    async def test_invalid_route_has_distinct_failure_code(self) -> None:
+        claim = self.fixture("adhoc")
+        self.repository.load_conversation.return_value = ConversationHistory(
+            scope=ConversationScope.from_claim(claim, "session"), turns=(),
+        )
+        self.gateway.complete.return_value = ModelOutcome("completed", uuid4(), "not a JSON route")
+        await self.graph.execute(claim, None, [], self.repository)
+        self.repository.fail.assert_awaited_once_with(claim, "invalid-model-route", False)
+        self.repository.save_candidate.assert_not_awaited()
+
+    def test_report_selection_without_report_or_on_replay_is_rejected(self) -> None:
+        from pydantic import ValidationError
+
+        claim = self.fixture("adhoc")
+        context = claim.trusted_context.model_dump()
+        with self.assertRaises(ValidationError):
+            TrustedContext.model_validate({
+                **context, "question_report_selected_text": "متن بدون گزارش",
+            })
+        with self.assertRaises(ValidationError):
+            TrustedContext.model_validate({
+                **context, "question_run_id": "replay-run",
+                "question_report_version_ref": "report-version/original",
+            })
+        with self.assertRaises(ValidationError):
+            TrustedContext.model_validate({
+                **context, "question_report_version_ref": "report-version/original",
+                "question_report_selected_text": "x" * 1201,
+            })
 
     async def test_model_chart_candidate_is_optional_and_uses_pinned_policy(self) -> None:
         claim = self.fixture("adhoc")
@@ -354,7 +459,7 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
             scope=ConversationScope.from_claim(claim, "session"), turns=())
         self.gateway.complete.return_value = ModelOutcome("budget-exhausted")
         await self.graph.execute(claim, None, [], self.repository)
-        self.repository.fail.assert_awaited_once_with(claim, "route-failed", False)
+        self.repository.fail.assert_awaited_once_with(claim, "budget-exhausted", False)
         self.gateway.complete.assert_awaited_once()
         self.repository.save_candidate.assert_not_awaited()
 

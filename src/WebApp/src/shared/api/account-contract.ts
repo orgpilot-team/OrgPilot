@@ -871,6 +871,8 @@ export type ManagerQuestionRequest = {
   readonly "expectedSnapshotId"?: null | string
   readonly "expectedHistoricalSnapshotId"?: null | string
   readonly "documentJobId"?: null | string
+  readonly "reportVersionRef"?: null | string
+  readonly "reportSelectedText"?: null | string
 }
 
 export type NativeCatalogEntry = {
@@ -1087,6 +1089,8 @@ export type QuestionHistoryItem = {
   readonly "snapshotId": string
   readonly "createdAt": string
   readonly "resource": string
+  readonly "reportVersionRef"?: null | string
+  readonly "reportSelectedText"?: null | string
 }
 
 export type QuestionHistoryPage = {

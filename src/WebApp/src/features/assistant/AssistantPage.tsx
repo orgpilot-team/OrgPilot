@@ -1,19 +1,20 @@
-import { ArrowsAltOutlined, CloseOutlined, HistoryOutlined, PlusOutlined, PushpinFilled, PushpinOutlined, ShrinkOutlined } from '@ant-design/icons'
-import { Button, Select, Input } from 'antd'
+import { ArrowsAltOutlined, CloseOutlined, FileTextOutlined, HistoryOutlined, PlusOutlined, PushpinFilled, PushpinOutlined, ShrinkOutlined } from '@ant-design/icons'
+import { Button, Input } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { DecisionComposer } from '../../shared/design-system/patterns/DecisionComposer'
 import { NavigationHistorySidebar } from '../../shared/design-system/patterns/NavigationHistorySidebar'
 import type { LuminousChatAttachment } from '../../shared/design-system/patterns/LuminousChatComposer'
 import { usePresentationContext } from '../../shared/session/PresentationContext'
-import type { QuestionHistoryItem, QuestionStatusView, ScopedPublishedReportVersion, ReportVersionView,
+import type { QuestionHistoryItem, QuestionStatusView, ScopedPublishedReportVersion,
   DocumentStatusView } from '../../shared/api/account-contract'
 import { ProductCharts } from '../../shared/visualization/charts/ProductCharts'
-import { chartCategoryDate } from '../../shared/design-system/patterns/reference-date-format'
+import { readReportDirectory } from '../../shared/api/published-report-api'
+import { chartCategoryDate, fullDate } from '../../shared/design-system/patterns/reference-date-format'
 import { HybridEntry } from './HybridEntry'
 import { ConversationTranscript } from './ConversationTranscript'
 import type { ConversationMessage } from './ConversationTranscript'
-import { assistantSession, questionHistory, reportVersions, reportVersion, submitQuestion, questionStatus, uploadDocument,
+import { assistantSession, questionHistory, reportVersion, submitQuestion, questionStatus, uploadDocument,
   documentStatus, reviseDocument, adoptDocument, pollJob, pending } from './assistant-backend-api'
 import type { AssistantSession } from './assistant-backend-api'
 import { ProductHttpError } from '../../shared/api/product-http'
@@ -27,6 +28,22 @@ const suggestedQuestions = ['کدام شاخص‌ها از هدف این هفت�
   'کدام اقدام‌های باز به پیگیری من نیاز دارند؟']
 const statusLabels:Record<string,string>={ready:'در صف پردازش',leased:'در حال پردازش',failed:'پردازش ناموفق بود',blocked:'پردازش متوقف شده',
   succeeded:'پاسخ آماده است'}
+const failureLabels: Readonly<Record<string,string>> = {
+  'input-limit':'حجم ورودی از ظرفیت تنظیم‌شدهٔ مدل بیشتر است. متن کوتاه‌تری انتخاب کنید.',
+  'budget-exhausted':'سقف بودجهٔ مدل به پایان رسیده است.',
+  'budget-context-unavailable':'تنظیمات بودجهٔ مدل در دسترس نیست.',
+  'provider-http':'سرویس مدل درخواست را نپذیرفت. اتصال و تنظیمات مدل را بررسی کنید.',
+  'transport-unknown':'ارتباط با سرویس مدل برقرار نشد یا پاسخ کامل دریافت نشد.',
+  'invalid-usage':'سرویس مدل اطلاعات مصرف معتبر ارائه نکرد.',
+  'invalid-completion':'پاسخ مدل ناقص یا نامعتبر بود.',
+  'invalid-model-route':'مدل پاسخ را در قالب قابل پردازش ارائه نکرد.',
+  'usage-bound-exceeded':'مصرف مدل از سقف تنظیم‌شده فراتر رفت.',
+  'cutoff':'مهلت پردازش پرسش پایان یافت.',
+  'response-limit':'حجم پاسخ مدل از حد مجاز بیشتر بود.',
+  'call-exhausted':'تعداد تلاش‌های مجاز فراخوانی مدل پایان یافت.',
+  'authorization-denied':'دسترسی به کانتکست یا نسخهٔ گزارش تأیید نشد.',
+  'validation-rejected':'پاسخ پیشنهادی از اعتبارسنجی شواهد عبور نکرد.',
+}
 const clock = new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tehran'})
 function AnswerDetail({status}:{status:QuestionStatusView}) {
   const answer=status.answer
@@ -84,10 +101,7 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
   const [session,setSession]=useState<AssistantSession>()
   const [entries,setEntries]=useState<QuestionHistoryItem[]>([])
   const [historyCursor,setHistoryCursor]=useState<{at:string;job:string}>()
-  const [reports,setReports]=useState<ScopedPublishedReportVersion[]>([])
-  const [reportCursor,setReportCursor]=useState<string>()
-  const [reportRef,setReportRef]=useState<string>()
-  const [report,setReport]=useState<ReportVersionView>()
+  const [attachedReport,setAttachedReport]=useState<{ key:string; version:ScopedPublishedReportVersion }>()
   const [statuses,setStatuses]=useState<Record<string,QuestionStatusView>>({})
   const [statusFailures,setStatusFailures]=useState<string[]>([])
   const [questionDocument,setQuestionDocument]=useState<string>()
@@ -118,6 +132,10 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
   const contextMeasure=conversation?null:params.get('measure')
   const selectedEntry=entries.find(item=>item.conversationId===conversation)
   const context=session?questionContext(session.dashboard,selectedEntry,{conversation,scope:params.get('scope'),snapshot:params.get('snapshot')}):null
+  const reportRef=selectedEntry?.reportVersionRef??(!conversation?params.get('reportVersion'):null)
+  const reportSelection=selectedEntry?.reportSelectedText??(!conversation?params.get('reportSelection'):null)
+  const reportKey=JSON.stringify([reportRef,context?.scopeId,context?.snapshotId,key])
+  const report=attachedReport?.key===reportKey?attachedReport.version:undefined
   const contextInvalid=Boolean(session&&!context)
   const contextHistorical=Boolean(context&&session&&context.snapshotId!==session.dashboard.snapshotId)
   const documentSelected=Boolean(questionDocument&&questionDocument===documentJob)
@@ -147,35 +165,31 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
   useEffect(()=>{
     if(readSuspended){
       lifetime.current?.abort();lifetime.current=null
-      setSession(undefined);setEntries([]);setStatuses({});setStatusFailures([]);setReports([]);setReport(undefined)
-      setHistoryCursor(undefined);setReportCursor(undefined);setReportRef(undefined);setDocument(undefined);setNotice('')
+      setSession(undefined);setEntries([]);setStatuses({});setStatusFailures([]);setAttachedReport(undefined)
+      setHistoryCursor(undefined);setDocument(undefined);setNotice('')
       setRetryableNotice(false);setBusy(false)
       return
     }
     const controller=new AbortController()
     lifetime.current=controller
-    setSession(undefined);setEntries([]);setStatuses({});setStatusFailures([]);setReports([]);setReport(undefined)
-    setHistoryCursor(undefined);setReportCursor(undefined);setReportRef(undefined);setDocument(undefined);setNotice('');setRetryableNotice(false)
+    setSession(undefined);setEntries([]);setStatuses({});setStatusFailures([]);setAttachedReport(undefined)
+    setHistoryCursor(undefined);setDocument(undefined);setNotice('');setRetryableNotice(false)
     if(!key)return ()=>controller.abort()
     void assistantSession(key,controller.signal).then(async s=>{
       controller.signal.throwIfAborted()
       setSession(s)
-      const [history,versions]=await Promise.allSettled([questionHistory(s,controller.signal),reportVersions(s,controller.signal)])
+      const [history]=await Promise.allSettled([questionHistory(s,controller.signal)])
       controller.signal.throwIfAborted()
       if(history.status==='fulfilled'){
         const page=history.value
         setEntries([...page.items]);setHistoryCursor(page.nextBeforeCreatedAt&&page.nextBeforeJobId?
           {at:page.nextBeforeCreatedAt,job:page.nextBeforeJobId}:undefined)
       }
-      if(versions.status==='fulfilled'){
-        const page=versions.value
-        setReports([...page.items]);setReportCursor(page.nextBeforeVersionRef??undefined)
-      }
-      if(history.status==='rejected'||versions.status==='rejected'){
-        setNotice('بخشی از تاریخچه یا گزارش در دسترس نیست؛ دوباره تلاش کنید.')
+      if(history.status==='rejected'){
+        setNotice('تاریخچه در دسترس نیست؛ دوباره تلاش کنید.')
         setRetryableNotice(true)
       }
-    }).catch(()=>{if(!controller.signal.aborted){setSession(undefined);setEntries([]);setReports([]);setNotice('نشست دستیار در دسترس نیست.');setRetryableNotice(true)}})
+    }).catch(()=>{if(!controller.signal.aborted){setSession(undefined);setEntries([]);setAttachedReport(undefined);setNotice('نشست دستیار در دسترس نیست.');setRetryableNotice(true)}})
     return ()=>{controller.abort();lifetime.current=null}
   },[key,reload,readSuspended])
 
@@ -186,18 +200,18 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
     }else if(!contextMeasure)appliedMeasure.current=null
   },[contextMeasure])
 
-  const scopedReports=reports.filter(item=>item.scopeId===session?.dashboard.scopeId&&
-    item.snapshotId===session?.dashboard.snapshotId)
-  const selectedReport=scopedReports.find(item=>item.versionRef===reportRef)
   useEffect(()=>{
-    setReport(undefined)
-    if(readSuspended||!session||!selectedReport)return
+    setAttachedReport(undefined)
+    if(readSuspended||!session||!reportRef||!context)return
     const controller=new AbortController()
-    void reportVersion(session,selectedReport,controller.signal).then(value=>{
-      if(!controller.signal.aborted)setReport(value)
-    }).catch(()=>{if(!controller.signal.aborted){setNotice('نسخهٔ انتخاب‌شدهٔ گزارش در دسترس نیست.');setRetryableNotice(true)}})
+    void readReportDirectory(session,controller.signal).then(versions=>{
+      const match=versions.find(item=>item.versionRef===reportRef&&item.scopeId===context.scopeId&&item.snapshotId===context.snapshotId)
+      if(controller.signal.aborted)return
+      if(match)setAttachedReport({key:reportKey,version:match})
+      else{setNotice('نسخهٔ پیوست‌شده در محدودهٔ مجاز موجود نیست.');setRetryableNotice(true)}
+    }).catch(()=>{if(!controller.signal.aborted){setNotice('نسخهٔ پیوست‌شده در دسترس نیست.');setRetryableNotice(true)}})
     return ()=>controller.abort()
-  },[readSuspended,session,selectedReport])
+  },[readSuspended,session,reportRef,reportKey])
 
   useEffect(()=>{
     if(readSuspended||!session)return
@@ -265,14 +279,6 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
       setHistoryCursor(next.nextBeforeCreatedAt&&next.nextBeforeJobId?{at:next.nextBeforeCreatedAt,job:next.nextBeforeJobId}:undefined)
     }catch{setNotice('بارگیری ادامهٔ تاریخچه انجام نشد.');setRetryableNotice(true)}
   }
-  async function moreReports(){
-    if(readSuspended||!session||!reportCursor||!lifetime.current)return
-    try{
-      const next=await reportVersions(session,lifetime.current.signal,reportCursor)
-      setReports(current=>[...current,...next.items.filter(item=>!current.some(old=>old.versionRef===item.versionRef))])
-      setReportCursor(next.nextBeforeVersionRef??undefined)
-    }catch{setNotice('بارگیری ادامهٔ گزارش‌ها انجام نشد.');setRetryableNotice(true)}
-  }
   async function retryQuestionStatus(item:QuestionHistoryItem){
     if(readSuspended||!session||!lifetime.current)return
     const signal=lifetime.current.signal
@@ -284,7 +290,8 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
     }catch{if(!signal.aborted)setStatusFailures(current=>[...current,item.jobId])}
   }
   async function send(text:string,files:readonly LuminousChatAttachment[]){
-    if(readSuspended||contextTransitioning||busy||!text.trim()||text.length>4000||!context||!lifetime.current)return
+    if(readSuspended||contextTransitioning||busy||!text.trim()||text.length>4000||!context||!lifetime.current||
+      (reportRef&&!report))return
     const requestContextKey=contextKey
     if(documentSelected&&(!canReferenceDocument||files.length)){
       setNotice('ارجاع به سند برای این پرسش در دسترس نیست. ارجاع را بردارید یا محدودهٔ مجاز را انتخاب کنید.')
@@ -296,11 +303,18 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
       const s=await currentSession(signal)
       if(signal.aborted||contextKeyRef.current!==requestContextKey)return
       if(files.length){
-        if(contextHistorical||context.scopeId!==s.dashboard.scopeId||files.length!==1||!files[0].file||!report||report.version.snapshotId!==s.dashboard.snapshotId)
+        if(contextHistorical||context.scopeId!==s.dashboard.scopeId||files.length!==1||!files[0].file)
           throw new Error('A current report and one file are required')
+        const documentReport=report??(await readReportDirectory(s,signal)).find(item=>
+          item.scopeId===s.dashboard.scopeId&&item.snapshotId===s.dashboard.snapshotId)
+        if(!documentReport||documentReport.snapshotId!==s.dashboard.snapshotId){
+          setNotice('برای تحلیل سند، گزارش منتشرشدهٔ جاری در دسترس نیست.');return
+        }
+        const validated=await reportVersion(s,documentReport,signal)
+        if(signal.aborted||contextKeyRef.current!==requestContextKey)return
         const issue=documentAttachmentIssue([files[0].file])
         if(issue){setNotice(issue);return}
-        const result=await uploadDocument(s,report.version,files[0].file,text,signal)
+        const result=await uploadDocument(s,validated.version,files[0].file,text,signal)
         if(!result.jobId){setNotice('فایل برای تحلیل پذیرفته نشد: '+result.parseStatus);return}
         signal.throwIfAborted()
         if(contextKeyRef.current!==requestContextKey)return
@@ -310,11 +324,12 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
         const id=conversation??crypto.randomUUID(),questionId=crypto.randomUUID()
         const documentJobId=documentSelected?questionDocument:null
         const admitted=await submitQuestion(s,{questionId,conversationId:id,text:text.trim(),
-          scopeId:context.scopeId,resource:documentJobId||contextMeasure||contextHistorical?'metrics':selectedEntry?.resource??null,
+          scopeId:context.scopeId,resource:reportRef||documentJobId||contextMeasure||contextHistorical?'metrics':selectedEntry?.resource??null,
           mode:!documentJobId&&contextMeasure?'registered':null,measure:documentJobId?null:contextMeasure,
           expectedSnapshotId:s.dashboard.snapshotId,
           expectedHistoricalSnapshotId:contextHistorical?context.snapshotId:null,
-          chartIntent:!documentJobId&&contextMeasure?{type:'line',measureRef:contextMeasure}:null,documentJobId},signal)
+          chartIntent:!documentJobId&&contextMeasure?{type:'line',measureRef:contextMeasure}:null,documentJobId,
+          reportVersionRef:reportRef,reportSelectedText:reportSelection},signal)
         // Admission is authoritative even when a subsequent history request fails.
         // Never manufacture a server timestamp or silently submit the same question twice.
         signal.throwIfAborted()
@@ -324,6 +339,7 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
         const nextParams=new URLSearchParams(params)
         nextParams.set('conversation',id);nextParams.set('snapshot',context.snapshotId)
         nextParams.set('scope',context.scopeId);nextParams.delete('document');nextParams.delete('measure')
+        nextParams.delete('reportVersion');nextParams.delete('reportSelection')
         const admittedContextKey=nextParams.toString()
         onParamsChange(nextParams)
         try {
@@ -374,7 +390,8 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
     messages.push({id:item.jobId,author:'manager',time:clock.format(new Date(item.createdAt)),blocks:[{kind:'paragraph',text:item.text}]})
     const state=statuses[item.jobId]
     messages.push({id:item.jobId+'/answer',author:'assistant',blocks:[{kind:'paragraph',
-      text:state?.answer?.answer_fa??(statusFailures.includes(item.jobId)?'وضعیت پاسخ در دسترس نیست؛ برای پیگیری دوباره گفت‌وگو را باز کنید.':statusLabels[state?.state??'ready']??'وضعیت نامشخص')}],
+      text:state?.answer?.answer_fa??(state?.state==='failed'&&state.failureCode&&failureLabels[state.failureCode]
+        ?failureLabels[state.failureCode]:statusFailures.includes(item.jobId)?'وضعیت پاسخ در دسترس نیست؛ برای پیگیری دوباره گفت‌وگو را باز کنید.':statusLabels[state?.state??'ready']??'وضعیت نامشخص')}],
       presentation:state?.answer?<AnswerDetail status={state}/>:statusFailures.includes(item.jobId)?
         <Button size="small" onClick={()=>void retryQuestionStatus(item)}>تلاش دوباره برای پیگیری پاسخ</Button>:undefined})
   }
@@ -450,27 +467,37 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
         {contextInvalid&&<p role="alert">مکالمه یا دامنهٔ انتخاب‌شده در تاریخچهٔ مجاز موجود نیست؛ تاریخچه را بارگیری کنید یا گفت‌وگوی جدید بسازید.</p>}
         {contextHistorical&&<p role="status">تحلیل نسخهٔ تاریخی انتخاب‌شده: <bdi>{context?.snapshotId}</bdi>. دادهٔ جاری جایگزین نمی‌شود.</p>}
         {documentSelected&&canReferenceDocument&&<p role="status">سندِ اعتبارسنجی‌شده به پرسش بعدی ارجاع داده می‌شود.</p>}
-        <details className="didrah-assistant-document-reference">
-          <summary>انتخاب نسخهٔ گزارش برای تحلیل سند</summary>
-          {scopedReports.length>0?<Select aria-label="نسخهٔ معتبر گزارش برای تحلیل سند" value={reportRef}
-            placeholder="ابتدا نسخهٔ معتبر را انتخاب کنید" onChange={setReportRef}
-            options={scopedReports.map(item=>({value:item.versionRef,label:item.dataThrough+' · '+item.versionKind}))}/>
-            :<p>نسخهٔ معتبر گزارش برای محدودهٔ جاری در دسترس نیست.</p>}
-          {reportCursor&&<Button size="small" onClick={()=>void moreReports()}>نسخه‌های پیشین</Button>}
-          {selectedReport&&<p>تاریخ مرجع: <bdi>{selectedReport.dataThrough}</bdi> · دامنهٔ فعلی و نسخهٔ جاری</p>}
-        </details>
+        {reportRef&&<div className="didrah-assistant-report-attachment" role="group" aria-label="گزارش پیوست‌شده">
+          <FileTextOutlined aria-hidden className="didrah-assistant-report-attachment-icon" />
+          <div className="didrah-assistant-report-attachment-content">
+            <div className="didrah-assistant-report-attachment-title">
+              <strong>گزارش صبحگاهی</strong>
+              {report?<span>{fullDate(report.dataThrough)} · {report.versionKind==='restated'?'اصلاح‌شده':'اولیه'}</span>
+                :<span role="status">در حال بررسی نسخه</span>}
+            </div>
+            {report&&reportSelection&&<details className="didrah-assistant-report-selection">
+              <summary title={reportSelection}>{reportSelection}</summary>
+              <p>{reportSelection}</p>
+            </details>}
+          </div>
+          <Button type="text" size="small" icon={<CloseOutlined aria-hidden />}
+            aria-label={conversation?'گفت‌وگوی جدید بدون گزارش':'حذف پیوست گزارش'} disabled={busy}
+            onClick={()=>{if(conversation)newChat();else updateParams(next=>{
+              next.delete('reportVersion');next.delete('reportSelection');next.delete('scope');next.delete('snapshot')
+            })}} />
+        </div>}
         <DecisionComposer composer={{value:draft,attachments,onChange:setDraft,processing,
-          submissionDisabled:!session||contextInvalid||!draft.trim()||draft.length>4000,
+          submissionDisabled:!session||contextInvalid||Boolean(reportRef&&!report)||!draft.trim()||draft.length>4000,
           onSubmit:(text,files)=>void send(text,files),
           accept:documentAccept,
-          onFilesSelected:!documentSelected&&report&&session&&context&&!contextHistorical&&context.scopeId===session.dashboard.scopeId&&report.version.snapshotId===session.dashboard.snapshotId?
+          onFilesSelected:!documentSelected&&session&&context&&!contextHistorical&&context.scopeId===session.dashboard.scopeId&&(!reportRef||report)?
             files=>{
               const issue=documentAttachmentIssue(files)
               if(issue){setNotice(issue);return}
               setNotice('');setRetryableNotice(false);setAttachments(files.map(file=>({id:crypto.randomUUID(),name:file.name,file})))
             }:undefined,
           onRemoveAttachment:id=>setAttachments(current=>current.filter(file=>file.id!==id))}}/>
-        <p>برای تحلیل سند، یک نسخهٔ معتبر از گزارش جاری انتخاب کنید. فرمت‌های مجاز Markdown و CSV هستند. پاسخ‌های پردازش‌نشده به‌صورت نتیجهٔ نهایی نمایش داده نمی‌شوند.</p>
+        <p>برای تحلیل سند از گزارش منتشرشدهٔ جاری استفاده می‌شود. فرمت‌های مجاز Markdown و CSV هستند. پاسخ‌های پردازش‌نشده به‌صورت نتیجهٔ نهایی نمایش داده نمی‌شوند.</p>
       </div>
     </div>}
     <div ref={historyOverlay} id="didrah-assistant-history" className="didrah-assistant-history-overlay"
@@ -485,7 +512,7 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
           if(!entry)return
           setDraft('');setAttachments([]);setNotice('');setRetryableNotice(false);setHistoryOpen(false)
           updateParams(next=>{next.set('conversation',id);next.set('snapshot',entry.snapshotId);next.set('scope',entry.scopeId);
-            next.delete('measure');next.delete('date');next.delete('document')})
+            next.delete('measure');next.delete('date');next.delete('document');next.delete('reportVersion');next.delete('reportSelection')})
         }}/>
     </div>
   </div>

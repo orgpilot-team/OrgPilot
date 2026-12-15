@@ -155,7 +155,7 @@ function ReportEdition({ access, edition, date, onConflict, onAccessLost }: {
     return () => controller.abort()
   }, [access, edition, attempt, onAccessLost])
 
-  if (read.kind === 'available') return <MorningReport report={read.value} date={date} />
+  if (read.kind === 'available') return <MorningReport report={read.value} date={date} access={access} />
   if (read.kind === 'loading') return <PanelState kind="loading" title="در حال بارگیری نسخهٔ گزارش" />
   return <FailureState kind={read.kind} onRetry={read.kind === 'conflict' ? onConflict : () => {
     setRead({ kind: 'loading' })

@@ -98,6 +98,8 @@ class ModelGateway:
         # A conservative serialized-byte admission guard, not a provider tokenizer.
         # The configured reservation bound must include provider framing/hidden overhead.
         if len(body) + 256 > config.input_bound:
+            logger.info("Model input rejected job=%s trace=%s bytes=%s bound=%s",
+                        claim.job_id, claim.trace_id, len(body) + 256, config.input_bound)
             return ModelOutcome("input-limit")
         request_hash = hashlib.sha256(body).hexdigest()
 
@@ -168,6 +170,8 @@ class ModelGateway:
                     if response.status_code != 200:
                         # Without authoritative usage, retain the whole reservation.
                         transient = response.status_code in {408, 429, 500, 502, 503, 504}
+                        logger.warning("Model provider HTTP status=%s retryable=%s",
+                                       response.status_code, transient)
                         return TransportOutcome("unknown", failure="provider-http", retryable=transient)
                     payload = bytearray()
                     async for chunk in response.aiter_bytes():
