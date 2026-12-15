@@ -19,6 +19,21 @@ const issueType: Record<NonNullable<Issue['type']>, string> = {
   late_correction: 'اصلاح دیرهنگام', other: 'محدودیت داده',
 }
 const integer = new Intl.NumberFormat('fa-IR')
+const effectLabel = {
+  improved: 'بهبود یافته', worsened: 'بدتر شده', no_change: 'بدون تغییر', too_early: 'هنوز برای ارزیابی زود است',
+} as const
+
+function metricTitle(metric: { kpi_id?: string; entity_id?: string; dim?: string }, charts: readonly ChartSpec[]) {
+  return charts.find(chart => chart.measureRef === metric.kpi_id && chart.scopeRef === metric.entity_id &&
+    !metric.dim)?.titleFa
+}
+
+function MetricName({ metric, charts }: {
+  metric: { kpi_id?: string; entity_id?: string; dim?: string }; charts: readonly ChartSpec[]
+}) {
+  const title = metricTitle(metric, charts)
+  return title || (metric.kpi_id ? <bdi>{metric.kpi_id}</bdi> : 'شاخص مشخص نشده')
+}
 
 export function MorningReport({ report, date }: { report: PublishedReport; date: string }) {
   const { version, presentation: { content, charts, unavailableCharts } } = report.view
@@ -35,13 +50,28 @@ export function MorningReport({ report, date }: { report: PublishedReport; date:
   }
 
   const prose = content.text_fa.trim()
+  const openItems = content.open_items ?? []
+  const followups = content.decision_followups ?? []
   return <article className="didrah-morning-report" aria-labelledby="didrah-morning-report-title">
     <header className="didrah-morning-report__section didrah-morning-report__opening">
-      <h2 id="didrah-morning-report-title">گزارش صبحگاهی <time dateTime={date}>{fullDate(date)}</time></h2>
+      <div className="didrah-morning-report__masthead">
+        <div>
+          <p className="didrah-morning-report__eyebrow">گزارش روزانهٔ مدیریت</p>
+          <h2 id="didrah-morning-report-title">گزارش صبحگاهی</h2>
+          <time className="didrah-morning-report__date" dateTime={date}>{fullDate(date)}</time>
+        </div>
+        <span className="didrah-morning-report__version" data-version={version.versionKind}>
+          {versionLabel(version.versionKind)}
+        </span>
+      </div>
       <dl className="didrah-morning-report__meta">
-        <div><dt>نسخهٔ گزارش</dt><dd>{versionLabel(version.versionKind)}</dd></div>
         <div><dt>زمان انتشار</dt><dd><time dateTime={version.publishedAt}>{publicationDate(version.publishedAt)}</time></dd></div>
         <div><dt>داده‌ها تا</dt><dd><time dateTime={version.dataThrough}>{fullDate(version.dataThrough)}</time></dd></div>
+      </dl>
+      <dl className="didrah-morning-report__overview">
+        <div><dt>یافته‌های گزارش</dt><dd>{integer.format(content.items.length)}</dd></div>
+        <div><dt>موارد باز</dt><dd>{content.open_items === undefined ? '—' : integer.format(openItems.length)}</dd></div>
+        <div><dt>مسائل داده</dt><dd>{integer.format(content.data_issues.length)}</dd></div>
       </dl>
       {version.restatementReason && <p className="didrah-morning-report__reason">
         <strong>علت اصلاح</strong> {version.restatementReason}
@@ -54,12 +84,15 @@ export function MorningReport({ report, date }: { report: PublishedReport; date:
     </section>}
 
     <section className="didrah-morning-report__section" aria-labelledby="didrah-report-findings">
-      <h3 id="didrah-report-findings">یافته‌های مهم</h3>
+      <div className="didrah-morning-report__section-heading">
+        <h3 id="didrah-report-findings">یافته‌های مهم</h3>
+        <span className="didrah-morning-report__muted">{integer.format(content.items.length)} مورد</span>
+      </div>
       {content.items.length === 0 ? <p className="didrah-morning-report__muted">یافته‌ای در این گزارش ثبت نشده است.</p> :
         <ol className="didrah-morning-report__findings" role="list">
-          {content.items.map(item => <li key={item.item_id}>
+          {content.items.map(item => <li key={item.item_id} className="didrah-morning-report__finding">
             <FindingSection finding={item} exactValues={report.exactValues} charts={chartsByFinding.get(item) ?? []}
-              metrics={content.numbers} />
+              metrics={content.numbers} allCharts={charts} />
           </li>)}
         </ol>}
     </section>
@@ -72,6 +105,46 @@ export function MorningReport({ report, date }: { report: PublishedReport; date:
             exactValues={report.exactValues} charts={charts} />}
           {(indicatorCharts.length > 0 || unavailableCharts.length > 0) && <div className="didrah-morning-report__charts">
             <ProductCharts charts={indicatorCharts} unavailable={unavailableCharts} requireExactPlot formatCategory={chartCategoryDate} />
+          </div>}
+        </div>
+      </section>}
+
+    {(content.open_items !== undefined || content.decision_followups !== undefined) &&
+      <section className="didrah-morning-report__section" aria-labelledby="didrah-report-followup">
+        <h3 id="didrah-report-followup">موارد باز و پیگیری تصمیم‌ها</h3>
+        <div className="didrah-morning-report__followups">
+          {content.open_items !== undefined && <div className="didrah-morning-report__subpanel">
+            <h4>موارد باز</h4>
+            {openItems.length === 0 ? <p className="didrah-morning-report__muted">مورد بازی ثبت نشده است.</p> :
+              <ul className="didrah-morning-report__followup-list">
+                {openItems.map((item, index) => <li key={index}>
+                  <strong><MetricName metric={item} charts={charts} /></strong>
+                  <p className="didrah-morning-report__muted">
+                    {item.entity_id && <bdi>{item.entity_id}</bdi>}
+                    {item.dim && <> · <bdi>{item.dim}</bdi></>}
+                    {item.since_day !== undefined && <> · از روز {integer.format(item.since_day)}</>}
+                  </p>
+                </li>)}
+              </ul>}
+          </div>}
+          {content.decision_followups !== undefined && <div className="didrah-morning-report__subpanel">
+            <h4>اثر تصمیم‌های قبلی</h4>
+            {followups.length === 0 ? <p className="didrah-morning-report__muted">پیگیری تصمیمی ثبت نشده است.</p> :
+              <ul className="didrah-morning-report__followup-list">
+                {followups.map((item, index) => <li key={index}>
+                  <div className="didrah-morning-report__finding-title">
+                    <strong><MetricName metric={item} charts={charts} /></strong>
+                    {item.effect_direction && <span className="didrah-morning-report__status">
+                      {effectLabel[item.effect_direction]}
+                    </span>}
+                  </div>
+                  {item.detail_fa && <p>{item.detail_fa}</p>}
+                  {(item.entity_id || item.decision_id) && <p className="didrah-morning-report__muted">
+                    {item.entity_id && <bdi>{item.entity_id}</bdi>}
+                    {item.decision_id && <> · مرجع تصمیم <bdi>{item.decision_id}</bdi></>}
+                  </p>}
+                </li>)}
+              </ul>}
           </div>}
         </div>
       </section>}
@@ -91,8 +164,12 @@ export function MorningReport({ report, date }: { report: PublishedReport; date:
   </article>
 }
 
-function FindingSection({ finding, charts, exactValues, metrics }: {
-  finding: Finding; charts: readonly ChartSpec[]; exactValues: PublishedReport['exactValues']; metrics: readonly Metric[]
+function FindingSection({ finding, charts, exactValues, metrics, allCharts }: {
+  finding: Finding
+  charts: readonly ChartSpec[]
+  exactValues: PublishedReport['exactValues']
+  metrics: readonly Metric[]
+  allCharts: readonly ChartSpec[]
 }) {
   const evidence = finding.evidence ?? []
   const publishedMetric = metrics.find(metric => metric.kpi_id === finding.kpi_id && metric.entity_id === finding.entity_id &&
@@ -100,13 +177,19 @@ function FindingSection({ finding, charts, exactValues, metrics }: {
   return <div className="didrah-morning-report__analysis" data-with-chart={charts.length > 0}>
     <div>
       <div className="didrah-morning-report__finding-title">
-        <h4>{finding.title_fa || charts[0]?.titleFa || 'یافتهٔ گزارش'}</h4>
+        <h4>{finding.title_fa || metricTitle(finding, allCharts) || 'یافتهٔ گزارش'}</h4>
         <span className="didrah-morning-report__status" data-status={finding.status}>{findingStatus[finding.status]}</span>
       </div>
+      <div className="didrah-morning-report__reading">
+        <span className="didrah-morning-report__muted">مقدار ثبت‌شده</span>
+        <strong><Value reading={finding} exactValues={exactValues} /></strong>
+        {charts[0]?.unit && <bdi>{charts[0].unit}</bdi>}
+      </div>
       <dl className="didrah-morning-report__meta">
-        {finding.kpi_id && <div><dt>شاخص</dt><dd><bdi>{finding.kpi_id}</bdi></dd></div>}
+        <div><dt>شاخص</dt><dd><MetricName metric={finding} charts={allCharts} /></dd></div>
+        <div><dt>حوزه</dt><dd><bdi>{finding.entity_id}</bdi></dd></div>
+        <div><dt>مالک پیگیری</dt><dd><bdi>{finding.owner_manager_id}</bdi></dd></div>
         <div><dt>تاریخ مشاهده</dt><dd><time dateTime={finding.kpi_date}>{fullDate(finding.kpi_date)}</time></dd></div>
-        <div><dt>مقدار</dt><dd><Value reading={finding} exactValues={exactValues} /></dd></div>
         {finding.dim && <div><dt>تفکیک</dt><dd><bdi>{finding.dim}</bdi></dd></div>}
       </dl>
       {finding.escalation_history_fa && <p>{finding.escalation_history_fa}</p>}
@@ -119,7 +202,10 @@ function FindingSection({ finding, charts, exactValues, metrics }: {
           </span>}
         </li>)}</ul>
       </div>}
-      {evidence.length > 0 ? <EvidenceTable caption="شواهد یافته" metrics={evidence} exactValues={exactValues} charts={charts} />
+      {finding.decision_card && <p className="didrah-morning-report__decision-note">
+        پیشنهاد تصمیم در این گزارش ثبت شده است.
+      </p>}
+      {evidence.length > 0 ? <EvidenceTable caption="شواهد یافته" metrics={evidence} exactValues={exactValues} charts={allCharts} />
         : publishedMetric && <p className="didrah-morning-report__muted">
           مرجع شواهد <bdi>{publishedMetric.query_id}</bdi>
         </p>}
