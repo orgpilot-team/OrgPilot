@@ -11,6 +11,10 @@
   padding-inline: 2px;
 }
 
+.scoped-dashboard-header > .didrah-persian-date-picker {
+  margin-inline-start: auto;
+}
+
 .scoped-dashboard-header h1 {
   margin: 0;
   line-height: 1.25;

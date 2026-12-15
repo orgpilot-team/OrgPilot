@@ -3,7 +3,7 @@ import { Button, Select } from 'antd'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { Ref } from 'react'
 import { PanelState } from '../../shared/design-system/patterns/PanelState'
-import { ReferenceDateControl } from '../../shared/design-system/patterns/ReferenceDateControl'
+import { PersianDatePicker } from '../../shared/design-system/patterns/PersianDatePicker'
 import { fullDate } from '../../shared/design-system/patterns/reference-date-format'
 import { accountLoginPath } from '../../shared/session/account-session'
 import { usePresentationContext, usePresentationReadScope } from '../../shared/session/PresentationContext'
@@ -68,7 +68,7 @@ function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onRetur
       <div className="workflow-overview__header-actions">
         {workflowId && <Button className="workflow-overview__return" onClick={onReturn}
           icon={<ArrowRightOutlined aria-hidden="true" />}>بازگشت به نمای کلی</Button>}
-        {dates && date && onChange && <ReferenceDateControl dates={dates} date={date} onChange={onChange} />}
+        {dates && date && onChange && <PersianDatePicker dates={dates} date={date} onChange={onChange} />}
         {revisions && revisions.length > 1 && selectedRevision && onRevision && (
           <Select aria-label="نسخهٔ داده‌های گردش کار" value={selectedRevision} onChange={onRevision}
             popupMatchSelectWidth={false} style={{ minWidth: 160 }}

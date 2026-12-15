@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { reportDates } from '../../src/features/reports/report-dates.ts'
-import { persianMonth, shiftPersianMonth } from '../../src/features/reports/report-calendar.ts'
+import { persianMonth, shiftPersianMonth } from '../../src/shared/design-system/patterns/persian-calendar.ts'
 import { readPublishedReport, readReportDirectory } from '../../src/shared/api/published-report-api.ts'
 
 const access = { managerId: 'M1', dashboard: {

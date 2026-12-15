@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ProductHttpError } from '../../src/shared/api/product-http.ts'
+import { readDashboardReferenceDates } from '../../src/features/dashboard/analytics/dashboard-backend-api.ts'
 import { mapActions } from '../../src/features/home/senior/home-actions.ts'
 import { readDecisionDetails, readHomeDecisions, readHomeHealth, readHomeSignals, readImpactDetails } from '../../src/features/home/senior/home-api.ts'
 import { filterDecisions, mapDecision, mapDecisionDetails } from '../../src/features/home/senior/home-decisions.ts'
@@ -15,7 +16,8 @@ const snapshot = { id: 'current', organizationVersion: 'org-1', policyVersion: '
 const historical = { ...snapshot, id: 'assessment-pin' }
 const dashboard = {
   scopeId: 'ORG', snapshotId: snapshot.id, organizationVersion: snapshot.organizationVersion,
-  policyVersion: snapshot.policyVersion, scopeDisplayName: 'Organization', visibleScopes: [{ id: 'UNIT', parentId: 'ORG' }],
+  policyVersion: snapshot.policyVersion, scopeDisplayName: 'Organization',
+  visibleScopes: [{ id: 'ORG', parentId: null }, { id: 'UNIT', parentId: 'ORG' }],
 }
 const healthEvidence = {
   availability: 'evaluable', coverage: 'verified_scalar_catalog', score: '79.9999999999999999', classification: 'warning',
@@ -71,7 +73,8 @@ const impactResponse = { decisionId: id, scopeId: 'UNIT', snapshot, cutoff: day,
       measurementStartsOn: day, baseline: impact.baseline, after: null, aggregateAvailability: 'unavailable',
       observationCoverage: 'partial', observations: [{ date: '2026-12-05', value: '0' }] },
   } }
-const worklist = { antiforgeryToken: null, worklist: { decisions: [], visibleScopes: ['ORG'], assignableManagers: [],
+const worklist = { antiforgeryToken: null, operationalDataAvailable: true,
+  worklist: { decisions: [], visibleScopes: ['ORG'], assignableManagers: [],
   canPropose: false, proposals: [] } }
 const statusIs = status => error => error instanceof ProductHttpError && error.status === status
 const signal = () => new AbortController().signal
@@ -101,6 +104,9 @@ test('signals preserve ranked groups, exact member readings and separate bounded
   assert.equal(formatHomeNumber(result.signals[0].members[0].value), '۷۸٫۱۲۳۴۵۶۷۸۹۱۲۳۴۵۶۷۸۹')
   assert.deepEqual(mapSignals({ ...signals, items: [], counts: null, coverage: 'unavailable' }),
     { signals: [], counts: null, bounded: false })
+  const zero = { total: 0, new: 0, ongoing: 0, escalated: 0 }
+  assert.deepEqual(mapSignals({ ...signals, items: [], counts: zero, coverage: 'complete' }),
+    { signals: [], counts: zero, bounded: false })
 })
 
 test('My Decisions uses isAuthor across every review state', () => {
@@ -196,6 +202,51 @@ test('analytics reject responses for a stale Snapshot or a different recipient',
   assert.equal(fetch.mock.callCount(), 2)
 })
 
+test('Home uses Dashboard discovery to bind available dates to the active cutoff', async t => {
+  const entry = { dataThrough: '2026-12-06', snapshot: historical, versionKind: 'as_reported', restatementReason: null }
+  let dateEntry = entry
+  t.mock.method(globalThis, 'fetch', async path => {
+    const url = new URL(path, 'https://test.invalid')
+    assert.equal(url.searchParams.get('expectedSnapshotId'), snapshot.id)
+    const context = { snapshot, scopeId: dashboard.scopeId }
+    if (url.pathname.endsWith('/catalog')) return Response.json({ ...context, cutoff: day, items: [] })
+    assert.equal(url.pathname, '/api/account/dashboard/dates')
+    assert.equal(url.searchParams.get('through'), day)
+    return Response.json({ ...context, from: url.searchParams.get('from'), through: day, dates: [dateEntry] })
+  })
+  const available = await readDashboardReferenceDates(dashboard, signal())
+  assert.equal(available.cutoff, day)
+  assert.deepEqual(available.dates.get(day).snapshot, snapshot)
+  assert.deepEqual(available.dates.get(entry.dataThrough), entry)
+  dateEntry = { ...entry, dataThrough: '2026-12-08' }
+  await assert.rejects(readDashboardReferenceDates(dashboard, signal()), /differs from the authorized pin/)
+})
+
+test('historical monitoring sends both pins and rejects data from a different cutoff or policy', async t => {
+  const date = { dataThrough: '2026-12-06', snapshot: { ...historical, organizationVersion: 'org-before' },
+    versionKind: 'as_reported', restatementReason: null }
+  const historicalHealth = { ...health, cutoff: date.dataThrough, snapshot: date.snapshot }
+  const historicalSignals = { ...signals, cutoff: date.dataThrough, snapshot: date.snapshot }
+  let healthResponse = historicalHealth
+  let signalsResponse = historicalSignals
+  const controller = new AbortController()
+  t.mock.method(globalThis, 'fetch', async path => {
+    const url = new URL(path, 'https://test.invalid')
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      expectedSnapshotId: snapshot.id, dataThrough: date.dataThrough, expectedHistoricalSnapshotId: date.snapshot.id,
+    })
+    return Response.json(url.pathname.endsWith('/health') ? healthResponse : signalsResponse)
+  })
+  assert.deepEqual(await readHomeHealth(dashboard, controller.signal, date), historicalHealth)
+  assert.deepEqual(await readHomeSignals(dashboard, 'senior', controller.signal, date), historicalSignals)
+  healthResponse = { ...historicalHealth, cutoff: day }
+  await assert.rejects(readHomeHealth(dashboard, controller.signal, date), statusIs(409))
+  signalsResponse = { ...historicalSignals, snapshot: { ...date.snapshot, policyVersion: 'other' } }
+  await assert.rejects(readHomeSignals(dashboard, 'senior', controller.signal, date), statusIs(409))
+  controller.abort()
+  await assert.rejects(readHomeHealth(dashboard, controller.signal, date), { name: 'AbortError' })
+})
+
 test('loading an empty worklist uses one pinned read and an Impact conflict falls back to decisions only', async t => {
   const paths = []
   t.mock.method(globalThis, 'fetch', async path => {
@@ -203,7 +254,7 @@ test('loading an empty worklist uses one pinned read and an Impact conflict fall
     if (paths.length === 2) return new Response(null, { status: 409 })
     return Response.json(worklist)
   })
-  assert.deepEqual(await readHomeDecisions(dashboard, signal()), { decisions: [] })
+  assert.deepEqual(await readHomeDecisions(dashboard, signal()), { decisions: [], operationalDataAvailable: true })
   const fallback = await readHomeDecisions(dashboard, signal())
   assert.deepEqual(fallback.decisions, [])
   assert.equal(fallback.impactError.status, 409)
@@ -211,6 +262,11 @@ test('loading an empty worklist uses one pinned read and an Impact conflict fall
     '/api/account/decisions?includeHomeImpact=true&expectedSnapshotId=current',
     '/api/account/decisions?includeHomeImpact=true&expectedSnapshotId=current', '/api/account/decisions',
   ])
+})
+
+test('an unsupported operational worklist stays distinct from a supported empty worklist', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ ...worklist, operationalDataAvailable: false }))
+  assert.deepEqual(await readHomeDecisions(dashboard, signal()), { decisions: [], operationalDataAvailable: false })
 })
 
 test('the worklist does not retry denied or canceled reads', async t => {

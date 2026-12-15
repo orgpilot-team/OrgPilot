@@ -58,3 +58,5 @@ Desktop.ini
 
 # Local runtime scratch (smoke-test logs, local archive)
 .local/
+architecture/structurizr/.perch/PERCH.md
+architecture/structurizr/.perch/mcp.json

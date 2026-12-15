@@ -19,100 +19,13 @@
   justify-content: space-between;
 }
 
+.didrah-reports__controls {
+  margin-inline-start: auto;
+}
+
 .didrah-reports__header h1 {
   margin: 0;
   font: var(--didrah-type-heading-1);
-}
-
-.didrah-report-calendar-anchor {
-  position: relative;
-}
-
-.didrah-report-calendar {
-  position: absolute;
-  z-index: 3;
-  inset-block-start: calc(100% + var(--didrah-space-compact));
-  inset-inline-end: 0;
-  box-sizing: border-box;
-  inline-size: 20rem;
-  padding: var(--didrah-space-inset);
-  color: var(--didrah-color-text-primary);
-  background: var(--didrah-color-surface-overlay) var(--didrah-control-tint);
-  border: 1px solid var(--didrah-color-border-control);
-  border-radius: var(--didrah-radius-panel);
-  box-shadow: var(--didrah-control-inset), var(--didrah-control-popup-shadow);
-}
-
-.didrah-report-calendar__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--didrah-space-compact);
-  padding-block-end: var(--didrah-space-compact);
-}
-
-.didrah-report-calendar__header strong {
-  font: var(--didrah-type-label);
-}
-
-.didrah-report-calendar__table {
-  inline-size: 100%;
-  table-layout: fixed;
-  border-collapse: collapse;
-  text-align: center;
-}
-
-.didrah-report-calendar__table th {
-  color: var(--didrah-color-text-secondary);
-  font: var(--didrah-type-caption);
-  block-size: 2rem;
-}
-
-.didrah-report-calendar__table td {
-  block-size: 2.5rem;
-  padding: 0;
-}
-
-.didrah-report-calendar__day {
-  display: inline-grid;
-  position: relative;
-  place-items: center;
-  inline-size: 2.25rem;
-  block-size: 2.25rem;
-  padding: 0;
-  font: var(--didrah-type-body);
-}
-
-.didrah-report-calendar__day--unavailable {
-  color: var(--didrah-color-text-secondary);
-}
-
-.didrah-report-calendar__dot {
-  display: inline-block;
-  inline-size: 0.3125rem;
-  block-size: 0.3125rem;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.didrah-report-calendar__day .didrah-report-calendar__dot {
-  position: absolute;
-  inset-block-end: 0.1875rem;
-}
-
-.didrah-report-calendar__status {
-  display: flex;
-  align-items: center;
-  gap: var(--didrah-space-compact);
-  margin: var(--didrah-space-compact) 0 0;
-  padding-block-start: var(--didrah-space-compact);
-  border-block-start: 1px solid var(--didrah-color-border-subtle);
-  color: var(--didrah-color-text-secondary);
-  font: var(--didrah-type-caption);
-}
-
-.didrah-report-calendar__status .didrah-report-calendar__dot {
-  color: var(--didrah-color-brand-primary);
 }
 
 .didrah-morning-report {

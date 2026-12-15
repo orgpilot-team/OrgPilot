@@ -48,17 +48,19 @@ internal static class ProductDashboardEndpoints
             .RequireAuthorization(policy => policy.AddAuthenticationSchemes(ProductLogin.SessionScheme)
                 .RequireAuthenticatedUser());
         group.MapGet("/health", HomeHealthAsync).WithName("GetHomeHealth")
-            .Produces<HomeHealthResponse>().Produces(401).Produces(403).Produces<DashboardError>(409);
+            .Produces<HomeHealthResponse>().Produces<DashboardError>(400).Produces(401).Produces(403)
+            .Produces<DashboardError>(409);
         group.MapGet("/signals", HomeSignalsAsync).WithName("GetHomeSignals")
             .Produces<HomeSignalsResponse>().Produces<DashboardError>(400).Produces(401).Produces(403)
             .Produces<DashboardError>(409);
     }
 
-    private static async Task<IResult> HomeSignalsAsync(string? expectedSnapshotId, int? limit, HttpContext http,
-        DecisionFollowUpService actors, IDashboardEvidencePort query, ProductDashboardService dashboard,
-        CancellationToken token)
+    private static async Task<IResult> HomeSignalsAsync(string? expectedSnapshotId, DateOnly? dataThrough,
+        string? expectedHistoricalSnapshotId, int? limit, HttpContext http, DecisionFollowUpService actors,
+        IDashboardEvidencePort query, ProductDashboardService dashboard, CancellationToken token)
     {
-        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, null, null, http, actors, query, token);
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough,
+            expectedHistoricalSnapshotId, http, actors, query, token, requireHistoricalPins: true);
         if (error is not null)
         {
             return error;
@@ -71,11 +73,12 @@ internal static class ProductDashboardEndpoints
         return response is null ? Results.StatusCode(403) : Results.Ok(response);
     }
 
-    private static async Task<IResult> HomeHealthAsync(string? expectedSnapshotId, HttpContext http,
-        DecisionFollowUpService actors, IDashboardEvidencePort query, ProductDashboardService dashboard,
-        CancellationToken token)
+    private static async Task<IResult> HomeHealthAsync(string? expectedSnapshotId, DateOnly? dataThrough,
+        string? expectedHistoricalSnapshotId, HttpContext http, DecisionFollowUpService actors,
+        IDashboardEvidencePort query, ProductDashboardService dashboard, CancellationToken token)
     {
-        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, null, null, http, actors, query, token);
+        var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough,
+            expectedHistoricalSnapshotId, http, actors, query, token, requireHistoricalPins: true);
         if (error is not null)
         {
             return error;
@@ -277,12 +280,18 @@ internal static class ProductDashboardEndpoints
 
     private static async Task<(DecisionActor? Actor, EvidenceProjection? Projection, IResult? Error)> ResolveAsync(
         string? expectedSnapshotId, DateOnly? dataThrough, string? expectedHistoricalSnapshotId, HttpContext http, DecisionFollowUpService actors, IDashboardEvidencePort query,
-        CancellationToken token, bool allowWorkflowRevision = false)
+        CancellationToken token, bool allowWorkflowRevision = false, bool requireHistoricalPins = false)
     {
         http.Response.Headers.CacheControl = "no-store";
         if (await actors.ResolveActorAsync(ProductLogin.ReadLogin(http.User), token) is not { } actor)
         {
             return (null, null, Results.StatusCode(403));
+        }
+        if (requireHistoricalPins && (dataThrough is not null || expectedHistoricalSnapshotId is not null) &&
+            (dataThrough is null || string.IsNullOrWhiteSpace(expectedSnapshotId) ||
+             string.IsNullOrWhiteSpace(expectedHistoricalSnapshotId)))
+        {
+            return (null, null, Results.BadRequest(new DashboardError("historical_read_requires_snapshot_pins")));
         }
         var projection = await query.ReadLatestProjectionAsync(token);
         if (projection is null || projection.Snapshot.OrganizationVersion != actor.OrganizationVersion ||
