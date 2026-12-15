@@ -9,6 +9,7 @@ import { usePresentationContext } from '../../shared/session/PresentationContext
 import type { QuestionHistoryItem, QuestionStatusView, ScopedPublishedReportVersion, ReportVersionView,
   DocumentStatusView } from '../../shared/api/account-contract'
 import { ProductCharts } from '../../shared/visualization/charts/ProductCharts'
+import { chartCategoryDate } from '../../shared/design-system/patterns/reference-date-format'
 import { HybridEntry } from './HybridEntry'
 import { ConversationTranscript } from './ConversationTranscript'
 import type { ConversationMessage } from './ConversationTranscript'
@@ -22,7 +23,7 @@ import type { AssistantActivity } from './AssistantPersona'
 import type { AssistantPanelMode } from '../../app/shell/assistant-panel-context'
 import './assistant.css'
 
-const suggestedQuestions = ['کدام شاخص‌ها از هدف این هفته فاصله دارند؟','کدام سفارش‌ها بیشتر از حد انتظار تأخیر داشته‌اند؟',
+const suggestedQuestions = ['کدام شاخص‌ها از هدف این هفته فاصله دارند؟','در آخرین روز دارای داده، درصد تحویل به‌موقع سفارش‌ها چقدر بوده است؟',
   'کدام اقدام‌های باز به پیگیری من نیاز دارند؟']
 const statusLabels:Record<string,string>={ready:'در صف پردازش',leased:'در حال پردازش',failed:'پردازش ناموفق بود',blocked:'پردازش متوقف شده',
   succeeded:'پاسخ آماده است'}
@@ -32,7 +33,10 @@ function AnswerDetail({status}:{status:QuestionStatusView}) {
   return <>{answer?.definition_used_fa&&<p>{answer.definition_used_fa}</p>}
     {answer?.rows&&answer.rows.length>0&&<details><summary>داده‌های مجاز پاسخ</summary>
       <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(answer.rows,null,2)}</pre></details>}
-    {status.presentation&&<ProductCharts charts={status.presentation.charts} unavailable={status.presentation.unavailableCharts}/>}
+    {status.presentation&&<div className="didrah-assistant-answer-charts">
+      <ProductCharts charts={status.presentation.charts} unavailable={status.presentation.unavailableCharts}
+        requireExactPlot formatCategory={chartCategoryDate} adaptiveLineAxis/>
+    </div>}
   </>
 }
 
@@ -315,7 +319,7 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
         // Never manufacture a server timestamp or silently submit the same question twice.
         signal.throwIfAborted()
         if(contextKeyRef.current!==requestContextKey)return
-        setNotice('درخواست پذیرفته شد: '+admitted.jobId)
+        // The conversation status is the user-facing acknowledgment; the job ID stays internal.
         setDraft('');setAttachments([]);setQuestionDocument(undefined)
         const nextParams=new URLSearchParams(params)
         nextParams.set('conversation',id);nextParams.set('snapshot',context.snapshotId)

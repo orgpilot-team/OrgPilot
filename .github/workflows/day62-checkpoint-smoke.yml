@@ -1,0 +1,108 @@
+name: Day 62 report checkpoint smoke test
+
+on:
+  push:
+    branches: ['msoltani/fix/assist-performance']
+    paths: ['.github/workflows/day62-checkpoint-smoke.yml', 'test-fixtures/day62.zip']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            test-fixtures
+            docs/arka_dataset/output_contract
+          persist-credentials: false
+      - name: Restore isolated checkpoint (no replay)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/day62" "$RUNNER_TEMP/day62-results"
+          unzip -tq test-fixtures/day62.zip
+          unzip -q test-fixtures/day62.zip -d "$RUNNER_TEMP/day62"
+          test -s "$RUNNER_TEMP/day62/orgpilot.dump"
+          test -s "$RUNNER_TEMP/day62/identity.dump" || echo "::warning::Identity backup absent; not needed for storage-only report test."
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          docker run --name day62-smoke-db -d -e POSTGRES_PASSWORD="$password" -e POSTGRES_USER=orgpilot_admin -e POSTGRES_DB=orgpilot postgres:18
+          for i in $(seq 1 60); do
+            if docker exec day62-smoke-db pg_isready -U orgpilot_admin -d orgpilot >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec day62-smoke-db pg_isready -U orgpilot_admin -d orgpilot
+          docker exec day62-smoke-db psql -X -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot -c 'CREATE ROLE orgpilot_migrator; CREATE ROLE orgpilot_api; CREATE ROLE orgpilot_worker; CREATE ROLE orgpilot_agent_runtime; CREATE ROLE orgpilot_agent_login; CREATE ROLE orgpilot_scoped_evidence_reader;'
+          docker cp "$RUNNER_TEMP/day62/orgpilot.dump" day62-smoke-db:/tmp/orgpilot.dump
+          start=$(date +%s%3N)
+          docker exec day62-smoke-db pg_restore --exit-on-error --no-owner --no-acl -U orgpilot_admin -d orgpilot /tmp/orgpilot.dump
+          echo $(( $(date +%s%3N) - start )) > "$RUNNER_TEMP/day62-results/restore-ms.txt"
+      - name: Read original published manager report
+        shell: bash
+        run: |
+          set -euo pipefail
+          start=$(date +%s%3N)
+          docker exec day62-smoke-db psql -X -qAt -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot -c "SELECT json_build_object('payload',payload_json::json,'hash_ok',encode(sha256(convert_to(payload_json,'UTF8')),'hex')=content_hash,'snapshot_id',snapshot_id,'scope_id',scope_id,'version_kind',version_kind) FROM report_analysis.published_versions WHERE report_day=62 AND manager_id='M01' AND version_kind='as_reported';" > "$RUNNER_TEMP/day62/manager-report.jsonl"
+          echo $(( $(date +%s%3N) - start )) > "$RUNNER_TEMP/day62-results/read-ms.txt"
+          test -s "$RUNNER_TEMP/day62/manager-report.jsonl"
+      - name: Verify report against official brief contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet jsonschema
+          python - <<'PY'
+          import json, os, pathlib, datetime, tarfile
+          from jsonschema import Draft202012Validator, FormatChecker
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'day62'
+          out = pathlib.Path(os.environ['RUNNER_TEMP']) / 'day62-results'
+          rows = [json.loads(x) for x in (root/'manager-report.jsonl').read_text().splitlines() if x.strip()]
+          assert len(rows) == 1, f'Expected one original M01 report, got {len(rows)}'
+          r = rows[0]
+          p = r['payload']
+          schema = json.loads(pathlib.Path('docs/arka_dataset/output_contract/brief_schema.json').read_text(encoding='utf-8-sig'))
+          errors = list(Draft202012Validator(schema, format_checker=FormatChecker()).iter_errors(p))
+          cutoff = '2026-09-21'
+          export = root/'submission/briefs/day_062/M01.json'
+          exported = None
+          if export.is_file():
+              exported = json.loads(export.read_text(encoding='utf-8-sig'))
+          elif (root/'submission.tar').is_file():
+              with tarfile.open(root/'submission.tar') as t:
+                  members = [m for m in t.getmembers() if m.isfile() and m.name.lstrip('./') == 'briefs/day_062/M01.json']
+                  if len(members) == 1:
+                      exported = json.load(t.extractfile(members[0]))
+          checks = {
+              'schema_valid': not errors,
+              'manager_day_scope': p.get('report_day') == 62 and p.get('manager_id') == 'M01' and r['scope_id'] == 'ORG',
+              'published_hash_valid': r['hash_ok'] is True,
+              'max_five_items': len(p.get('items', [])) <= 5,
+              'persian_text_present': any('\u0600' <= c <= '\u06ff' for c in p.get('text_fa','')),
+              'no_future_kpi_dates': all(n.get('kpi_date','9999') <= cutoff for n in p.get('numbers',[]) + p.get('items',[]) + [e for i in p.get('items',[]) for e in i.get('evidence',[])]),
+              'export_matches_published': exported is not None and exported == p,
+          }
+          result = {'scenario':'M01 day 62 published brief','checks':checks,'item_count':len(p.get('items',[])),'number_count':len(p.get('numbers',[])),'restore_ms':int((out/'restore-ms.txt').read_text()),'database_read_ms':int((out/'read-ms.txt').read_text()),'replay_executed':False,'model_calls_executed':False,'scope_authorization_tested':False}
+          (out/'summary.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
+          print(json.dumps(result,indent=2))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              f.write('## Day 62 / M01 report checkpoint\n\n')
+              for name, passed in checks.items():
+                  f.write(f'- {"PASS" if passed else "FAIL"}: {name}\n')
+              f.write(f'\nRestore: {result["restore_ms"]} ms; database read: {result["database_read_ms"]} ms\n')
+          if not all(checks.values()):
+              raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: day62-report-smoke-results
+          path: ${{ runner.temp }}/day62-results/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Cleanup disposable database
+        if: always()
+        run: docker rm -f -v day62-smoke-db || true

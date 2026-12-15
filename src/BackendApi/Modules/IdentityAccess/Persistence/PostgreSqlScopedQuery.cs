@@ -9,11 +9,14 @@ using OrgPilot.Foundation.Configuration;
 
 namespace OrgPilot.BackendApi.Modules.IdentityAccess;
 
-internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource, ProductReplayContext? replay = null) : IAdHocEvidenceQueryPort, IReportEvidencePort,
+internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource, ProductReplayContext? replay = null,
+    decimal maximumAdHocPlanCost = 10_000) : IAdHocEvidenceQueryPort, IReportEvidencePort,
     ICommandReceiptPort, IPinnedArchivePort, INativeKpiEvidencePort, IQuestionEvidencePort, IDashboardEvidencePort, IPublishedReportReadPort
 {
     private const int MaximumRows = 256;
-    private const decimal MaximumAdHocPlanCost = 10_000;
+    private readonly decimal MaximumAdHocPlanCost = maximumAdHocPlanCost > 0
+        ? maximumAdHocPlanCost
+        : throw new ArgumentOutOfRangeException(nameof(maximumAdHocPlanCost));
 
     public async Task<EvidenceProjection?> ReadLatestProjectionAsync(CancellationToken cancellationToken)
     {

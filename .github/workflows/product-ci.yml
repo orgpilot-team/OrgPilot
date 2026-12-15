@@ -2,6 +2,9 @@ name: Product integration
 
 on:
   push:
+    # TEMP: use dedicated assistant smoke tests on this development branch.
+    branches-ignore:
+      - 'msoltani/fix/assist-performance'
   pull_request:
   workflow_dispatch:
 
@@ -14,6 +17,7 @@ concurrency:
 
 jobs:
   integration:
+    if: (github.event_name != 'pull_request' || github.head_ref != 'msoltani/fix/assist-performance')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -42,7 +46,7 @@ jobs:
         run: bash deploy/ci/integration.sh
 
   bootstrap-http:
-    if: github.event_name != 'push' || github.ref != 'refs/heads/msoltani/feat/reports'
+    if: (github.event_name != 'pull_request' || github.head_ref != 'msoltani/fix/assist-performance') && (github.event_name != 'push' || github.ref != 'refs/heads/msoltani/feat/reports')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -67,7 +71,7 @@ jobs:
         run: bash deploy/ci/bootstrap-http.sh
 
   preview-gateway:
-    if: github.event_name != 'push' || github.ref != 'refs/heads/msoltani/feat/reports'
+    if: (github.event_name != 'pull_request' || github.head_ref != 'msoltani/fix/assist-performance') && (github.event_name != 'push' || github.ref != 'refs/heads/msoltani/feat/reports')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:

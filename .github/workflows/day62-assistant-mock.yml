@@ -1,0 +1,253 @@
+name: Day 62 assistant mock provider scenario
+on:
+  push:
+    branches: ['msoltani/fix/assist-performance']
+    paths: ['.github/workflows/day62-assistant-mock.yml', 'test-fixtures/day62-assistant/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mock-question:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore checkpoint preserving database roles and ACL
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/day62"
+          mkdir -p "$root" "$RUNNER_TEMP/day62-chat-results"
+          unzip -q test-fixtures/day62.zip -d "$root"
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          echo "DAY62_PASSWORD=$password" >> "$GITHUB_ENV"
+          docker run -d --name day62-chat-db -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=orgpilot_admin -e POSTGRES_DB=orgpilot -e POSTGRES_PASSWORD="$password" \
+            -e ORGPILOT_MIGRATOR_PASSWORD="$password" -e ORGPILOT_API_PASSWORD="$password" \
+            -e ORGPILOT_WORKER_PASSWORD="$password" -e ORGPILOT_AGENT_RUNTIME_PASSWORD="$password" postgres:18
+          for i in $(seq 1 60); do
+            if docker exec day62-chat-db pg_isready -h 127.0.0.1 -U orgpilot_admin -d orgpilot >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          for file in 10-roles.sql agent-runtime-role.sql agent-runtime-login.sql; do
+            docker exec -i day62-chat-db psql -X -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot < "deploy/postgresql/$file"
+          done
+          docker exec day62-chat-db psql -X -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot -c 'DROP SCHEMA foundation; CREATE ROLE orgpilot_scoped_evidence_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;'
+          docker cp "$root/orgpilot.dump" day62-chat-db:/tmp/orgpilot.dump
+          docker exec day62-chat-db pg_restore --exit-on-error -U orgpilot_admin -d orgpilot /tmp/orgpilot.dump
+          docker exec -i day62-chat-db psql -X -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot < deploy/postgresql/scoped-evidence-reader.sql
+          replay=$(docker exec day62-chat-db psql -X -qAt -U orgpilot_admin -d orgpilot -c "SELECT replay_id FROM report_analysis.published_versions WHERE report_day=62 AND manager_id='M01' AND version_kind='as_reported';")
+          test -n "$replay"
+          echo "ProductApi__ReplayId=$replay" >> "$GITHUB_ENV"
+          echo "ProductApi__ReplayLastDropDay=61" >> "$GITHUB_ENV"
+          echo "ScopedQuery__MaximumAdHocPlanCost=50000" >> "$GITHUB_ENV"
+          docker exec day62-chat-db psql -X -qAt -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot -c "SELECT json_build_object('count',count(*),'value',max((n->>'value')::numeric)) FROM report_analysis.published_versions v CROSS JOIN LATERAL jsonb_array_elements(v.payload_json::jsonb->'numbers') n WHERE v.report_day=62 AND v.manager_id='M01' AND v.version_kind='as_reported' AND n->>'kpi_id'='K_ORG_ONTIME' AND n->>'entity_id'='ORG' AND n->>'kpi_date'='2026-09-21' AND n->>'dim'='';" > "$root/oracle.json"
+          if [[ -f "$root/archive.tar" ]]; then mkdir -p "$root/archive"; tar -xf "$root/archive.tar" -C "$root/archive"; fi
+          test -d "$root/archive"
+          # Read-only inventory: distinguish historical replay versions from approved product versions.
+          docker exec -i day62-chat-db psql -X -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot <<'SQL'
+          SELECT c."Kind", CASE WHEN c."CommandId" LIKE 'replay:%' THEN 'replay' ELSE 'product' END AS version_origin,
+                 c."EffectiveDay", a."ApprovedDay", count(*) AS revision_count
+          FROM configuration.candidates c
+          LEFT JOIN configuration.approvals a ON a."CandidateId" = c."Id"
+          WHERE c."Key" = 'ORG'
+          GROUP BY 1,2,3,4 ORDER BY 2,3,4;
+          SELECT count(*) AS install_rows, count(completed_at) AS completed_installs,
+                 count(*) FILTER (WHERE completed_at IS NULL) AS incomplete_installs
+          FROM configuration.first_install;
+          SELECT count(*) AS evidence_projections
+          FROM scoped_evidence.projections;
+          SQL
+      - name: Build disposable Backend with local-only test admission bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp test-fixtures/day62-assistant/Day62TestBridge.cs src/BackendApi/Day62TestBridge.cs
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('src/BackendApi/Program.cs')
+          s=p.read_text()
+          anchor='app.MapQuestionRuntime();'
+          assert s.count(anchor)==1
+          p.write_text(s.replace(anchor,anchor+'\nDay62TestBridge.Map(app);'))
+
+          # Instrument only the disposable source tree; never bypass replay or authorization checks.
+          p=Path('src/BackendApi/Modules/IdentityAccess/Persistence/ProductReplayContext.cs')
+          s=p.read_text()
+          def replace_once(old,new):
+              global s
+              assert s.count(old)==1, old
+              s=s.replace(old,new)
+          replace_once('if (await versions.ReadCurrentOrganizationAsync(currentProductDay, token) is not { } approved)\n        {\n            return null;', 'if (await versions.ReadCurrentOrganizationAsync(currentProductDay, token) is not { } approved)\n        {\n            Console.WriteLine("DAY62_PIN_CHECK current_organization_missing");\n            return null;')
+          replace_once('if (!await reader.ReadAsync(token)) return null;', 'if (!await reader.ReadAsync(token))\n        {\n            Console.WriteLine("DAY62_PIN_CHECK pinned_run_projection_missing");\n            return null;\n        }')
+          replace_once('        if (run is null || organization is null || current is null || run.ReplayId != selection.ReplayId ||', '''        Console.WriteLine($"DAY62_PIN_CHECK run_present={run is not null}");
+                  Console.WriteLine($"DAY62_PIN_CHECK organization_present={organization is not null}");
+                  Console.WriteLine($"DAY62_PIN_CHECK current_present={current is not null}");
+                  if (run is not null)
+                  {
+                      Console.WriteLine($"DAY62_PIN_CHECK replay_matches={run.ReplayId == selection.ReplayId}");
+                      Console.WriteLine($"DAY62_PIN_CHECK drop_matches={run.DropDay == selection.LastDropDay}");
+                      Console.WriteLine($"DAY62_PIN_CHECK cutoff_matches={run.Cutoff == reader.GetFieldValue<DateOnly>(2)}");
+                      Console.WriteLine($"DAY62_PIN_CHECK business_date_matches={run.BusinessDate == run.Cutoff.AddDays(1)}");
+                      Console.WriteLine($"DAY62_PIN_CHECK business_ordinal_matches={run.Configuration.BusinessDay == run.DropDay + 1}");
+                      Console.WriteLine($"DAY62_PIN_CHECK organization_version_matches={(run.Configuration.OrganizationRevisionId ?? run.Sources.OrganizationHash()) == reader.GetString(3)}");
+                  }
+                  Console.WriteLine($"DAY62_PIN_CHECK policy_matches={reader.GetString(4) == EvidenceProjectionVersion.Current}");
+                  if (organization is not null && current is not null)
+                      Console.WriteLine($"DAY62_PIN_CHECK scope_covered={ProductReplaySelection.IsCoveredByCurrentOrganization(organization, current)}");
+                  if (run is null || organization is null || current is null || run.ReplayId != selection.ReplayId ||''')
+          p.write_text(s)
+          p=Path('src/BackendApi/Modules/Configuration/Persistence/ConfigurationVersionReader.cs')
+          s=p.read_text()
+          replace_once('if (incomplete)\n        {\n            return null;', 'if (incomplete)\n        {\n            Console.WriteLine("DAY62_PIN_CHECK first_install_incomplete");\n            return null;')
+          replace_once('if (candidateId is null)\n        {\n            return null;', 'if (candidateId is null)\n        {\n            Console.WriteLine("DAY62_PIN_CHECK approved_product_revision_missing");\n            return null;')
+          replace_once('""").SingleAsync(cancellationToken))\n        {\n            return null;', '""").SingleAsync(cancellationToken))\n        {\n            Console.WriteLine("DAY62_PIN_CHECK first_install_receipt_missing");\n            return null;')
+          p.write_text(s)
+          PY
+          # Instrument the disposable build only; retain all query limits and authorization.
+          python - <<'PY'
+          from pathlib import Path
+          def patch(path, edits):
+              p = Path(path)
+              s = p.read_text()
+              for old, new in edits:
+                  assert s.count(old) == 1, old
+                  s = s.replace(old, new)
+              p.write_text(s)
+
+          patch('src/BackendApi/Modules/IdentityAccess/Persistence/PostgreSqlScopedQuery.cs', [
+              ('        var rows = new List<JsonElement>();\n        var sql = drillCutoff',
+               '        Console.WriteLine($"DAY62_QUERY_CHECK scoped_read_started relation={statement?.Relation ?? "registered"} snapshot={grant.Snapshot.Id} scope={grant.Request.ScopeId} period_endpoints={metricPeriodEndpoints}");\n        var rows = new List<JsonElement>();\n        var sql = drillCutoff'),
+              ('                if (plan.RootElement[0].GetProperty("Plan").GetProperty("Total Cost").GetDecimal() > MaximumAdHocPlanCost)',
+               '                Console.WriteLine($"DAY62_QUERY_CHECK plan_cost={plan.RootElement[0].GetProperty("Plan").GetProperty("Total Cost").GetDecimal().ToString(System.Globalization.CultureInfo.InvariantCulture)} limit={MaximumAdHocPlanCost}");\n                if (plan.RootElement[0].GetProperty("Plan").GetProperty("Total Cost").GetDecimal() > MaximumAdHocPlanCost)'),
+              ('        // The request grant and restricted role both expire',
+               '        Console.WriteLine($"DAY62_QUERY_CHECK scoped_rows={rows.Count}");\n        // The request grant and restricted role both expire'),
+          ])
+          patch('src/BackendApi/Modules/IdentityAccess/Application/AdHocEvidenceService.cs', [
+              ('        MetricQuestionRead? metricQuestion = null;',
+               '        Console.WriteLine($"DAY62_QUERY_CHECK sql_parsed=True mode={mode}");\n        MetricQuestionRead? metricQuestion = null;'),
+              ('                else if (period is not null && period.From > cutoff)\n                {',
+               '                else if (period is not null && period.From > cutoff)\n                {\n                    Console.WriteLine("DAY62_QUERY_CHECK period_beyond_cutoff=True");'),
+              ('            catch (BoundedEvidenceReadException)\n            {',
+               '            catch (BoundedEvidenceReadException)\n            {\n                Console.WriteLine("DAY62_QUERY_CHECK bounded_read_rejected=True");'),
+              ('        var outcome = rows.Count == 0 ? "data_unavailable" : "available";',
+               '        var outcome = rows.Count == 0 ? "data_unavailable" : "available";\n        Console.WriteLine($"DAY62_QUERY_CHECK evidence_outcome={outcome} rows={rows.Count} reason={reason ?? "none"}");'),
+          ])
+          patch('src/BackendApi/Modules/ManagerInteraction/Application/InteractiveQuestionService.cs', [
+              ('            if ((candidate.Kind == "refused") != (answer.AnswerStatus == "refused_out_of_scope"))',
+               '            Console.WriteLine($"DAY62_QUERY_CHECK answer_status={answer.AnswerStatus}");\n            if ((candidate.Kind == "refused") != (answer.AnswerStatus == "refused_out_of_scope"))'),
+          ])
+          PY
+          dotnet build src/BackendApi/OrgPilot.BackendApi.csproj -c Release -o "$RUNNER_TEMP/day62-api"
+          export ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=http://127.0.0.1:5080
+          export ProductLogin__Enabled=false DAY62_TEST_BRIDGE=1
+          export ConnectionStrings__Product="Host=127.0.0.1;Database=orgpilot;Username=orgpilot_api;Password=$DAY62_PASSWORD;Timeout=5;GSS Encryption Mode=Disable"
+          export Archive__RootPath="$RUNNER_TEMP/day62/archive" DATA_DIR="$GITHUB_WORKSPACE/docs/arka_dataset"
+          export OUTPUT_DIR="$RUNNER_TEMP/day62-output"
+          mkdir -p "$OUTPUT_DIR"
+          export DecisionFollowUp__FirstBusinessDay="$(TZ=Asia/Tehran date -d '75 days ago' +%F)"
+          dotnet "$RUNNER_TEMP/day62-api/OrgPilot.BackendApi.dll" > "$RUNNER_TEMP/day62-api.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/day62-api.pid"
+          for i in $(seq 1 60); do
+            if curl -fsS --max-time 2 http://127.0.0.1:5080/health/ready >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          echo "::error::Backend readiness failed"
+          exit 1
+      - name: Real question graph with simulated provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -r src/AgentRuntime/requirements.txt
+          export AGENT_DATABASE_DSN="host=127.0.0.1 port=5432 dbname=orgpilot user=orgpilot_agent_login password=$DAY62_PASSWORD"
+          export PYTHONPATH="$GITHUB_WORKSPACE/src/AgentRuntime"
+          python test-fixtures/day62-assistant/mock_question.py
+      - name: Diagnose backend query (redacted)
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, re
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          log = root / "day62-api.log"
+          out = root / "day62-chat-results"
+          out.mkdir(exist_ok=True)
+          raw = log.read_text(errors="replace") if log.exists() else ""
+          # Extract exception class, SQLSTATE, and code locations, never raw request or log payloads.
+          types = sorted(set(re.findall(r'\b(?:[A-Za-z_]\w*\.)+[A-Za-z_]\w*Exception\b', raw)))
+          states = sorted(set(re.findall(r'\b(?:SqlState:\s*|PostgresException:\s*)([0-9A-Z]{5})\b', raw)))
+          frames = sorted(set(re.findall(r'\bat (OrgPilot\.[\w.$+<>]+)\(', raw)))
+          reasons = []
+          for known in ("Replay pin unavailable", "Unexpected replay day",
+                        "No current authorized evidence projection is available.",
+                        "A question needs a bounded text and valid question and session references.",
+                        "Invalid question scope or query mode.", "Unsupported evidence resource."):
+              if known in raw:
+                  reasons.append(known)
+          for label, pattern in (
+              ("missing_relation", r'relation "([A-Za-z_][A-Za-z0-9_.]*)" does not exist'),
+              ("missing_column", r'column "([A-Za-z_][A-Za-z0-9_.]*)" does not exist'),
+              ("denied_table", r'permission denied for table ([A-Za-z_][A-Za-z0-9_.]*)'),
+              ("denied_schema", r'permission denied for schema ([A-Za-z_][A-Za-z0-9_.]*)'),
+              ("missing_service", r'Unable to resolve service for type \x27([A-Za-z_][A-Za-z0-9_.+`]*)\x27'),
+          ):
+              reasons.extend(label + ": " + match for match in sorted(set(re.findall(pattern, raw))))
+          pins = sorted(set(re.findall(r"DAY62_PIN_CHECK ([a-z_]+(?:=(?:True|False))?)", raw)))
+          checks = re.findall(r"DAY62_QUERY_CHECK ([^\r\n]+)", raw)
+          diagnostic = {"query_checks": checks, "replay_pin_checks": pins, "backend_log_present": log.exists(), "exception_types": types,
+                        "sqlstates": states, "application_frames": frames[:60], "known_reasons": reasons}
+          payload = json.dumps(diagnostic, indent=2)
+          (out / "backend-diagnostic.json").write_text(payload)
+          print(payload)
+          PY
+      - name: Compare persisted evidence and read receipts (isolated database)
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! docker exec day62-chat-db pg_isready -U orgpilot_admin -d orgpilot >/dev/null 2>&1; then
+            echo "Diagnostic database unavailable"
+            exit 0
+          fi
+          docker exec -i day62-chat-db psql -X -qAt -v ON_ERROR_STOP=1 -U orgpilot_admin -d orgpilot <<'SQL' | tee "$RUNNER_TEMP/day62-chat-results/query-inventory.json"
+          WITH receipts AS (
+              SELECT snapshot_id, outcome
+              FROM scoped_evidence.read_receipts
+              WHERE question_id LIKE 'day62-%' AND manager_id='M01'
+                AND scope_id='ORG' AND validated_sql IS NOT NULL
+          ), inventory AS (
+              SELECT p.snapshot_id, p.cutoff,
+                     EXISTS (SELECT 1 FROM scoped_evidence.metric_history_manifests m
+                             WHERE m.snapshot_id=p.snapshot_id) AS manifest_present,
+                     (SELECT count(*) FROM scoped_evidence.metric_history_points h
+                      WHERE h.snapshot_id=p.snapshot_id AND h.scope_id='ORG'
+                        AND h.measure='K_ORG_ONTIME' AND h.period=DATE '2026-09-21') AS history_rows
+              FROM scoped_evidence.projections p
+              WHERE p.cutoff=DATE '2026-09-21'
+                 OR p.snapshot_id IN (SELECT snapshot_id FROM receipts)
+          )
+          SELECT json_build_object(
+              'receipts', COALESCE((SELECT json_agg(r) FROM receipts r), '[]'::json),
+              'inventory', COALESCE((SELECT json_agg(i) FROM inventory i), '[]'::json));
+          SQL
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: day62-assistant-mock-results
+          path: ${{ runner.temp }}/day62-chat-results/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Cleanup
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/day62-api.pid" ]]; then kill "$(cat "$RUNNER_TEMP/day62-api.pid")" || true; fi
+          docker rm -f -v day62-chat-db || true

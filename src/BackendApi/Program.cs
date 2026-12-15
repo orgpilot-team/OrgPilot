@@ -47,6 +47,8 @@ builder.Services.AddFoundationPersistence(builder.Configuration);
 var chartPolicy = builder.Configuration.GetSection("ChartPresentation").Get<ChartPolicy>() ?? new ChartPolicy();
 chartPolicy.Validate();
 builder.Services.AddSingleton(chartPolicy);
+var maximumAdHocPlanCost = builder.Configuration.GetValue<decimal>("ScopedQuery:MaximumAdHocPlanCost", 10_000);
+ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumAdHocPlanCost);
 var productConnection = builder.Configuration.GetConnectionString("Product")!;
 builder.Services.AddDbContext<ConfigurationDbContext>(options => ConfigurationDbContext.Configure(options, productConnection));
 builder.Services.AddSingleton<IKpiVersionCatalog>(new PostgreSqlKpiCatalog(productConnection));
@@ -145,7 +147,7 @@ builder.Services.AddScoped<IReportDecisionProposals>(services => new ReportDecis
     services.GetRequiredService<ReportPresentationService>()));
 builder.Services.AddScoped(services =>
     new PostgreSqlScopedQuery(services.GetRequiredKeyedService<NpgsqlDataSource>("scoped-evidence"),
-        services.GetService<ProductReplayContext>()));
+        services.GetService<ProductReplayContext>(), maximumAdHocPlanCost));
 builder.Services.AddScoped<IScopedQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<IAdHocEvidenceQueryPort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());
 builder.Services.AddScoped<INativeKpiEvidencePort>(services => services.GetRequiredService<PostgreSqlScopedQuery>());

@@ -67,3 +67,20 @@
   outline: 2px solid var(--didrah-color-focus-ring);
   outline-offset: -2px;
 }
+
+.didrah-product-chart-scale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--didrah-space-compact);
+  margin-block-end: var(--didrah-space-compact);
+  padding-inline: .65rem;
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-caption);
+}
+
+.didrah-product-chart-scale button:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: 2px;
+}
