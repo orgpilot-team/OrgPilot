@@ -27,6 +27,39 @@ internal static class QuestionAnswerChecks
             row.GetProperty("source_query_id").GetString() == "registered-source" &&
             !output.TryGetProperty("sql", out _), "QA preserves exact query values and lineage in the formal schema");
 
+        using var delivery = JsonDocument.Parse("""
+            [{"measure":"KPI","period":"2026-09-20","value":97.6,"source_query_id":"delivery-source"},
+             {"measure":"KPI","period":"2026-09-21","value":97.3,"source_query_id":"delivery-source"}]
+            """);
+        var firstDay = new DateOnly(2026, 9, 20);
+        var lastDay = firstDay.AddDays(1);
+        var deliveryDefinitions = new Dictionary<string, ScopedReportDefinition>
+        {
+            ["delivery-source"] = new("delivery-definition", "KPI", "ORG", "تحویل به‌موقع", "%",
+                1, "threshold", null, null, null, 1, [])
+        };
+        var deliveryRows = delivery.RootElement.EnumerateArray().ToArray();
+        var singleRead = new EvidenceRead(query, "available", [deliveryRows[1]])
+        {
+            MetricQuestion = new(new(lastDay, lastDay), lastDay, false, 0, false)
+        };
+        var single = ScopedQuestionAnswerService.FromAuthorizedRead("single", actor, singleRead, deliveryDefinitions);
+        Check(single.AnswerFa == "در تاریخ ۱۴۰۵/۰۶/۳۰، «تحویل به‌موقع» 97.3 درصد بوده است." &&
+            single.Rows?.Single()["value"].GetDecimal() == 97.3m,
+            "A dated metric answer uses its verified name and unit, without repeating the date");
+        var comparison = ScopedQuestionAnswerService.FromAuthorizedRead("comparison", actor,
+            new EvidenceRead(query, "available", deliveryRows)
+            {
+                MetricQuestion = new(new(firstDay, lastDay), lastDay, false, 0, false)
+            }, deliveryDefinitions);
+        Check(comparison.AnswerFa.Contains("از 97.6 درصد به 97.3 درصد کاهش یافته است", StringComparison.Ordinal) &&
+            comparison.Rows?.Count == 2 &&
+            !comparison.AnswerFa.Contains("داده‌های مشاهده‌شده", StringComparison.Ordinal),
+            "A metric follow-up explains the direction without repeating observed dates or changing values");
+        Check(ScopedQuestionAnswerService.FromAuthorizedRead("fallback", actor, singleRead).AnswerFa
+            .Contains("«KPI» 97.3", StringComparison.Ordinal),
+            "A missing verified definition retains the numeric answer without inventing a unit");
+
         foreach (var state in new[] { "data_unavailable", "refused_out_of_scope" })
         {
             var empty = ScopedQuestionAnswerService.FromAuthorizedRead("Q07", actor, new(query, state, []));

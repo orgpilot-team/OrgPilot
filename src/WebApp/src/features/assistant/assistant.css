@@ -357,6 +357,16 @@
   white-space: pre-line;
 }
 
+.didrah-assistant-message[data-author="assistant"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.didrah-assistant-answer-charts {
+  inline-size: 100%;
+  min-inline-size: 0;
+  justify-self: stretch;
+}
+
 .didrah-assistant-message[data-author="assistant"] > .didrah-assistant-message-content,
 .didrah-assistant-brief :is(.didrah-assistant-brief-health, .didrah-assistant-brief-list) p {
   max-inline-size: min(100%, 72ch);

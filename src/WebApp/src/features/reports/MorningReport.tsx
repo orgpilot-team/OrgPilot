@@ -1,6 +1,6 @@
 import type { ChartSpec } from '../../shared/api/account-contract'
 import type { PublishedReport } from '../../shared/api/published-report-api'
-import { fullDate } from '../../shared/design-system/patterns/reference-date-format'
+import { chartCategoryDate, fullDate } from '../../shared/design-system/patterns/reference-date-format'
 import { ProductCharts } from '../../shared/visualization/charts/ProductCharts'
 import { confidenceLabel, publicationDate, publishedValue, versionLabel } from './report-format'
 
@@ -19,11 +19,6 @@ const issueType: Record<NonNullable<Issue['type']>, string> = {
   late_correction: 'اصلاح دیرهنگام', other: 'محدودیت داده',
 }
 const integer = new Intl.NumberFormat('fa-IR')
-
-function chartCategory(category: ChartSpec['categories'][number]) {
-  return category.labelFa === category.id && /^\d{4}-\d{2}-\d{2}$/.test(category.id) &&
-    Number.isFinite(Date.parse(category.id)) ? fullDate(category.id) : category.labelFa
-}
 
 export function MorningReport({ report, date }: { report: PublishedReport; date: string }) {
   const { version, presentation: { content, charts, unavailableCharts } } = report.view
@@ -76,7 +71,7 @@ export function MorningReport({ report, date }: { report: PublishedReport; date:
           {content.numbers.length > 0 && <EvidenceTable caption="مقادیر و مراجع ثبت‌شده برای شاخص‌ها" metrics={content.numbers}
             exactValues={report.exactValues} charts={charts} />}
           {(indicatorCharts.length > 0 || unavailableCharts.length > 0) && <div className="didrah-morning-report__charts">
-            <ProductCharts charts={indicatorCharts} unavailable={unavailableCharts} requireExactPlot formatCategory={chartCategory} />
+            <ProductCharts charts={indicatorCharts} unavailable={unavailableCharts} requireExactPlot formatCategory={chartCategoryDate} />
           </div>}
         </div>
       </section>}
@@ -130,7 +125,7 @@ function FindingSection({ finding, charts, exactValues, metrics }: {
         </p>}
     </div>
     {charts.length > 0 && <div className="didrah-morning-report__charts">
-      <ProductCharts charts={charts} unavailable={[]} requireExactPlot formatCategory={chartCategory} />
+      <ProductCharts charts={charts} unavailable={[]} requireExactPlot formatCategory={chartCategoryDate} />
     </div>}
   </div>
 }

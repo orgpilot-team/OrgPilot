@@ -370,8 +370,13 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
                     ctx.QuestionRunId, calendarWeek: week, beyondCutoff: beyondCutoff);
             queryId = read.QueryId;
             chartRowsUnavailable = read.MetricQuestion?.ChartRowsUnavailable == true;
+            var definitions = authorized.Document is null && ctx.QuestionRunId is null &&
+                read is { Outcome: "available", MetricQuestion.CompareTarget: false }
+                ? await ReadAnswerDefinitionsAsync(actor, authorized.Projection, authorized.Request, read,
+                    cancellationToken)
+                : null;
             answer = authorized.Document is null
-                ? ScopedQuestionAnswerService.FromAuthorizedRead(ctx.SubjectRef!, actor, read)
+                ? ScopedQuestionAnswerService.FromAuthorizedRead(ctx.SubjectRef!, actor, read, definitions)
                 : ScopedQuestionAnswerService.FromDocumentRead(ctx.SubjectRef!, actor, read);
 
             if ((candidate.Kind == "refused") != (answer.AnswerStatus == "refused_out_of_scope"))
@@ -483,6 +488,49 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         }
 
         return new(stored.State, stored.ResultRef, stored.ValidationReceiptRef, stored.FailureCode, answer, presentation);
+    }
+
+    private async Task<IReadOnlyDictionary<string, ScopedReportDefinition>> ReadAnswerDefinitionsAsync(
+        AuthenticatedManager actor, EvidenceProjection projection, EvidenceRequest request, EvidenceRead read,
+        CancellationToken cancellationToken)
+    {
+        var definitions = new Dictionary<string, ScopedReportDefinition>(StringComparer.Ordinal);
+        if (request.Resource != EvidenceResource.Metrics)
+        {
+            return definitions;
+        }
+
+        // Resolve only the bounded set of descriptions used by the answer, from verified source references.
+        var references = read.Rows
+            .Where(row => row.TryGetProperty("measure", out var measure) && measure.ValueKind == JsonValueKind.String &&
+                row.TryGetProperty("source_query_id", out var source) && source.ValueKind == JsonValueKind.String &&
+                row.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.Number)
+            .Select(row => (Measure: row.GetProperty("measure").GetString()!,
+                Source: row.GetProperty("source_query_id").GetString()!))
+            .Distinct().Take(3);
+        foreach (var reference in references)
+        {
+            if (policy.Authorize(actor, projection, new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance,
+                request.ScopeId, reference.Measure)) is not { } grant)
+            {
+                continue;
+            }
+
+            try
+            {
+                if (await query.ReadReportDefinitionAsync(grant, reference.Source, cancellationToken) is { } definition &&
+                    definition.KpiId == reference.Measure && definition.ScopeId == request.ScopeId)
+                {
+                    definitions.TryAdd(reference.Source, definition);
+                }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
+                ex is NpgsqlException or TimeoutException or JsonException or InvalidDataException)
+            {
+                // Missing optional presentation metadata must not suppress an authorized numeric answer.
+            }
+        }
+        return definitions;
     }
 
     private async Task<ChartBundle?> BuildChartBundleAsync(TrustedAgentJobContext ctx, AuthenticatedManager actor,

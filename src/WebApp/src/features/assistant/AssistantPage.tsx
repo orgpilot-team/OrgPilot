@@ -9,6 +9,7 @@ import { usePresentationContext } from '../../shared/session/PresentationContext
 import type { QuestionHistoryItem, QuestionStatusView, ScopedPublishedReportVersion, ReportVersionView,
   DocumentStatusView } from '../../shared/api/account-contract'
 import { ProductCharts } from '../../shared/visualization/charts/ProductCharts'
+import { chartCategoryDate } from '../../shared/design-system/patterns/reference-date-format'
 import { HybridEntry } from './HybridEntry'
 import { ConversationTranscript } from './ConversationTranscript'
 import type { ConversationMessage } from './ConversationTranscript'
@@ -32,7 +33,10 @@ function AnswerDetail({status}:{status:QuestionStatusView}) {
   return <>{answer?.definition_used_fa&&<p>{answer.definition_used_fa}</p>}
     {answer?.rows&&answer.rows.length>0&&<details><summary>داده‌های مجاز پاسخ</summary>
       <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(answer.rows,null,2)}</pre></details>}
-    {status.presentation&&<ProductCharts charts={status.presentation.charts} unavailable={status.presentation.unavailableCharts}/>}
+    {status.presentation&&<div className="didrah-assistant-answer-charts">
+      <ProductCharts charts={status.presentation.charts} unavailable={status.presentation.unavailableCharts}
+        requireExactPlot formatCategory={chartCategoryDate}/>
+    </div>}
   </>
 }
 

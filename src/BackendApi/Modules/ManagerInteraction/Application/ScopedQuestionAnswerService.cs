@@ -53,13 +53,14 @@ internal sealed class ScopedQuestionAnswerService(IManagerIdentityResolver ident
         return FromAuthorizedRead(questionId, actor, result);
     }
 
-    internal static ScopedQuestionAnswer FromAuthorizedRead(string questionId, AuthenticatedManager actor, EvidenceRead read)
+    internal static ScopedQuestionAnswer FromAuthorizedRead(string questionId, AuthenticatedManager actor, EvidenceRead read,
+        IReadOnlyDictionary<string, ScopedReportDefinition>? definitions = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(questionId);
         return read.Outcome switch
         {
             "available" when read.QueryId != Guid.Empty && read.Rows.Count > 0 =>
-                new(questionId, actor.Id, "answered", DescribeAvailableRead(read),
+                new(questionId, actor.Id, "answered", DescribeAvailableRead(read, definitions),
                     read.Rows.Select(row => ProjectRow(row, read.QueryId)).ToArray()),
             "refused_out_of_scope" when read.Rows.Count == 0 =>
                 new(questionId, actor.Id, "refused_out_of_scope", "دسترسی به داده‌های این پرسش در دامنهٔ شما مجاز نیست.", null),
@@ -69,7 +70,8 @@ internal sealed class ScopedQuestionAnswerService(IManagerIdentityResolver ident
         };
     }
 
-    private static string DescribeAvailableRead(EvidenceRead read)
+    private static string DescribeAvailableRead(EvidenceRead read,
+        IReadOnlyDictionary<string, ScopedReportDefinition>? definitions)
     {
         if (read.MetricQuestion is not { } metric)
             return "نتیجهٔ پرس‌وجو در جدول آمده است.";
@@ -94,14 +96,23 @@ internal sealed class ScopedQuestionAnswerService(IManagerIdentityResolver ident
             .Take(3)
             .Select(points =>
             {
-                var name = Field(points[^1], "label") ?? Field(points[^1], "measure");
+                var measure = Field(points[^1], "measure");
+                var source = Field(points[^1], "source_query_id");
+                var definition = source is not null && definitions is not null &&
+                    definitions.TryGetValue(source, out var found) && found.KpiId == measure ? found : null;
+                var name = definition?.Name ?? Field(points[^1], "label") ?? measure;
                 if (Field(points[^1], "dimension_value") is { } member)
+                {
                     name = $"{name} ({member})";
+                }
                 var first = Number(points[0], "value");
                 var last = Number(points[^1], "value");
+                var direction = last > first ? "افزایش یافته است" :
+                    last < first ? "کاهش یافته است" : "بدون تغییر مانده است";
+                var unit = definition?.Unit;
                 var values = Field(points[0], "period") != Field(points[^1], "period")
-                    ? $"«{name}» از {Format(first)} به {Format(last)} رسیده است"
-                    : $"مقدار مشاهده‌شدهٔ «{name}» {Format(last)} است";
+                    ? $"«{name}» از {FormatMeasurement(first, unit)} به {FormatMeasurement(last, unit)} {direction}"
+                    : $"«{name}» {FormatMeasurement(last, unit)} بوده است";
                 if (metric.Period is { } range && Number(points[^1], "observations") is { } count &&
                     count < range.Through.DayNumber - range.From.DayNumber + 1)
                     values += $" ({Format(count)} روز دارای داده)";
@@ -109,7 +120,15 @@ internal sealed class ScopedQuestionAnswerService(IManagerIdentityResolver ident
             }).ToArray();
         var examples = samples.Length == 0 ? "" : " " + string.Join("، ", samples) + ".";
         if (!metric.CompareTarget)
+        {
+            // When the observed endpoints match the requested period, state its dates only once.
+            if (samples.Length > 0 && dates.Length > 0 && metric.Period is { } requested &&
+                dates[0] == requested.From && dates[^1] == requested.Through)
+            {
+                return interval + string.Join("، ", samples) + "." + DescribeCutoff(metric);
+            }
             return interval + availability + DescribeCutoff(metric) + examples;
+        }
 
         if (metric.ComparableCount == 0)
         {
@@ -196,6 +215,13 @@ internal sealed class ScopedQuestionAnswerService(IManagerIdentityResolver ident
         value.TryGetDecimal(out var number) ? number : null;
 
     private static string Format(decimal? number) => number?.ToString("G29", CultureInfo.InvariantCulture) ?? "";
+
+    private static string FormatMeasurement(decimal? number, string? unit) => unit switch
+    {
+        "%" => $"{Format(number)} درصد",
+        null or "" => Format(number),
+        _ => $"{Format(number)} {unit}"
+    };
 
     internal static ScopedQuestionAnswer Clarification(string questionId, AuthenticatedManager actor, bool hasDocument) =>
         new(questionId, actor.Id, "clarification_requested", hasDocument
