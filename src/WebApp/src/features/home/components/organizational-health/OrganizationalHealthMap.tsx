@@ -1,59 +1,77 @@
-import { useId } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Panel, SectionHeader } from '../../../../shared/design-system/patterns/Panel'
 import { PanelState } from '../../../../shared/design-system/patterns/PanelState'
-import { healthStatusLabels, OrganizationalHealthNode } from './OrganizationalHealthNode'
+import { HealthDetails, healthStatusLabels, OrganizationalHealthNode, unavailable } from './OrganizationalHealthNode'
 import type { OrganizationalHealthNodeData } from './OrganizationalHealthNode'
+import { connection, layoutHealth } from './health-layout'
 import './organizational-health.css'
 
-function countLeaves(nodes: readonly OrganizationalHealthNodeData[]): number {
-  return nodes.reduce((total, { children }) => total + (children?.length ? countLeaves(children) : 1), 0)
-}
+function HealthNetwork({ root, titleId }: { root: OrganizationalHealthNodeData; titleId: string }) {
+  const [selectedId, select] = useState<string>()
+  const [open, setOpen] = useState(false)
+  const viewport = useRef<HTMLDivElement>(null)
+  const { points, width, height } = useMemo(() => layoutHealth(root), [root])
+  const [hoveredId, setHovered] = useState<string>()
+  const [focusedId, setFocused] = useState<string>()
+  const active = points.find(point => point.node.id === (hoveredId ?? focusedId))
+  const selected = points.find(point => point.node.id === selectedId)
+  useLayoutEffect(() => {
+    const element = viewport.current
+    if (element) element.scrollLeft = (element.clientWidth - element.scrollWidth) / 2
+  }, [width])
 
-function OrganizationalHealthBranches({ nodes, depth = 0 }: {
-  nodes: readonly OrganizationalHealthNodeData[]
-  depth?: number
-}) {
   return (
-    <ul className="organizational-health-branches" data-depth={depth} role="list">
-      {nodes.map(node => (
-        <li className="organizational-health-branch" key={node.id}>
-          <OrganizationalHealthNode node={node} />
-          {node.children && node.children.length > 0 && (
-            <OrganizationalHealthBranches nodes={node.children} depth={depth + 1} />
-          )}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="health-summary" aria-label="تعداد گره‌ها بر اساس وضعیت سلامت">
+        {Object.entries({ ...healthStatusLabels, unavailable }).map(([status, label]) => (
+          <li key={status} data-status={status}>
+            {label}
+            <bdi>{points.filter(({ node }) => (node.classification ?? 'unavailable') === status).length.toLocaleString('fa-IR')}</bdi>
+          </li>
+        ))}
+      </ul>
+      <div className="health-viewport didrah-scrollbar didrah-scrollbar--inset" ref={viewport}
+        role="group" tabIndex={0} aria-labelledby={titleId}>
+        <div className="health-network" style={{ minWidth: width, height }}>
+          <svg viewBox={`${-width / 2} ${-height / 2} ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
+            {points.map(point => {
+              if (!point.parent) return null
+              const lit = point === active || point === active?.parent || point.parent === active
+              const path = connection(point, point.parent)
+              return (
+                <g key={point.node.id} data-status={point.node.classification} data-lit={lit}>
+                  <path d={path} vectorEffect="non-scaling-stroke" />
+                  <path d={path} vectorEffect="non-scaling-stroke" className="health-link-light" />
+                </g>
+              )
+            })}
+          </svg>
+          {points.map(({ node, x, y, size, parent }) => (
+            <OrganizationalHealthNode key={node.id} node={node} parentName={parent?.node.name}
+              onHover={setHovered} onNodeFocus={setFocused}
+              level={!parent ? 'root' : parent.parent ? 'team' : 'unit'}
+              style={{ left: `${50 + 100 * x / width}%`, top: height / 2 + y, width: size, height: size }}
+              onOpen={() => {
+                select(node.id)
+                setOpen(true)
+              }} />
+          ))}
+        </div>
+      </div>
+      <HealthDetails node={selected?.node} parentName={selected?.parent?.node.name} open={open}
+        onClose={() => setOpen(false)} afterClose={() => select(undefined)} />
+    </>
   )
 }
 
 export function OrganizationalHealthMap({ nodes, state }: { nodes?: readonly OrganizationalHealthNodeData[]; state?: ReactNode }) {
   const titleId = useId()
-  const treeStyle = nodes?.length ? {
-    '--health-leaf-count': countLeaves(nodes),
-    '--health-unit-count': nodes.reduce((total, { children }) => total + (children?.length ?? 0), 0),
-  } as CSSProperties : undefined
-
   return (
     <section className="organizational-health-map" aria-labelledby={titleId} dir="rtl">
       <Panel density="compact" surface="raised">
-        <SectionHeader id={titleId} level={2} title="نقشهٔ سلامت سازمان" actions={(
-          <div className="organizational-health-map__key">
-            <span>امتیاز سلامت از ۱۰۰</span>
-            <ul className="organizational-health-map__legend" aria-label="وضعیت‌های سلامت" role="list">
-              {Object.entries(healthStatusLabels).map(([status, label]) => (
-                <li key={status} data-status={status}>{label}</li>
-              ))}
-            </ul>
-          </div>
-        )} />
-        {state ?? (nodes && nodes.length > 0 ? (
-          <div className="organizational-health-map__viewport didrah-scrollbar didrah-scrollbar--inset"
-            role="group" aria-labelledby={titleId} tabIndex={0} style={treeStyle}>
-            <OrganizationalHealthBranches nodes={nodes} />
-          </div>
-        ) : (
+        <SectionHeader id={titleId} level={2} title="نقشهٔ سلامت سازمان" actions={<span>امتیاز سلامت از ۱۰۰</span>} />
+        {state ?? (nodes?.length ? <HealthNetwork root={nodes[0]} titleId={titleId} /> : (
           <PanelState kind="empty" title="دامنه‌ای برای نمایش وجود ندارد" />
         ))}
       </Panel>

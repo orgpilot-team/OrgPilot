@@ -21,13 +21,15 @@ export function mapHealth(value: HomeHealthResponse): readonly OrganizationalHea
   let connected = 0
   function branch({ id, displayName, evidence }: HomeHealthNode): OrganizationalHealthNodeData {
     connected++
-    const { score, classification, warningKpiCount, criticalKpiCount } = evidence
+    const { score, classification, healthyKpiCount, evaluableKpiCount, warningKpiCount, criticalKpiCount } = evidence
     return {
       id,
       name: displayName ?? id,
       score: score === null ? null : Number(score),
       classification: classification === 'healthy' || classification === 'warning' || classification === 'critical'
         ? classification : null,
+      healthyCount: healthyKpiCount === null ? null : Number(healthyKpiCount),
+      evaluableCount: evaluableKpiCount === null ? null : Number(evaluableKpiCount),
       warningCount: warningKpiCount === null ? null : Number(warningKpiCount),
       criticalCount: criticalKpiCount === null ? null : Number(criticalKpiCount),
       children: children.get(id)?.map(branch),

@@ -7,6 +7,7 @@ import { readDecisionDetails, readHomeDecisions, readHomeHealth, readHomeSignals
 import { filterDecisions, mapDecision, mapDecisionDetails } from '../../src/features/home/senior/home-decisions.ts'
 import { impactChartData, mapImpactCard, mapImpactDetails } from '../../src/features/home/senior/home-impact.ts'
 import { mapHealth, mapSignals } from '../../src/features/home/senior/home-monitoring.ts'
+import { layoutHealth } from '../../src/features/home/components/organizational-health/health-layout.ts'
 import { formatHomeNumber } from '../../src/features/home/home-format.ts'
 
 const id = '10000000-0000-0000-0000-000000000000'
@@ -83,14 +84,30 @@ test('health maps newly authorized descendants and keeps the recorded classifica
   const [org] = mapHealth(health)
   assert.equal(org.name, 'ORG')
   assert.equal(org.classification, 'warning')
-  assert.deepEqual([org.warningCount, org.criticalCount], [2, 1])
+  assert.deepEqual([org.healthyCount, org.warningCount, org.criticalCount, org.evaluableCount], [3, 2, 1, 6])
   assert.deepEqual(org.children.map(node => [node.id, node.name, node.score, node.classification, node.children]),
     [['UNIT', 'Exact Name', null, null, undefined]])
   const [revised] = mapHealth({ ...health, nodes: [...health.nodes, newTeam] })
   assert.deepEqual(revised.children[0].children, [{ id: 'TEAM', name: 'تیم مارکت‌پلیس', score: null,
-    classification: null, warningCount: 0, criticalCount: 0, children: undefined }])
+    classification: null, healthyCount: 3, evaluableCount: 6, warningCount: 0, criticalCount: 0, children: undefined }])
   assert.throws(() => mapHealth({ ...health, nodes: [...health.nodes, { ...newTeam, parentId: 'UNKNOWN' }] }),
     /Disconnected Home health hierarchy/)
+})
+
+test('health layout preserves parent links, spacing and positions across readings and input order', () => {
+  const rows = [...health.nodes, newTeam, { ...health.nodes[1], id: 'SECOND' }]
+  const layout = nodes => layoutHealth(mapHealth({ ...health, nodes })[0]).points
+  const positions = nodes => layout(nodes).map(({ node, parent, x, y }) => [node.id, parent?.node.id, x, y])
+  assert.deepEqual(positions(rows), positions(rows.toReversed().map(row => ({ ...row, evidence: healthEvidence }))))
+  const points = layout(rows)
+  assert.equal(points.length, rows.length)
+  assert.equal(points.find(point => point.node.id === 'TEAM').parent.node.id, 'UNIT')
+  assert.deepEqual([points[0].x, points[0].y], [0, 0])
+  for (const [index, point] of points.entries()) {
+    for (const other of points.slice(0, index)) {
+      assert.ok(Math.hypot(point.x - other.x, point.y - other.y) >= (point.size + other.size) / 2 + 24)
+    }
+  }
 })
 
 test('signals preserve ranked groups, exact member readings and separate bounded totals', () => {

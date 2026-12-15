@@ -1,10 +1,12 @@
-.organizational-health-map {
-  --health-connector: var(--didrah-color-border-control);
-  --health-node-inset: calc(var(--didrah-space-compact) / 2);
-  --health-branch-gap: var(--health-node-inset);
-
+.organizational-health-map,
+.health-details {
+  --health-status: var(--didrah-color-text-secondary);
   min-inline-size: 0;
 }
+
+:is(.organizational-health-map, .health-details) [data-status='critical'] { --health-status: var(--didrah-color-status-critical); }
+:is(.organizational-health-map, .health-details) [data-status='warning'] { --health-status: var(--didrah-color-status-warning); }
+:is(.organizational-health-map, .health-details) [data-status='healthy'] { --health-status: var(--didrah-color-status-success); }
 
 .organizational-health-map .didrah-section-header h2 {
   font: var(--didrah-type-heading-3);
@@ -12,307 +14,276 @@
   line-height: 1.28;
 }
 
-.organizational-health-map__key,
-.organizational-health-map__legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--didrah-space-gap);
-}
-
-.organizational-health-map__key {
+.organizational-health-map .didrah-section-actions,
+.health-summary {
   color: var(--didrah-color-text-secondary);
   font: var(--didrah-type-caption);
 }
 
-.organizational-health-map__legend {
+.health-summary,
+.health-summary li,
+.health-details__row {
+  display: flex;
+  align-items: center;
+  gap: var(--didrah-space-gap);
+}
+
+.health-summary {
+  justify-content: center;
+  flex-wrap: wrap;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.organizational-health-map__legend li {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--health-node-inset);
+.health-summary li {
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--health-status) 7%, var(--didrah-color-surface-overlay));
+  border: 1px solid color-mix(in srgb, var(--health-status) 22%, transparent);
 }
 
-.organizational-health-map__legend li::before {
-  inline-size: 0.375rem;
-  block-size: 0.375rem;
+.health-summary li::before {
+  content: '';
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--health-status);
-  content: '';
 }
 
-.organizational-health-map__viewport {
-  --health-unit-inset: min(var(--didrah-space-compact), 1cqi);
-  --health-team-ring-min: 3.75rem;
-  --health-branch-insets: calc(2 * var(--health-unit-inset) * var(--health-unit-count) +
-    var(--health-node-inset) * var(--health-leaf-count));
-  --health-team-ring: min(clamp(var(--health-team-ring-min), calc(16dvh - 32px), 8rem),
-    max(var(--health-team-ring-min), calc((100cqi - var(--health-branch-insets)) / (1.25 * var(--health-leaf-count)))));
+.health-summary bdi {
+  color: var(--didrah-color-text-primary);
+  font: var(--didrah-type-control);
+}
 
-  container-type: inline-size;
+.health-viewport {
+  min-width: 0;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
 }
 
-.organizational-health-map__viewport:focus-visible {
+.health-viewport:focus-visible {
   outline: 2px solid var(--didrah-color-focus-ring);
   outline-offset: -2px;
 }
 
-.organizational-health-branches {
+.health-network {
   position: relative;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  inline-size: max-content;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  background:
+    radial-gradient(ellipse closest-side, color-mix(in srgb, var(--didrah-color-brand-indigo) 13%, transparent), transparent),
+    radial-gradient(ellipse at center, transparent 45%, color-mix(in srgb, var(--didrah-color-canvas) 32%, transparent));
+  border-radius: var(--didrah-radius-panel);
 }
 
-.organizational-health-map__viewport > .organizational-health-branches {
-  min-inline-size: 100%;
-  padding-block: var(--didrah-space-compact);
-}
-
-.organizational-health-branches[data-depth='0'] > .organizational-health-branch:only-child {
-  flex: 1 0 auto;
-}
-
-.organizational-health-branch {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.organizational-health-branch > .organizational-health-branches {
-  margin-block-start: 8px;
-  padding-block-start: var(--health-branch-gap);
-}
-
-.organizational-health-branch > .organizational-health-branches::before {
+.health-network svg {
   position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: 50%;
-  block-size: var(--health-branch-gap);
-  border-inline-start: 1px solid var(--health-connector);
-  content: '';
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: color-mix(in srgb, var(--didrah-color-brand-indigo) 35%, var(--didrah-color-border-control));
+  stroke-width: 1.25;
+  pointer-events: none;
 }
 
-.organizational-health-branch .organizational-health-branch {
-  padding-block-start: var(--health-branch-gap);
-  padding-inline: calc(var(--health-node-inset) / 2);
+.health-network g {
+  stroke: color-mix(in srgb, var(--health-status) 28%, var(--didrah-color-border-control));
 }
 
-.organizational-health-branch > .organizational-health-branches[data-depth='1'] {
-  align-self: stretch;
-  inline-size: auto;
-  min-inline-size: max-content;
+.health-network .health-link-light {
+  stroke: var(--health-status);
+  stroke-width: 5;
+  opacity: 0.07;
 }
 
-.organizational-health-branches[data-depth='1'] > .organizational-health-branch {
-  flex: 1 0 auto;
-  padding-inline: var(--health-unit-inset);
+.health-network g[data-lit='true'] {
+  stroke: var(--health-status);
+  stroke-width: 2;
 }
 
-/* Each child draws its half of the sibling line and the drop to its node. */
-.organizational-health-branch .organizational-health-branch::before,
-.organizational-health-branch .organizational-health-branch::after {
-  position: absolute;
-  box-sizing: border-box;
-  inset-block-start: 0;
-  inline-size: 50%;
-  block-size: var(--health-branch-gap);
-  content: '';
+.health-network g[data-lit='true'] .health-link-light {
+  opacity: 0.2;
+  stroke-width: 8;
 }
 
-.organizational-health-branch .organizational-health-branch::before {
-  inset-inline-end: 50%;
-  border-block-start: 1px solid var(--health-connector);
+.organizational-health-node,
+.health-details__hero strong {
+  --glow: color-mix(in srgb, var(--health-status) 22%, transparent);
+  --rim: color-mix(in srgb, var(--health-status) 74%, var(--didrah-color-border-control));
+  --shine: color-mix(in srgb, white 24%, transparent);
+  --shade: color-mix(in srgb, var(--didrah-color-canvas) 84%, var(--health-status));
+  background:
+    radial-gradient(ellipse 52% 25% at 37% 8%, var(--shine), transparent 96%),
+    radial-gradient(circle at 50% 118%, var(--glow), transparent 50%),
+    radial-gradient(circle at 46% 39%, var(--didrah-color-surface-overlay) 18%, var(--shade) 64%, var(--rim) 94%);
+  border: 1px solid var(--rim);
+  border-radius: 50%;
+  box-shadow: inset 0 2px 3px var(--shine), inset 0 -4px 9px var(--glow),
+    0 0 0 3px color-mix(in srgb, var(--health-status) 6%, transparent),
+    0 0 24px var(--glow), 0 13px 22px -10px color-mix(in srgb, black 35%, transparent);
 }
 
-.organizational-health-branch .organizational-health-branch::after {
-  inset-inline-start: 50%;
-  border-block-start: 1px solid var(--health-connector);
-  border-inline-start: 1px solid var(--health-connector);
-}
-
-.organizational-health-branch .organizational-health-branch:first-child::before,
-.organizational-health-branch .organizational-health-branch:last-child::after {
-  border-block-start: 0;
+[data-theme='light'] :is(.organizational-health-node, .health-details__hero strong) {
+  --shine: color-mix(in srgb, white 85%, transparent);
+  --glow: color-mix(in srgb, var(--health-status) 14%, transparent);
+  --shade: color-mix(in srgb, var(--didrah-color-surface-raised) 90%, var(--health-status));
 }
 
 .organizational-health-node {
-  --health-ring-size: var(--health-team-ring);
-  --health-score-font: var(--didrah-type-heading-3);
-  --health-arc: var(--didrah-color-brand-primary);
-  --health-track: color-mix(in srgb, var(--health-arc) 25%, var(--didrah-color-border-subtle));
-  --health-glow: var(--didrah-color-brand-indigo);
-  --health-glow-opacity: .13;
-  --health-status-glow-opacity: .23;
-  --health-separator: var(--didrah-color-border-control);
-
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   box-sizing: border-box;
-  display: grid;
-  justify-items: center;
-  gap: var(--health-node-inset);
-  inline-size: max(4.625rem, calc(var(--health-ring-size) * 1.25));
+  padding: 0;
   color: var(--didrah-color-text-primary);
-  text-align: center;
+  font: var(--didrah-type-control);
+  cursor: pointer;
 }
 
-.organizational-health-branches[data-depth='0'] > .organizational-health-branch > .organizational-health-node {
-  --health-ring-size: calc(var(--health-team-ring) + 2.25rem);
-  --health-score-font: var(--didrah-type-kpi);
+.organizational-health-node[data-level='root'] {
+  font: var(--didrah-type-heading-3);
+  font-weight: var(--didrah-weight-semibold);
 }
 
-.organizational-health-branches[data-depth='1'] > .organizational-health-branch > .organizational-health-node {
-  --health-ring-size: calc(var(--health-team-ring) + 1rem);
-  --health-score-font: var(--didrah-type-heading-2);
+.organizational-health-node[data-level='root']::before,
+.organizational-health-node[data-level='root']::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+  border-radius: 50%;
+  border: 1px solid var(--glow);
+  box-shadow: 0 0 32px var(--glow);
+  pointer-events: none;
 }
 
-[data-theme='dark'] .organizational-health-node {
-  --health-arc: #7ea5ff;
-  --health-track: #2c365b;
-  --health-glow-opacity: .25;
-  --health-status-glow-opacity: .35;
-  --health-separator: #8295dd;
+.organizational-health-node[data-level='root']::after {
+  inset: -16px;
+  border-color: transparent;
+  border-block-color: var(--rim);
+  transform: rotate(-32deg);
+  opacity: 0.62;
+  box-shadow: none;
 }
 
-.organizational-health-map [data-status='critical'] { --health-status: var(--didrah-color-status-critical); }
-.organizational-health-map [data-status='warning'] { --health-status: var(--didrah-color-status-warning); }
-.organizational-health-map [data-status='healthy'] { --health-status: var(--didrah-color-status-success); }
+.organizational-health-node:is(:hover, :focus-visible) {
+  border-color: var(--health-status);
+  box-shadow: inset 0 2px 5px var(--shine), inset 0 -5px 16px var(--glow),
+    0 0 0 5px var(--glow), 0 0 38px var(--glow);
+}
 
-.organizational-health-ring {
-  container: health-ring / inline-size;
-  position: relative;
+@media (prefers-reduced-motion: no-preference) {
+  .organizational-health-node {
+    transition: transform 180ms ease-out, box-shadow 180ms ease-out;
+  }
+
+  .organizational-health-node:is(:hover, :focus-visible) {
+    transform: translate(-50%, calc(-50% - 4px)) scale(1.035);
+  }
+
+  .health-network g,
+  .health-link-light {
+    transition: stroke 160ms ease, opacity 160ms ease, stroke-width 160ms ease;
+  }
+}
+
+.organizational-health-node:focus-visible {
+  outline: 2px solid var(--didrah-color-focus-ring);
+  outline-offset: 5px;
+}
+
+.organizational-health-node bdi {
+  max-width: 78%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+.organizational-health-node strong {
+  font: var(--didrah-type-heading-2);
+  font-weight: var(--didrah-weight-semibold);
+  line-height: 1.3;
+}
+
+.organizational-health-node[data-level='root'] strong {
+  font-size: 2.5rem;
+}
+
+.organizational-health-node[data-level='unit'] strong {
+  font-size: 1.75rem;
+}
+
+.organizational-health-node > span {
+  font: var(--didrah-type-caption);
+  color: color-mix(in srgb, var(--health-status) 60%, var(--didrah-color-text-primary));
+}
+
+.health-details {
+  display: grid;
+  gap: var(--didrah-space-gap);
+  font: var(--didrah-type-control);
+  color: var(--didrah-color-text-secondary);
+}
+
+.health-details__row {
+  justify-content: space-between;
+}
+
+.health-details__row :is(strong, bdi) {
+  color: var(--didrah-color-text-primary);
+}
+
+.health-details__row[data-status] span {
+  min-width: 4em;
+}
+
+.health-details__track {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--didrah-color-border-subtle);
+}
+
+.health-details__track div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--health-status);
+}
+
+
+.health-details__hero {
+  display: flex;
+  align-items: center;
+  gap: var(--didrah-space-inset);
+  margin-block: 6px 12px;
+  padding: var(--didrah-space-inset);
+  border-radius: var(--didrah-radius-panel);
+  background: linear-gradient(115deg, var(--didrah-color-surface-raised), color-mix(in srgb, var(--health-status) 10%, var(--didrah-color-surface-overlay)));
+}
+
+.health-details__hero strong {
   display: grid;
   place-items: center;
-  inline-size: var(--health-ring-size);
-  aspect-ratio: 1;
-  isolation: isolate;
+  width: 100px;
+  height: 100px;
+  flex: none;
+  color: var(--didrah-color-text-primary);
+  font: var(--didrah-type-heading-2);
 }
 
-.organizational-health-ring::before,
-.organizational-health-ring::after {
-  position: absolute;
-  z-index: -1;
-  content: '';
-}
-
-.organizational-health-ring::before {
-  inset: -12.5%;
-  opacity: var(--health-glow-opacity);
-  background: radial-gradient(circle closest-side, transparent 70.3%,
-    var(--health-glow) 71.5%, color-mix(in srgb, var(--health-glow) 42%, transparent) 78.5%,
-    color-mix(in srgb, var(--health-glow) 8%, transparent) 86.5%, transparent 100%);
-}
-
-.organizational-health-ring::after {
-  inset: 12.1875%;
-  border-radius: 50%;
-  opacity: var(--health-status-glow-opacity);
-  background: radial-gradient(circle closest-side, transparent 50%,
-    color-mix(in srgb, var(--health-status, transparent) 8%, transparent) 72%,
-    color-mix(in srgb, var(--health-status, transparent) 46%, transparent) 90%, var(--health-status, transparent));
-}
-
-.organizational-health-ring svg {
-  position: absolute;
-  inset: 0;
-  inline-size: 100%;
-  block-size: 100%;
-  fill: none;
-}
-
-.organizational-health-ring__track {
-  stroke: var(--health-track);
-  stroke-opacity: .75;
-}
-
-.organizational-health-ring__arc {
-  stroke: var(--health-arc);
-  stroke-linecap: round;
-}
-
-.organizational-health-ring > bdi {
-  z-index: 1;
-  max-inline-size: 76%;
-  font: var(--didrah-type-control);
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-
-.organizational-health-node__score {
-  margin: 0;
-  font: var(--didrah-type-caption);
-}
-
-.organizational-health-node__score bdi {
-  font: var(--health-score-font);
-}
-
-.organizational-health-node__meta {
-  display: grid;
-  grid-template-rows: 2px 1fr 2px;
-  align-items: center;
-  inline-size: min(100%, max(var(--health-ring-size), 5.5rem));
-  min-block-size: 1lh;
-  font: var(--didrah-type-caption);
-}
-
-.organizational-health-node__separator {
+.health-details__hero b {
   display: block;
-  inline-size: 100%;
-  block-size: 2px;
-  color: var(--health-separator);
+  color: color-mix(in srgb, var(--health-status) 64%, var(--didrah-color-text-primary));
+  font: var(--didrah-type-heading-3);
 }
 
-.organizational-health-node__counts {
-  display: flex;
-  justify-content: center;
-  gap: var(--didrah-space-compact);
-  margin: 0;
-  padding: 0;
-  direction: rtl;
-  line-height: 1.2;
-  list-style: none;
-}
-
-.organizational-health-node__counts li {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--health-node-inset);
-}
-
-.organizational-health-node__counts .anticon {
-  display: inline-flex;
-  color: var(--health-status);
-}
-
-.organizational-health-node__counts li[data-quiet='true'] .anticon {
-  opacity: .55;
-}
-
-@container health-ring (max-width: 4.5rem) {
-  .organizational-health-ring > bdi {
-    max-inline-size: 82%;
-    font: var(--didrah-type-caption);
-    line-height: 1.2;
-  }
-}
-
-@media (max-height: 700px) {
-  .organizational-health-map__viewport > .organizational-health-branches {
-    padding-block: var(--health-node-inset);
-  }
-
-  .organizational-health-node {
-    gap: calc(var(--health-node-inset) / 2);
-  }
+.health-details__row bdi {
+  min-width: 2em;
+  text-align: end;
 }
