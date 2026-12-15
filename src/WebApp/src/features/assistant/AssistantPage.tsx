@@ -1,4 +1,4 @@
-import { ArrowsAltOutlined, CloseOutlined, HistoryOutlined, PlusOutlined, PushpinFilled, PushpinOutlined, ShrinkOutlined } from '@ant-design/icons'
+import { ArrowsAltOutlined, CloseOutlined, FileTextOutlined, HistoryOutlined, PlusOutlined, PushpinFilled, PushpinOutlined, ShrinkOutlined } from '@ant-design/icons'
 import { Button, Input } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
@@ -28,6 +28,22 @@ const suggestedQuestions = ['کدام شاخص‌ها از هدف این هفت�
   'کدام اقدام‌های باز به پیگیری من نیاز دارند؟']
 const statusLabels:Record<string,string>={ready:'در صف پردازش',leased:'در حال پردازش',failed:'پردازش ناموفق بود',blocked:'پردازش متوقف شده',
   succeeded:'پاسخ آماده است'}
+const failureLabels: Readonly<Record<string,string>> = {
+  'input-limit':'حجم ورودی از ظرفیت تنظیم‌شدهٔ مدل بیشتر است. متن کوتاه‌تری انتخاب کنید.',
+  'budget-exhausted':'سقف بودجهٔ مدل به پایان رسیده است.',
+  'budget-context-unavailable':'تنظیمات بودجهٔ مدل در دسترس نیست.',
+  'provider-http':'سرویس مدل درخواست را نپذیرفت. اتصال و تنظیمات مدل را بررسی کنید.',
+  'transport-unknown':'ارتباط با سرویس مدل برقرار نشد یا پاسخ کامل دریافت نشد.',
+  'invalid-usage':'سرویس مدل اطلاعات مصرف معتبر ارائه نکرد.',
+  'invalid-completion':'پاسخ مدل ناقص یا نامعتبر بود.',
+  'invalid-model-route':'مدل پاسخ را در قالب قابل پردازش ارائه نکرد.',
+  'usage-bound-exceeded':'مصرف مدل از سقف تنظیم‌شده فراتر رفت.',
+  'cutoff':'مهلت پردازش پرسش پایان یافت.',
+  'response-limit':'حجم پاسخ مدل از حد مجاز بیشتر بود.',
+  'call-exhausted':'تعداد تلاش‌های مجاز فراخوانی مدل پایان یافت.',
+  'authorization-denied':'دسترسی به کانتکست یا نسخهٔ گزارش تأیید نشد.',
+  'validation-rejected':'پاسخ پیشنهادی از اعتبارسنجی شواهد عبور نکرد.',
+}
 const clock = new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tehran'})
 function AnswerDetail({status}:{status:QuestionStatusView}) {
   const answer=status.answer
@@ -374,7 +390,8 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
     messages.push({id:item.jobId,author:'manager',time:clock.format(new Date(item.createdAt)),blocks:[{kind:'paragraph',text:item.text}]})
     const state=statuses[item.jobId]
     messages.push({id:item.jobId+'/answer',author:'assistant',blocks:[{kind:'paragraph',
-      text:state?.answer?.answer_fa??(statusFailures.includes(item.jobId)?'وضعیت پاسخ در دسترس نیست؛ برای پیگیری دوباره گفت‌وگو را باز کنید.':statusLabels[state?.state??'ready']??'وضعیت نامشخص')}],
+      text:state?.answer?.answer_fa??(state?.state==='failed'&&state.failureCode&&failureLabels[state.failureCode]
+        ?failureLabels[state.failureCode]:statusFailures.includes(item.jobId)?'وضعیت پاسخ در دسترس نیست؛ برای پیگیری دوباره گفت‌وگو را باز کنید.':statusLabels[state?.state??'ready']??'وضعیت نامشخص')}],
       presentation:state?.answer?<AnswerDetail status={state}/>:statusFailures.includes(item.jobId)?
         <Button size="small" onClick={()=>void retryQuestionStatus(item)}>تلاش دوباره برای پیگیری پاسخ</Button>:undefined})
   }
@@ -451,11 +468,17 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
         {contextHistorical&&<p role="status">تحلیل نسخهٔ تاریخی انتخاب‌شده: <bdi>{context?.snapshotId}</bdi>. دادهٔ جاری جایگزین نمی‌شود.</p>}
         {documentSelected&&canReferenceDocument&&<p role="status">سندِ اعتبارسنجی‌شده به پرسش بعدی ارجاع داده می‌شود.</p>}
         {reportRef&&<div className="didrah-assistant-report-attachment" role="group" aria-label="گزارش پیوست‌شده">
-          <div>
-            <strong>گزارش صبحگاهی پیوست‌شده</strong>
-            {report?<p>{fullDate(report.dataThrough)} · داده‌ها تا این تاریخ · {report.versionKind==='restated'?'نسخهٔ اصلاح‌شده':'نسخهٔ اولیه'}</p>
-              :<p role="status">در حال بررسی نسخهٔ گزارش</p>}
-            {report&&reportSelection&&<blockquote>{reportSelection}</blockquote>}
+          <FileTextOutlined aria-hidden className="didrah-assistant-report-attachment-icon" />
+          <div className="didrah-assistant-report-attachment-content">
+            <div className="didrah-assistant-report-attachment-title">
+              <strong>گزارش صبحگاهی</strong>
+              {report?<span>{fullDate(report.dataThrough)} · {report.versionKind==='restated'?'اصلاح‌شده':'اولیه'}</span>
+                :<span role="status">در حال بررسی نسخه</span>}
+            </div>
+            {report&&reportSelection&&<details className="didrah-assistant-report-selection">
+              <summary title={reportSelection}>{reportSelection}</summary>
+              <p>{reportSelection}</p>
+            </details>}
           </div>
           <Button type="text" size="small" icon={<CloseOutlined aria-hidden />}
             aria-label={conversation?'گفت‌وگوی جدید بدون گزارش':'حذف پیوست گزارش'} disabled={busy}

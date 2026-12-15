@@ -645,28 +645,62 @@
 .didrah-assistant-report-attachment {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
+  inline-size: fit-content;
+  max-inline-size: 100%;
   min-inline-size: 0;
   gap: var(--didrah-space-compact);
-  padding: var(--didrah-space-inset);
+  padding: 4px var(--didrah-space-compact);
+  margin-block-end: 4px;
   border: 1px solid var(--didrah-color-border-subtle);
   border-radius: var(--didrah-radius-panel);
   background: var(--didrah-color-surface-raised);
-  overflow-wrap: anywhere;
 }
 
-.didrah-assistant-report-attachment p,
-.didrah-assistant-report-attachment blockquote {
-  margin: 0;
+.didrah-assistant-report-attachment-icon {
+  margin-block-start: 4px;
   color: var(--didrah-color-text-secondary);
-  font: var(--didrah-type-secondary);
 }
 
-.didrah-assistant-report-attachment blockquote {
-  margin-block-start: var(--didrah-space-compact);
-  padding-inline-start: var(--didrah-space-compact);
-  border-inline-start: 2px solid var(--didrah-color-border-subtle);
-  max-block-size: 6rem;
+.didrah-assistant-report-attachment-content {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.didrah-assistant-report-attachment-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 var(--didrah-space-compact);
+  font: var(--didrah-type-caption);
+}
+
+.didrah-assistant-report-attachment-title > strong {
+  font: var(--didrah-type-label);
+}
+
+.didrah-assistant-report-attachment-title > span,
+.didrah-assistant-report-selection {
+  color: var(--didrah-color-text-secondary);
+  font: var(--didrah-type-caption);
+}
+
+.didrah-assistant-report-selection > summary {
+  display: list-item;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: min(22rem, 100%);
+}
+
+.didrah-assistant-report-selection[open] > summary {
+  color: var(--didrah-color-accent-cyan-content);
+}
+
+.didrah-assistant-report-selection > p {
+  margin: 0;
+  max-block-size: 5rem;
   overflow: auto;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

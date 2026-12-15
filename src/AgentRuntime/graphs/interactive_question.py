@@ -1,5 +1,6 @@
 """One bounded route and deterministic Backend acceptance for manager questions."""
 import json
+import logging
 from datetime import timedelta
 from typing import Annotated, Any, Literal, TypedDict
 
@@ -12,7 +13,17 @@ from jobs.job_runner import Workload
 from jobs.repository import JobRepository
 from model_gateway import ModelGateway
 from .question_backend import QuestionBackend, QuestionInput
-from .question_prompt import LEGACY_PROMPT_VERSION, PROMPT_VERSION, build_model_context, build_prompt
+from .question_prompt import (LEGACY_PROMPT_VERSION, PROMPT_VERSION, build_model_context,
+                              build_prompt, compact_report_context)
+
+logger = logging.getLogger(__name__)
+
+# Stable public failure codes; never persist arbitrary provider content.
+MODEL_FAILURES = {
+    'input-limit', 'budget-exhausted', 'budget-context-unavailable', 'provider-http',
+    'transport-unknown', 'invalid-usage', 'invalid-completion', 'usage-bound-exceeded',
+    'response-limit', 'cutoff', 'call-exhausted', 'in-flight', 'model-failed',
+}
 
 GRAPH_VERSION = "interactive-question-v1"
 SCHEMA_VERSION = "1.0"
@@ -53,7 +64,9 @@ class InteractiveQuestionGraph:
         graph.add_node("route", self._route)
         graph.add_node("accept", self._accept)
         graph.add_edge(START, "route")
-        graph.add_conditional_edges("route", lambda state: state["status"],
+        graph.add_conditional_edges("route", lambda state: state["status"]
+                                    if state["status"] in {"candidate-ready", "authorization-denied"}
+                                    else "route-failed",
                                     {"candidate-ready": "accept", "route-failed": END,
                                      "authorization-denied": END})
         graph.add_edge("accept", END)
@@ -145,12 +158,25 @@ class InteractiveQuestionGraph:
             # Candidate validation joins the persisted call by this stable step key across prompt versions.
             outcome = await self._gateway.complete(claim, STEP_KEY, prompt, context,
                                                    claim.deadline_at - self._reserve)
+            # The input-limit guard runs before reservation or provider dispatch.
+            # Only that outcome permits changing the input for the same durable step.
+            if outcome.status == "input-limit" and question.report is not None:
+                for compact in compact_report_context(question, history):
+                    outcome = await self._gateway.complete(claim, STEP_KEY, prompt, compact,
+                                                           claim.deadline_at - self._reserve)
+                    if outcome.status != "input-limit":
+                        break
             if outcome.status != "completed" or outcome.content is None or outcome.call_id is None:
-                return {"status": "route-failed"}
+                reason = outcome.status if outcome.status in MODEL_FAILURES else "model-failed"
+                logger.warning("Question routing failed job=%s trace=%s reason=%s",
+                               claim.job_id, claim.trace_id, reason)
+                return {"status": reason}
             try:
                 route = QuestionRoute.model_validate_json(outcome.content)
             except ValidationError:
-                return {"status": "route-failed"}
+                logger.warning("Question model route invalid job=%s trace=%s call=%s",
+                               claim.job_id, claim.trace_id, outcome.call_id)
+                return {"status": "invalid-model-route"}
             payload = {**route.model_dump(exclude={"chart_intent"}), "model_call_id": str(outcome.call_id)}
             if (route.kind == "adhoc" and question.chart_intent is None
                     and question.resource == "metrics" and claim.trusted_context.question_chart_policy is not None
