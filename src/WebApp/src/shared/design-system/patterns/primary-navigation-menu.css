@@ -15,7 +15,6 @@
   --primary-nav-selected: var(--didrah-color-surface-selected);
   --primary-nav-ink: var(--didrah-color-text-primary);
   --primary-nav-muted: var(--didrah-color-text-secondary);
-  --primary-nav-brand-accent: #3555ba;
   --primary-nav-accent: var(--didrah-color-brand-primary);
 
   display: flex;
@@ -45,7 +44,6 @@
   --primary-nav-selected: #22222e;
   --primary-nav-ink: var(--didrah-color-brand-on-primary);
   --primary-nav-muted: #bdbccc;
-  --primary-nav-brand-accent: #4c72f0;
   --primary-nav-accent: #284aff;
 }
 
@@ -84,18 +82,13 @@
 
 .didrah-primary-nav-brand {
   display: flex;
-  align-items: baseline;
-  gap: 0.1875rem;
+  align-items: center;
+  gap: var(--didrah-space-compact);
   margin: 0 0 1.375rem;
   color: var(--primary-nav-ink);
-  font: var(--didrah-type-action);
-  line-height: 1rem;
-  white-space: nowrap;
-}
-
-.didrah-primary-nav-brand span {
-  color: var(--primary-nav-brand-accent);
+  font: var(--didrah-type-heading-3);
   font-weight: var(--didrah-weight-semibold);
+  white-space: nowrap;
 }
 
 .didrah-primary-nav-header:has(> .didrah-primary-nav-header-content) .didrah-primary-nav-brand {
@@ -107,7 +100,8 @@
 }
 
 .didrah-primary-nav-sidebar[data-collapsed] .didrah-primary-nav-brand {
-  visibility: hidden;
+  justify-content: center;
+  margin-block-end: 0;
 }
 
 .didrah-primary-nav-icon {

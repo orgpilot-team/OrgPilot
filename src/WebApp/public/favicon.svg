@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <style>
+    @media (prefers-color-scheme: light) {
+      #blue stop:nth-child(1) { stop-color: #5869ff }
+      #blue stop:nth-child(2) { stop-color: #204fff }
+      #blue stop:nth-child(3) { stop-color: #1934ad }
+    }
+  </style>
+  <defs>
+    <linearGradient id="blue" x2="1" y2="1">
+      <stop stop-color="#92aaff"/>
+      <stop offset=".5" stop-color="#5869ff"/>
+      <stop offset="1" stop-color="#204fff"/>
+    </linearGradient>
+    <linearGradient id="fold" x2="1" y2="1">
+      <stop stop-color="#182fae"/>
+      <stop offset=".5" stop-color="#5869ff"/>
+      <stop offset="1" stop-color="#99bcff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#blue)" d="M46 5C61 16 84 39 88 56C93 78 76 89 53 89H9L23 68H54C69 68 74 64 67 54C59 43 46 32 33 24Z"/>
+  <path fill="url(#fold)" d="M9 89L23 68H54C68 68 74 64 67 54C84 72 66 86 43 89Z"/>
+</svg>
