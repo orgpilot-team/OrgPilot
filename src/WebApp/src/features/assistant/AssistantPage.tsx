@@ -24,8 +24,6 @@ import type { AssistantActivity } from './AssistantPersona'
 import type { AssistantPanelMode } from '../../app/shell/assistant-panel-context'
 import './assistant.css'
 
-const suggestedQuestions = ['کدام شاخص‌ها از هدف این هفته فاصله دارند؟','در آخرین روز دارای داده، درصد تحویل به‌موقع سفارش‌ها چقدر بوده است؟',
-  'کدام اقدام‌های باز به پیگیری من نیاز دارند؟']
 const statusLabels:Record<string,string>={ready:'در صف پردازش',leased:'در حال پردازش',failed:'پردازش ناموفق بود',blocked:'پردازش متوقف شده',
   succeeded:'پاسخ آماده است'}
 const failureLabels: Readonly<Record<string,string>> = {
@@ -441,7 +439,7 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
         {pinBlocked&&<p className="didrah-assistant-pin-notice" role="status">
           برای پین کردن پنل، عرض پنجره باید برای نمایش هم‌زمان پنل و محتوای اصلی کافی باشد.
         </p>}
-        {!conversation&&<HybridEntry headingRef={heading} questions={suggestedQuestions} onChooseQuestion={setDraft}/>}
+        {!conversation&&<HybridEntry headingRef={heading}/>}
         {conversation&&<ConversationTranscript messages={messages}/>}
         {documentJob&&<section aria-label="تحلیل سند">
           <h2>وضعیت تحلیل سند</h2><p role="status">{statusLabels[document?.state??'ready']??'وضعیت نامشخص'}</p>
