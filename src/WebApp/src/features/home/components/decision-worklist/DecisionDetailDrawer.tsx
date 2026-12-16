@@ -1,4 +1,5 @@
-import { Collapse, Drawer } from 'antd'
+import { useAssistantPanel } from '../../../../app/shell/assistant-panel-context'
+import { Button, Collapse, Drawer } from 'antd'
 import type { ReactNode } from 'react'
 import { PanelState } from '../../../../shared/design-system/patterns/PanelState'
 import { DecisionDate, DecisionStatusLabel, decisionUnavailable, decisionWithheld } from './DecisionItem'
@@ -14,6 +15,14 @@ function DetailFields({ fields }: { fields: readonly (readonly [label: string, v
 
 const formatVersion = new Intl.NumberFormat('fa-IR')
 
+function ConversationLink({ id, close, pending }: { id: string; close: () => void; pending: boolean }) {
+  const { openAssistant } = useAssistantPanel()
+  return <Button onClick={() => {
+    close()
+    openAssistant(pending ? undefined : new URLSearchParams({conversation:id,scope:'ORG'}))
+  }}>مشاهدهٔ گفت‌وگو</Button>
+}
+
 export function DecisionDetailDrawer({ decision, state, open, onClose, onClosed }: {
   decision?: DecisionWorklistEntry
   state?: ReactNode
@@ -26,6 +35,7 @@ export function DecisionDetailDrawer({ decision, state, open, onClose, onClosed 
       open={open} onClose={onClose} focusable={{ focusTriggerAfterClose: false }}
       afterOpenChange={visible => { if (!visible) onClosed() }}
       closable={{ 'aria-label': 'بستن جزئیات تصمیم' }}>
+      {decision?.conversationId && <ConversationLink pending={decision.status === 'Pending'} id={decision.conversationId} close={onClose} />}
       {state ?? (decision && <DecisionDetails decision={decision} />)}
     </Drawer>
   )
@@ -40,7 +50,7 @@ function DecisionDetails({ decision }: { decision: DecisionWorklistEntry }) {
         label: 'نمای کلی تصمیم',
         children: <DetailFields fields={[
           ['عنوان', decision.title],
-          ['شناسه', <bdi dir="ltr">{decision.id}</bdi>],
+          ...(decision.conversationId ? [['پیگیری', decision.reviewStatus ?? (decision.status === 'Pending' ? 'پیشنهاد در گفت‌وگو منتظر تأیید شماست.' : 'در انتظار اجرا و سنجش اثر')], [decision.reviewStatus ? 'مسئول بررسی' : 'مسئول پیشنهادی', 'مدیر پشتیبانی']] as const : []),
           ['وضعیت', <DecisionStatusLabel status={decision.status} />],
           ['دامنهٔ سازمانی', decision.withheld ? decisionWithheld : decision.scope],
           ['مدیر پیشنهاددهنده', decision.withheld ? decisionWithheld : decision.proposer],
@@ -71,7 +81,7 @@ function DecisionDetails({ decision }: { decision: DecisionWorklistEntry }) {
         label: 'اجرا و معیارهای موفقیت',
         children: <DetailFields fields={[
           ['مسئول اجرا', execution.owner],
-          ['مهلت', <DecisionDate date={decision.deadline} />],
+          [(decision.conversationId && !decision.reviewStatus ? 'مهلت پیشنهادی' : 'مهلت'), <DecisionDate date={decision.deadline} />],
           ['شاخص هدف', execution.targetKpi],
           ['شرط و مقدار هدف', execution.targetCondition],
           ['شاخص و شرط محافظ', execution.guardrail],

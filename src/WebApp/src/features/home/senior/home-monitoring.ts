@@ -2,7 +2,19 @@ import type { HomeHealthNode, HomeHealthResponse, HomeSignalsResponse } from '..
 import type { OrganizationalHealthNodeData } from '../components/organizational-health/OrganizationalHealthNode'
 import type { SignalItemData } from '../components/priorities-signals/PrioritiesSignals'
 
-export function mapHealth(value: HomeHealthResponse): readonly OrganizationalHealthNodeData[] {
+import type { HomeReview } from './home-api'
+
+export function reviewTree(data: HomeReview) {
+  const details = new Map(data.nodes.map(node => [node.id, node]))
+  return mapHealth({ ...data, nodes: data.nodes.map(({ review: r, classification, ...node }) => {
+    return { ...node, evidence: { score: r.score, classification, healthyKpiCount: r.healthy,
+      warningKpiCount: r.warning, criticalKpiCount: r.critical, evaluableKpiCount: r.healthy+r.warning+r.critical,
+      availability: r.score === null ? 'unavailable' : 'evaluable', coverage: 'target', applicableKpiCount: null,
+      catalogKpiCount: r.catalog } }
+  }) }, details)
+}
+
+export function mapHealth(value: HomeHealthResponse, reviews?: Map<string, HomeReview['nodes'][number]>): readonly OrganizationalHealthNodeData[] {
   const { nodes, scopeId } = value
   const root = nodes.find(node => node.id === scopeId)
   if (!root || root.parentId !== null) throw new Error('Invalid Home health root')
@@ -25,6 +37,7 @@ export function mapHealth(value: HomeHealthResponse): readonly OrganizationalHea
     return {
       id,
       name: displayName ?? id,
+      ...(reviews ? { review: reviews.get(id)?.review, alerts: reviews.get(id)?.alerts } : {}),
       score: score === null ? null : Number(score),
       classification: classification === 'healthy' || classification === 'warning' || classification === 'critical'
         ? classification : null,

@@ -75,11 +75,11 @@ export async function adoptDocument(s: AssistantSession, jobId: string, draftId:
     {body:{expectedCardVersion:version},token:s.antiforgeryToken})
 }
 export const pending = (state: string) => state==='ready'||state==='leased'
-async function pause(signal: AbortSignal) {
+async function pause(signal: AbortSignal, delay: number) {
   signal.throwIfAborted()
   await new Promise<void>((resolve,reject)=>{
     const stop=()=>{clearTimeout(timer);reject(signal.reason)}
-    const timer=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve()},2000)
+    const timer=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve()},delay)
     signal.addEventListener('abort',stop,{once:true})
   })
 }
@@ -91,13 +91,14 @@ export async function pollJob<T extends { state: string }>(read: (signal: AbortS
   Promise<'settled' | 'expired'> {
   const combined = AbortSignal.any([signal, deadline])
   try {
+    let polls = 0
     while (true) {
       combined.throwIfAborted()
       const result = await read(combined)
       combined.throwIfAborted()
       update(result)
       if (!pending(result.state)) return 'settled'
-      await pause(combined)
+      await pause(combined, polls++ < 5 ? 500 : 2000)
     }
   } catch (error) {
     signal.throwIfAborted()

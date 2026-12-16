@@ -4,7 +4,7 @@ import support from './assets/process-identity/support.webp'
 import agreement from './assets/process-identity/agreement.webp'
 import { WorkflowSlaRadial, availabilityLabels, formatPercentage } from './WorkflowSlaRadial'
 import type { CalculationWindow, Workflow, WorkflowSnapshot } from './workflow-control-model'
-import { stageBottleneck, workflowHeadline } from './workflow-presentation'
+import { stageBottleneck, stageSla, workflowHeadline } from './workflow-presentation'
 
 const countFormat = new Intl.NumberFormat('fa-IR')
 const listFormat = new Intl.ListFormat('fa-IR')
@@ -35,7 +35,8 @@ function WindowLabel({ window }: { window: CalculationWindow }) {
   )
 }
 
-function WorkflowSummary({ workflow, headline, freshness }: {
+function WorkflowSummary({ workflow, headline, freshness, snapshot }: {
+  snapshot: WorkflowSnapshot
   workflow: Workflow
   headline: ReturnType<typeof workflowHeadline>
   freshness: WorkflowSnapshot['freshness']
@@ -48,16 +49,19 @@ function WorkflowSummary({ workflow, headline, freshness }: {
     : kpi.targetRelation === 'above' ? 'عملکرد بالاتر از هدف است.' : ''
   const bottlenecks = workflow.stages.filter((stage) => stageBottleneck(stage) === 'detected')
   const stagesWithBottlenecks = bottlenecks.length ? listFormat.format(bottlenecks.map(({ label }) => label)) : null
+  const first = workflow.id === 'WF2' && workflow.stages.find(stage => stage.id === 'WF2.1')
+  const response = first ? stageSla(snapshot, first) : undefined
   const isPartial = [workflow.availability, kpi.value.availability, bottleneckCount.availability].includes('partial')
   const isStale = [freshness, workflow.freshness, kpi.value.freshness, bottleneckCount.freshness].includes('stale')
 
   return (
     <p className="workflow-identity__summary">
       {performance}
+      {response?.value != null && <> پاسخ اول در مهلت مقرر در {formatPercentage(response.value)} از موارد قابل سنجش.</>}
       {stagesWithBottlenecks && <> گلوگاه در {stagesWithBottlenecks}.</>}
-      {(isPartial || isStale) && (
+      {(isPartial || response?.availability === 'partial' || isStale) && (
         <span className="workflow-identity__quality">
-          {isPartial && availabilityLabels.partial}{isPartial && isStale && ' · '}
+          {(isPartial || response?.availability === 'partial') && availabilityLabels.partial}{isPartial && isStale && ' · '}
           {isStale && 'داده به‌روز نیست'}
         </span>
       )}
@@ -76,7 +80,7 @@ export function WorkflowIdentityCard({ snapshot, workflow, onInvestigate }: {
   const featured = id === 'WF1'
   const titleId = useId()
   const artwork = featured ? logistics : id === 'WF2' ? support : agreement
-  const steps = featured ? ['ثبت و پرداخت', 'جمع‌آوری', 'ارسال', 'تحویل']
+  const steps = featured ? ['ثبت و پرداخت', 'جمع‌آوری', 'ارسال', 'تحویل', 'پیگیری']
     : id === 'WF2' ? ['پاسخ اول', 'بازرسی', 'حل'] : ['تماس اول', 'احراز', 'پیشنهاد', 'قرارداد']
   const title = id === 'WF3' ? 'سرنخ تا قرارداد' : workflow.label
   const count = bottleneckCount.value
@@ -88,7 +92,7 @@ export function WorkflowIdentityCard({ snapshot, workflow, onInvestigate }: {
     <article className="workflow-identity" data-workflow={id} data-featured={featured} aria-labelledby={titleId}>
       <div className="workflow-identity__layout">
         <header className="workflow-identity__header">
-          {featured && <p className="workflow-identity__featured">فرایند منتخب</p>}
+          {featured && <p className="workflow-identity__featured">زنجیرهٔ سفارش و تحویل</p>}
           <h2 id={titleId}>{title}</h2>
           <ol className="workflow-identity__steps" aria-label="خلاصهٔ مسیر فرایند">
             {steps.map((step) => <li key={step}>{step}</li>)}
@@ -110,7 +114,7 @@ export function WorkflowIdentityCard({ snapshot, workflow, onInvestigate }: {
           </dl>
         </div>
       </div>
-      <WorkflowSummary workflow={workflow} headline={headline} freshness={snapshot.freshness} />
+      <WorkflowSummary snapshot={snapshot} workflow={workflow} headline={headline} freshness={snapshot.freshness} />
       <button type="button" className="workflow-identity__open" onClick={onInvestigate}
         aria-label={`بررسی مراحل فرایند ${title}`} />
     </article>

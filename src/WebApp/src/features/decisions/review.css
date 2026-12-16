@@ -1,0 +1,43 @@
+
+.weekly-effect, .support-review { min-width: 0; overflow-wrap: anywhere; line-height: 1.8; }
+.weekly-effect p, .support-review p { margin: 6px 0; }
+.weekly-effect small, .support-review summary { color: var(--didrah-color-text-secondary); font-size: .9em; }
+.weekly-effect details, .support-review details { padding-block: 7px; border-block-start: 1px solid var(--didrah-color-border-subtle); }
+.weekly-effect summary, .support-review summary { cursor: pointer; font-weight: 600; }
+.effect-heading, .effect-day, .report-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.effect-heading b { padding: 4px 12px; border-radius: 10px; background: color-mix(in srgb,currentColor 9%,transparent); }
+.effect-heading b[data-result="worse"] { color: var(--didrah-color-status-error, var(--didrah-color-status-warning)); }
+.effect-heading b[data-result="improved"] { color: var(--didrah-color-status-success); }
+.effect-weeks, .priority-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 265px),1fr)); gap: 12px; margin-block: 10px; align-items: start; }
+.effect-weeks section, .home-evidence .priority-issue { padding: 12px 14px; border: 1px solid var(--didrah-color-border-control); border-radius: 12px; }
+.week-scale { display: grid; grid-template-columns: repeat(7,1fr); gap: 4px; margin: 8px 0; }
+.week-scale i { height: 12px; border-radius: 4px; background: var(--didrah-color-border-control); }
+.week-scale i[data-filled=true] { background: var(--didrah-color-status-warning); }
+.home-evidence .priority-issue { border-inline-start: 3px solid var(--didrah-color-status-warning); }
+.home-evidence .priority-issue[data-grade=critical] { border-inline-start-color: var(--didrah-color-status-error,var(--didrah-color-status-warning)); }
+.priority-issue summary small, .priority-issue summary b { display: block; float: none; margin: 0; }
+.priority-issue summary span { font-weight: 600; }
+.priority-issue[open] { grid-column: 1/-1; }
+.priority-grid { align-items: stretch; grid-auto-flow: row; }
+.priority-grid .priority-issue { min-width: 0; overflow-wrap: anywhere; }
+.priority-grid .priority-issue:not([open]) summary {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 8px;
+}
+.priority-grid .priority-issue summary > span { display: grid; gap: 5px; }
+.priority-grid .priority-issue summary > b { margin-block-start: auto; }
+.priority-grid .priority-issue:not([open]) summary::after { display: none; }
+.priority-grid .priority-issue:not([open]) summary small::after { content: '⌄'; float: inline-end; }
+.decision-worklist > * { min-width: 0; }
+.decision-worklist:has(.support-review, [role=alert], [role=status]) .follow-empty { display: none; }
+.support-review .ant-card-body { display: grid; gap: 8px; }
+.support-review .ant-tag { justify-self: start; }
+.support-review.in-chat { background: transparent; border: none; box-shadow: none; }
+.support-review.in-chat .ant-card-body { padding-inline: 0; }
+.support-report, .support-draft { border-radius: 14px; padding: 10px 14px; background: color-mix(in srgb,var(--didrah-color-text-primary) 6%,transparent); }
+.support-draft { max-width: 90%; justify-self: end; background: color-mix(in srgb,var(--didrah-color-status-success) 12%,transparent); }
+.report-actions { justify-content: start; }
+.didrah-assistant-history-overlay:has(.older-history) > .didrah-history-sidebar { block-size: calc(100% - 42px); }
+.older-history { margin: 4px 12px; }

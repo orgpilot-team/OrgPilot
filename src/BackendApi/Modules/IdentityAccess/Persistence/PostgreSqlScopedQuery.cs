@@ -867,6 +867,21 @@ internal sealed class PostgreSqlScopedQuery(NpgsqlDataSource dataSource, Product
         return items;
     }
 
+    public async Task<JsonElement> ReadHomeReviewAsync(EvidenceGrant grant, DateOnly[] eligibleDates, CancellationToken token)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(token);
+        await using var transaction = await connection.BeginTransactionAsync(token);
+        await BindGrantAsync(connection, transaction, grant, useReaderRole: false, token);
+        await using var command = new NpgsqlCommand("SELECT kpi.read_home_review(@snapshot,@scope,@eligible)::text",
+            connection, transaction);
+        command.Parameters.AddWithValue("eligible", eligibleDates);
+        command.Parameters.AddWithValue("snapshot", grant.Snapshot.Id);
+        command.Parameters.AddWithValue("scope", grant.Request.ScopeId);
+        return await command.ExecuteScalarAsync(token) is string json
+            ? JsonSerializer.Deserialize<JsonElement>(json)
+            : throw new InvalidDataException("Missing or ambiguous Home review.");
+    }
+
     public async Task<HomeHealthCounts> ReadHomeHealthCountsAsync(EvidenceGrant grant, CancellationToken token)
     {
         await using var connection = await dataSource.OpenConnectionAsync(token);

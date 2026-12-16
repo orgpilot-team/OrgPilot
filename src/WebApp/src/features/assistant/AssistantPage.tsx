@@ -11,6 +11,11 @@ import type { QuestionHistoryItem, QuestionStatusView, ScopedPublishedReportVers
 import { ProductCharts } from '../../shared/visualization/charts/ProductCharts'
 import { readReportDirectory } from '../../shared/api/published-report-api'
 import { chartCategoryDate, fullDate } from '../../shared/design-system/patterns/reference-date-format'
+import { SupportReviews } from '../decisions/SupportReviews'
+import { humanControl, weeklyCard, WeeklyDecision } from '../decisions/WeeklyDecision'
+import { useWeeklyDecisions } from '../decisions/weekly'
+import { WeeklyAnswer, weeklyBlocks } from './WeeklyAnswer'
+import { requestsDecisionCard } from '../decisions/card-request'
 import { HybridEntry } from './HybridEntry'
 import { ConversationTranscript } from './ConversationTranscript'
 import type { ConversationMessage } from './ConversationTranscript'
@@ -21,16 +26,17 @@ import { ProductHttpError } from '../../shared/api/product-http'
 import { questionContext } from './question-context'
 import { documentAccept, documentAttachmentIssue } from './document-attachment'
 import type { AssistantActivity } from './AssistantPersona'
+import { useAssistantPanel } from '../../app/shell/assistant-panel-context'
 import type { AssistantPanelMode } from '../../app/shell/assistant-panel-context'
 import './assistant.css'
 
-const statusLabels:Record<string,string>={ready:'در صف پردازش',leased:'در حال پردازش',failed:'پردازش ناموفق بود',blocked:'پردازش متوقف شده',
+const statusLabels:Record<string,string>={ready:'پرسش دریافت شد · در انتظار پاسخ',leased:'در انتظار نتیجهٔ تحلیل داده‌های مجاز',failed:'پردازش ناموفق بود',blocked:'پردازش متوقف شده',
   succeeded:'پاسخ آماده است'}
 const failureLabels: Readonly<Record<string,string>> = {
   'input-limit':'حجم ورودی از ظرفیت تنظیم‌شدهٔ مدل بیشتر است. متن کوتاه‌تری انتخاب کنید.',
   'budget-exhausted':'سقف بودجهٔ مدل به پایان رسیده است.',
   'budget-context-unavailable':'تنظیمات بودجهٔ مدل در دسترس نیست.',
-  'provider-http':'سرویس مدل درخواست را نپذیرفت. اتصال و تنظیمات مدل را بررسی کنید.',
+  'provider-http':'سرویس پاسخ‌گویی در دسترس نیست. کمی بعد دوباره تلاش کنید.',
   'transport-unknown':'ارتباط با سرویس مدل برقرار نشد یا پاسخ کامل دریافت نشد.',
   'invalid-usage':'سرویس مدل اطلاعات مصرف معتبر ارائه نکرد.',
   'invalid-completion':'پاسخ مدل ناقص یا نامعتبر بود.',
@@ -40,13 +46,17 @@ const failureLabels: Readonly<Record<string,string>> = {
   'response-limit':'حجم پاسخ مدل از حد مجاز بیشتر بود.',
   'call-exhausted':'تعداد تلاش‌های مجاز فراخوانی مدل پایان یافت.',
   'authorization-denied':'دسترسی به کانتکست یا نسخهٔ گزارش تأیید نشد.',
-  'validation-rejected':'پاسخ پیشنهادی از اعتبارسنجی شواهد عبور نکرد.',
+  'validation-rejected':'نتوانستم پاسخ را با داده‌های موجود تأیید کنم. شاخص و بازهٔ زمانی را مشخص کنید.',
 }
 const clock = new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Tehran'})
 function AnswerDetail({status}:{status:QuestionStatusView}) {
   const answer=status.answer
-  return <>{answer?.definition_used_fa&&<p>{answer.definition_used_fa}</p>}
-    {answer?.rows&&answer.rows.length>0&&<details><summary>داده‌های مجاز پاسخ</summary>
+  if(answer?.definition_used_fa?.startsWith('{"tool":')) return <WeeklyAnswer status={status}/>
+  return <>{answer?.definition_used_fa&&<details>
+      <summary>شواهد و شناسهٔ پرس‌وجوها</summary>
+      <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{answer.definition_used_fa}</p>
+    </details>}
+    {answer?.rows&&answer.rows.length>0&&<details><summary>{answer.definition_used_fa?'داده‌های آخرین روز و مرجع پرس‌وجو':'داده‌های مجاز پاسخ'}</summary>
       <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(answer.rows,null,2)}</pre></details>}
     {status.presentation&&<div className="didrah-assistant-answer-charts">
       <ProductCharts charts={status.presentation.charts} unavailable={status.presentation.unavailableCharts}
@@ -100,7 +110,29 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
   const [entries,setEntries]=useState<QuestionHistoryItem[]>([])
   const [historyCursor,setHistoryCursor]=useState<{at:string;job:string}>()
   const [attachedReport,setAttachedReport]=useState<{ key:string; version:ScopedPublishedReportVersion }>()
+  const decisions = useWeeklyDecisions()
+  const review = params.get('review')
+  const [reportDraft, setReportDraft] = useState<{ id: string; text: string }>()
+  useEffect(() => setReportDraft(undefined), [review, key])
+  const [proposal, setProposal] = useState<import('../decisions/weekly').Decision>()
+  useEffect(() => { setProposal(undefined) }, [contextKey, readSuspended])
+  const [reveal, setReveal] = useState<{ job: string; start: number; step: number; interval?: number }>()
   const [statuses,setStatuses]=useState<Record<string,QuestionStatusView>>({})
+  const result = reveal && statuses[reveal.job]
+  useEffect(() => {
+    if (!reveal || result?.answer?.answer_status !== 'answered') return
+    if (!reveal.interval) {
+      const now = performance.now()
+      const interval = Math.max(220, (reveal.start + 5000 - now) / 4)
+      setReveal({ ...reveal, start: now, interval })
+      return
+    }
+    const delay = reveal.start + (reveal.step + 1) * reveal.interval - performance.now()
+    const timer = window.setTimeout(() => setReveal(current => current !== reveal ? current :
+      current.step === 3 ? undefined : { ...current, step: current.step + 1 }), Math.max(0, delay))
+    return () => window.clearTimeout(timer)
+  }, [reveal, result?.answer?.answer_status])
+  const presenting = result?.answer?.answer_status === 'answered' && reveal
   const [statusFailures,setStatusFailures]=useState<string[]>([])
   const [questionDocument,setQuestionDocument]=useState<string>()
   const [document,setDocument]=useState<DocumentStatusView>()
@@ -129,6 +161,26 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
   const documentJob=params.get('document')
   const contextMeasure=conversation?null:params.get('measure')
   const selectedEntry=entries.find(item=>item.conversationId===conversation)
+  const active = proposal && proposal.entry.jobId === selectedEntry?.jobId &&
+    !decisions.items.some(d=>d.entry.jobId===proposal.entry.jobId) ? proposal : undefined
+  const {showPreview} = useAssistantPanel()
+  useEffect(() => {
+    showPreview?.(active && key && !readSuspended ? {access:key,item:active} : undefined)
+    return () => showPreview?.()
+  }, [active, key, readSuspended, showPreview])
+  async function confirmProposal() {
+    if (!active || busy || readSuspended || !lifetime.current) return
+    const signal = lifetime.current.signal
+    setBusy(true)
+    setNotice('در حال ثبت تصمیم…')
+    try {
+      const {jobId, conversationId, acceptance} = active.entry
+      await decisions.request(signal, {jobId,conversationId,acceptance,confirmed:true,previewScene:active.previewScene})
+      if (!signal.aborted) { setProposal(undefined); setNotice('') }
+    } catch {
+      if (!signal.aborted) setNotice('ثبت تصمیم تأیید نشد. آخرین پیشنهاد را بررسی کنید و دوباره تلاش کنید.')
+    } finally { if (!signal.aborted) setBusy(false) }
+  }
   const context=session?questionContext(session.dashboard,selectedEntry,{conversation,scope:params.get('scope'),snapshot:params.get('snapshot')}):null
   const reportRef=selectedEntry?.reportVersionRef??(!conversation?params.get('reportVersion'):null)
   const reportSelection=selectedEntry?.reportSelectedText??(!conversation?params.get('reportSelection'):null)
@@ -290,6 +342,12 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
   async function send(text:string,files:readonly LuminousChatAttachment[]){
     if(readSuspended||contextTransitioning||busy||!text.trim()||text.length>4000||!context||!lifetime.current||
       (reportRef&&!report))return
+    if (review) {
+      if (text.trim().length > 1200) { setNotice('گزارش باید حداکثر ۱۲۰۰ نویسه باشد.'); return }
+      setReportDraft({ id: review, text: text.trim() })
+      setDraft(''); setNotice('')
+      return
+    }
     const requestContextKey=contextKey
     if(documentSelected&&(!canReferenceDocument||files.length)){
       setNotice('ارجاع به سند برای این پرسش در دسترس نیست. ارجاع را بردارید یا محدودهٔ مجاز را انتخاب کنید.')
@@ -300,6 +358,29 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
     try{
       const s=await currentSession(signal)
       if(signal.aborted||contextKeyRef.current!==requestContextKey)return
+      if (requestsDecisionCard(text)) {
+        if (!selectedEntry || files.length || documentSelected || reportRef || contextHistorical ||
+            context.scopeId !== 'ORG' || selectedEntry.snapshotId !== s.dashboard.snapshotId ||
+            !statuses[selectedEntry.jobId]?.answer?.definition_used_fa?.startsWith('{"tool":"recommend"')) {
+          setNotice('برای ثبت تصمیم، ابتدا در همین گفت‌وگو پیشنهاد مدیر ارشد را دریافت کنید.')
+          return
+        }
+        try {
+          if (decisions.items.some(d=>d.entry.jobId===selectedEntry.jobId)) {
+            setNotice('این پیشنهاد قبلاً ثبت شده است.')
+            return
+          }
+          const preview=await decisions.request(signal, {jobId:selectedEntry.jobId, conversationId:selectedEntry.conversationId,
+            acceptance:text.trim(), confirmed:false})
+          if (preview && !signal.aborted && contextKeyRef.current === requestContextKey) {
+            setProposal(preview)
+            setDraft('')
+          }
+        } catch {
+          if (!signal.aborted) setNotice('پیشنهاد در دسترس نیست. آخرین پاسخ گفت‌وگو را بررسی کنید.')
+        }
+        return
+      }
       if(files.length){
         if(contextHistorical||context.scopeId!==s.dashboard.scopeId||files.length!==1||!files[0].file)
           throw new Error('A current report and one file are required')
@@ -332,6 +413,7 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
         // Never manufacture a server timestamp or silently submit the same question twice.
         signal.throwIfAborted()
         if(contextKeyRef.current!==requestContextKey)return
+        setReveal({ job: admitted.jobId, start: performance.now(), step: 0 })
         // The conversation status is the user-facing acknowledgment; the job ID stays internal.
         setDraft('');setAttachments([]);setQuestionDocument(undefined)
         const nextParams=new URLSearchParams(params)
@@ -357,7 +439,9 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
       setDraft('');setAttachments([])
     }catch(error){if(!signal.aborted&&contextKeyRef.current===requestContextKey)setNotice(error instanceof ProductHttpError&&error.status===409?
       'نسخهٔ انتخاب‌شده دیگر معتبر نیست. دادهٔ دیگری جایگزین نشده است؛ از داشبورد دوباره انتخاب کنید.':
-      'درخواست کامل نشد. نشست، محدودهٔ دسترسی و نسخهٔ داده را بررسی کنید.')}
+      error instanceof ProductHttpError && error.status === 400 ?
+      'پرسش یا بازهٔ زمانی معتبر نیست. متن پرسش و ترتیب تاریخ‌ها را بررسی کنید.' :
+      'سرویس موقتاً پاسخ نداد. کمی بعد دوباره تلاش کنید.')}
     finally{if(!signal.aborted)setBusy(false)}
   }
   async function changeDocument(action:'revise'|'adopt'){
@@ -387,13 +471,39 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
   for(const item of entries.filter(item=>item.conversationId===conversation).reverse()){
     messages.push({id:item.jobId,author:'manager',time:clock.format(new Date(item.createdAt)),blocks:[{kind:'paragraph',text:item.text}]})
     const state=statuses[item.jobId]
-    messages.push({id:item.jobId+'/answer',author:'assistant',blocks:[{kind:'paragraph',
+    if (presenting && presenting.job === item.jobId && state?.answer) {
+      const blocks = weeklyBlocks(state.answer)
+      const portion = blocks ? blocks.slice(0, presenting.step) :
+        [{ kind: 'paragraph' as const, text: state.answer.answer_fa.split(/\s+/u)
+          .slice(0, Math.floor(state.answer.answer_fa.split(/\s+/u).length * presenting.step / 4)).join(' ') }]
+      messages.push({ id: item.jobId + '/answer', author: 'assistant', blocks: portion,
+        presentation: <p role="status">تحلیل آماده است · نمایش تدریجی پاسخ {['۱','۲','۳','۴'][presenting.step]} از ۴</p> })
+      continue
+    }
+    messages.push({id:item.jobId+'/answer',author:'assistant',blocks:weeklyBlocks(state?.answer)??[{kind:'paragraph',
       text:state?.answer?.answer_fa??(state?.state==='failed'&&state.failureCode&&failureLabels[state.failureCode]
         ?failureLabels[state.failureCode]:statusFailures.includes(item.jobId)?'وضعیت پاسخ در دسترس نیست؛ برای پیگیری دوباره گفت‌وگو را باز کنید.':statusLabels[state?.state??'ready']??'وضعیت نامشخص')}],
       presentation:state?.answer?<AnswerDetail status={state}/>:statusFailures.includes(item.jobId)?
         <Button size="small" onClick={()=>void retryQuestionStatus(item)}>تلاش دوباره برای پیگیری پاسخ</Button>:undefined})
+    const decision = decisions.items.find(d => d.entry.jobId === item.jobId && d.entry.conversationId === conversation)
+    if (decision && decisions.manager && state?.answer) {
+      messages.push({id:item.jobId+'/accept',author:'manager',blocks:[{kind:'paragraph',text:decision.entry.acceptance}]})
+      messages.push({id:item.jobId+'/decision',author:'assistant',blocks:[{kind:'heading',text:decision.entry.confirmedAt ? 'تصمیم تأیید و ثبت شد' : 'تصمیم ثبت‌شدهٔ قبلی'}],
+        presentation:<WeeklyDecision item={decision} close={onClose}/>})
+    }
   }
-  const processing=busy||Object.values(statuses).some(item=>pending(item.state))||Boolean(document&&pending(document.state))
+  if (active) messages.push({id:active.entry.jobId+'/intent',author:'manager',
+    blocks:[{kind:'paragraph',text:active.entry.acceptance}]})
+  const transcript = useRef<HTMLDivElement>(null)
+  const latest = messages.at(-1)?.id
+  const latestState = latest && statuses[latest.split('/')[0]]?.state
+  useEffect(() => {
+    const body = transcript.current
+    const reply = body?.querySelector('.didrah-assistant-message:last-child')
+    if (body && reply && (latest?.endsWith('/decision') || latest?.endsWith('/intent') || latestState === undefined || body.scrollHeight - body.scrollTop - body.clientHeight < 80 ||
+      reply.getBoundingClientRect().top < body.getBoundingClientRect().bottom)) body.scrollTop += reply.getBoundingClientRect().top - body.getBoundingClientRect().top - 12
+  }, [latest, latestState, Boolean(presenting)])
+  const processing=busy||Boolean(presenting)||Object.values(statuses).some(item=>pending(item.state))||Boolean(document&&pending(document.state))
   const contextTransitioning=renderedContextKey!==contextKey
   const currentConversationReady=entries.some(item=>item.conversationId===conversation&&statuses[item.jobId]?.state==='succeeded')
   const activity:AssistantActivity=readSuspended?'idle':processing?'processing':currentConversationReady||document?.state==='succeeded'?'ready':'idle'
@@ -435,11 +545,14 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
     {readSuspended||contextTransitioning ? <div className="didrah-assistant-session-check" role="status" aria-live="polite">
       {readSuspended?'در حال بررسی دوبارهٔ نشست دستیار':'در حال باز کردن گفت‌وگو'}
     </div> : <div className="didrah-assistant-conversation" inert={historyOpen||undefined}>
-      <div className="didrah-assistant-body didrah-scrollbar" tabIndex={0} aria-label="گفت‌وگو با دستیار">
+      <div ref={transcript} className="didrah-assistant-body didrah-scrollbar" tabIndex={0} aria-label="گفت‌وگو با دستیار">
+        {review && <SupportReviews key={review} selected={review}
+          message={reportDraft?.id === review ? reportDraft.text : undefined}
+          clear={() => setReportDraft(current => current === reportDraft ? undefined : current)} />}
         {pinBlocked&&<p className="didrah-assistant-pin-notice" role="status">
           برای پین کردن پنل، عرض پنجره باید برای نمایش هم‌زمان پنل و محتوای اصلی کافی باشد.
         </p>}
-        {!conversation&&<HybridEntry headingRef={heading}/>}
+        {!review&&!conversation&&<HybridEntry headingRef={heading}/>}
         {conversation&&<ConversationTranscript messages={messages}/>}
         {documentJob&&<section aria-label="تحلیل سند">
           <h2>وضعیت تحلیل سند</h2><p role="status">{statusLabels[document?.state??'ready']??'وضعیت نامشخص'}</p>
@@ -457,11 +570,10 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
             <Input.TextArea aria-label="درخواست اصلاح سند" value={feedback} maxLength={2000} onChange={e=>setFeedback(e.target.value)}/>
             <Button disabled={busy||!feedback.trim()} onClick={()=>void changeDocument('revise')}>درخواست اصلاح</Button></>}
         </section>}
-        {historyCursor&&<Button onClick={()=>void moreHistory()}>گفت‌وگوهای بیشتر</Button>}
         {notice&&<p role={retryableNotice?'alert':'status'}>{notice}{retryableNotice&&<Button size="small" disabled={busy}
           onClick={()=>{setNotice('');setRetryableNotice(false);setReload(value=>value+1)}}>تلاش دوباره</Button>}</p>}
       </div>
-      <div className="didrah-assistant-composer">
+      <div className="didrah-assistant-composer" data-decision-open={Boolean(active)}>
         {contextInvalid&&<p role="alert">مکالمه یا دامنهٔ انتخاب‌شده در تاریخچهٔ مجاز موجود نیست؛ تاریخچه را بارگیری کنید یا گفت‌وگوی جدید بسازید.</p>}
         {contextHistorical&&<p role="status">تحلیل نسخهٔ تاریخی انتخاب‌شده: <bdi>{context?.snapshotId}</bdi>. دادهٔ جاری جایگزین نمی‌شود.</p>}
         {documentSelected&&canReferenceDocument&&<p role="status">سندِ اعتبارسنجی‌شده به پرسش بعدی ارجاع داده می‌شود.</p>}
@@ -484,18 +596,24 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
               next.delete('reportVersion');next.delete('reportSelection');next.delete('scope');next.delete('snapshot')
             })}} />
         </div>}
-        <DecisionComposer composer={{value:draft,attachments,onChange:setDraft,processing,
+        <DecisionComposer activeDecision={active ? {id:active.entry.jobId,status:'proposed',data:weeklyCard(active)} : undefined}
+          cardDensity={width < 700 ? 'compact' : 'regular'} reviewNotice={humanControl}
+          onConfirm={busy ? undefined : ()=>void confirmProposal()}
+          onReject={busy ? undefined : ()=>{setProposal(undefined);setNotice('پیشنهاد کنار گذاشته شد.')}}
+          onRevise={busy ? undefined : ()=>{setProposal(undefined);setDraft('پیشنهاد را با این تغییر بازبینی کن: ');setNotice('برای اصلاح، درخواست تازه‌ای بنویسید.')}}
+          composer={{value:draft,attachments,onChange:setDraft,processing,
           submissionDisabled:!session||contextInvalid||Boolean(reportRef&&!report)||!draft.trim()||draft.length>4000,
           onSubmit:(text,files)=>void send(text,files),
           accept:documentAccept,
-          onFilesSelected:!documentSelected&&session&&context&&!contextHistorical&&context.scopeId===session.dashboard.scopeId&&(!reportRef||report)?
+          onFilesSelected:!review&&!documentSelected&&session&&context&&!contextHistorical&&context.scopeId===session.dashboard.scopeId&&(!reportRef||report)?
             files=>{
               const issue=documentAttachmentIssue(files)
               if(issue){setNotice(issue);return}
               setNotice('');setRetryableNotice(false);setAttachments(files.map(file=>({id:crypto.randomUUID(),name:file.name,file})))
             }:undefined,
           onRemoveAttachment:id=>setAttachments(current=>current.filter(file=>file.id!==id))}}/>
-        <p>برای تحلیل سند از گزارش منتشرشدهٔ جاری استفاده می‌شود. فرمت‌های مجاز Markdown و CSV هستند. پاسخ‌های پردازش‌نشده به‌صورت نتیجهٔ نهایی نمایش داده نمی‌شوند.</p>
+        {review && <p>گزارش را بنویسید. وضعیت فقط با تأیید شما ثبت می‌شود. برای خروج، گفت‌وگوی جدید را انتخاب کنید.</p>}
+        {!review && !active && <p>برای تحلیل سند از گزارش منتشرشدهٔ جاری استفاده می‌شود. فرمت‌های مجاز Markdown و CSV هستند. پاسخ‌های پردازش‌نشده به‌صورت نتیجهٔ نهایی نمایش داده نمی‌شوند.</p>}
       </div>
     </div>}
     <div ref={historyOverlay} id="didrah-assistant-history" className="didrah-assistant-history-overlay"
@@ -509,9 +627,10 @@ function AssistantContent({accessKey:key, params, onParamsChange, mode, pinned, 
           const entry=entries.find(item=>item.conversationId===id)
           if(!entry)return
           setDraft('');setAttachments([]);setNotice('');setRetryableNotice(false);setHistoryOpen(false)
-          updateParams(next=>{next.set('conversation',id);next.set('snapshot',entry.snapshotId);next.set('scope',entry.scopeId);
+          updateParams(next=>{next.delete('review');next.set('conversation',id);next.set('snapshot',entry.snapshotId);next.set('scope',entry.scopeId);
             next.delete('measure');next.delete('date');next.delete('document');next.delete('reportVersion');next.delete('reportSelection')})
         }}/>
+      {historyCursor && <Button type="text" className="older-history" onClick={()=>void moreHistory()}>نمایش تاریخچهٔ قبلی</Button>}
     </div>
   </div>
 }

@@ -29,6 +29,7 @@ Verify the physical database schema against the applicable migrations and checke
 
 | Document or collection | Owns | Does not own |
 |---|---|---|
+| [DIDRAH demonstration](../DEMO_RUNBOOK.md) | Local startup, rehearsal steps, measured results and recovery limits. | Production approval or full acceptance evidence. |
 | [Root README](../README.md) | Project entry points, repository navigation, and setup. | New requirements, detailed contracts, or test evidence. |
 | [Product setup](PRODUCT_SETUP.md) | Chronological initial product setup, operational steps, implementation status, and identified setup gaps. | Architecture decisions, new authorization rules, or evaluation replay procedures. |
 | [Repository instructions](../AGENTS.md) | Repository work rules and links to scoped instructions. | Detailed architecture or feature rules. |

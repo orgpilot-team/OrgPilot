@@ -61,6 +61,7 @@ class QuestionInput(StoredContract):
     registered_metrics: QuestionMetricCatalog | None = None
     reference_date: NonEmpty | None = None
     report: QuestionReportContext | None = None
+    weekly_review: bool = False
 
 
 class AcceptedQuestion(StoredContract):

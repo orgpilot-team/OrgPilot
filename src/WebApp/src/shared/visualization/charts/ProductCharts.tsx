@@ -80,6 +80,7 @@ type ProductChartFormat = {
   revealDirection?: TrendRevealDirection
   references?: readonly ProductChartReference[]
   showTitle?: boolean
+  missedCategories?: readonly string[]
   showEvidence?: boolean
 }
 
@@ -102,7 +103,7 @@ export type ProductChartPresentation = ProductChartFormat & (
 )
 
 const persianDigits = '۰۱۲۳۴۵۶۷۸۹'
-const exactPersian = (value: string) => value.replace(/[0-9]/g, (digit) => persianDigits[Number(digit)]).replace('.', '٫')
+export const exactPersian = (value: string) => value.replace(/[0-9]/g, (digit) => persianDigits[Number(digit)]).replace('.', '٫')
 const axisFormatter = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 5 })
 const seriesId = (id: string) => `reading-${id}`
 
@@ -195,6 +196,14 @@ export function createProductChartOption(chart: ChartSpec, theme: ThemeName, pre
       ...common,
       type: 'line',
       data: values[position],
+      ...(position === 0 && presentation.missedCategories?.length ? {
+        markPoint: {
+          silent: true, symbol: 'circle', symbolSize: 9, label: { show: false },
+          itemStyle: { color: style.colors['status-warning'] },
+          data: entry.points.flatMap((point, index) => presentation.missedCategories?.includes(point.categoryId)
+            && values[position][index] !== null ? [{ name: "خارج از هدف", coord: [index, values[position][index]!] as [number, number] }] : []),
+        },
+      } : {}),
       connectNulls: false,
       step: presentation.interpolation === 'step' ? 'end' : false,
       smooth: presentation.interpolation === 'monotone',
@@ -319,6 +328,9 @@ function ProductLuminousChart({ chart, presentation, requireExactPlot = false, a
   }
   if (chart.targetLine && exactChartValue(chart.targetLine.value) !== null) legend.push({
     label: chart.targetLine.labelFa, color: chartThemes[theme].colors[referenceStyle.target.color], stroke: 'dashed',
+  })
+  if (presentation.missedCategories?.length) legend.push({
+    label: 'خارج از هدف', color: chartThemes[theme].colors['status-warning'],
   })
   legend.push(...referenceKeys.values())
   const trend = useMemo(() => ({

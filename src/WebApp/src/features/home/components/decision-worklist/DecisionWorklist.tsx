@@ -20,21 +20,22 @@ const filters = [
 ]
 const formatCount = new Intl.NumberFormat('fa-IR')
 
-export function DecisionWorklist({ decisions = [], state, loadDetails, actions }: {
+export function DecisionWorklist({ decisions = [], state, loadDetails, actions, initialFilter = 'all' }: {
+  initialFilter?: DecisionFilter
   decisions?: readonly (DecisionListEntry | DecisionWorklistEntry)[]
   state?: ReactNode
   loadDetails?: (id: string, signal: AbortSignal) => Promise<DecisionWorklistEntry>
   actions?: ReactNode
 }) {
   const headingId = useId()
-  const [filter, setFilter] = useState<DecisionFilter>('all')
+  const [filter, setFilter] = useState<DecisionFilter>(initialFilter)
   const [selected, setSelected] = useState<DecisionListEntry | DecisionWorklistEntry>()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const drawerTrigger = useRef<HTMLElement>(null)
-  const counts = { Pending: 0, RevisionRequested: 0, Confirmed: 0, Rejected: 0 }
+  const counts = { Registered: 0, Pending: 0, RevisionRequested: 0, Confirmed: 0, Rejected: 0 }
   for (const decision of decisions) counts[decision.status]++
   const visible = filterDecisions(decisions, filter)
-  const options = loadDetails ? [filters[0], { value: 'mine' as const, label: 'تصمیم‌های من' }, ...filters.slice(1)] : filters
+  const options = counts.Registered ? [filters[0], filters[1], filters[3], {value:'Registered' as const,label:decisionStatus.Registered.label}] : loadDetails ? [filters[0], { value: 'mine' as const, label: 'تصمیم‌های من' }, ...filters.slice(1)] : filters
   const detail = useHomeRead(drawerOpen && loadDetails && selected ? selected.id : null,
     signal => loadDetails!(selected!.id, signal))
 
@@ -44,8 +45,8 @@ export function DecisionWorklist({ decisions = [], state, loadDetails, actions }
         <SectionHeader id={headingId} level={2} title={<><FileTextOutlined aria-hidden="true" /> کارتابل تصمیم‌ها</>}
           actions={actions} />
         {state ?? <>
-          <dl className="hm-decisions__summary" aria-label="خلاصهٔ وضعیت تصمیم‌ها">
-            {summaryStatuses.map(status => {
+          {(decisions.length > 1 || filter !== 'all' && !visible.length || loadDetails) && <><dl className="hm-decisions__summary" aria-label="خلاصهٔ وضعیت تصمیم‌ها">
+            {(counts.Registered ? ['Pending','Confirmed','Registered'] as const : summaryStatuses).map(status => {
               const { label, icon: Icon } = decisionStatus[status]
               return (
                 <div key={status}>
@@ -58,7 +59,7 @@ export function DecisionWorklist({ decisions = [], state, loadDetails, actions }
           <div>
             <Segmented<DecisionFilter> size="small" name={`${headingId}-filter`} aria-label="فیلتر وضعیت تصمیم‌ها"
               options={options} value={filter} onChange={setFilter} />
-          </div>
+          </div></>}
           {visible.length > 0 ? (
             <>
               <span className="didrah-home__visually-hidden" role="status">
@@ -78,7 +79,8 @@ export function DecisionWorklist({ decisions = [], state, loadDetails, actions }
         </>}
       </Panel>
       {selected && <DecisionDetailDrawer decision={detail.kind === 'ready' ? detail.value :
-        'impact' in selected ? selected : undefined} open={drawerOpen} onClose={() => setDrawerOpen(false)}
+        'impact' in selected ? decisions.find((item): item is DecisionWorklistEntry =>
+          item.id === selected.id && 'impact' in item) : undefined} open={drawerOpen} onClose={() => setDrawerOpen(false)}
         state={loadDetails && detail.kind !== 'ready' ? <HomeReadNotice read={detail} /> : undefined}
         onClosed={() => drawerTrigger.current?.focus({ preventScroll: true })} />}
     </section>

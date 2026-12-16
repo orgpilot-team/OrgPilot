@@ -18,6 +18,7 @@ internal static class QuestionEndpoints
         var group = accounts.MapGroup("/questions")
             .RequireAuthorization(policy => policy.AddAuthenticationSchemes(ProductLogin.SessionScheme)
                 .RequireAuthenticatedUser());
+        WeeklyDecisions.Map(group);
         group.MapPost("/", SubmitAsync).WithName("SubmitManagerQuestion")
             .Produces<QuestionAdmissionView>(202).Produces<ProductCommandError>(400).Produces(401)
             .Produces(403).Produces<ProductCommandError>(409);

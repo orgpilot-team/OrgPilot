@@ -20,8 +20,21 @@ function HealthNetwork({ root, titleId }: { root: OrganizationalHealthNodeData; 
   const selected = points.find(point => point.node.id === selectedId)
   useLayoutEffect(() => {
     const element = viewport.current
-    if (element) element.scrollLeft = (element.clientWidth - element.scrollWidth) / 2
-  }, [width])
+    if (!element) return
+    const network = element.querySelector<HTMLElement>('.health-network')
+    if (!network) return
+    function fit() {
+      if (!element || !network || !element.clientWidth) return
+      const available = Math.max(0, window.innerHeight - 370)
+      network.style.zoom = String(Math.max(.65, Math.min(1, element.clientWidth / width, available / height)))
+      element.scrollLeft = (element.clientWidth - element.scrollWidth) / 2
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(element)
+    window.addEventListener('resize', fit)
+    return () => { observer.disconnect(); window.removeEventListener('resize', fit) }
+  }, [width, height])
 
   return (
     <>
@@ -76,8 +89,9 @@ export function OrganizationalHealthMap({ nodes, state }: { nodes?: readonly Org
     <section className="organizational-health-map" aria-labelledby={titleId} dir="rtl">
       <Panel density="compact" surface="raised">
         <SectionHeader id={titleId} level={2} title="نقشهٔ سلامت سازمان"
-          description="عدد هر گره میانگین امتیاز سلامت خود گره و همهٔ زیرمجموعه‌های آن است. رنگ هاله شدیدترین وضعیت این مجموعه را نشان می‌دهد."
+          description="عدد هر گره میانگین تحقق هدف در آن و زیرمجموعه‌هایش است. هاله شدیدترین وضعیت را نشان می‌دهد. برای دیدن شواهد، گره را انتخاب کنید."
           actions={<span>میانگین از ۱۰۰</span>} />
+        {nodes?.[0]?.review && <p className="health-details__method">از آغاز هفتهٔ کامل قبل تا روز مرجع · وضعیت بر اساس هدف روز مرجع، تکرار در هفتهٔ قبل و سیگنال‌های فعال</p>}
         {state ?? (nodes?.length ? <HealthNetwork root={nodes[0]} titleId={titleId} /> : (
           <PanelState kind="empty" title="دامنه‌ای برای نمایش وجود ندارد" />
         ))}

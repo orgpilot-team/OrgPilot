@@ -61,7 +61,7 @@ function WorkflowHeader({ headingRef, workflowId, dates, date, onChange, onRetur
       <div>
         <h1 ref={headingRef} tabIndex={-1} id="workflow-overview-title">اتاق کنترل گردش کار</h1>
         <p>
-          {workflowId ? 'کاوش وضعیت مراحل و گلوگاه‌های فرایند منتخب' : 'نمای کلی و وضعیت فرایندهای کلیدی سازمان'}
+          {workflowId ? 'کاوش وضعیت مراحل و گلوگاه‌های فرایند منتخب' : 'سهم موارد در مهلت مقرر (SLA) و گلوگاه‌ها · برای بررسی مراحل، یک فرایند را انتخاب کنید.'}
           <span role="status">{readStatus && <> · {readStatus}</>}</span>
         </p>
       </div>

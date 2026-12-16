@@ -172,6 +172,25 @@ class InteractiveQuestionTests(unittest.IsolatedAsyncioTestCase):
         self.backend.accept_question.assert_awaited_once()
         self.repository.fail.assert_not_awaited()
 
+    async def test_weekly_review_uses_only_bounded_tools(self) -> None:
+        claim = self.fixture("adhoc")
+        self.backend.question_input.return_value = self.backend.question_input.return_value.model_copy(
+            update={"weekly_review": True})
+        self.repository.load_conversation.return_value = ConversationHistory(
+            scope=ConversationScope.from_claim(claim, "session"), turns=())
+        for tool in ("overview", "gap", "diagnose_gap", "recommend_gap", "diagnose", "recommend", "deny", "clarify", "action", "period"):
+            self.gateway.complete.return_value = ModelOutcome("completed", uuid4(), json.dumps({"tool": tool}))
+            await self.graph.execute(claim, None, [], self.repository)
+            payload = json.loads(self.repository.save_candidate.await_args.args[-1])
+            if tool in ("deny", "clarify", "action", "period"):
+                self.assertIsNone(payload["sql"])
+            else:
+                self.assertEqual(payload["sql"], "SELECT scope_id, period, measure, value, source_query_id FROM metrics")
+        self.repository.save_candidate.reset_mock()
+        self.gateway.complete.return_value = ModelOutcome("completed", uuid4(), '{"tool":"overview","sql":"SELECT 1"}')
+        await self.graph.execute(claim, None, [], self.repository)
+        self.repository.save_candidate.assert_not_awaited()
+
     async def test_invalid_route_has_distinct_failure_code(self) -> None:
         claim = self.fixture("adhoc")
         self.repository.load_conversation.return_value = ConversationHistory(
