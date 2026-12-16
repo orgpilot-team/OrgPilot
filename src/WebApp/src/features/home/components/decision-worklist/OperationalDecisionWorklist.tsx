@@ -1,13 +1,12 @@
+import { Panel, SectionHeader } from '../../../../shared/design-system/patterns/Panel'
+import { SupportReviews } from '../../../decisions/SupportReviews'
 import { Button, Card, Space, Tag } from 'antd'
-import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { PanelState } from '../../../../shared/design-system/patterns/PanelState'
 import { usePresentationContext } from '../../../../shared/session/PresentationContext'
 import { useAssistantPanel } from '../../../../app/shell/assistant-panel-context'
-import { DecisionDraftForm, DecisionReviewForm, ReportProposalForm } from './DecisionForms'
-import type { SubmitDecision } from './DecisionForms'
-import { readWorklist, writeDecision } from './decision-worklist'
-import type { Decision, Task, Worklist } from './decision-worklist'
+import { readWorklist } from './decision-worklist'
+import type { Task, Worklist } from './decision-worklist'
 
 const states: Record<string, string> = {
   Pending: 'در انتظار بررسی', Confirmed: 'تأییدشده', RevisionRequested: 'نیازمند اصلاح',
@@ -23,21 +22,8 @@ const effects: Record<string, string> = {
   insufficient_data: 'دادهٔ کافی برای ارزیابی موجود نیست',
 }
 
-function TaskRow({ decision, task, submit, busy }: {
-  decision: Decision; task: Task; submit: SubmitDecision; busy: boolean
-}) {
-  const path = '/' + decision.id + '/tasks/' + task.id
-  function record(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    submit(path, {
-      commandId: crypto.randomUUID(), status: 2,
-      executedAt: new Date(String(data.get('executedAt'))).toISOString(),
-      evidenceReference: String(data.get('evidenceReference') ?? '').trim() || null,
-    })
-  }
-
-  const prerequisite = decision.tasks.find(item => item.id === task.prerequisiteId)
+function TaskRow({ task, tasks }: { task: Task; tasks: readonly Task[] }) {
+  const prerequisite = tasks.find(item => item.id === task.prerequisiteId)
   return (
     <li>
       <Space wrap>
@@ -57,22 +43,6 @@ function TaskRow({ decision, task, submit, busy }: {
           </li>
         ))}
       </ul>}
-      {task.canUpdate && task.status !== 'Executed' && !task.waitingForPrerequisite && (
-        <>
-          {task.status === 'Scheduled' && <Button disabled={busy} onClick={() =>
-            submit(path, { commandId: crypto.randomUUID(), status: 1, executedAt: null, evidenceReference: null })}>
-            ثبت شروع کار
-          </Button>}
-          <form onSubmit={record}>
-            <fieldset disabled={busy}>
-              <legend>ثبت اجرا</legend>
-              <label>زمان اجرای واقعی <input name="executedAt" type="datetime-local" step={1} required /></label>
-              <label>مرجع مدرک <input name="evidenceReference" maxLength={500} /></label>
-              <Button htmlType="submit" type="primary">ثبت اجرا</Button>
-            </fieldset>
-          </form>
-        </>
-      )}
     </li>
   )
 }
@@ -82,16 +52,7 @@ export function OperationalDecisionWorklist() {
   const { openAssistant } = useAssistantPanel()
   const [result, setResult] = useState<{ key: string | null; value: Worklist }>()
   const [loadError, setLoadError] = useState<string | null>()
-  const [writeError, setWriteError] = useState(false)
-  const [busy, setBusy] = useState(false)
   const [refresh, setRefresh] = useState(0)
-  const [draft, setDraft] = useState(false)
-  const commandLifetime = useRef<AbortController | null>(null)
-  useEffect(() => {
-    const controller = new AbortController()
-    commandLifetime.current = controller
-    return () => { controller.abort(); commandLifetime.current = null }
-  }, [dashboardAccessKey])
   useEffect(() => {
     const controller = new AbortController()
     readWorklist(controller.signal)
@@ -102,27 +63,11 @@ export function OperationalDecisionWorklist() {
 
   const payload = result?.key === dashboardAccessKey ? result.value : undefined
 
-  async function submit(path: string, data: unknown) {
-    if (!payload || busy || !commandLifetime.current) return
-    const signal = commandLifetime.current.signal
-    setBusy(true)
-    setWriteError(false)
-    try {
-      await writeDecision(payload.antiforgeryToken, path, data, signal)
-      signal.throwIfAborted()
-      setDraft(false)
-      setRefresh(count => count + 1)
-    } catch {
-      if (!signal.aborted) setWriteError(true)
-    } finally {
-      if (!signal.aborted) setBusy(false)
-    }
-  }
-
   return (
     <section className="decision-worklist" aria-label="کارتابل پیگیری">
-      <h1>کارتابل پیگیری</h1>
-      {capabilities.includes('assistant') && <Button onClick={() => openAssistant()}>پرسش از دستیار</Button>}
+      <Panel density="compact" surface="raised">
+      <SectionHeader level={2} title="کارتابل پیگیری" actions={capabilities.includes('assistant') && <Button onClick={() => openAssistant()}>پرسش از دستیار</Button>} />
+      <SupportReviews />
       {loadError === dashboardAccessKey && (
         <>
           <PanelState kind="error" title="کارتابل در دسترس نیست" />
@@ -132,17 +77,9 @@ export function OperationalDecisionWorklist() {
       {!payload && loadError !== dashboardAccessKey && <PanelState kind="loading" title="در حال دریافت کارتابل" />}
       {payload && loadError !== dashboardAccessKey && (
         <>
-          {writeError && <p role="alert">تغییر ذخیره نشد. مجوز، اطلاعات و وضعیت فعلی تصمیم را بررسی کنید.</p>}
-          {payload.worklist.canPropose && (
-            <Button onClick={() => setDraft(open => !open)}>{draft ? 'بستن فرم' : 'پیشنهاد تصمیم'}</Button>
-          )}
-          {draft && payload.worklist.canPropose &&
-            <DecisionDraftForm scopes={payload.worklist.visibleScopes} submit={submit} busy={busy} />}
-          {payload.worklist.proposals.map(proposal => (
-            <ReportProposalForm key={proposal.sourceRef} proposal={proposal} submit={submit} busy={busy} />
-          ))}
+          {payload.worklist.proposals.map(proposal => <Card key={proposal.sourceRef} title="پیشنهاد در انتظار بررسی">{proposal.action}</Card>)}
           {!payload.worklist.decisions.length && !payload.worklist.proposals.length &&
-            <PanelState kind="empty" title="تصمیم یا وظیفه‌ای برای پیگیری وجود ندارد" />}
+            <p className="follow-empty">پیگیری فعالی ندارید.</p>}
           {payload.worklist.decisions.map(decision => (
             <Card key={decision.id} title={decision.action ?? 'وظیفه‌های واگذارشده'}>
               <Tag>{states[decision.status]}</Tag>
@@ -162,16 +99,13 @@ export function OperationalDecisionWorklist() {
                 {' · '}داده‌ها تا <time dateTime={decision.effect.evaluatedThrough}>{decision.effect.evaluatedThrough}</time>
               </p>}
               {decision.tasks.length > 0 && <ol>
-                {decision.tasks.map(task => <TaskRow key={task.id} decision={decision} task={task} submit={submit} busy={busy} />)}
+                {decision.tasks.map(task => <TaskRow key={task.id} tasks={decision.tasks} task={task} />)}
               </ol>}
-              {decision.canReview &&
-                <DecisionReviewForm decision={decision} context={payload.worklist} submit={submit} busy={busy} />}
-              {decision.canRevise &&
-                <DecisionDraftForm scopes={payload.worklist.visibleScopes} decision={decision} submit={submit} busy={busy} />}
             </Card>
           ))}
         </>
       )}
+    </Panel>
     </section>
   )
 }

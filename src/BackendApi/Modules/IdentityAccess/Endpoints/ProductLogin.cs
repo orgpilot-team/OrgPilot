@@ -159,7 +159,7 @@ internal static class ProductLogin
     internal static void MapProductLogin(this WebApplication app)
     {
         var frontend = app.Services.GetRequiredService<ProductLoginOptions>().FrontendOrigin;
-        var loginReturn = frontend is null ? SessionPath : new Uri(frontend, "/dashboard").AbsoluteUri;
+        var loginReturn = frontend is null ? SessionPath : new Uri(frontend, "/").AbsoluteUri;
         var logoutReturn = frontend?.AbsoluteUri ?? SessionPath;
         var accounts = app.MapGroup(AccountPath);
         accounts.MapDecisionFollowUp();

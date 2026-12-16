@@ -84,6 +84,7 @@ export function ApplicationShell({ visiblePaths, obscured, assistantSuspended, c
   const resizeRef = useRef<AssistantResize | null>(null)
   const [assistantMode, setAssistantMode] = useState<AssistantPanelMode>('closed')
   const [assistantMounted, setAssistantMounted] = useState(false)
+  const [maximized, setMaximized] = useState(false)
   const [assistantWidth, setAssistantWidth] = useState(assistantInitialWidth)
   const [assistantPosition, setAssistantPosition] = useState<AssistantPosition>({ left: 24, top: 96 })
   const [assistantParams, setAssistantParams] = useState(() => new URLSearchParams())
@@ -149,7 +150,8 @@ export function ApplicationShell({ visiblePaths, obscured, assistantSuspended, c
     setAssistantMode('closed')
   }
 
-  function enterModal(restoreMode: 'docked' | 'floating') {
+  function enterModal(restoreMode: 'docked' | 'floating', maximize = false) {
+    setMaximized(maximize)
     if (assistantMode !== 'modal') {
       const active = document.activeElement
       modalFocusReturn.current = active instanceof HTMLElement ? active : null
@@ -193,7 +195,7 @@ export function ApplicationShell({ visiblePaths, obscured, assistantSuspended, c
 
   function toggleMaximize() {
     if (assistantMode === 'modal') exitModal()
-    else if (assistantMode === 'docked' || assistantMode === 'floating') enterModal(assistantMode)
+    else if (assistantMode === 'docked' || assistantMode === 'floating') enterModal(assistantMode, true)
   }
 
   function beginAssistantResize(event: ReactPointerEvent<HTMLButtonElement>) {
@@ -201,13 +203,14 @@ export function ApplicationShell({ visiblePaths, obscured, assistantSuspended, c
     event.preventDefault()
     event.stopPropagation()
     event.currentTarget.setPointerCapture(event.pointerId)
-    resizeRef.current = { pointerId: event.pointerId, startX: event.clientX, width: assistantWidth,
+    resizeRef.current = { pointerId: event.pointerId, startX: event.clientX, width: assistantPanelRef.current?.clientWidth ?? assistantWidth,
       doubled: assistantMode === 'modal' }
   }
 
   function moveAssistantResize(event: ReactPointerEvent<HTMLButtonElement>) {
     const resize = resizeRef.current
     if (!resize || resize.pointerId !== event.pointerId) return
+    setMaximized(false)
     const delta = event.clientX - resize.startX
     const width = Math.min(window.innerWidth - 32, Math.max(320, resize.width + delta * (resize.doubled ? 2 : 1)))
     setAssistantWidth(width)
@@ -257,7 +260,9 @@ export function ApplicationShell({ visiblePaths, obscured, assistantSuspended, c
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault()
       const direction = event.key === 'ArrowRight' ? 1 : -1
-      const width = Math.min(window.innerWidth - 32, Math.max(320, assistantWidth + direction * step))
+      setMaximized(false)
+      const currentWidth = assistantPanelRef.current?.clientWidth ?? assistantWidth
+      const width = Math.min(window.innerWidth - 32, Math.max(320, currentWidth + direction * step))
       setAssistantWidth(width)
       if (assistantMode === 'floating') {
         setAssistantPosition(position => ({ ...position,
@@ -354,7 +359,8 @@ export function ApplicationShell({ visiblePaths, obscured, assistantSuspended, c
   const floatingStyle = assistantMode === 'floating'
     ? { left: assistantPosition.left, top: assistantPosition.top }
     : undefined
-  const assistantPanelContext = { openAssistant }
+  const [preview, showPreview] = useState<import('./assistant-panel-context').AssistantPanelContextValue['preview']>()
+  const assistantPanelContext = { openAssistant, preview, showPreview }
 
   return (
     <AssistantPanelProvider value={assistantPanelContext}>
@@ -417,7 +423,7 @@ export function ApplicationShell({ visiblePaths, obscured, assistantSuspended, c
             </div>
           </main>
           {assistantMounted && canOpenAssistant && (
-            <div ref={assistantPanelRef} className="didrah-assistant-shell-panel" data-assistant-mode={assistantMode}
+            <div ref={assistantPanelRef} className="didrah-assistant-shell-panel" data-assistant-mode={assistantMode} data-maximized={maximized}
               role={assistantMode === 'modal' ? 'dialog' : 'region'} aria-label="پنل گفت‌وگوی دستیار"
               aria-modal={assistantMode === 'modal' || undefined} aria-busy={assistantSuspended || undefined}
               tabIndex={assistantMode === 'modal' ? -1 : undefined}

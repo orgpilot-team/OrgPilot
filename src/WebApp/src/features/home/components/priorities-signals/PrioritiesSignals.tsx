@@ -1,4 +1,4 @@
-import { BellOutlined, ClockCircleOutlined, ExclamationCircleOutlined, InboxOutlined, RiseOutlined } from '@ant-design/icons'
+import { BellOutlined, ExclamationCircleOutlined } from '@ant-design/icons'
 import { Segmented } from 'antd'
 import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -33,7 +33,6 @@ export type SignalItemData = SignalReading & {
 }
 
 const lifecycleLabels = { new: 'جدید', ongoing: 'حل‌نشده', escalated: 'تشدیدشده' } satisfies Record<SignalLifecycle, string>
-const lifecycleIcons = { new: InboxOutlined, ongoing: ClockCircleOutlined, escalated: RiseOutlined }
 const severityLabels = { warning: 'هشدار', critical: 'بحرانی' }
 const filterOptions = [
   { value: 'all' as const, label: 'همه' },
@@ -43,7 +42,7 @@ const formatValue = new Intl.NumberFormat('fa-IR')
 const unavailable = 'در دسترس نیست'
 
 function Reading({ value, unit }: SignalReading) {
-  return value === null ? unavailable : <><bdi>{formatHomeNumber(value)}</bdi> {unit ?? 'واحد نامشخص'}</>
+  return value === null ? unavailable : <><bdi>{unit === 'ساعت' ? Number(value).toLocaleString('fa-IR', { maximumFractionDigits: 2 }) : formatHomeNumber(value)}</bdi> {unit ?? 'واحد نامشخص'}</>
 }
 
 function SignalSeparator() {
@@ -80,14 +79,14 @@ function SignalItem({ signal, separated }: { signal: SignalItemData; separated: 
             <span>{signal.scope ?? unavailable}</span>
           </div>
           <div className="priorities-signals__detail">
-            <p>{signal.explanation ?? 'توضیح در دسترس نیست'}</p>
+            <p>{signal.explanation ?? (signal.unit === 'ساعت' ? 'میانهٔ زمان مرحله از هدف عبور کرده است.' : 'توضیح در دسترس نیست')}</p>
             <div className="priorities-signals__reading">
               <span className="priorities-signals__value"><Reading value={signal.value} unit={signal.unit} /></span>
               <span className="priorities-signals__lifecycle">{lifecycleLabels[signal.lifecycle]}</span>
             </div>
           </div>
           {signal.owner !== undefined && <p>
-            مسئول: <bdi>{signal.owner ?? unavailable}</bdi> · اولویت: {signal.priority == null ? unavailable : formatHomeNumber(signal.priority)}
+            مسئول: <bdi>{signal.owner ?? unavailable}</bdi>{signal.priority != null && <> · اولویت: {formatHomeNumber(signal.priority)}</>}
             {signal.observedOn && <> · <time dateTime={signal.observedOn}>{fullDate(signal.observedOn)}</time></>}
           </p>}
           {grouped && <details>
@@ -107,7 +106,8 @@ function SignalItem({ signal, separated }: { signal: SignalItemData; separated: 
   )
 }
 
-export function PrioritiesSignals({ signals = [], totals, bounded = false, state }: {
+export function PrioritiesSignals({ signals = [], totals, bounded = false, state, observations }: {
+  observations?: ReactNode
   signals?: readonly SignalItemData[]
   totals?: Readonly<Record<SignalLifecycle | 'total', number | string>>
   bounded?: boolean
@@ -127,18 +127,9 @@ export function PrioritiesSignals({ signals = [], totals, bounded = false, state
         <SectionHeader id={headingId} level={2} title={(
           <><BellOutlined aria-hidden="true" /> اولویت‌ها و سیگنال‌ها</>
         )} />
-        {state ?? <>
-          <dl className="priorities-signals__summary" aria-label="خلاصهٔ وضعیت سیگنال‌ها">
-            {lifecycles.map(lifecycle => {
-              const Icon = lifecycleIcons[lifecycle]
-              return (
-                <div className="priorities-signals__summary-card" key={lifecycle}>
-                  <dt><Icon aria-hidden="true" /> {lifecycleLabels[lifecycle]}</dt>
-                  <dd>{formatValue.format(Number(counts[lifecycle]))}</dd>
-                </div>
-              )
-            })}
-          </dl>
+        {observations}
+        {state ?? (Number(counts.total) > 0 ? <>
+          <strong>سیگنال‌های ثبت‌شده در گزارش</strong>
           <div>
             <Segmented<SignalFilter> size="small" name={`${headingId}-filter`} aria-label="فیلتر وضعیت سیگنال‌ها"
               options={totals ? filterOptions.map(({ label, value }) => ({
@@ -159,9 +150,9 @@ export function PrioritiesSignals({ signals = [], totals, bounded = false, state
             </>
           ) : (
             <PanelState kind="empty" title={authorizedCount > 0
-              ? 'سیگنالی از این وضعیت در فهرست دریافتی نیست' : 'سیگنالی در این وضعیت وجود ندارد'} />
+              ? 'سیگنالی از این وضعیت در فهرست دریافتی نیست' : 'اعلان فعالی در این وضعیت وجود ندارد'} />
           )}
-        </>}
+        </> : <small>سیگنال فعالی در گزارش ثبت نشده است.</small>)}
       </Panel>
     </section>
   )

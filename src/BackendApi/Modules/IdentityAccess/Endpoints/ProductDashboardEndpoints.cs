@@ -47,6 +47,17 @@ internal static class ProductDashboardEndpoints
         var group = accounts.MapGroup("/home")
             .RequireAuthorization(policy => policy.AddAuthenticationSchemes(ProductLogin.SessionScheme)
                 .RequireAuthenticatedUser());
+        group.MapGet("/health-review", async (string? expectedSnapshotId, DateOnly? dataThrough,
+            string? expectedHistoricalSnapshotId, HttpContext http, DecisionFollowUpService actors,
+            IDashboardEvidencePort query, ProductDashboardService dashboard, CancellationToken token) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var (actor, projection, error) = await ResolveAsync(expectedSnapshotId, dataThrough,
+                expectedHistoricalSnapshotId, http, actors, query, token, requireHistoricalPins: true);
+            if (error is not null) return error;
+            var review = await dashboard.ReadHomeReviewAsync(actor!, projection!, token);
+            return review is null ? Results.StatusCode(403) : Results.Ok(review);
+        }).ExcludeFromDescription();
         group.MapGet("/health", HomeHealthAsync).WithName("GetHomeHealth")
             .Produces<HomeHealthResponse>().Produces<DashboardError>(400).Produces(401).Produces(403)
             .Produces<DashboardError>(409);

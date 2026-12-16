@@ -27,6 +27,21 @@ internal static class QuestionAnswerChecks
             row.GetProperty("source_query_id").GetString() == "registered-source" &&
             !output.TryGetProperty("sql", out _), "QA preserves exact query values and lineage in the formal schema");
 
+        var days = Enumerable.Range(1, 7).Select(i => new WeeklyReview.Day(new DateOnly(2026, 9, i),
+            i == 1 ? "2.35" : "2", $"point-{i}", $"source-{i}", i != 1)).ToArray();
+        var metric = new WeeklyReview.Metric("T_RSP", "response", "Response", "hours", query.ToString(),
+            "definition", "2", -1, days);
+        var review = new WeeklyReview.Review("overview", metric.Measure, [metric]);
+        var owner = new ChartSource("answer", "Q07", "v1", "U_SUP", "snapshot");
+        var weeklyChart = WeeklyReview.Charts(review, owner, new())?.Charts.Single();
+        Check(metric.Successes == 6 && weeklyChart?.TargetLine?.Value == 2 &&
+            weeklyChart.Series.Single().Points[0].Value == 2.35m &&
+            weeklyChart.Series.Single().Points.All(p => p.Lineage.QueryId == query.ToString()) &&
+            weeklyChart.Categories.Last().Id == "2026-09-07", "Weekly chart retains dates, target and daily receipt");
+        Check(WeeklyReview.Charts(review with { Tool = "recommend" }, owner, new()) is null &&
+            WeeklyReview.Charts(review with { Metrics = [metric with { Days = days[..6] }] }, owner, new()) is null,
+            "No weekly trend for advice or incomplete data");
+
         using var delivery = JsonDocument.Parse("""
             [{"measure":"KPI","period":"2026-09-20","value":97.6,"source_query_id":"delivery-source"},
              {"measure":"KPI","period":"2026-09-21","value":97.3,"source_query_id":"delivery-source"}]

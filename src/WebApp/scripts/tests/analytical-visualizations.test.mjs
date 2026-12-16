@@ -26,6 +26,7 @@ let createProductChartOption
 let createLineChartOption
 let ProductCharts
 let trendRevealBounds
+let AssistantPanelProvider
 let PresentationProvider
 let AdditionalKpiSection
 let ScopedTrendAnalysis
@@ -80,6 +81,7 @@ before(async () => {
     'src/shared/visualization/charts/chart-theme.ts',
     'src/shared/visualization/charts/ProductCharts.tsx',
     'src/shared/visualization/charts/line-chart-option.ts',
+    'src/app/shell/assistant-panel-context.tsx',
     'src/shared/session/PresentationContext.tsx',
     'src/features/dashboard/components/AdditionalKpiSection.tsx',
     'src/features/dashboard/components/ScopedTrendAnalysis.tsx',
@@ -102,6 +104,7 @@ before(async () => {
   ProductCharts = modules.ProductCharts
   ProductChartReferenceEvidence = modules.ProductChartReferenceEvidence
   trendRevealBounds = modules.trendRevealBounds
+  AssistantPanelProvider = modules.AssistantPanelProvider
   PresentationProvider = modules.PresentationProvider
   AdditionalKpiSection = modules.AdditionalKpiSection
   ScopedTrendAnalysis = modules.ScopedTrendAnalysis
@@ -290,6 +293,20 @@ test('shared product recipes preserve issued exact values when ECharts cannot pl
   assert.match(withReference, /exact-baseline/)
 })
 
+test('weekly markers preserve actual values and skip missing dates in each theme', () => {
+  const chart = productSpec('line', [['2.35', null, '1.47']])
+  for (const theme of ['dark', 'light']) {
+    const option = createProductChartOption(chart, theme, {
+      kind: 'luminous-line', fill: 'none', interpolation: 'linear',
+      missedCategories: chart.categories.slice(0, 2).map(c => c.id),
+    })
+    assert.deepEqual(option.series[0].data, [2.35, null, 1.47])
+    assert.deepEqual(option.series[0].markPoint.data.map(p => p.coord), [[0, 2.35]])
+    assert.equal(option.series[0].markPoint.itemStyle.color, chartThemes[theme].colors['status-warning'])
+    assert.equal(option.series[0].smooth, false)
+  }
+})
+
 test('scoped trend and Additional KPI surfaces withhold their cached content while reads are suspended', () => {
   const data = { kind: 'available', from: '2025-12-25', through: '2025-12-31', items: [{
     definition: { kpiId: 'P_DAILY', label: 'Cached native KPI', unit: 'count' }, points: [], charts: [],
@@ -298,8 +315,9 @@ test('scoped trend and Additional KPI surfaces withhold their cached content whi
     series: [{ range: 30, rows: [], hasPrevious: false }] }
   const show = (readSuspended) => render(themeProvider, PresentationProvider, {
     value: { managedScopeType: 'unit', pageAccess: 'authorized', readSuspended },
-    children: [createElement(ScopedTrendAnalysis, { key: 'trend', metrics: [metric], selection: { range: 30 } }),
-      createElement(AdditionalKpiSection, { key: 'additional', data })],
+    children: createElement(AssistantPanelProvider, { value: { openAssistant() {} } },
+      createElement(ScopedTrendAnalysis, { key: 'trend', metrics: [metric], selection: { range: 30 } }),
+      createElement(AdditionalKpiSection, { key: 'additional', data })),
   })
   assert.match(show(false), /Cached scoped KPI/)
   assert.match(show(false), /Cached native KPI/)

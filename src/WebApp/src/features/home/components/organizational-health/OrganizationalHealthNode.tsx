@@ -1,9 +1,12 @@
+import { MetricRows } from '../../senior/ReviewEvidence'
 import { Modal } from 'antd'
 import { useReducedMotion } from 'motion/react'
 import type { CSSProperties } from 'react'
 import type { HealthSummary } from './health-summary'
 
 export type OrganizationalHealthNodeData = {
+  review?: import('../../senior/home-api').HealthReview
+  alerts?: readonly { episodeId: string; title: string | null }[]
   id: string
   name: string
   score: number | null
@@ -20,7 +23,7 @@ const averages = new Intl.NumberFormat('fa-IR', { minimumFractionDigits: 2, maxi
 export const unavailable = 'در دسترس نیست'
 export const healthStatusLabels = {
   healthy: 'سالم',
-  warning: 'هشدار',
+  warning: 'نیاز به بررسی',
   critical: 'بحرانی',
 }
 
@@ -58,7 +61,7 @@ export function OrganizationalHealthNode({ node, summary, style, onOpen, parentN
         {summary.total > 1 ? 'مستقیم · ' : ''}{statusLabel(node)}
       </span>
       {inherited && <span data-status={inherited}>
-        {inherited === 'critical' ? 'بحران در زیرمجموعه' : 'هشدار در زیرمجموعه'}
+        {inherited === 'critical' ? 'بحران در زیرمجموعه' : 'بررسی زیرمجموعه'}
       </span>}
       {summary.evaluated > 0 && summary.evaluated < summary.total &&
         <span className="health-coverage">پوشش ناقص</span>}
@@ -85,7 +88,7 @@ export function HealthDetails({ node, summary, parentName, open, onClose, afterC
 
   return (
     <Modal open={open && !!node} title={<bdi>{node?.name}</bdi>} footer={null} onCancel={onClose}
-      afterClose={afterClose} width={460}
+      afterClose={afterClose} width={node?.review ? 660 : 460}
       transitionName={reducedMotion ? '' : undefined} maskTransitionName={reducedMotion ? '' : undefined}>
       {node && summary && <div className="health-details" dir="rtl">
         <div className="health-details__hero" data-status={node.classification}>
@@ -112,6 +115,12 @@ export function HealthDetails({ node, summary, parentName, open, onClose, afterC
           امتیاز مستقیم هر گرهٔ دارای داده یک بار و با وزن برابر در میانگین محاسبه می‌شود.
           شاخص‌های مشترک بین گره‌ها حذف نمی‌شوند.
         </p>
+        {node.review && <>
+          <p className="health-details__method">امتیاز مستقیم، میانگین درصد روزهای تحقق هدف هر شاخص از آغاز هفتهٔ کامل قبل تا روز مرجع است. هر شاخص وزن یکسان دارد. عدم تحقق هدف در روز مرجع یا دست‌کم چهار روز از هفتهٔ کامل، نیاز به بررسی دارد. بحران فقط با عبور از آستانهٔ بحرانی روز مرجع یا سیگنال بحرانی فعال نمایش داده می‌شود.</p>
+          {node.alerts?.map(alert => <strong key={alert.episodeId}>سیگنال فعال · {alert.title}</strong>)}
+          {!!node.review.partial && <span>دادهٔ ناقص برای {numbers.format(node.review.partial)} شاخص از {numbers.format(node.review.catalog)} شاخص هدف‌دار</span>}
+          {node.review.metrics ? <MetricRows review={node.review} /> : <p>در این سطح فقط خلاصهٔ سلامت در دسترس است.</p>}
+        </>}
         <div className="health-details__row">
           <strong>توزیع شاخص‌های مستقیم قابل ارزیابی</strong>
           <bdi>{total == null ? unavailable : numbers.format(total)}</bdi>

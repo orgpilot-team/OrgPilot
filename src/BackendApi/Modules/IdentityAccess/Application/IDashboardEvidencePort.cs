@@ -18,6 +18,7 @@ internal interface IDashboardEvidencePort
         (await ReadDashboardDatesAsync(from, through, token)).Select(row => (row.Date, row.SnapshotId)).ToArray();
     Task<IReadOnlyList<DashboardCatalogEntry>> ReadDashboardCatalogAsync(EvidenceGrant grant, CancellationToken token) =>
         Task.FromResult<IReadOnlyList<DashboardCatalogEntry>>([]);
+    Task<System.Text.Json.JsonElement> ReadHomeReviewAsync(EvidenceGrant grant, DateOnly[] eligibleDates, CancellationToken token);
     Task<HomeHealthCounts> ReadHomeHealthCountsAsync(EvidenceGrant grant, CancellationToken token);
     Task<(ArchiveReference? Units, ArchiveReference? Teams)> ReadHomeHealthLabelSourcesAsync(EvidenceGrant rootGrant,
         CancellationToken token);

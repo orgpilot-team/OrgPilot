@@ -12,6 +12,8 @@
 !.env.example
 /compose.override.yaml
 /compose.override.yml
+/tmp/DIDRAH-Handoff-Minimal.key
+/tmp/DIDRAH-Handoff-Minimal.zip
 
 # .NET build outputs
 bin/

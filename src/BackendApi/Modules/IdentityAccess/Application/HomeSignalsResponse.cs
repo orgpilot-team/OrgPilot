@@ -30,7 +30,7 @@ internal static class HomeSignalProjection
     private sealed record RecipientContext(string[] PriorityKpiIds, SignalContext[] Signals);
 
     internal static HomeSignalsResponse Project(EvidenceSnapshot snapshot, string scope, string recipient,
-        IReadOnlySet<string> allowedScopes, DateOnly? cutoff, HomeSignalSource? source, int limit)
+        IReadOnlySet<string> allowedScopes, DateOnly? cutoff, HomeSignalSource? source, int limit, bool retainedOnly = false)
     {
         if (source is null || source.Cutoff != cutoff ||
             source.Evidence.GetProperty("RecipientContext").Deserialize<RecipientContext>() is not { } context)
@@ -48,10 +48,11 @@ internal static class HomeSignalProjection
         var items = new List<HomeSignalItem>();
         var ranked = source.Candidate.GetProperty("Items").Deserialize<RankedItem[]>()!
             .Concat(source.Candidate.GetProperty("OpenItems").Deserialize<RankedItem[]>()!);
+        if (retainedOnly) ranked = source.Candidate.GetProperty("OpenItems").Deserialize<RankedItem[]>()!;
         foreach (var item in ranked)
         {
             var members = item.EpisodeIds.Select(ReadMember).OfType<HomeSignalMember>().ToArray();
-            if (members.Length != item.EpisodeIds.Length || members.All(member => member.Suppressed))
+            if (members.Length != item.EpisodeIds.Length || members.All(member => member.Suppressed) != retainedOnly)
             {
                 continue;
             }
@@ -60,7 +61,7 @@ internal static class HomeSignalProjection
             var position = members.Select(member =>
                 priorities.TryGetValue(member.KpiId ?? "", out var value) ? (int?)value : null).Min();
             items.Add(new(item.Id, recipient, item.Status,
-                members.Any(member => member.Severity == "critical") ? "critical" : "warning",
+                members.Any(member => (retainedOnly || !member.Suppressed) && member.Severity == "critical") ? "critical" : "warning",
                 items.Count + 1, position, Common(members.Select(member => member.ScopeId)),
                 Common(members.Select(member => member.OwnerId)), Common(members.Select(member => member.Title)),
                 single?.Reading, single?.Unit, null, single?.ObservedOn, members));
@@ -85,9 +86,13 @@ internal static class HomeSignalProjection
                 return null;
             }
             var number = numbers[(evidence.QueryId ?? "", condition.KpiId ?? "", condition.Dimension)].SingleOrDefault();
+            var stage = evidence.WorkflowObservationId is not null && condition.Kind is "workflow_slowdown" or "backlog";
+            var backlog = condition.Kind == "backlog";
             return new(episode, condition.ScopeId, condition.OwnerId, condition.Kind, condition.KpiId,
-                number?.DefinitionId, number?.Name ?? condition.KpiId, condition.Severity == 2 ? "critical" : "warning",
-                evidence.ObservedOn is null ? null : condition.Value.ToString(CultureInfo.InvariantCulture), number?.Unit,
+                number?.DefinitionId, stage ? (backlog ? "موارد معوق در مرحلهٔ گردش کار" : "کندی مرحلهٔ گردش کار") :
+                    number?.Name ?? condition.KpiId, condition.Severity == 2 ? "critical" : "warning",
+                !stage && evidence.ObservedOn is null ? null : condition.Value.ToString(CultureInfo.InvariantCulture),
+                stage ? (backlog ? "مورد" : "ساعت") : number?.Unit,
                 evidence.ObservedOn, !signal.NarrativeEligible,
                 new(evidence.QueryId, evidence.WorkflowObservationId, evidence.FollowUpId, signal.EscalationRef));
         }

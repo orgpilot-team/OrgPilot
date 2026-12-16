@@ -23,7 +23,8 @@ internal sealed record QuestionInput(string QuestionId, string Text, string Mode
     ChartIntent? ChartIntent = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] QuestionMetricCatalog? RegisteredMetrics = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReferenceDate = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] QuestionReportContext? Report = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] QuestionReportContext? Report = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool WeeklyReview = false);
 
 internal sealed record QuestionReportContext(string VersionRef, string DataThrough, string Summary,
     IReadOnlyList<string> Findings, string? SelectedText);
@@ -41,7 +42,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
     IConfigurationVersionReader versions, IConfiguration configuration, TimeProvider time,
     ScopedEvidenceService registered, AdHocEvidenceService adHoc, SubmissionSchemas schemas,
     SubmissionExporter exporter, DocumentProcessingRunner documents, ProductReplayContext? replay = null,
-    ReportPresentationService? reports = null)
+    ReportPresentationService? reports = null, ReportEvidenceService? metricEvidence = null)
 {
     internal const string JobType = "AnswerManagerQuestion";
     private const string LegacyPromptVersion = "interactive-question-v1";
@@ -183,6 +184,13 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             measure = null;
         }
 
+        if (replay is not null && configuration.GetValue<bool>("ProductApi:WeeklyReview") && runId is null &&
+            access.ScopeId == "U_SUP" && scope == access.ScopeId && mode == "adhoc" && resource == "metrics" &&
+            request.DocumentJobId is null && request.ReportVersionRef is null && authorityOrganizationVersion is null &&
+            request.ChartIntent is null && WeeklyReview.RequestsSales(request.Text!) &&
+            policy.Authorize(actor, projection, new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, "U_SAL")) is null)
+            scope = "U_SAL";
+
         var requested = Request(resource, scope, measure)
             ?? throw new InvalidOperationException("Unsupported evidence resource.");
         var purpose = Purpose(requested.Resource);
@@ -320,7 +328,8 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
 
         var ctx = leased.Context;
         QuestionMetricCatalog? discovered = null;
-        if (ctx.QuestionMode == "adhoc" && ctx.Resource == "metrics" &&
+        var weekly = IsWeeklyReview(ctx);
+        if (!weekly && ctx.QuestionMode == "adhoc" && ctx.Resource == "metrics" &&
             (ctx.PromptVersion == PromptVersion || ctx.QuestionRunId is null) &&
             policy.Authorize(new AuthenticatedManager(ctx.ActorId), authorized.Projection,
                 new(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, ctx.ScopeId)) is { } catalogGrant)
@@ -359,7 +368,20 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             ctx.QuestionChartIntent, discovered,
             // Replay admission verifies that the pinned cutoff is the day before the scripted request.
             (ctx.PromptVersion == PromptVersion && ctx.QuestionRunId is not null
-                ? cutoff.AddDays(1) : ctx.QuestionReferenceDate)?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), report);
+                ? cutoff.AddDays(1) : ctx.QuestionReferenceDate)?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), report, weekly);
+    }
+
+    private bool IsWeeklyReview(TrustedAgentJobContext ctx)
+    {
+        return replay is not null && configuration.GetValue<bool>("ProductApi:WeeklyReview") && EligibleForReview(ctx);
+    }
+
+    private static bool EligibleForReview(TrustedAgentJobContext ctx)
+    {
+        return ctx.QuestionRunId is null && WeeklyReview.AppliesTo(ctx.QuestionText!) &&
+            ctx.QuestionReferenceDate is not null && ctx.QuestionMode == "adhoc" && ctx.Resource == "metrics" &&
+            ctx.ScopeId is "ORG" or "U_SUP" && ctx.QuestionChartIntent is null && ctx.QuestionReportVersionRef is null &&
+            ctx.EvidenceRefs.Count == 0 && ctx.QuestionAuthorityOrganizationVersion is null;
     }
 
     internal async Task<AcceptedQuestion?> AcceptAsync(AgentJobFence fence, string candidateRef,
@@ -382,11 +404,29 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         }
 
         var ctx = leased.Context;
+        if (candidate.Tool is not null && (replay is null || !EligibleForReview(ctx)))
+            return null;
+
         var actor = new AuthenticatedManager(ctx.ActorId);
         Guid? queryId = null;
         var chartRowsUnavailable = false;
         ScopedQuestionAnswer answer;
-        if (candidate.Kind == "clarification")
+        if (candidate.Tool == "deny")
+        {
+            answer = new(ctx.SubjectRef!, actor.Id, "clarification_requested",
+                "دسترسی به اطلاعات درخواستی در محدودهٔ شما مجاز نیست. دربارهٔ عملکرد حوزهٔ خود بپرسید.", null);
+        }
+        else if (candidate.Tool is not null && (candidate.Tool is "clarify" or "action" or "period" ||
+            WeeklyReview.RequestsInterfaceAction(ctx.QuestionText!)))
+        {
+            answer = new(ctx.SubjectRef!, actor.Id, "clarification_requested", (WeeklyReview.RequestsInterfaceAction(ctx.QuestionText!) ? "action" : candidate.Tool) switch
+            {
+                "action" => "نمی‌توانم تنظیمات صفحه را تغییر دهم یا تصمیمی ثبت کنم. از کنترل‌های برنامه استفاده کنید.",
+                "period" => "برای این بازه نمی‌توانم مقایسه کنم. دربارهٔ آخرین هفتهٔ کامل بپرسید.",
+                _ => "برای این پرسش تحلیل معتبری ندارم. می‌توانید دربارهٔ تحقق هدف‌های هفتهٔ گذشته بپرسید."
+            }, null);
+        }
+        else if (candidate.Kind == "clarification")
         {
             answer = ScopedQuestionAnswerService.Clarification(ctx.SubjectRef!, actor, authorized.Document is not null,
                 ctx.QuestionRunId is null ? ctx.QuestionText : null);
@@ -417,6 +457,7 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             }
             var metricMode = ctx.QuestionReferenceDate is null
                 ? MetricQuestionReadMode.None : CalendarWeekTargetQuestion.ReadMode(ctx.QuestionText!);
+            if (candidate.Tool is not null) metricMode = MetricQuestionReadMode.None;
             var read = candidate.Kind == "adhoc"
                 ? await adHoc.ReadForActorAsync(actor, snapshot, authorized.Request, ctx.SubjectRef!,
                     candidate.Sql!, cancellationToken, fence, metricMode,
@@ -433,6 +474,13 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
             answer = authorized.Document is null
                 ? ScopedQuestionAnswerService.FromAuthorizedRead(ctx.SubjectRef!, actor, read, definitions)
                 : ScopedQuestionAnswerService.FromDocumentRead(ctx.SubjectRef!, actor, read);
+
+            if (candidate.Tool is { } tool && answer.AnswerStatus == "answered")
+            {
+                if (metricEvidence is null || ctx.QuestionReferenceDate is not { } morning) return null;
+                answer = await WeeklyReview.DescribeAsync(answer, tool, ctx.QuestionText!, actor, authorized.Projection,
+                    authorized.Request, morning, policy, query, metricEvidence, fence, cancellationToken);
+            }
 
             if ((candidate.Kind == "refused") != (answer.AnswerStatus == "refused_out_of_scope"))
             {
@@ -486,8 +534,8 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
                 await ResolveAsync(ctx, token) is not { } allowed ||
                 policy.DescribeDashboardAccess(new(actor.Id), allowed.Projection)?.ScopeId != actor.ScopeId)
                 continue;
-            items.Add(new(row.JobId, ctx.SubjectRef!, ctx.ConversationRef!, ctx.QuestionText!, ctx.ScopeId,
-                ctx.SnapshotId!, row.CreatedAt, ctx.Resource, ctx.QuestionReportVersionRef, ctx.QuestionReportSelectedText));
+            items.Add(new(row.JobId, ctx.SubjectRef!, ctx.ConversationRef!, ctx.QuestionText!,
+                ctx.QuestionMode == "refused" ? actor.ScopeId : ctx.ScopeId, ctx.SnapshotId!, row.CreatedAt, ctx.Resource, ctx.QuestionReportVersionRef, ctx.QuestionReportSelectedText));
         }
         var cursor = saved.Count > limit ? page[^1] : null;
         return new(actor.Id, actor.OrganizationVersion, EvidenceProjectionVersion.Current, items,
@@ -514,7 +562,21 @@ internal sealed class InteractiveQuestionService(AgentRuntimeGateway gateway, IA
         }
 
         PresentationResponse<JsonElement>? presentation = null;
-        if (answer is { } content && stored.ResultRef is { } resultRef &&
+        if (answer is { } weekly && stored.ResultRef is { } version && stored.Context.QuestionChartIntent is null &&
+            stored.Context.QuestionChartPolicy is { } pinned && EligibleForReview(stored.Context) &&
+            WeeklyReview.Evidence(weekly) is { } review)
+        {
+            var source = new ChartSource("answer", stored.Context.SubjectRef!, version, stored.Context.ScopeId,
+                authorized.Projection.Snapshot.Id);
+            if (review.Metrics.Any(m => policy.Authorize(new(actor.Id), authorized.Projection,
+                authorized.Request with { ScopeId = m.Scope, Measure = m.Measure }) is null)) return null;
+            if (WeeklyReview.Charts(review, source, pinned) is { } bundle)
+            {
+                var response = Presentation(source, weekly, bundle);
+                if (ChartSpecValidator.ValidateResponse(response, pinned) is null) presentation = response;
+            }
+        }
+        else if (answer is { } content && stored.ResultRef is { } resultRef &&
             stored.Context.QuestionChartIntent is { } intent && stored.Context.QuestionChartPolicy is { } chartPolicy)
         {
             var source = new ChartSource("answer", stored.Context.SubjectRef!, resultRef, stored.Context.ScopeId,

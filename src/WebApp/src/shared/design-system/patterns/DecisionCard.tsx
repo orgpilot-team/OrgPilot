@@ -6,6 +6,7 @@ import './decision-card.css'
 
 export const decisionCardStatusLabels = {
   proposed: 'پیشنهادشده',
+  registered: 'ثبت‌شدهٔ قبلی',
   pending: 'در انتظار بررسی',
   confirmed: 'تأییدشده',
   rejected: 'ردشده',

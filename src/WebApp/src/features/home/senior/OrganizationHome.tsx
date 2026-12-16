@@ -1,4 +1,6 @@
-import { Link } from 'react-router'
+import { ReviewEvidence } from './ReviewEvidence'
+import { OperationalDecisionWorklist } from '../components/decision-worklist/OperationalDecisionWorklist'
+import { WeeklyMonitoring } from './WeeklyMonitoring'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Alert } from '../../../shared/design-system/patterns/Alert'
@@ -14,12 +16,12 @@ import { DecisionImpact } from '../components/decision-impact/DecisionImpact'
 import { DecisionWorklist } from '../components/decision-worklist/DecisionWorklist'
 import { OrganizationalHealthMap } from '../components/organizational-health/OrganizationalHealthMap'
 import { PrioritiesSignals } from '../components/priorities-signals/PrioritiesSignals'
-import { readDecisionDetails, readHomeDecisions, readHomeHealth, readHomeSignals, readImpactDetails } from './home-api'
+import { readDecisionDetails, readHomeDecisions, readHomeReview, readHomeSignals, readImpactDetails } from './home-api'
 import type { HomeDashboard, HomeReferenceDate } from './home-api'
 import { mapActions } from './home-actions'
 import { mapDecision, mapDecisionDetails } from './home-decisions'
 import { mapImpactCard, mapImpactDetails } from './home-impact'
-import { mapHealth, mapSignals } from './home-monitoring'
+import { reviewTree, mapSignals } from './home-monitoring'
 import { HomeHealthLoading, HomeListLoading } from './HomeSectionLoading'
 
 function project<T>(map: () => T) {
@@ -51,7 +53,7 @@ export function OrganizationHome({ dashboard, managerId, readSuspended }: {
       <header className="didrah-home__header">
         <div>
           <h1>خانه</h1>
-          {date && <p>داده‌های تحلیلی تا <time dateTime={date.dataThrough}>{fullDate(date.dataThrough)}</time></p>}
+          {date && <p>{date.snapshot.id === dashboard.snapshotId ? 'آخرین وضعیت سازمان تا ' : 'نمای تاریخی سازمان تا '}<time dateTime={date.dataThrough}>{fullDate(date.dataThrough)}</time></p>}
         </div>
         {available && date && <PersianDatePicker date={date.dataThrough} dates={[...available.dates.keys()]}
           onChange={day => { if (available.dates.has(day) && day <= available.cutoff) setChosenDay(day) }} />}
@@ -64,21 +66,44 @@ export function OrganizationHome({ dashboard, managerId, readSuspended }: {
   )
 }
 
+export function ScopePriorities({ dashboard, managerId }: { dashboard: HomeDashboard; managerId: string }) {
+  const review = useHomeRead(dashboard.snapshotId, signal => readHomeReview(dashboard, managerId, signal))
+  const feed = useHomeRead(dashboard.snapshotId, async signal =>
+    mapSignals(await readHomeSignals(dashboard, managerId, signal)))
+  const data = review.kind === 'ready' ? review.value : undefined
+  const items = feed.kind === 'ready' ? feed.value : undefined
+  const unit = dashboard.managedScopeType === 'unit'
+  const tree = unit && data ? project(() => reviewTree(data)) : undefined
+  return <div className="didrah-home">
+    {unit && <OrganizationalHealthMap nodes={tree?.data}
+      state={tree?.state ?? sectionState(review, <HomeHealthLoading />)} />}
+    <OperationalDecisionWorklist />
+    <PrioritiesSignals observations={review.kind === 'ready' ? <ReviewEvidence data={review.value} /> : <HomeReadNotice read={review} />}
+      signals={items?.signals.map(item => ({
+        ...item, scope: data?.nodes.find(node => node.id === item.scope)?.displayName ?? item.scope,
+      }))} totals={items?.counts ?? undefined} bounded={items?.bounded}
+      state={sectionState(feed, <HomeListLoading summaryCount={3} />) ??
+        (items?.counts === null ? <PanelState kind="warning" title="داده‌های سیگنال در دسترس نیست" /> : undefined)} />
+  </div>
+}
+
 function HomeMonitoring({ dashboard, managerId, date }: {
   dashboard: HomeDashboard
   managerId: string
   date: HomeReferenceDate
 }) {
-  const health = useHomeRead(date.snapshot.id, async signal => mapHealth(await readHomeHealth(dashboard, signal, date)))
+  const health = useHomeRead(date.snapshot.id, signal => readHomeReview(dashboard, managerId, signal, date))
   const signals = useHomeRead(date.snapshot.id,
     async signal => mapSignals(await readHomeSignals(dashboard, managerId, signal, date)))
 
+  const tree = health.kind === 'ready' ? project(() => reviewTree(health.value)) : undefined
   const signalWarning = signals.kind === 'ready' && signals.value.counts === null
     ? <PanelState kind="warning" title="داده‌های سیگنال در دسترس نیست" /> : undefined
   return <>
-    <OrganizationalHealthMap nodes={health.kind === 'ready' ? health.value : undefined}
-      state={sectionState(health, <HomeHealthLoading />)} />
-    <PrioritiesSignals signals={signals.kind === 'ready' ? signals.value.signals : undefined}
+    <OrganizationalHealthMap nodes={tree?.data}
+      state={tree?.state ?? sectionState(health, <HomeHealthLoading />)} />
+    <PrioritiesSignals observations={health.kind === 'ready' ? <ReviewEvidence data={health.value} /> : undefined}
+      signals={signals.kind === 'ready' ? signals.value.signals : undefined}
       totals={signals.kind === 'ready' ? signals.value.counts ?? undefined : undefined}
       bounded={signals.kind === 'ready' && signals.value.bounded}
       state={sectionState(signals, <HomeListLoading summaryCount={3} />) ?? signalWarning} />
@@ -90,10 +115,8 @@ function HomeMonitoring({ dashboard, managerId, date }: {
 function CurrentHomeOperations({ dashboard }: { dashboard: HomeDashboard }) {
   const worklist = useHomeRead(dashboard.snapshotId, signal => readHomeDecisions(dashboard, signal))
   if (worklist.kind === 'ready' && worklist.value.operationalDataAvailable !== true) {
-    const title = worklist.value.operationalDataAvailable === false
-      ? 'تصمیم‌ها، پیگیری اقدامات و اثر تصمیم در این محیط ارائه نمی‌شوند.'
-      : 'وضعیت دسترسی به داده‌های عملیاتی مشخص نیست.'
-    return <Alert title={title} />
+    return worklist.value.operationalDataAvailable === false ? <WeeklyMonitoring />
+      : <Alert title="وضعیت دسترسی به داده‌های عملیاتی مشخص نیست." />
   }
   const items = worklist.kind === 'ready' ? worklist.value.decisions : undefined
   const decisions = items && project(() => items.map(mapDecision))
@@ -108,7 +131,7 @@ function CurrentHomeOperations({ dashboard }: { dashboard: HomeDashboard }) {
       <DecisionWorklist decisions={decisions?.data}
         state={sectionState(worklist, <HomeListLoading summaryCount={3} />) ?? decisions?.state}
         loadDetails={async (id, signal) => mapDecisionDetails(await readDecisionDetails(id, signal))}
-        actions={<Link to="/?view=worklist">عملیات تصمیم‌ها و اقدامات</Link>} />
+        />
       <ActionTracking actions={actions?.data}
         state={sectionState(worklist, <HomeListLoading summaryCount={4} />) ?? actions?.state} />
       <DecisionImpact decisions={impact?.data} state={impactState}

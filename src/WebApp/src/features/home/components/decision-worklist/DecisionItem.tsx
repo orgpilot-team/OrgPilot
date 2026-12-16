@@ -3,6 +3,7 @@ import { Button } from 'antd'
 import { useId } from 'react'
 
 export const decisionStatus = {
+  Registered: { label: 'ثبت‌شدهٔ قبلی', icon: ClockCircleOutlined },
   Pending: { label: 'در انتظار بررسی', icon: ClockCircleOutlined },
   RevisionRequested: { label: 'نیازمند اصلاح', icon: EditOutlined },
   Confirmed: { label: 'تأییدشده', icon: CheckCircleOutlined },
@@ -16,11 +17,13 @@ export const decisionWithheld = 'دسترسی محدود است'
 
 export type DecisionListEntry = {
   id: string
+  conversationId?: string
   title: string
   status: DecisionStatus
   scope: string | null
   proposer: string | null
   source: string | null
+  reviewStatus?: string
   deadline: string | null
   isAuthor?: boolean
   withheld?: boolean
@@ -85,8 +88,8 @@ export function DecisionItem({ decision, onDetails }: {
           <div><dt>دامنه</dt><dd>{decision.scope ?? missing}</dd></div>
           <div><dt>پیشنهاددهنده</dt><dd>{decision.proposer ?? missing}</dd></div>
           <div><dt>منبع</dt><dd>{decision.source ?? missing}</dd></div>
-          <div><dt>مهلت</dt><dd>{decision.deadline ? <DecisionDate date={decision.deadline} /> : missing}</dd></div>
-          <div><dt>شناسه</dt><dd><bdi dir="ltr">{decision.id}</bdi></dd></div>
+          <div><dt>{decision.conversationId && !decision.reviewStatus ? 'مهلت پیشنهادی' : 'مهلت'}</dt><dd>{decision.deadline ? <DecisionDate date={decision.deadline} /> : missing}</dd></div>
+          {decision.conversationId && <div><dt>پیگیری</dt><dd>{decision.reviewStatus ?? (decision.status === 'Pending' ? 'بررسی در گفت‌وگو' : 'در انتظار اجرا')}</dd></div>}
         </dl>
       </div>
       <Button size="small" aria-haspopup="dialog" aria-describedby={titleId}

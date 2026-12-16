@@ -32,7 +32,7 @@ function WorkflowSummary({ snapshot, workflow }: { snapshot: WorkflowSnapshot; w
             ? availabilityLabels[kpi.value.availability] : formatPercentage(kpi.value.value)}</strong></span>
           <span>هدف {formatPercentage(kpi.target)}</span>
           <span title={daily ? fullDate(window.endDate) : `${fullDate(window.startDate)} تا ${fullDate(window.endDate)}`}>
-            {daily ? 'روزانه' : 'هفت‌روزه'}
+            {daily ? fullDate(window.endDate) : fullDate(window.startDate) + ' تا ' + fullDate(window.endDate)}
           </span>
           <span data-severity={kpi.severity}>{severityLabels[kpi.severity]}</span>
         </p>

@@ -3,10 +3,10 @@ import test from 'node:test'
 import { ProductHttpError } from '../../src/shared/api/product-http.ts'
 import { readDashboardReferenceDates } from '../../src/features/dashboard/analytics/dashboard-backend-api.ts'
 import { mapActions } from '../../src/features/home/senior/home-actions.ts'
-import { readDecisionDetails, readHomeDecisions, readHomeHealth, readHomeSignals, readImpactDetails } from '../../src/features/home/senior/home-api.ts'
+import { readDecisionDetails, readHomeDecisions, readHomeHealth, readHomeReview, readHomeSignals, readImpactDetails } from '../../src/features/home/senior/home-api.ts'
 import { filterDecisions, mapDecision, mapDecisionDetails } from '../../src/features/home/senior/home-decisions.ts'
 import { impactChartData, mapImpactCard, mapImpactDetails } from '../../src/features/home/senior/home-impact.ts'
-import { mapHealth, mapSignals } from '../../src/features/home/senior/home-monitoring.ts'
+import { mapHealth, mapSignals, reviewTree } from '../../src/features/home/senior/home-monitoring.ts'
 import { layoutHealth } from '../../src/features/home/components/organizational-health/health-layout.ts'
 import { summarizeHealth } from '../../src/features/home/components/organizational-health/health-summary.ts'
 import { formatHomeNumber } from '../../src/features/home/home-format.ts'
@@ -347,4 +347,30 @@ test('detail requests distinguish a missing card and keep exact selected assessm
   response = { ...impactResponse, selected: { ...impactResponse.selected,
     chart: { ...impactResponse.selected.chart, snapshot } } }
   await assert.rejects(readImpactDetails(dashboard, id, 'assessment', signal()), statusIs(409))
+})
+
+test('Home review keeps direct status, descendant attention and absent team detail separate', () => {
+  const review = { score: 100, healthy: 2, warning: 0, critical: 0, metrics: [] }
+  const [root] = reviewTree({ scopeId: 'ORG', nodes: [
+    { id: 'ORG', parentId: null, classification: 'healthy', review },
+    { id: 'TEAM', parentId: 'ORG', classification: 'warning',
+      review: { ...review, score: 60, warning: 1, metrics: null } },
+  ] })
+  const summary = summarizeHealth(root).get('ORG')
+  assert.equal(root.classification, 'healthy')
+  assert.equal(root.children[0].review.metrics, null)
+  assert.equal(summary.attention, 'warning')
+  assert.equal(summary.average, 80)
+  assert.equal(summary.critical, 0)
+})
+
+test('Home review rejects an unrelated recipient or retained feed and a stale snapshot', async t => {
+  let payload = { scopeId: 'ORG', recipientId: 'other', snapshot, cutoff: day, nodes: [] }
+  t.mock.method(globalThis, 'fetch', async () => Response.json(payload))
+  const load = () => readHomeReview(dashboard, 'M01', new AbortController().signal)
+  await assert.rejects(load(), statusIs(403))
+  payload = { ...payload, recipientId: 'M01', retained: { recipientId: 'other' } }
+  await assert.rejects(load(), statusIs(403))
+  payload = { ...payload, retained: null, snapshot: historical }
+  await assert.rejects(load(), statusIs(409))
 })

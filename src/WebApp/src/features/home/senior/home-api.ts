@@ -19,7 +19,7 @@ function monitoringFence(dashboard: HomeDashboard, date?: HomeReferenceDate) {
   return { expectedSnapshotId, dataThrough: date.dataThrough, expectedHistoricalSnapshotId: date.snapshot.id }
 }
 
-function checkMonitoringResponse(value: HomeHealthResponse | HomeSignalsResponse, dashboard: HomeDashboard,
+function checkMonitoringResponse(value: Pick<HomeHealthResponse, 'snapshot' | 'scopeId' | 'cutoff'>, dashboard: HomeDashboard,
   date?: HomeReferenceDate) {
   const expected = date?.snapshot
   checkSnapshot(value.snapshot, expected ? {
@@ -27,6 +27,35 @@ function checkMonitoringResponse(value: HomeHealthResponse | HomeSignalsResponse
   } : dashboard)
   if (date && value.cutoff !== date.dataThrough) throw new ProductHttpError(409)
   if (value.scopeId !== dashboard.scopeId) throw new ProductHttpError(403)
+}
+
+export type ReviewMetric = {
+  id: string; label: string; unit: string; direction: number; target: string; warn: string; crit: string
+  latest: string | null; misses: number; weekDays: number; grade: string | null
+  points: { date: string; value: string; met: boolean }[]
+}
+export type HealthReview = {
+  from: string; through: string; score: number | null; healthy: number; warning: number; critical: number
+  catalog: number; partial: number; metrics: ReviewMetric[] | null
+}
+export type HomeReview = Pick<HomeHealthResponse, 'snapshot' | 'scopeId' | 'cutoff'> & {
+  recipientId: string; retained: HomeSignalsResponse | null
+  nodes: { id: string; parentId: string | null; displayName: string | null; classification: string; alerts: { episodeId: string; title: string | null }[]; review: HealthReview }[]
+}
+
+export async function readHomeReview(dashboard: HomeDashboard, manager: string, signal: AbortSignal, date?: HomeReferenceDate) {
+  const response = await fetch(productUrl('home/health-review', monitoringFence(dashboard, date)),
+    { signal, cache: 'no-store', redirect: 'error' })
+  if (!response.ok) throw new ProductHttpError(response.status)
+  const data: HomeReview = await response.json()
+  signal.throwIfAborted()
+  checkMonitoringResponse(data, dashboard, date)
+  if (data.recipientId !== manager || data.retained && data.retained.recipientId !== manager) throw new ProductHttpError(403)
+  if (data.retained) checkMonitoringResponse(data.retained, dashboard, date)
+  if (!data.cutoff || data.nodes.some(({ review: r }) => r.through > data.cutoff! ||
+      r.score !== null && (!Number.isFinite(r.score) || r.score < 0 || r.score > 100) ||
+      r.metrics?.some(m => m.points.some(day => day.date < r.from || day.date > data.cutoff!)))) throw new ProductHttpError(409)
+  return data
 }
 
 export async function readHomeHealth(dashboard: HomeDashboard, signal: AbortSignal, date?: HomeReferenceDate) {

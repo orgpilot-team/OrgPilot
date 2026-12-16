@@ -11,7 +11,11 @@ internal sealed record ScopedQuestionAnswer(
     [property: JsonPropertyName("answer_status")] string AnswerStatus,
     [property: JsonPropertyName("answer_fa")] string AnswerFa,
     [property: JsonPropertyName("rows"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>? Rows);
+    IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>? Rows)
+{
+    [JsonPropertyName("definition_used_fa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EvidenceNotes { get; init; }
+}
 
 // These use cases produce an answer only after the job or request handler has resolved a trusted question
 // and scoped resource. The existing Evidence Service authorizes and executes reads and owns query receipts.

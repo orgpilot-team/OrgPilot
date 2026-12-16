@@ -57,6 +57,47 @@ internal sealed class ProductDashboardService(AccessPolicy policy, IDashboardEvi
         return new(projection.Snapshot, access.ScopeId, hierarchy);
     }
 
+    internal async Task<object?> ReadHomeReviewAsync(DecisionActor actor, EvidenceProjection projection, CancellationToken token)
+    {
+        var manager = new AuthenticatedManager(actor.Id);
+        var grants = policy.AuthorizeHomeHealth(manager, CurrentAuthority(actor, projection), projection, actor.ScopeId);
+        if (grants.Count == 0 || Access(actor, projection) is not { } access ||
+            await query.ReadCutoffAsync(projection.Snapshot.Id, token) is not { } cutoff) return null;
+        var (units, teams) = await query.ReadHomeHealthLabelSourcesAsync(grants[0].Grant, token);
+        var ids = grants.Select(item => item.Node.Id).ToHashSet(StringComparer.Ordinal);
+        var labels = await OrganizationSourceFiles.ReadLabelsAsync(archive, units, teams, ids, token, allowMissingFiles: true);
+        // Unchanged open items stay outside the ranked feed and its counters.
+        HomeSignalsResponse? retained = null;
+        HomeSignalMember[] active = [];
+        if (policy.AuthorizeReport(manager, projection, access.ScopeId) is { } report)
+        {
+            var scopes = access.VisibleScopes.Select(scope => scope.Id).ToHashSet(StringComparer.Ordinal);
+            var source = await query.ReadHomeSignalSourceAsync(report, token);
+            active = HomeSignalProjection.Project(projection.Snapshot, access.ScopeId, actor.Id, scopes, cutoff, source, 4096)
+                .Items.SelectMany(item => item.Members).Where(member => !member.Suppressed).ToArray();
+            retained = HomeSignalProjection.Project(projection.Snapshot, access.ScopeId, actor.Id, scopes, cutoff,
+                source, 50, retainedOnly: true);
+        }
+        // The day-eight rule follows the Persian month. The longest review window is thirteen days.
+        var calendar = new PersianCalendar();
+        var eligibleDates = Enumerable.Range(0, 13).Select(offset => cutoff.AddDays(-offset))
+            .Where(date => calendar.GetDayOfMonth(date.ToDateTime(TimeOnly.MinValue)) >= 8).ToArray();
+        var nodes = new List<object>();
+        foreach (var (node, summaryGrant) in grants)
+        {
+            var request = new EvidenceRequest(EvidenceResource.Metrics, EvidencePurpose.MonitorPerformance, node.Id);
+            var detailed = CurrentlyAuthorized(actor, projection, request) ? policy.Authorize(manager, projection, request) : null;
+            var review = await query.ReadHomeReviewAsync(detailed ?? summaryGrant, eligibleDates, token);
+            var alerts = active.Where(member => member.ScopeId == node.Id)
+                .Select(member => new { member.EpisodeId, member.Title, member.Severity }).ToArray();
+            var classification = review.GetProperty("critical").GetInt32() > 0 || alerts.Any(x => x.Severity == "critical")
+                ? "critical" : review.GetProperty("warning").GetInt32() > 0 || alerts.Length > 0 ? "warning"
+                : review.GetProperty("healthy").GetInt32() > 0 ? "healthy" : "unavailable";
+            nodes.Add(new { node.Id, node.ParentId, displayName = labels.GetValueOrDefault(node.Id), review, alerts, classification });
+        }
+        return new { projection.Snapshot, actor.ScopeId, cutoff, nodes, retained, recipientId = actor.Id };
+    }
+
     internal async Task<HomeHealthResponse?> ReadHomeHealthAsync(DecisionActor actor, EvidenceProjection projection,
         CancellationToken token)
     {

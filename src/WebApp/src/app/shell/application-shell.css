@@ -55,6 +55,7 @@
 .didrah-assistant-shell-panel[data-assistant-mode='floating'] {
   position: fixed;
   z-index: 50;
+  max-inline-size: calc(100vw - 1rem);
   block-size: min(78dvh, 52rem);
   max-block-size: calc(100dvh - 1rem);
 }
@@ -65,9 +66,13 @@
   inset-block-start: 50%;
   left: 50%;
   right: auto;
-  inline-size: min(max(64rem, var(--assistant-panel-width)), calc(100vw - 2rem));
+  inline-size: min(var(--assistant-panel-width), calc(100vw - 2rem));
   block-size: calc(100dvh - 2rem);
   transform: translate(-50%, -50%);
+}
+
+.didrah-assistant-shell-panel[data-assistant-mode='modal'][data-maximized='true'] {
+  inline-size: calc(100vw - 2rem);
 }
 
 .didrah-assistant-modal-backdrop {

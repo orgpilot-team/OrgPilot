@@ -3,7 +3,7 @@ using OrgPilot.ChartPresentation.Contracts;
 
 namespace OrgPilot.BackendApi.Modules.ManagerInteraction;
 
-internal sealed record QuestionCandidate(string Kind, string? Sql, ChartIntent? ProposedChart = null);
+internal sealed record QuestionCandidate(string Kind, string? Sql, ChartIntent? ProposedChart = null, string? Tool = null);
 
 internal static class QuestionCandidateRules
 {
@@ -36,6 +36,19 @@ internal static class QuestionCandidateRules
 
             using var response = JsonDocument.Parse(modelResponseContent);
             var generated = response.RootElement;
+            if (generated.ValueKind == JsonValueKind.Object && generated.EnumerateObject().Count() == 1 &&
+                Text(generated, "tool") is { } tool && candidate.EnumerateObject().Count() == 3)
+            {
+                return tool switch
+                {
+                    "overview" or "gap" or "diagnose_gap" or "recommend_gap" or "diagnose" or "recommend" when kind == "adhoc" &&
+                        Text(candidate, "sql") == "SELECT scope_id, period, measure, value, source_query_id FROM metrics"
+                        => new(kind, Text(candidate, "sql"), Tool: tool),
+                    "deny" or "clarify" or "action" or "period" when kind == "clarification" && sql.ValueKind == JsonValueKind.Null
+                        => new(kind, null, Tool: tool),
+                    _ => null
+                };
+            }
             if (generated.ValueKind != JsonValueKind.Object || !Unique(generated) ||
                 generated.EnumerateObject().Count() != (generated.TryGetProperty("chart_intent", out _) ? 3 : 2) || Text(generated, "kind") != kind ||
                 !generated.TryGetProperty("sql", out var originalSql) ||
