@@ -161,7 +161,7 @@ def archive_inputs():
     for name, digest in ARCHIVE_HASHES.items():
         data = subprocess.check_output(["git", "show", f"HEAD:docs/arka_dataset/org/{name}.csv"], cwd=ROOT)
         if hashlib.sha256(data).hexdigest() != digest:
-            raise ValueError(f"{name}.csv differs from the demo. Check the demo/emergency checkout.")
+            raise ValueError(f"{name}.csv differs from the demo. Check the demo/evaluation checkout.")
         inputs.append(data)
     return inputs
 

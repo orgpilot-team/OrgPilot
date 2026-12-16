@@ -1,6 +1,6 @@
 # DIDRAH live demonstration
 
-Use the existing development installation on branch `demo/emergency`. The rehearsal used Chrome, the normal DIDRAH interface, Keycloak, the Backend, the Agent Runtime, GPT-4.1 mini and PostgreSQL. The initial recovery rehearsal took **41.6 seconds**. Two refined rehearsals took **38.0 and 41.1 seconds** for the same eight turns with automated input, login, reset and account change. Allow time for speech and typing.
+Use the existing development installation on branch `demo/evaluation`. The rehearsal used Chrome, the normal DIDRAH interface, Keycloak, the Backend, the Agent Runtime, GPT-4.1 mini and PostgreSQL. The initial recovery rehearsal took **41.6 seconds**. Two refined rehearsals took **38.0 and 41.1 seconds** for the same eight turns with automated input, login, reset and account change. Allow time for speech and typing.
 
 ## Before the presentation
 
