@@ -2,7 +2,67 @@
 
 این مخزن محل طراحی و پیاده‌سازی **OrgPilot**، دستیار ایجنتیک مدیران سازمانی، است. سامانه قرار است داده‌های روزانه سازمان را به گزارش‌های مدیریتی فارسی و قابل‌ردیابی تبدیل کند، پرسش‌های محدود به سطح دسترسی مدیر را پاسخ دهد و تصمیم‌ها و اثر آن‌ها را با کنترل انسانی پیگیری کند.
 
-> Backend development progress is recorded in the [roadmap](docs/BACKEND_DEVELOPMENT_STAGES.md). The verification records cover [intake, snapshots, and KPIs](docs/verification/stage2-refactor-20261127.md) and [daily analytics](docs/verification/stage3-20261128.md).
+## راهنمای اجرای محلی برای ارزیاب
+
+برای آزمون ورود، داشبورد، گزارش و گردش کار با دیتاست آرکا، مراحل زیر کافی است. [اسکریپت راه‌اندازی](deploy/dev-setup/setup.py) داده‌های منتخب و حساب‌های آزمایشی را آماده می‌کند. اجرای کامل روزهای ارزیابی و تولید فایل‌های `/submission` مسیر جداگانه‌ای دارد که در [مرحلهٔ ۸](docs/BACKEND_DEVELOPMENT_STAGES.md#8-full-replay-acceptance-and-evaluation-deployment) تعریف شده است.
+
+### ۱. آماده‌سازی و اجرای برنامه
+
+برای نصب محلی تازه، پایتون ۳٫۱۲ و داکر با کانتینرهای لینوکسی پیشنهاد می‌شود. افزونهٔ Compose باید از `!override` و `--wait` پشتیبانی کند. برای اولین ساخت به اینترنت نیاز دارید. نصب جداگانهٔ دات‌نت، نود یا PostgreSQL لازم نیست. پورت‌های پیش‌فرض `15081`، `15080`، `8081` و `5432` باید آزاد باشند.
+
+دستورها را در پاورشل، از ریشهٔ مخزن کنار `compose.yaml` اجرا کنید. اگر دستوری خطا داد، پیش از ادامه خطا را رفع کنید.
+
+```powershell
+python --version
+docker compose version
+docker info --format '{{.ServerVersion}}'
+python deploy/dev-setup/setup.py
+```
+
+پس از دیدن پیام `Arka data and manager logins are ready`، برنامه را با تنظیمات تولیدشده بالا بیاورید. آماده‌سازی اولیه ممکن است چند دقیقه طول بکشد.
+
+```powershell
+docker compose --env-file .env.arka/compose.env up -d --build --wait
+docker compose --env-file .env.arka/compose.env ps -a
+Invoke-RestMethod http://localhost:15080/health/ready
+Invoke-RestMethod http://localhost:8081/realms/orgpilot/.well-known/openid-configuration | Select-Object issuer
+```
+
+انتظار می‌رود پاسخ سلامت `Healthy` و مقدار صادرکننده `http://localhost:8081/realms/orgpilot` باشد. پایان کار دو سرویس `database-migrate` و `worker-database-migrate` با کد صفر طبیعی است.
+
+### ۲. ورود و آزمون دستی
+
+برای دیدن رمز محلی مدیر ارشد، دستور زیر را در ترمینال خصوصی اجرا کنید. فایل‌های پوشهٔ `.env.arka` شامل اطلاعات محرمانه‌اند. آن‌ها را نگه دارید و همراه پروژه یا تصویر صفحه ارسال نکنید.
+
+```powershell
+$realm = Get-Content -Raw -Encoding UTF8 .env.arka/orgpilot-realm.json | ConvertFrom-Json
+($realm.users | Where-Object username -eq 'm01').credentials | Where-Object type -eq 'password' | Select-Object -ExpandProperty value
+```
+
+1. در [داشبورد](http://localhost:15081/dashboard) با نام کاربری `m01` و رمز بالا وارد شوید. پس از ورود باید به برنامه برگردید و شاخص‌های سازمان را ببینید.
+2. گزارش مدیر ارشد را باز کنید. [نمونهٔ آزمایشی](src/SchedulerReplay/Acceptance/WorkflowBrowserFixtureChecks.cs) برای تاریخ مرجع ۲۰ اکتبر ۲۰۲۶ تعداد سفارش‌های سازمان (`K_ORG_ORDERS`) را در گزارش قرار می‌دهد. انتظار گزارش روزانه برای همهٔ مدیران نداشته باشید.
+3. در بخش گردش کار، یک مورد را باز کنید و نمایش جزئیات را بررسی کنید. سپس در پنجرهٔ خصوصی دیگری با حساب `m02` وارد شوید. برای دریافت رمز، در دستور بالا `m01` را به `m02` تغییر دهید. نمای مدیر فروش باید به حوزهٔ دسترسی او محدود باشد.
+
+برای این آزمون‌ها کلید مدل لازم نیست. برای آزمون پاسخ زندهٔ دستیار، هفت متغیر `LLM_*` را از [نمونهٔ تنظیمات](.env.example) با کلید، نشانی، نام مدل، سقف توکن‌ها و نرخ‌های واقعی ارائه‌دهنده در `.env.arka/compose.env` تنظیم کنید. سپس `docker compose --env-file .env.arka/compose.env up -d --wait agent-runtime` را اجرا کنید. درخواست به مدل ممکن است هزینه داشته باشد. بدون کلید، سرویس پردازش پرسش‌ها در حالت انتظار می‌ماند.
+
+برای بررسی پاسخ زنده، با حساب مدیر ارشد بپرسید «تعداد سفارش‌های کل سازمان در ۲۰ اکتبر ۲۰۲۶ چقدر بود؟» عدد و تاریخ پاسخ را با گزارش همان روز مرجع مقایسه کنید. در مقدار `LLM_BASE_URL` بخش `/chat/completions` را ننویسید. سرویس این مسیر را خودش اضافه می‌کند.
+
+### ۳. توقف، اجرای مجدد و عیب‌یابی
+
+برای توقف با حفظ داده‌ها، دستور اول و برای اجرای بعدی دستور دوم را بزنید. نیازی به تکرار راه‌اندازی اولیه نیست.
+
+```powershell
+docker compose --env-file .env.arka/compose.env stop
+docker compose --env-file .env.arka/compose.env up -d --wait
+```
+
+- اگر موتور داکر پاسخ نمی‌دهد، ابتدا Docker Desktop را اجرا کنید و منتظر موفقیت `docker info` بمانید.
+- اگر پورت‌ها متفاوت‌اند، خروجی `ps -a` و فایل محلی `compose.override.yaml` را بررسی کنید. تنظیمات محلی این فایل خودکار اعمال می‌شوند. برای ورود از `localhost` استفاده کنید.
+- اگر ورود یا بارگذاری داشبورد شکست خورد، وضعیت سرویس‌ها و لاگ‌ها را با دستور زیر بررسی کنید. گزینهٔ `--reset-arka` چهار فضای ذخیره‌سازی آرکا را حذف و دوباره ایجاد می‌کند. برای رفع خطای عادی از آن استفاده نکنید.
+
+```powershell
+docker compose --env-file .env.arka/compose.env logs --tail 80 backend-api identity-provider keycloak-loopback web-app
+```
 
 ## از کجا شروع کنیم؟
 
@@ -26,14 +86,14 @@ For the implemented local account prototype and the current gaps in initializing
 |---|---|
 | [`docs/Analytics/`](docs/Analytics/) | منابع فعال معماری: مدل C4، مستندات فنی و ADRها |
 | [`docs/arka_dataset/`](docs/arka_dataset/) | دیتاست ساختگی آرکا، تنظیمات KPI و Workflow، ورودی‌های مدیران و schema خروجی ارزیابی |
-| [`src/`](src/) | Backend Walking Skeleton, frontend scaffold and Design System Lab, and future product modules |
+| [`src/`](src/) | کد برنامهٔ وب، سرویس‌های بک‌اند، پردازش داده‌ها و دستیار |
 | [`deploy/`](deploy/) | Separate Backend and Web Application container builds, and PostgreSQL bootstrap configuration |
 | [`.agents/skills/`](.agents/skills/) | دستورها و راهنماهای کمکی برای عامل‌های توسعه؛ بخشی از runtime محصول نیست |
 | [`tmp/`](tmp/) | بریف‌ها، برنامه‌ها، exportها و فایل‌های کاری/تاریخی؛ **منبع معتبر تحلیل، توسعه یا استقرار نیست** |
 
 ## Backend Development Setup
 
-The Stage 1 solution is [`OrgPilot.slnx`](OrgPilot.slnx). It requires a .NET 10 SDK (see `global.json`) for host builds and Docker Desktop or an equivalent Docker Engine with Compose for the development stack.
+The following sections cover development without the Arka demo settings. For the demo, use the commands above with `--env-file .env.arka/compose.env` throughout. Host builds of [`OrgPilot.slnx`](OrgPilot.slnx) require a .NET 10 SDK (see `global.json`).
 
 From the repository root in PowerShell:
 
@@ -54,7 +114,7 @@ Copy `.env.example` only if you do not already have a `.env`. Its values are loc
 | `background-worker` | Worker host with database and protected archive startup checks |
 | `scheduler-replay` | Generic Host console shell, checks the Backend API over HTTP |
 
-The API is available on the loopback address `http://localhost:5080` by default (`ORGPILOT_API_PORT` in `.env`). PostgreSQL is published only to the host loopback address for local development (`ORGPILOT_POSTGRES_PORT`, default `5432`). The Worker and Scheduler are idle after their startup checks; their business processing is added in later stages.
+The API is available on the loopback address `http://localhost:5080` by default (`ORGPILOT_API_PORT` in `.env`). PostgreSQL is published only to the host loopback address for local development (`ORGPILOT_POSTGRES_PORT`, default `5432`).
 
 Verify the Walking Skeleton:
 
@@ -88,7 +148,7 @@ After pulling or switching to code with new migrations, rerun the Backend Compos
 
 Use `docker compose down` to stop the development stack while preserving its named volumes. OpenTelemetry tracing and structured JSON logging are initialized; external export is disabled by default. To use an optional development collector, configure `ORGPILOT_OTLP_EXPORT_ENABLED=true` and `ORGPILOT_OTLP_ENDPOINT` to a reachable collector endpoint before starting the stack. The collector and Langfuse deployment are not required for Stage 1. The graded run requires the separate [Backend Stage 8 single-image entrypoint](docs/BACKEND_DEVELOPMENT_STAGES.md#8-full-replay-acceptance-and-evaluation-deployment).
 
-Persistence conventions for later stages: each business module owns its EF Core models and explicit migrations; runtime credentials receive only the necessary permissions. Store source hashes as SHA-256, immutable version references as explicit keys, and idempotency keys with uniqueness constraints in the owning module. Persist receipts as append-only records with `trace_id`; query lineage must preserve query, snapshot and result references. The walking skeleton does not introduce business tables or speculative domain DTOs. The clock contract receives a pinned business date and cutoff from the future replay process.
+Persistence conventions for later stages: each business module owns its EF Core models and explicit migrations; runtime credentials receive only the necessary permissions. Store source hashes as SHA-256, immutable version references as explicit keys, and idempotency keys with uniqueness constraints in the owning module. Persist receipts as append-only records with `trace_id`; query lineage must preserve query, snapshot and result references. Replay supplies the business date and cutoff explicitly.
 
 This deployment uses one PostgreSQL database (`orgpilot`) with independently migrated EF Core contexts. Each context records the migration IDs from its own chain in a separate table in the migrator-owned `foundation` schema.
 
@@ -149,24 +209,6 @@ All frontend dependencies are local to `src/WebApp`. The `node_modules` and `dis
 From the repository root, run `docker compose up -d --build --wait web-app` and open `http://localhost:5081` (`ORGPILOT_WEB_PORT` in `.env`). Compose starts the Backend API and its migration dependency if needed. Run `docker compose build web-app` to build the Web Application image by itself. Running `docker compose up -d --build --wait` starts the complete default development stack.
 
 The Web Application serves browser routes and proxies same-origin `/api/` requests and the exact OIDC callback paths to the Backend API. Product login is optional in local development. The default stack can serve and verify the bundle before a login provider is configured. [Deployment boundaries](docs/Analytics/docs/06-deployment-and-operations.md#network-and-security-boundaries) · [Prototype login](docs/verification/prototype-login.md#web-application-in-compose)
-
-### Local Arka dashboard setup
-
-With Python 3 and Docker Compose available, run this from the repository root.
-
-```powershell
-python deploy/dev-setup/setup.py
-```
-
-The command reads [shared setup settings](deploy/dev-setup/setup.json), imports the Arka managers into Keycloak, and calculates reference evidence from the read-only dataset. It uses dedicated Docker volumes for the two databases. The first run can take several minutes.
-
-After setup, use Docker Compose directly for everyday development.
-
-```powershell
-docker compose --env-file .env.arka/compose.env up -d
-```
-
-Compose automatically loads the Git-ignored `compose.override.yaml` at the repository root when present. Keep developer-specific port and debug settings there. The dashboard defaults to `http://localhost:15081/dashboard`. Local manager credentials are in the `users` list of `.env.arka/orgpilot-realm.json`. Git ignores this file and `.env.arka/compose.env`. For fresh fixture data, the setup command supports `--reset-arka` to recreate the four Arka development volumes. This development setup uses no paid model.
 
 ## مستندات و تحلیل معماری
 
@@ -230,7 +272,7 @@ ADRها از [`0001`](docs/Analytics/adrs/0001-unified-data-intake-and-preparati
 | [`AgentRuntime`](src/AgentRuntime/) | اجرای graph محدود، conversation و model gateway | Python 3.12، LangGraph و Pydantic |
 | [`Foundation`](src/Foundation/) | قراردادها و primitiveهای مشترک بدون مالکیت مشترک داده | کتابخانه‌های .NET |
 
-PostgreSQL تنها پایگاه‌داده محصول است. SQLite فقط oracle مرجع داخل acceptance harness است. هسته deterministic مالک محاسبه KPI، قواعد signal، authorization، validation و publication می‌ماند؛ مدل زبانی اجازه ندارد عدد، سطح دسترسی یا تصمیم عملیاتی را تعیین کند.
+پایگاه‌دادهٔ محصول PostgreSQL است. SQLite فقط oracle مرجع داخل acceptance harness است. هسته deterministic مالک محاسبه KPI، قواعد signal، authorization، validation و publication می‌ماند؛ مدل زبانی اجازه ندارد عدد، سطح دسترسی یا تصمیم عملیاتی را تعیین کند.
 
 ## منابع معتبر و تقدم آن‌ها
 
@@ -256,6 +298,6 @@ PostgreSQL تنها پایگاه‌داده محصول است. SQLite فقط ora
 
 ## گام بعدی توسعه
 
-The [backend development stages](docs/BACKEND_DEVELOPMENT_STAGES.md) link the verification evidence for Stages 1–3. Stage 4 covers durable execution and replay.
+برای بررسی وضعیت هر مرحله و شواهد آزمون‌ها، [نقشهٔ راه بک‌اند](docs/BACKEND_DEVELOPMENT_STAGES.md) و [مراحل توسعهٔ رابط کاربری](docs/FRONTEND_DEVELOPMENT_STAGES.md) را ببینید.
 
 هر تغییر معماری باید هم‌زمان در `workspace.dsl`، سند مرتبط و در صورت نیاز ADR ثبت و طبق [راهنمای اعتبارسنجی](docs/Analytics/README.md) بررسی شود. تغییر schema خروجی یا تعریف KPI نیز باید از منبع معتبر خودش شروع شود، نه از کد مصرف‌کننده.
