@@ -215,7 +215,8 @@ function ProductShell() {
     })
   })
   const startSessionWatch = useEffectEvent(() => {
-    const background = document.visibilityState !== 'visible' || (suspended && !document.hasFocus())
+    // Losing window focus keeps the page readable; only a hidden page suspends reads.
+    const background = document.visibilityState !== 'visible'
     setSuspended(background)
     return watchProductSessionLifecycle(window, document, {
       suspend: suspendSession,

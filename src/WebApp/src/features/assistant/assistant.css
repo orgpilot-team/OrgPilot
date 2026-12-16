@@ -231,27 +231,6 @@
   font: var(--didrah-type-secondary);
 }
 
-.didrah-assistant-questions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--didrah-space-compact);
-  margin: var(--didrah-space-gap) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.didrah-assistant-questions li {
-  max-inline-size: 100%;
-}
-
-.didrah-assistant-questions .ant-btn {
-  block-size: auto;
-  min-block-size: var(--didrah-control-height);
-  max-inline-size: 100%;
-  text-align: start;
-  white-space: normal;
-}
-
 .didrah-assistant-header {
   display: grid;
   gap: var(--assistant-header-title-divider-gap);

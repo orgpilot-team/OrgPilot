@@ -317,11 +317,17 @@ def _run_assistant_scenario(context: BrowserContext) -> None:
     require(page.evaluate("document.activeElement.getAttribute('aria-label') === 'نمایش تاریخچهٔ گفت‌وگوها'"),
             "Selecting a conversation did not restore focus to the history control")
     composer.fill("پیش‌نویس هنگام بررسی نشست باقی می‌ماند")
-    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    page.evaluate(
+        "Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });"
+        "document.dispatchEvent(new Event('visibilitychange'))"
+    )
     page.locator(".didrah-assistant-session-check").wait_for(state="visible")
     require(page.get_by_text("این پاسخ آزمایشی فقط برای بررسی رابط کاربری است.").count() == 0,
             "Assistant history remained visible while session revalidation was pending")
-    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.evaluate(
+        "Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });"
+        "document.dispatchEvent(new Event('visibilitychange'))"
+    )
     page.get_by_text("این پاسخ آزمایشی فقط برای بررسی رابط کاربری است.").wait_for(state="visible")
     require(composer.input_value() == "پیش‌نویس هنگام بررسی نشست باقی می‌ماند",
             "Session revalidation discarded the same-session draft")

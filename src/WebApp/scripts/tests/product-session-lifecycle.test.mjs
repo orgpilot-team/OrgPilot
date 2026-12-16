@@ -52,16 +52,19 @@ function fixture(t, initialVisibility = 'visible', initialFocus = true, suspende
   }
 }
 
-test('a focus event while hidden recovers on visibility return after a blur and a successful poll', async t => {
+test('window blur keeps the page active and visibility return resumes once', async t => {
   const view = fixture(t)
   view.setFocus(false)
   view.event('blur')
+  assert.deepEqual(view.calls, [])
   view.poll()
+  assert.deepEqual(view.calls, ['validate'])
   await view.complete(0)
+
   view.visibility('hidden')
   view.event('focus')
   view.poll()
-  assert.deepEqual(view.calls, ['suspend', 'validate', 'suspend'])
+  assert.deepEqual(view.calls, ['validate', 'suspend'])
 
   view.visibility('visible')
   assert.deepEqual(view.calls.slice(-2), ['resume', 'validate'])
@@ -71,18 +74,15 @@ test('a focus event while hidden recovers on visibility return after a blur and 
   view.poll()
   await view.complete(1)
   view.event('focus')
-  assert.equal(view.checks.length, 2)
+  assert.equal(view.checks.length, 3)
 })
 
-test('a new foreground transition starts a fresh check even if a prior check is pending', async t => {
+test('a focus event starts a fresh check when no check is pending', async t => {
   const view = fixture(t)
   view.poll()
-  view.event('blur')
   view.event('focus')
-  assert.deepEqual(view.calls, ['validate', 'suspend', 'resume', 'validate'])
-
+  assert.deepEqual(view.calls, ['validate'])
   await view.complete(0)
-  view.poll()
   view.event('focus')
   assert.equal(view.checks.length, 2)
   await view.complete(1)
@@ -107,18 +107,17 @@ test('history restoration waits until visible and resumes once', async t => {
   assert.deepEqual(view.calls.slice(-2), ['resume', 'validate'])
 })
 
-test('a poll detects recovered window focus when no focus event arrives', async t => {
+test('a poll validates the visible page without requiring window focus', async t => {
   const view = fixture(t)
   view.setFocus(false)
+  view.poll()
+  assert.deepEqual(view.calls, ['validate'])
+  view.setFocus(true)
   view.event('blur')
   view.poll()
-  assert.deepEqual(view.calls, ['suspend', 'validate'])
-  view.setFocus(true)
-  view.poll()
-  assert.deepEqual(view.calls.slice(-2), ['resume', 'validate'])
+  assert.equal(view.checks.length, 1)
   view.event('focus')
-  view.poll()
-  assert.equal(view.checks.length, 2)
+  assert.equal(view.checks.length, 1)
 })
 
 test('initially hidden pages resume once and cleanup removes all event handlers', t => {
@@ -136,10 +135,10 @@ test('initially hidden pages resume once and cleanup removes all event handlers'
   assert.deepEqual(view.calls, ['resume', 'validate'])
 })
 
-test('a visible watcher resumes on first focus if it started in the background', t => {
+test('a visible watcher validates on first focus without resuming', t => {
   const view = fixture(t, 'visible', false)
   view.setFocus(true)
   view.event('focus')
   view.event('pageshow')
-  assert.deepEqual(view.calls, ['resume', 'validate'])
+  assert.deepEqual(view.calls, ['validate'])
 })
