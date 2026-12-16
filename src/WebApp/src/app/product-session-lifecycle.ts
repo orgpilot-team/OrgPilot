@@ -5,7 +5,7 @@ type SessionLifecycle = {
 }
 
 export function watchProductSessionLifecycle(browser: Window, page: Document, lifecycle: SessionLifecycle, suspended: boolean) {
-  let resumeNeeded = suspended || !page.hasFocus()
+  let resumeNeeded = suspended
   let pending: Promise<void> | undefined
 
   function validateSession() {
@@ -39,26 +39,20 @@ export function watchProductSessionLifecycle(browser: Window, page: Document, li
     if (event.persisted) suspend(true)
   }
 
-  function blur() {
-    suspend()
-  }
-
-  function poll() {
+  function checkForeground() {
     if (page.visibilityState !== 'visible') return
-    if (resumeNeeded && page.hasFocus()) resume()
+    if (resumeNeeded) resume()
     else if (!pending) validateSession()
   }
 
-  browser.addEventListener('focus', resume)
-  browser.addEventListener('blur', blur)
+  browser.addEventListener('focus', checkForeground)
   browser.addEventListener('pageshow', resume)
   browser.addEventListener('pagehide', pageHide)
   page.addEventListener('visibilitychange', visibilityChanged)
-  const timer = browser.setInterval(poll, 30_000)
+  const timer = browser.setInterval(checkForeground, 30_000)
 
   return () => {
-    browser.removeEventListener('focus', resume)
-    browser.removeEventListener('blur', blur)
+    browser.removeEventListener('focus', checkForeground)
     browser.removeEventListener('pageshow', resume)
     browser.removeEventListener('pagehide', pageHide)
     page.removeEventListener('visibilitychange', visibilityChanged)

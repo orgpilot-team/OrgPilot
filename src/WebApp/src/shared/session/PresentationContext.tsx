@@ -27,11 +27,15 @@ export function PresentationProvider({ value, children }: PropsWithChildren<{ va
   useEffect(() => {
     const clear = () => readScope.clear()
     const discard = () => readScope.discardCachedReads()
-    window.addEventListener('blur', discard)
+    const visibilityChanged = () => {
+      // A window that stays visible keeps its cached reads; leaving the page discards them.
+      if (document.visibilityState !== 'visible') discard()
+    }
     window.addEventListener('pagehide', clear)
+    document.addEventListener('visibilitychange', visibilityChanged)
     return () => {
-      window.removeEventListener('blur', discard)
       window.removeEventListener('pagehide', clear)
+      document.removeEventListener('visibilitychange', visibilityChanged)
       clear()
     }
   }, [readScope])
